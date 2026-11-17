@@ -1,0 +1,267 @@
+#!/usr/bin/env bash
+# cos-start — start a chief of staff's lead in one step.
+# Usage: cos-start <lead> --repo <dir> --branch <branch> --title <title>
+#                  --brief <file> --done <text> [--session <name>] [--dry-run]
+#        cos-start --recover <lead> [--session <name>] [--dry-run]
+#
+# Adds task <lead> to $LEDGER_DIR (`ledger new`, state todo), creates or reuses
+# the worktree with `wt-impl <branch>` from <repo>, sets the task's repo,
+# branch, worktree, brief, done and sha fields, appends agents/lead.md to the
+# brief with CHIEF set to this session's Reason address, then runs
+# `rex-agents launch --new-session <session>`. The lead sets itself active.
+# <session> defaults to the chief's: `ses cos` names $LEDGER_DIR after it.
+# Each command prints before it runs; --dry-run prints them and runs none.
+#
+# Inputs are checked before any change. Rerunning continues: an existing task,
+# worktree or appended terms is reused, and a live worker ends the run. A task
+# past todo with no live worker is refused: `rex-agents resume` it instead. A
+# failed step prints the step, its error, the command and the rerun line,
+# posts `start failed: <step>: <error>` on the task, and exits 1.
+#
+# --recover relaunches a lead whose conversation is lost, from its task's
+# record. It refuses while the lead has a live worker, and ends without
+# recovering when `rex-agents resume` reopens the conversation. Otherwise it
+# writes <brief>.recover-<n>.md beside the first brief: that brief without
+# its terms, the done field, where the worktree and PR stand, and every `say`
+# line on the task, then the terms as above. It sets the task's brief to it,
+# launches the lead the same way in the task's worktree, and posts
+# `recovered: <new brief>`. A rerun before that line writes the same brief
+# again. Tasks done or dropped are refused.
+set -u
+
+argv=("$@")
+utils=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
+usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--dry-run]
+       cos-start --recover <lead> [--session <name>] [--dry-run]"
+die() { echo "cos-start: $*" >&2; exit 1; }
+# q <words>: the words quoted for the shell, space-separated.
+q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
+
+case ${1-} in
+  -h|--help) echo "$usage"; exit 0 ;;
+  "") echo "$usage" >&2; exit 2 ;;
+esac
+lead=$1
+(( $# )) && shift
+recover=0
+if [[ $lead == --recover ]]; then
+  recover=1 lead=${1-}
+  (( $# )) && shift
+fi
+repo="" branch="" title="" brief="" done_text="" session="" dry=0
+while (( $# )); do
+  case $1 in
+    --dry-run) dry=1; shift; continue ;;
+    --repo|--branch|--title|--brief|--done|--session) (( $# >= 2 )) || die "$usage" ;;
+    *) die "$usage" ;;
+  esac
+  case $1 in
+    --repo) repo=$2 ;;
+    --branch) branch=$2 ;;
+    --title) title=$2 ;;
+    --brief) brief=$2 ;;
+    --done) done_text=$2 ;;
+    --session) session=$2 ;;
+  esac
+  shift 2
+done
+
+[[ -n $lead ]] || die "$usage"
+[[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
+if (( recover )); then
+  [[ -z $repo$branch$title$brief$done_text ]] || die "$usage"
+else
+  [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
+fi
+[[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
+if (( ! recover )); then
+  [[ -f $brief ]] || die "no brief file: $brief"
+  brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
+  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "not a git repo: $repo"
+  repo=$(cd "$repo" && pwd -P)
+  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "invalid branch name: $branch"
+  # wt-impl reads these as subcommands: `done` and `prune` remove worktrees.
+  case $branch in
+    list|rm|done|prune|-*) die "branch name is a wt-impl subcommand: $branch" ;;
+  esac
+fi
+# bin/ses names the chief's ledger after its session.
+session=${session:-$(basename "$LEDGER_DIR")}
+[[ $session =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "invalid session name: $session"
+terms=$utils/agents/lead.md
+marker=$(grep -m 1 CHIEF "$terms" 2>/dev/null) || die "no CHIEF line in $terms"
+marker=${marker%%CHIEF*}
+sha=$(git -C "$utils" rev-parse --short HEAD) || die "cannot read the sha of $utils"
+chief=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
+  jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
+[[ $chief =~ ^[A-Za-z0-9._@/-]+$ ]] || die "cannot resolve this session's Reason address"
+if shown=$(ledger show --json "$lead" 2>&1); then
+  state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
+elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
+  (( ! recover )) || die "no task $lead in $LEDGER_DIR"
+  state=""
+else
+  die "ledger show $lead failed"
+fi
+workers=$(rex-agents status 2>/dev/null | jq -er '.workers | map(.name)' 2>/dev/null) ||
+  die "rex-agents status failed"
+if jq -e --arg n "$lead" 'index($n)' <<<"$workers" >/dev/null; then
+  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation"
+  echo "cos-start: $lead already has a live worker"
+  exit 0
+fi
+(( recover )) || [[ -z $state || $state == todo ]] ||
+  die "task $lead is $state with no live worker: rex-agents resume --name $lead"
+
+verb=start
+(( recover )) && verb=recover
+errf=$(mktemp "${TMPDIR:-/tmp}/cos-start.XXXXXX") || die "mktemp failed"
+trap 'rm -f "$errf"' EXIT
+# step <name> <shell command>: prints the command; unless --dry-run, runs it
+# with stdout in $out, and on failure reports it and exits.
+step() {
+  local rc err
+  echo "$2"
+  (( dry )) && return 0
+  out=$(eval "$2" 2>"$errf") && return 0
+  rc=$?
+  err=$(tail -n 1 "$errf")
+  fail "$1" "${err:-exit status $rc}" "$2"
+}
+fail() {
+  {
+    echo "cos-start: $1 failed: $2"
+    echo "cos-start: command: $3"
+    echo "cos-start: rerun: $(q "$0" "${argv[@]}")"
+  } >&2
+  ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
+  exit 1
+}
+# launch_step <worktree> <brief>: launches the lead in the chief's session.
+launch_step() {
+  local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model claude-opus-5-5
+    --effort medium --permission-mode bypassPermissions --task-file "$2"
+    --env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead")
+  [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
+  # Variadic, so it goes last.
+  launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
+  step launch "$(q "${launch[@]}")"
+}
+
+if (( recover )); then
+  field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
+  wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done)
+  [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
+  [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
+  [[ -n $cur ]] || die "task $lead has no brief"
+  # Each recovery starts from the first brief; earlier ones live on as ledger lines.
+  first=$cur
+  [[ $cur =~ ^(.*)\.recover-[0-9]+\.md$ ]] && first=${BASH_REMATCH[1]}
+  [[ -f $first ]] || die "no brief file: $first"
+  if [[ $cur != "$first" ]] &&
+    ! jq -e --arg t "recovered: $cur" 'any(.history[]; .kind == "say" and .text == $t)' <<<"$shown" >/dev/null; then
+    new=$cur
+  else
+    n=1
+    while [[ -e $first.recover-$n.md ]]; do n=$((n + 1)); done
+    new=$first.recover-$n.md
+  fi
+
+  resume=(rex-agents resume --name "$lead" --task 'cos-start --recover found this conversation and reopened it. Check your worktree, your PR and ledger show "$LEDGER_AS", re-arm your pr-watch watcher if your PR is open, then carry on.')
+  q "${resume[@]}"; echo
+  if (( ! dry )); then
+    if "${resume[@]}" >/dev/null 2>"$errf"; then
+      echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
+      exit 0
+    fi
+    err=$(tail -n 1 "$errf")
+    # shortcut: matches rex-agents' wording for a lost conversation; update if it rewords them.
+    [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
+      fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
+  fi
+
+  # listing <label> <lines>: "<label>: none." or the lines fenced under it.
+  listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }
+  # The first brief without the terms cos-start appended to it.
+  body=$(cat "$first")
+  m=$(grep -nF -m 1 -- "$marker" "$first" | cut -d: -f1)
+  [[ -z $m ]] || body=$(head -n $((m - 1)) "$first")
+  heading=$(head -n 1 "$terms")
+  [[ ${body##*$'\n'} == "$heading" ]] && body=$(printf '%s' "${body%"$heading"}")
+  head_sha=$(git -C "$wt" rev-parse HEAD) || die "cannot read HEAD in $wt"
+  wt_branch=$(git -C "$wt" branch --show-current)
+  [[ -n $wt_branch ]] || wt_branch="(detached HEAD)"
+  if up=$(git -C "$wt" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) ||
+    { git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$wt_branch" >/dev/null && up=origin/$wt_branch; }; then
+    unpushed=$(git -C "$wt" log --format='%h %s' "$up..HEAD") || die "cannot compare $wt with $up"
+    unpushed=$(listing "Unpushed commits (on HEAD, not on \`$up\`)" "$unpushed")
+  else
+    unpushed="Unpushed commits: \`$wt_branch\` has no upstream, so none of its commits is known pushed."
+  fi
+  if [[ -z $pr ]]; then
+    pr_line="PR: none recorded."
+  elif pr_state=$(cd "$wt" && "$utils/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>&1); then
+    pr_line="PR: $pr ($pr_state)"
+  else
+    pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"
+  fi
+  says=$(jq -r '.history[] | select(.kind == "say") |
+    "- #\(.seq) \(.at) \(.actor): \(.text | gsub("\n"; "\n  "))"' <<<"$shown") ||
+    die "cannot read the messages on task $lead"
+  changes=$(git -C "$wt" status --short) || die "cannot read the status of $wt"
+  changes=$(listing "Uncommitted changes (\`git status --short\`)" "$changes")
+  text="$body
+
+## Recovery
+
+Your earlier conversation on this task is lost. \`cos-start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
+
+## Done
+
+${done_text:-none recorded}
+
+## Where you are
+
+- Worktree \`$wt\`, your cwd, on branch \`$wt_branch\` at \`$head_sha\`.
+- $pr_line
+- $unpushed
+- $changes
+
+## Ledger messages
+
+Every \`say\` line on task \`$lead\`, oldest first, verbatim:
+
+${says:-none}"
+  eof=COS_RECOVER_BRIEF
+  ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
+  # The brief is set before it is written, so a rerun finds it and writes it again.
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha")"
+  step write "cat > $(q "$new") <<'$eof'
+$text
+
+$eof"
+  step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$new")"
+  launch_step "$wt" "$new"
+  step say "ledger say $(q "$lead" "recovered: $new")"
+  (( dry )) || echo "cos-start: recovered $lead in $wt from $new"
+  exit 0
+fi
+
+[[ -n $state ]] || step task "ledger new --lead $(q "$lead") -- $(q "$lead" "$title")"
+step worktree "cd $(q "$repo") && wt-impl $(q "$branch")"
+if (( dry )); then
+  # shortcut: mirrors wt-impl's layout for a plain branch name; update if wt-impl moves worktrees.
+  wt=$(git -C "$repo" worktree list --porcelain |
+    awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
+  [[ -n $wt ]] ||
+    wt=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")/.worktrees/$branch
+else
+  wt=$(tail -n 1 <<<"$out")
+  [[ -d $wt ]] || fail worktree "wt-impl printed no worktree: '$wt'" "cd $(q "$repo") && wt-impl $(q "$branch")"
+  # wt-impl may resolve the name to another branch; cos-close removes this one.
+  branch=$(git -C "$wt" branch --show-current)
+fi
+step fields "ledger set $(q "$lead" "repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")"
+grep -qF -- "$marker" "$brief" || step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$brief")"
+launch_step "$wt" "$brief"
+(( dry )) || echo "cos-start: started $lead in $wt"

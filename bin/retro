@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# retro — one JSON line per chief-of-staff task that closed, for distill.
+# Usage: retro [--since <ISO-8601 UTC time>]
+#
+# Reads every ledger's events.jsonl under ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}
+# and prints each task whose last state is done or dropped, closed at or after
+# --since (all closed tasks without it). Fields: ledger, task, title, repo, sha
+# (the ~/.utils revision the lead launched on), outcome, created, closed, hours,
+# blocked (transitions into blocked), asks, lessons (each `lesson:` say, prefix
+# stripped), pr, and from gh pr_commits_after_open, pr_reviews and
+# pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
+# read. Read-only.
+set -euo pipefail
+
+since=""
+case "${1:-}" in
+  --since) since=${2:?retro: --since needs a time} ;;
+  "") ;;
+  *) echo "usage: retro [--since <time>]" >&2; exit 2 ;;
+esac
+state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
+
+tasks() {
+  jq -sc --arg ledger "$1" --arg since "$since" '
+    map(select(.task != null)) | group_by(.task)[] |
+    (map(select(.kind == "set")) | map(.fields) | add // {}) as $f |
+    (map(select(.kind == "set" and .fields.state != null)) | last) as $end |
+    select($end.fields.state == "done" or $end.fields.state == "dropped") |
+    select($end.at >= $since) |
+    (map(select(.kind == "new")) | first) as $new |
+    {ledger: $ledger, task: .[0].task, title: $new.title, repo: $f.repo, sha: $f.sha,
+     outcome: $end.fields.state, created: $new.at, closed: $end.at,
+     hours: ((($end.at | fromdate) - ($new.at | fromdate)) / 360 | round / 10),
+     blocked: map(select(.kind == "set" and .fields.state == "blocked")) | length,
+     asks: map(select(.kind == "ask")) | length,
+     lessons: [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:")))
+               | .text | ltrimstr("lesson:") | ltrimstr(" ")],
+     pr: $f.pr}' "$2"
+}
+
+# pr_counts <record>: the record with its gh counts, null where gh fails. A
+# repo whose owner is a logged-in gh account is read with that account's
+# token, since the active account may not see its private repos.
+pr_counts() {
+  local rec=$1 pr view comments=null token="" repo="" owner num
+  pr=$(jq -r '.pr // ""' <<<"$rec")
+  if [[ $pr =~ github\.com/(([^/]+)/[^/]+)/pull/([0-9]+) ]]; then
+    repo=${BASH_REMATCH[1]} owner=${BASH_REMATCH[2]} num=${BASH_REMATCH[3]}
+    token=$(gh auth token --user "$owner" 2>/dev/null) || token=${GH_TOKEN:-}
+  fi
+  if [[ -n $repo ]] &&
+    view=$(GH_TOKEN=$token gh pr view "$pr" --json createdAt,commits,reviews 2>/dev/null); then
+    comments=$(GH_TOKEN=$token gh api "repos/$repo/pulls/$num/comments" \
+      --paginate --jq length 2>/dev/null | jq -s 'add // null' 2>/dev/null) || comments=null
+  else
+    view=null
+  fi
+  jq -c --argjson v "$view" --argjson c "${comments:-null}" '. + {
+    pr_commits_after_open: (if $v then [$v.commits[] | select(.committedDate > $v.createdAt)] | length else null end),
+    pr_reviews: (if $v then $v.reviews | length else null end),
+    pr_review_comments: $c}' <<<"$rec"
+}
+
+for events in "$state"/*/events.jsonl; do
+  [[ -f $events ]] || continue
+  ledger=$(basename "$(dirname "$events")")
+  # A pipe, not < <(...): pipefail then fails retro when a ledger read fails.
+  tasks "$ledger" "$events" | while IFS= read -r rec; do
+    pr_counts "$rec"
+  done
+done

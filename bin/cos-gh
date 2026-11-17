@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# cos-gh — run gh as the account that owns a GitHub URL's repo.
+# Usage: cos-gh <github url> <gh args...>
+#
+# The active gh account may not see a private repo; its owner's account can.
+# When `gh auth token --user <owner>` prints a token, gh runs with it as
+# GH_TOKEN; otherwise gh runs as before, with any inherited GH_TOKEN or the
+# active account. cos-heartbeat, cos-close and cos-start --recover read PRs
+# through it, as their sibling, so ~/.local/bin need not link it.
+set -u
+[[ $# -ge 2 ]] || { echo "usage: cos-gh <github url> <gh args...>" >&2; exit 2; }
+url=$1; shift
+if [[ $url =~ github\.com/([^/]+)/ ]] && token=$(gh auth token --user "${BASH_REMATCH[1]}" 2>/dev/null) &&
+  [[ -n $token ]]; then
+  export GH_TOKEN=$token
+fi
+exec gh "$@"

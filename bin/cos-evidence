@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# cos-evidence — check a lead's evidence file before the chief trusts its DONE.
+# Usage: cos-evidence <task>
+#
+# Reads the open task from `ledger board --json` (fields pr, worktree and
+# evidence, a path relative to the worktree or absolute) and the PR head from
+# `gh pr view`, as the PR owner's gh account when logged in. Re-runs nothing. A short sha of 7 or more characters matches. Prints `ok <task>: <n> criteria pass at <sha>`
+# when the file parses, has the schema in agents/lead.md, names the task's PR,
+# was written at the PR head and every criterion passed. Otherwise exit 1 with
+# one stderr line per problem: a stale sha, then each failing criterion.
+set -u
+
+die() { echo "cos-evidence: $*" >&2; exit 1; }
+[[ $# -eq 1 ]] || die "usage: cos-evidence <task>"
+id=$1
+t=$(ledger board --json 2>/dev/null | jq -ec --arg t "$id" '.tasks[] | select(.id == $t)') ||
+  die "$id: no open task"
+field() { jq -r "$1 // \"\"" <<<"$t"; }
+pr=$(field .fields.pr) wt=$(field .fields.worktree) ev=$(field .fields.evidence)
+[[ -n $pr && -n $wt && -n $ev ]] || die "$id: needs fields pr, worktree and evidence"
+[[ $ev == /* ]] || ev="$wt/$ev"
+
+[[ -f $ev ]] || die "$id: no evidence file $ev"
+jq -se 'length == 1 and (.[0] | type == "object")' "$ev" >/dev/null 2>&1 || die "$id: $ev is not one JSON object"
+jq -e 'def s: type == "string";
+  (.pr | s) and (.sha | s) and (.assumptions | type == "array") and (.open_risks | type == "array")
+  and (.criteria | type == "array" and length > 0) and all(.criteria[];
+    (.criterion | s) and (.command | s) and (.exit_code | type == "number")
+    and (.output_tail | s) and (.pass | type == "boolean"))' "$ev" >/dev/null 2>&1 ||
+  die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
+
+ev_pr=$(jq -r .pr "$ev") sha=$(jq -r .sha "$ev")
+# The active gh account may not see a private repo; its owner's account can.
+if [[ $pr =~ github\.com/([^/]+)/ ]] && token=$(gh auth token --user "${BASH_REMATCH[1]}" 2>/dev/null); then
+  export GH_TOKEN=$token
+fi
+gh=$(gh pr view "$pr" --json headRefOid,url -q '.headRefOid + " " + .url' 2>/dev/null) && [[ -n $gh ]] ||
+  die "$id: gh pr view $pr failed"
+head=${gh%% *} url=${gh#* }
+[[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
+
+problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
+bad=0
+[[ ${#sha} -ge 7 && $head == "$sha"* ]] || problem "stale: evidence at $sha, PR head $head"
+while IFS= read -r line; do
+  problem "fails: $line"
+done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' "$ev")
+(( bad == 0 )) || exit 1
+echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"

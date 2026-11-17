@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# cos-close — close a chief of staff's lead whose PR has ended.
+# Usage: cos-close <task>
+#
+# Reads the open task from `ledger board --json` (fields pr, branch, worktree)
+# and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
+# owner's gh account when one is logged in, says the PR is MERGED or CLOSED and
+# `git -C <worktree> status --porcelain` prints nothing.
+# Then it runs `rex-agents cleanup --name <lead>`, `wt-impl rm <branch>` from the
+# repo root (never -f), and `ledger set <task> state=done` for a merge or
+# `state=dropped` for a close, and prints one line. Any failed step stops it
+# with one stderr line. A worktree already gone is skipped, so a close that
+# failed after removing it can run again. cos-heartbeat runs it.
+set -u
+
+die() { echo "cos-close: $*" >&2; exit 1; }
+[[ $# -eq 1 ]] || die "usage: cos-close <task>"
+id=$1
+t=$(ledger board --json 2>/dev/null | jq -ec --arg t "$id" '.tasks[] | select(.id == $t)') ||
+  die "$id: no open task"
+field() { jq -r "$1 // \"\"" <<<"$t"; }
+lead=$(field '.lead // .id') state=$(field .state)
+pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree)
+[[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
+
+pr_state=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
+  die "$id: gh pr view $pr failed"
+case $pr_state in
+  MERGED) to=done ;;
+  CLOSED) to=dropped ;;
+  *) die "$id: PR $pr is $pr_state" ;;
+esac
+if [[ -d $wt ]]; then
+  dirty=$(git -C "$wt" status --porcelain 2>/dev/null) || die "$id: git status failed in $wt"
+  [[ -z $dirty ]] || die "$id: worktree $wt has uncommitted changes"
+  repo=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+    die "$id: no repo for $wt"
+fi
+
+rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
+if [[ -d $wt ]]; then
+  (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
+fi
+# The ledger moves blocked only to active or dropped.
+if [[ $state == blocked && $to == done ]]; then
+  ledger set "$id" state=active >/dev/null 2>&1 || die "$id: ledger set state=active failed"
+fi
+ledger set "$id" state=$to >/dev/null 2>&1 || die "$id: ledger set state=$to failed"
+echo "closed $id: $pr $pr_state, state=$to"
