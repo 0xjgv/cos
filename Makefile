@@ -1,0 +1,25 @@
+BUMP ?= patch
+PYTHON ?= python3.13
+
+.PHONY: help test package install release
+
+help:
+	@printf '%s\n' \
+	    'make test                              Run every test' \
+	    'make package                           Build dist/: the wheel, install.sh and checksums.txt' \
+	    'make install                           Build dist/ and install it as the cos uv tool (honours UV_TOOL_DIR, UV_TOOL_BIN_DIR, COS_HOME)' \
+	    'make release [BUMP=patch|minor|major]  Tag the next version on main and push it; CI publishes it (needs the GitHub remote)'
+
+test:
+	@set -e; for t in tests/*.sh; do bash "$$t"; done
+	$(PYTHON) tests/cos-heartbeat-owner.py
+	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
+
+package:
+	sh scripts/package.sh dist
+
+install: package
+	COS_DOWNLOAD_BASE="$(CURDIR)/dist" sh dist/install.sh
+
+release:
+	BUMP=$(BUMP) sh scripts/release.sh

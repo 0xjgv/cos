@@ -1,11 +1,23 @@
 # Repository Guidelines
 
-Moved from `~/.utils` at 5cda6bf: the chief-of-staff test commands, verbatim.
+`cos` is the chief of staff's tools as one Python package (stdlib only, Python >= 3.11). The tools are Bash scripts in `cos/bin/`, shipped as package data and run by `cos/cli.py`; prompts live in `cos/agents/`. A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained. Moved from `~/.utils` at 5cda6bf.
 
-- `bash test/cos-heartbeat.sh`: verify routine heartbeat actions, dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, and the `--board` lines.
-- `bash test/cos-start.sh`: verify `cos-start` refusals before any change, `--dry-run` matching a real start, a failed launch rerun to one task, worktree and worker, and `COS_LEAD_CONFIG`.
-- `bash test/cos-close.sh`: verify `cos-close` refusals (open PR, dirty worktree, missing fields) and the close order, never `-f` or a bare cleanup.
-- `bash test/cos-evidence.sh`: verify `cos-evidence` accepts a valid file at the PR head and refuses a stale SHA, a failing criterion, a missing file, malformed JSON, a schema gap and another PR.
-- `bash test/retro.sh`: verify `retro` records (window, metrics, lessons, PR counts, nulls when `gh` fails).
-- `bash test/distill.sh`: verify `distill` skips an empty week, the dry run, that only a good run moves the cursor, and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest; it never runs `bypassPermissions`.
-- `python3 test/cos-heartbeat-owner.py`: verify one heartbeat per ledger, independent ledgers, owner inspection and restart after exit.
+## Commands
+
+- `make test`: every test below.
+- `bash tests/cos-heartbeat.sh`: routine heartbeat actions, dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, and the `--board` lines.
+- `bash tests/cos-start.sh`: `cos start` refusals before any change, `--dry-run` matching a real start, a failed launch rerun to one task, worktree and worker, `COS_LEAD_CONFIG`, and the cos version as the task's sha.
+- `bash tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree, missing fields) and the close order, never `-f` or a bare cleanup.
+- `bash tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head and refuses a stale SHA, a failing criterion, a missing file, malformed JSON, a schema gap and another PR.
+- `bash tests/retro.sh`: `cos retro` records (window, metrics, lessons, PR counts, nulls when `gh` fails).
+- `bash tests/distill.sh`: `cos distill` skips an empty week, the dry run, that only a good run moves the cursor, and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest; it never runs `bypassPermissions`.
+- `python3.13 tests/cos-heartbeat-owner.py`: one heartbeat per ledger, independent ledgers, owner inspection and restart after exit.
+- `python3.13 -m unittest tests.test_cli`: the dispatcher and the old names, `cos prompt`, `cos doctor`, `cos install-launchd`.
+- `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home make install`: a trial install that leaves PATH alone. Plain `make install` replaces the commands in `~/.local/bin`.
+
+## Rules
+
+- Keep the old names (`cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`, `distill`) working with identical args and output until a release removes them on purpose; running chiefs re-arm by them. Write new docs and prompts with the subcommands.
+- Never run a heartbeat in loop mode against a real ledger under `~/.local/state/cos/`: it resumes, chases and closes real leads. `cos board` and `cos doctor` are read-only.
+- Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`). New behavior gets a case that fails without it.
+- Bump `__version__` in `cos/__init__.py` for each release; `cos start` records it as the task's `sha`.
