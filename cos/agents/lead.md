@@ -53,7 +53,7 @@ Before handing off a runbook, include the source SHA, exact parameters and pass 
 
 ## Evidence
 
-When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your worktree and record it once with `ledger set "$LEDGER_AS" evidence=.cos/evidence.json`. Keep it out of git, since an untracked file makes `cos-close` refuse the worktree: `x=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; grep -qxF .cos/ "$x" || echo .cos/ >>"$x"`.
+When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your worktree and record it once with `ledger set "$LEDGER_AS" evidence=.cos/evidence.json`. Keep it out of git, since an untracked file makes `cos close` refuse the worktree: `x=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; grep -qxF .cos/ "$x" || echo .cos/ >>"$x"`.
 
 ```json
 {"pr": "<PR url>", "sha": "<full 40-char SHA the commands ran on>",
@@ -63,7 +63,7 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
  "open_risks": ["<what remains unproven>"]}
 ```
 
-Give one entry per done criterion in the brief, in its order. A criterion that is not a test, such as green checks or zero threads, takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos-evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
+Give one entry per done criterion in the brief, in its order. A criterion that is not a test, such as green checks or zero threads, takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
 
 ## Watching the PR
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- `cos install-launchd` fills in the home directory and the installed cos command. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -8,7 +9,7 @@
   <array>
     <string>/bin/bash</string>
     <string>-lc</string>
-    <string>exec "$HOME/.local/bin/distill"</string>
+    <string>exec '__COS__' distill</string>
   </array>
   <!-- Saturday and Sunday at 10:00. Sunday finds nothing new unless Saturday failed or a task closed since. -->
   <key>StartCalendarInterval</key>
@@ -19,11 +20,11 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/Users/juan/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
   <key>StandardOutPath</key>
-  <string>/Users/juan/.local/state/cos/distill/launchd.log</string>
+  <string>__HOME__/.local/state/cos/distill/launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/juan/.local/state/cos/distill/launchd.log</string>
+  <string>__HOME__/.local/state/cos/distill/launchd.log</string>
 </dict>
 </plist>

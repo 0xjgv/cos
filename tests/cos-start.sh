@@ -94,7 +94,9 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 printf 'Do the thing.\n' >"$tmp/brief a.md"
 printf 'Do the other thing.\n' >"$tmp/brief b.md"
-sha=$(git -C "$root" rev-parse --short HEAD)
+# cos start records the cos version as the task's sha.
+sha=cos-$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$root/__init__.py")
+[[ $sha =~ ^cos-[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no cos version: $sha"
 
 # start <lead> [args]: cos-start with lead <lead> on branch feat-<lead>.
 start() {

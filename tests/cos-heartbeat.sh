@@ -95,11 +95,12 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
-# cos-close logs the task to $tmp/closed; close-down makes it refuse.
-cat >"$tmp/bin/cos-close" <<'SH'
+# `cos close` logs the task to $tmp/closed; close-down makes it refuse.
+cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
-[ -e "$STUB/close-down" ] && { echo "cos-close: $1: refused" >&2; exit 1; }
-echo "$1" >>"$STUB/closed"; echo "closed $1: stub"
+[ "$1" = close ] || exit 2
+[ -e "$STUB/close-down" ] && { echo "cos-close: $2: refused" >&2; exit 1; }
+echo "$2" >>"$STUB/closed"; echo "closed $2: stub"
 SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_HEARTBEAT_INTERVAL=0

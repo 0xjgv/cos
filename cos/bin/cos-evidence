@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# cos-evidence — check a lead's evidence file before the chief trusts its DONE.
-# Usage: cos-evidence <task>
+# cos evidence — check a lead's evidence file before the chief trusts its DONE.
+# Usage: cos evidence <task>   (the old name cos-evidence works too)
 #
 # Reads the open task from `ledger board --json` (fields pr, worktree and
 # evidence, a path relative to the worktree or absolute) and the PR head from
 # `gh pr view`, as the PR owner's gh account when logged in. Re-runs nothing. A short sha of 7 or more characters matches. Prints `ok <task>: <n> criteria pass at <sha>`
-# when the file parses, has the schema in agents/lead.md, names the task's PR,
+# when the file parses, has the schema in `cos prompt lead`, names the task's PR,
 # was written at the PR head and every criterion passed. Otherwise exit 1 with
 # one stderr line per problem: a stale sha, then each failing criterion.
 set -u

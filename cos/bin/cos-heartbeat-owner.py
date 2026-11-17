@@ -35,6 +35,8 @@ def main():
             return 1
         owner = {"pid": os.getpid(), "ledger": str(ledger),
                  "session": os.environ.get("REX_SESSION"),
+                 # `cos doctor` warns when a heartbeat was started by an old name.
+                 "invoked_as": os.environ.get("COS_INVOKED_AS", "cos-heartbeat"),
                  "started_at": datetime.now(timezone.utc).isoformat()}
         lease.seek(0)
         lease.truncate()

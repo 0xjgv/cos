@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# cos-heartbeat — wake the chief of staff only when its board needs it.
-# Usage: cos-heartbeat [--once] [<handled-line>] | cos-heartbeat --board
+# cos heartbeat — wake the chief of staff only when its board needs it.
+# Usage: cos heartbeat [--once] [<handled-line>] | cos board (cos heartbeat --board)
+# The old name cos-heartbeat takes the same args, for one release.
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
 # `ledger inbox --for human --json`, the rex-agents worker panes in every Rex
@@ -11,7 +12,7 @@
 #
 # Routine work it does itself, telling the human through a Reason pop-up
 # (`send --notify`) where they need to know:
-#   a PR merged or closed   `cos-close <task>` closes the lead, its worktree and task
+#   a PR merged or closed   `cos close <task>` closes the lead, its worktree and task
 #   a lead's worker gone    `rex-agents resume` reopens it once (active, review, blocked)
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
@@ -40,7 +41,7 @@
 #                          or no review required, checks green, mergeable, no open threads)
 #   human-wait:#<n>        the reminder for inbox item n failed
 # ops:
-#   close-failed:<id>      cos-close refused; run it to see why
+#   close-failed:<id>      cos close refused; run it to see why
 #   no-worker:<id>         resume failed, or the lead is still gone the cycle after it;
 #                          or a lead event or chase found no live session to reach
 #   silent:<id>            the chase failed, or the lead is still silent 3 cycles later
@@ -236,7 +237,7 @@ alerts() {
       [[ -n $pr ]] && IFS=$'\t' read -r state n sha mergeable review ci ready open quiet title failed \
         < <(pr_read "$pr")
       if [[ $state == MERGED || $state == CLOSED ]]; then
-        if out=$(cos-close "$task" 2>/dev/null </dev/null); then notify "$out"
+        if out=$(cos close "$task" 2>/dev/null </dev/null); then notify "$out"
         else echo "close-failed:$task"; fi
         continue
       fi

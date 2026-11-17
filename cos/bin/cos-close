@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# cos-close — close a chief of staff's lead whose PR has ended.
-# Usage: cos-close <task>
+# cos close — close a chief of staff's lead whose PR has ended.
+# Usage: cos close <task>   (the old name cos-close works too)
 #
 # Reads the open task from `ledger board --json` (fields pr, branch, worktree)
 # and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
@@ -10,7 +10,7 @@
 # repo root (never -f), and `ledger set <task> state=done` for a merge or
 # `state=dropped` for a close, and prints one line. Any failed step stops it
 # with one stderr line. A worktree already gone is skipped, so a close that
-# failed after removing it can run again. cos-heartbeat runs it.
+# failed after removing it can run again. cos heartbeat runs it.
 set -u
 
 die() { echo "cos-close: $*" >&2; exit 1; }

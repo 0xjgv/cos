@@ -5,7 +5,7 @@
 # fails leaving it, so the next weekend run retries the same window; the
 # session gets no push or PR command, and distill itself opens the manifest's
 # PRs: at most 3, each under 150 changed lines, only distill-* branches of
-# ~/.claude or ~/.utils.
+# ~/.claude or the cos source repo ($COS_SRC).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -41,7 +41,7 @@ echo "https://github.com/o/r/pull/$(wc -l <"$STUB/gh.log" | tr -d ' ')"
 SH
 printf '#!/bin/sh\n' >"$tmp/bin/osascript"
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home"
+export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home" COS_SRC="$tmp/cos-src"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git_q() { git -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 
@@ -51,6 +51,7 @@ git init -q --bare -b main "$tmp/origin.git"
 git_q clone "$tmp/origin.git" "$HOME/.claude"
 git_q -C "$HOME/.claude" commit --allow-empty -m init
 git_q -C "$HOME/.claude" push origin main
+git init -q -b main "$COS_SRC"
 branch() {
   git_q -C "$HOME/.claude" switch -c "$1" origin/main
   seq "$2" >"$HOME/.claude/$1.txt"
@@ -97,11 +98,11 @@ allows() {
   while read -r rule; do
     rule=${rule#Bash(} rule=${rule%)} rule=${rule%:\*}
     [[ $rule == *\* ]] || rule+=" *"
-    [[ $1 == ${rule%\*} || $1 == ${rule%\*}* ]] && return 0
+    [[ $1 == ${rule%\*} || $1 == ${rule%\*}* || $1 == "${rule% \*}" ]] && return 0
   done <"$tmp/allowed"
   return 1
 }
-for c in "bash test/retro.sh" "git commit -m distill:x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl"; do
+for c in "make test" "bash tests/retro.sh" "cos retro --since x" "git commit -m distill:x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl"; do
   allows "$c" || fail "the session cannot run: $c"
 done
 
@@ -137,8 +138,8 @@ for b in distill-c other distill-e; do
 done
 report=$(cat "$COS_STATE"/distill/????-??-??.md)
 grep -q "distill-c: not opened, 151 changed lines (limit 150)" <<<"$report" || fail "over-size not reported: $report"
-grep -q "other: not opened, not a distill-\* branch of ~/.utils or ~/.claude" <<<"$report" || fail "bad branch not reported"
-grep -q "distill-x: not opened, not a distill-\* branch of ~/.utils or ~/.claude" <<<"$report" || fail "bad repo not reported"
+grep -q "other: not opened, not a distill-\* branch of $COS_SRC or ~/.claude" <<<"$report" || fail "bad branch not reported"
+grep -q "distill-x: not opened, not a distill-\* branch of $COS_SRC or ~/.claude" <<<"$report" || fail "bad repo not reported"
 grep -q "distill-e: not opened, over the cap of 3 PRs" <<<"$report" || fail "over-cap not reported"
 [[ $(grep -c "distill-[bd]: not opened, no title or no body file in $COS_STATE/distill" <<<"$report") -eq 2 ]] \
   || fail "outside body files not refused"

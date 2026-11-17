@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# cos-start — start a chief of staff's lead in one step.
-# Usage: cos-start <lead> --repo <dir> --branch <branch> --title <title>
+# cos start — start a chief of staff's lead in one step.
+# Usage: cos start <lead> --repo <dir> --branch <branch> --title <title>
 #                  --brief <file> --done <text> [--session <name>] [--dry-run]
-#        cos-start --recover <lead> [--session <name>] [--dry-run]
+#        cos start --recover <lead> [--session <name>] [--dry-run]
+# The old name cos-start takes the same args, for one release.
 #
 # Adds task <lead> to $LEDGER_DIR (`ledger new`, state todo), creates or reuses
 # the worktree with `wt-impl <branch>` from <repo>, sets the task's repo,
-# branch, worktree, brief, done and sha fields, appends agents/lead.md to the
+# branch, worktree, brief, done and sha fields (sha is the cos version,
+# cos-<version>), appends the packaged lead terms (`cos prompt lead`) to the
 # brief with CHIEF set to this session's Reason address, then runs
 # `rex-agents launch --new-session <session>`. The lead sets itself active.
 # <session> defaults to the chief's: `ses cos` names $LEDGER_DIR after it.
@@ -30,7 +32,7 @@
 set -u
 
 argv=("$@")
-utils=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
+pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
 usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--dry-run]
        cos-start --recover <lead> [--session <name>] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
@@ -88,10 +90,12 @@ fi
 # bin/ses names the chief's ledger after its session.
 session=${session:-$(basename "$LEDGER_DIR")}
 [[ $session =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "invalid session name: $session"
-terms=$utils/agents/lead.md
+terms=$pkg/agents/lead.md
 marker=$(grep -m 1 CHIEF "$terms" 2>/dev/null) || die "no CHIEF line in $terms"
 marker=${marker%%CHIEF*}
-sha=$(git -C "$utils" rev-parse --short HEAD) || die "cannot read the sha of $utils"
+version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
+[[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
+sha=cos-$version
 chief=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
 [[ $chief =~ ^[A-Za-z0-9._@/-]+$ ]] || die "cannot resolve this session's Reason address"
@@ -200,7 +204,7 @@ if (( recover )); then
   fi
   if [[ -z $pr ]]; then
     pr_line="PR: none recorded."
-  elif pr_state=$(cd "$wt" && "$utils/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>&1); then
+  elif pr_state=$(cd "$wt" && "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>&1); then
     pr_line="PR: $pr ($pr_state)"
   else
     pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"

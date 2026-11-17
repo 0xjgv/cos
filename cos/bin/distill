@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# distill — turn the week's closed-task retros into draft PRs on ~/.utils and ~/.claude.
-# Usage: distill [--dry-run]
+# cos distill — turn the week's closed-task retros into draft PRs on the cos
+# source repo ($COS_SRC, default ~/Code/cos) and ~/.claude.
+# Usage: cos distill [--dry-run]   (the old name distill works too)
 #
-# Runs `retro --since <last good run>` (seven days back on the first run) into
+# Runs `cos retro --since <last good run>` (seven days back on the first run) into
 # $COS_STATE/distill/<date>.jsonl. With no closed tasks it records the run and
-# exits. Otherwise it runs a headless Claude session on agents/distill.md, which
+# exits. Otherwise it runs a headless Claude session on `cos prompt distill`, which
 # writes <date>.md, commits one distill-* branch per cause and lists them in
 # <date>.prs.jsonl; the session log is <date>.log. The session gets only the
 # tools in `allowed` below: no merge, no push, no PR, no other repos. distill
-# then pushes and opens a draft PR for each listed branch of ~/.utils or
+# then pushes and opens a draft PR for each listed branch of $COS_SRC or
 # ~/.claude, at most $max_prs per run and each at most $max_lines changed lines,
 # and appends to the report every branch it did not open and why. Only a run
 # whose session and PRs all succeed moves the cursor, so a failed Saturday run
 # is retried on Sunday. Ends with a macOS notification of the PR links.
 # --dry-run prints the prompt instead of running it.
-# launchd/com.0xjgv.distill.plist runs it.
+# `cos install-launchd` installs the launchd job that runs it.
 set -euo pipefail
 
 dry=0
@@ -24,7 +25,9 @@ case "${1:-}" in
   *) echo "usage: distill [--dry-run]" >&2; exit 2 ;;
 esac
 
-utils=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+here=$(dirname "$(realpath "$0")")
+# The cos source repo, where distill branches for its prompts and scripts go.
+src=${COS_SRC:-$HOME/Code/cos}
 state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
 out="$state/distill"
 mkdir -p "$out"
@@ -37,7 +40,7 @@ manifest="$out/$day.prs.jsonl"
 max_prs=3 max_lines=150
 
 allowed=(Read Grep Glob Edit Write Skill
-  "Bash(jq:*)" "Bash(retro:*)" "Bash(wt-impl:*)" "Bash(bash test/*)"
+  "Bash(jq:*)" "Bash(cos retro:*)" "Bash(wt-impl:*)" "Bash(make test:*)" "Bash(bash tests/*)"
   "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git show:*)"
   "Bash(git add:*)" "Bash(git commit:*)" "Bash(gh pr view:*)")
 
@@ -46,7 +49,7 @@ notify() {
   osascript -e "display notification \"${1//\"/\'}\" with title \"distill\"" 2>/dev/null || true
 }
 
-"$utils/bin/retro" --since "$since" >"$records"
+"$here/retro" --since "$since" >"$records"
 if [[ ! -s $records ]]; then
   [[ $dry -eq 1 ]] || echo "$now" >"$cursor"
   echo "distill: no closed tasks since $since"
@@ -55,11 +58,11 @@ fi
 
 # Earlier distill commits on main in both repos, so the session needs no git log
 # outside a worktree to find the lines it may retire.
-earlier=$(for repo in "$utils" "$HOME/.claude"; do
+earlier=$(for repo in "$src" "$HOME/.claude"; do
   git -C "$repo" log main --grep='^distill:' --format="$repo %h %ad %s" --date=short 2>/dev/null
 done)
 
-prompt="$(cat "$utils/agents/distill.md")
+prompt="$(cat "$here/../agents/distill.md")
 
 Records: $records
 Report: $report
@@ -94,8 +97,8 @@ open_prs() {
     return 1
   fi
   while IFS=$'\x1f' read -r repo branch title body; do
-    if [[ $repo != "$utils" && $repo != "$HOME/.claude" ]] || [[ $branch != distill-* ]]; then
-      echo "- $branch: not opened, not a distill-* branch of ~/.utils or ~/.claude" >>"$report"
+    if [[ $repo != "$src" && $repo != "$HOME/.claude" ]] || [[ $branch != distill-* ]]; then
+      echo "- $branch: not opened, not a distill-* branch of $src or ~/.claude" >>"$report"
     elif [[ -z $title || $body != "$out"/* || $body == *..* || ! -s $body ]]; then
       echo "- $branch: not opened, no title or no body file in $out" >>"$report"
     elif ! lines=$(git -C "$repo" diff --numstat --no-renames "origin/main...$branch" 2>/dev/null |
@@ -121,7 +124,7 @@ open_prs() {
   return "$failed"
 }
 
-cd "$utils"
+cd "$src"
 rm -f "$manifest"
 urls=()
 if claude -p "$prompt" --model opus --effort high --permission-mode dontAsk \
