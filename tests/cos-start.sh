@@ -146,6 +146,8 @@ err=$(start a 2>&1 >/dev/null) || status=$?
 [[ $err == "cos-start: launch failed: rex-agents: error: Rex is down"* ]] || fail "launch down: stderr '$err'"
 [[ $err == *"cos-start: command: rex-agents launch "* ]] || fail "launch down: no command in '$err'"
 [[ $err == *"cos-start: rerun: $root/bin/cos-start a --repo "* ]] || fail "launch down: no rerun in '$err'"
+err=$(COS_INVOKED_AS="cos start" start a 2>&1 >/dev/null) && fail "launch down via cos start: exited 0"
+[[ $err == *"cos-start: rerun: cos start a --repo "* ]] || fail "launch down via cos start: no rerun in '$err'"
 grep -qxF 'ledger say a start failed: launch: rex-agents: error: Rex is down' "$tmp/log" ||
   fail "launch down: not on the task: $(cat "$tmp/log")"
 [[ $(cat "$tmp/tasks/a") == todo ]] || fail "launch down: task is $(cat "$tmp/tasks/a")"

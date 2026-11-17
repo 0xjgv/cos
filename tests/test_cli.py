@@ -164,13 +164,16 @@ class DoctorTests(unittest.TestCase):
         self.ps.write_text("   21     1 python3 /u/.utils/bin/cos-heartbeat-owner.py /u/.utils/bin/cos-heartbeat\n"
                            "   22    21 bash /u/.utils/bin/cos-heartbeat --owned\n"
                            "   23    22 bash /u/.utils/bin/cos-heartbeat --owned\n"
-                           "   24     1 bash /u/.local/bin/cos-start a\n")
+                           "   24     1 bash /u/.local/bin/cos-start a\n"
+                           "   25     1 vim distill\n"
+                           f"   26     1 python3 {self.tool}/retro\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
         for pid in (21, 22, 24):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
-        self.assertNotIn("warning: pid 23", got.stdout)  # a subshell of 22
+        for pid in (23, 25, 26):  # a subshell of 22, an editor, this install's alias before its exec
+            self.assertNotIn(f"warning: pid {pid}", got.stdout)
 
     def test_problems_fail(self):
         self.ps.write_text("   31     1 bash /u/.local/bin/cos-heartbeat\n"

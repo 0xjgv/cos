@@ -124,7 +124,7 @@ open_prs() {
   return "$failed"
 }
 
-cd "$src"
+cd "$src" || { notify "distill: no cos source repo at $src (set COS_SRC)"; exit 1; }
 rm -f "$manifest"
 urls=()
 if claude -p "$prompt" --model opus --effort high --permission-mode dontAsk \

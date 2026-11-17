@@ -146,9 +146,13 @@ def doctor(args):
             line(f"heartbeat pid {pid} holds no ledger lease, so it may duplicate another: {' '.join(argv)}",
                  problem=True)
     names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py"}
+    # The commands this cos installed sit beside the one running.
+    here = Path(sys.argv[0]).resolve().parent
     for pid, ppid, argv in procs:
-        script = next((a for a in argv[:2] if Path(a).name in names), None)
-        if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep):
+        # A script run by path (`vim distill` is not one), outside the package and this install's bin.
+        script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
+        if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep) \
+                and Path(os.path.realpath(script)).parent != here:
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
 
     gh = _output("gh", "auth", "status") or ""
@@ -160,8 +164,6 @@ def doctor(args):
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
 
-    # The commands this cos installed sit beside the one running.
-    here = Path(sys.argv[0]).resolve().parent
     for name in ("cos", *SCRIPTS.values()):
         found = shutil.which(name)
         want = os.path.realpath(here / name)

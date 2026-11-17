@@ -32,6 +32,10 @@
 set -u
 
 argv=("$@")
+# The rerun hint names the command as it was typed (`cos start` or the old
+# `cos-start`), not the package path, which moves when uv reinstalls the tool.
+self=("$0")
+[[ -z ${COS_INVOKED_AS-} ]] || read -ra self <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
 usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--dry-run]
        cos-start --recover <lead> [--session <name>] [--dry-run]"
@@ -136,7 +140,7 @@ fail() {
   {
     echo "cos-start: $1 failed: $2"
     echo "cos-start: command: $3"
-    echo "cos-start: rerun: $(q "$0" "${argv[@]}")"
+    echo "cos-start: rerun: $(q "${self[@]}" "${argv[@]}")"
   } >&2
   ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
