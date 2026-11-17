@@ -11,7 +11,8 @@
 # tools in `allowed` below: no merge, no push, no PR, no other repos. distill
 # then pushes and opens a draft PR for each listed branch of $COS_SRC or
 # ~/.claude, at most $max_prs per run and each at most $max_lines changed lines,
-# and appends to the report every branch it did not open and why. Only a run
+# and appends to the report every branch it did not open and why. A branch of a
+# repo with no origin remote stays local and is listed as such. Only a run
 # whose session and PRs all succeed moves the cursor, so a failed Saturday run
 # is retried on Sunday. Ends with a macOS notification of the PR links.
 # --dry-run prints the prompt instead of running it.
@@ -101,6 +102,9 @@ open_prs() {
       echo "- $branch: not opened, not a distill-* branch of $src or ~/.claude" >>"$report"
     elif [[ -z $title || $body != "$out"/* || $body == *..* || ! -s $body ]]; then
       echo "- $branch: not opened, no title or no body file in $out" >>"$report"
+    elif ! git -C "$repo" remote get-url origin >/dev/null 2>&1; then
+      # A repo with no remote yet (~/Code/cos today): the branch stays for Juan, the run stays good.
+      echo "- local only, no remote: $repo $branch" >>"$report"
     elif ! lines=$(git -C "$repo" diff --numstat --no-renames "origin/main...$branch" 2>/dev/null |
       awk '$1 == "-" { n += 1e6; next } { n += $1 + $2 } END { print n + 0 }') ||
       (( lines == 0 )); then

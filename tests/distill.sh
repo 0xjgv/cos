@@ -5,7 +5,8 @@
 # fails leaving it, so the next weekend run retries the same window; the
 # session gets no push or PR command, and distill itself opens the manifest's
 # PRs: at most 3, each under 150 changed lines, only distill-* branches of
-# ~/.claude or the cos source repo ($COS_SRC).
+# ~/.claude or the cos source repo ($COS_SRC); a branch of a repo with no origin
+# stays local, is reported, and the run stays good.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -170,7 +171,23 @@ entry "$HOME/.claude" distill-a >"$tmp/manifest"
 "$root/bin/distill" >/dev/null 2>&1 && fail "bad manifest exits 0"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "bad manifest moved the cursor"
 
+# A branch of a repo with no origin remote stays local, is listed in the
+# report, and the run still counts as good.
+git_q -C "$COS_SRC" commit --allow-empty -m init
+git_q -C "$COS_SRC" switch -c distill-local
+echo x >"$COS_SRC/x.txt" && git_q -C "$COS_SRC" add . && git_q -C "$COS_SRC" commit -m "distill: local"
+git_q -C "$COS_SRC" switch main
+printf 'Task t1\n' >"$COS_STATE/distill/distill-local.body.md"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+entry "$COS_SRC" distill-local >"$tmp/manifest"
+"$root/bin/distill" >/dev/null 2>&1 || fail "no-remote branch fails the run"
+[[ $(cat "$cursor") != 2026-11-01T00:00:00Z ]] || fail "no-remote branch kept the cursor"
+grep -qxF -- "- local only, no remote: $COS_SRC distill-local" "$COS_STATE"/distill/????-??-??.md ||
+  fail "no-remote branch not reported: $(cat "$COS_STATE"/distill/????-??-??.md)"
+git -C "$COS_SRC" rev-parse -q --verify distill-local >/dev/null || fail "no-remote branch removed"
+
 # No manifest: a good run with no changes.
+echo "2026-11-01T00:00:00Z" >"$cursor"
 rm "$tmp/manifest"
 out=$("$root/bin/distill")
 [[ $out == "no changes" ]] || fail "no-change notice: $out"
