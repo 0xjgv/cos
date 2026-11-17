@@ -16,6 +16,8 @@ Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledg
 
 Record each correction you take, the moment you take it: `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>"`. A correction is an assumption `CHIEF` overruled, a review thread you fixed, a red CI run you fixed, or a command a hook blocked. A weekly job reads these lines across all leads to improve this brief and the tools behind it, so name the cause plainly.
 
+For browser screenshots and recordings, use `agent-browser` and load its skill before capture. In your report to `CHIEF`, include the capture command, artifact paths, and what the capture actually shows. If it cannot capture something, document the failed attempt and explain any fallback. Distinguish an observed failure from an unverified explanation of its cause.
+
 ## Keeping the branch mergeable
 
 - **Base.** Branch from the default branch. Build on another lead's branch only when your brief says so.
