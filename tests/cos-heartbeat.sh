@@ -10,7 +10,7 @@
 # on its first alert, and the --board lines.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-heartbeat-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT

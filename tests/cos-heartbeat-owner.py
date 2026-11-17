@@ -7,7 +7,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK = ROOT / "bin" / "cos-heartbeat-owner.py"
+LOCK = ROOT / "cos" / "bin" / "cos-heartbeat-owner.py"
 
 
 class OwnerTests(unittest.TestCase):

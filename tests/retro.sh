@@ -6,7 +6,7 @@
 # a nonzero exit when a ledger cannot be read.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/retro-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT

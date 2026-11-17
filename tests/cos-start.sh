@@ -9,7 +9,7 @@
 # PR read with its owner's gh token.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
