@@ -33,7 +33,9 @@ state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
 out="$state/distill"
 mkdir -p "$out"
 cursor="$out/last"
-since=$(cat "$cursor" 2>/dev/null || date -u -v-7d +%Y-%m-%dT%H:%M:%SZ)
+# BSD date takes -v, GNU and uutils date take -d.
+since=$(cat "$cursor" 2>/dev/null || date -u -v-7d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null ||
+  date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 day=$(date +%Y-%m-%d)
 records="$out/$day.jsonl" report="$out/$day.md" log="$out/$day.log"

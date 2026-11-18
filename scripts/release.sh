@@ -1,6 +1,6 @@
 #!/bin/sh
 # Bump the version (BUMP=patch|minor|major, default patch), commit, tag, and push main with the tag.
-# Needs the GitHub remote 0xjgv/cos, which does not exist yet: until then, release with `make install`.
+# Needs the GitHub remote 0xjgv/cos.
 # The tag triggers .github/workflows/release.yml, which tests, packages, and publishes.
 set -eu
 cd "$(dirname "$0")/.."
