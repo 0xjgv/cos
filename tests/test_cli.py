@@ -74,7 +74,7 @@ class DispatchTests(unittest.TestCase):
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
-        self.assertIn("prompt <cos|lead|distill>", cos(["help"]).stdout)
+        self.assertIn("prompt <cos|lead|lead-codemode|distill>", cos(["help"]).stdout)
         for args in ([], ["bogus"]):
             got = cos(args)
             self.assertEqual(got.returncode, 2)
@@ -83,7 +83,7 @@ class DispatchTests(unittest.TestCase):
 
 class PromptTests(unittest.TestCase):
     def test_prompts_print_the_packaged_files(self):
-        for name in cli.PROMPTS:
+        for name in ("cos", "lead", "lead-codemode", "distill"):
             got = cos(["prompt", name])
             self.assertEqual((got.returncode, got.stdout), (0, (ROOT / "cos/agents" / f"{name}.md").read_text()))
 

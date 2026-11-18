@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Covers: retro printing one record per task closed (done or dropped) at or
 # after --since across every ledger under COS_STATE, with hours, blocked
-# transitions, asks, lessons and the prompt sha; skipping open tasks and tasks
+# transitions, asks, lessons, the prompt sha and the lead's mode; skipping open tasks and tasks
 # closed before --since; PR counts from gh, null PR counts when gh fails, and
 # a nonzero exit when a ledger cannot be read.
 set -euo pipefail
@@ -53,11 +53,22 @@ JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $(wc -l <<<"$out") -eq 1 ]] || fail "expected one record, got: $out"
-want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":["chief overruled port choice; brief named 8031"],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3}'
+want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":["chief overruled port choice; brief named 8031"],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
 [[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2; fail "record"; }
 
 # Without --since every closed task is printed, oldest ledger order kept.
 [[ $("$root/bin/retro" | jq -r .task | paste -sd, -) == "a,old" ]] || fail "all closed tasks"
+
+# A code-mode lead's record carries its mode.
+mkdir -p "$COS_STATE/cos-y"
+cat >"$COS_STATE/cos-y/events.jsonl" <<'JSONL'
+{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"new","lead":"cm","task":"cm","title":"CM"}
+{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"set","task":"cm","fields":{"mode":"codemode","state":"active"}}
+{"actor":"driver","at":"2026-11-10T09:00:00Z","kind":"set","task":"cm","fields":{"state":"done"}}
+JSONL
+[[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | .mode') == codemode ]] ||
+  fail "code mode record"
+rm -r "$COS_STATE/cos-y"
 
 # gh failing leaves the PR counts null and the record intact.
 touch "$tmp/gh-down"

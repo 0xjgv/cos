@@ -8,7 +8,8 @@
 # (the cos release the lead launched on, cos-<version>, or before cos the ~/.utils
 # revision), outcome, created, closed, hours,
 # blocked (transitions into blocked), asks, lessons (each `lesson:` say, prefix
-# stripped), pr, and from gh pr_commits_after_open, pr_reviews and
+# stripped), pr, mode (codemode for a `cos start --code-mode` lead, else
+# default), and from gh pr_commits_after_open, pr_reviews and
 # pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
 # read. Read-only.
 set -euo pipefail
@@ -36,7 +37,7 @@ tasks() {
      asks: map(select(.kind == "ask")) | length,
      lessons: [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:")))
                | .text | ltrimstr("lesson:") | ltrimstr(" ")],
-     pr: $f.pr}' "$2"
+     pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 
 # pr_counts <record>: the record with its gh counts, null where gh fails. A

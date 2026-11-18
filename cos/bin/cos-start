@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cos start — start a chief of staff's lead in one step.
 # Usage: cos start <lead> --repo <dir> --branch <branch> --title <title>
-#                  --brief <file> --done <text> [--session <name>] [--dry-run]
+#                  --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
 #        cos start --recover <lead> [--session <name>] [--dry-run]
 # The old name cos-start takes the same args, for one release.
 #
@@ -11,6 +11,9 @@
 # cos-<version>), appends the packaged lead terms (`cos prompt lead`) to the
 # brief with CHIEF set to this session's Reason address, then runs
 # `rex-agents launch --new-session <session>`. The lead sets itself active.
+# --code-mode pilots Claude Code's Code Mode on this lead: it sets the task's
+# mode=codemode, appends the code-mode terms (`cos prompt lead-codemode`) after
+# the lead terms, and launches with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
 # <session> defaults to the chief's: `ses cos` names $LEDGER_DIR after it.
 # Each command prints before it runs; --dry-run prints them and runs none.
 #
@@ -28,7 +31,8 @@
 # line on the task, then the terms as above. It sets the task's brief to it,
 # launches the lead the same way in the task's worktree, and posts
 # `recovered: <new brief>`. A rerun before that line writes the same brief
-# again. Tasks done or dropped are refused.
+# again. Tasks done or dropped are refused. A task with mode=codemode is
+# relaunched in Code Mode with both terms; --recover takes no --code-mode.
 set -u
 
 argv=("$@")
@@ -37,7 +41,7 @@ argv=("$@")
 self=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra self <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--dry-run]
+usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
        cos-start --recover <lead> [--session <name>] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 # q <words>: the words quoted for the shell, space-separated.
@@ -54,10 +58,11 @@ if [[ $lead == --recover ]]; then
   recover=1 lead=${1-}
   (( $# )) && shift
 fi
-repo="" branch="" title="" brief="" done_text="" session="" dry=0
+repo="" branch="" title="" brief="" done_text="" session="" dry=0 mode=""
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
+    --code-mode) mode=codemode; shift; continue ;;
     --repo|--branch|--title|--brief|--done|--session) (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
@@ -75,7 +80,7 @@ done
 [[ -n $lead ]] || die "$usage"
 [[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
 if (( recover )); then
-  [[ -z $repo$branch$title$brief$done_text ]] || die "$usage"
+  [[ -z $repo$branch$title$brief$done_text$mode ]] || die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
 fi
@@ -97,6 +102,9 @@ session=${session:-$(basename "$LEDGER_DIR")}
 terms=$pkg/agents/lead.md
 marker=$(grep -m 1 CHIEF "$terms" 2>/dev/null) || die "no CHIEF line in $terms"
 marker=${marker%%CHIEF*}
+codemode_terms=$pkg/agents/lead-codemode.md
+codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
+[[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
@@ -151,6 +159,7 @@ launch_step() {
     --effort medium --permission-mode bypassPermissions --task-file "$2"
     --env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
+  [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   # Variadic, so it goes last.
   launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
@@ -158,7 +167,7 @@ launch_step() {
 
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
-  wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done)
+  wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
@@ -249,6 +258,7 @@ $text
 
 $eof"
   step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$new")"
+  [[ $mode != codemode ]] || step codemode-brief "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$new")"
   launch_step "$wt" "$new"
   step say "ledger say $(q "$lead" "recovered: $new")"
   (( dry )) || echo "cos-start: recovered $lead in $wt from $new"
@@ -269,7 +279,11 @@ else
   # wt-impl may resolve the name to another branch; cos-close removes this one.
   branch=$(git -C "$wt" branch --show-current)
 fi
-step fields "ledger set $(q "$lead" "repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")"
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")
+[[ -z $mode ]] || fields+=("mode=$mode")
+step fields "ledger set $(q "$lead" "${fields[@]}")"
 grep -qF -- "$marker" "$brief" || step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$brief")"
+[[ $mode != codemode ]] || grep -qxF -- "$codemode_marker" "$brief" ||
+  step codemode-brief "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$brief")"
 launch_step "$wt" "$brief"
 (( dry )) || echo "cos-start: started $lead in $wt"

@@ -6,7 +6,8 @@
 # with one task, one worktree and one worker; a rerun with a live worker doing
 # nothing; refusing a started task with no worker; COS_LEAD_CONFIG; and
 # --recover: refusals, the brief it writes, a failed launch rerun once, and a
-# PR read with its owner's gh token.
+# PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
+# --recover.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -192,6 +193,38 @@ grep -qF -- "--new-session cos-x --name b " "$tmp/log" || fail "--session: $(cat
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
+# --code-mode records mode=codemode, launches with the Code Mode variable and
+# appends the code-mode terms once, through a failed launch and its rerun.
+unset COS_LEAD_CONFIG
+addendum="$tmp/addendum.md"
+sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
+codemode_heading=$(head -n 1 "$addendum")
+# ends_with_addendum <brief>: the brief ends with the code-mode terms, once.
+ends_with_addendum() {
+  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
+}
+grep -qxF -- "$codemode_heading" "$tmp/brief a.md" "$tmp/brief b.md" && fail "default start appended the code-mode terms"
+grep -q 'mode=' "$tmp/log" && fail "default start set a mode: $(cat "$tmp/log")"
+grep -q CLAUDE_CODE_EXPERIMENTAL_CODE_MODE "$tmp/log" && fail "default start set Code Mode"
+printf 'Try code mode.\n' >"$tmp/brief c.md"
+rm -f "$tmp/log"
+dry=$(start c --code-mode --dry-run) || fail "code mode dry run: exited $?"
+[[ ! -e $tmp/log && ! -e $tmp/tasks/c ]] || fail "code mode dry run: changed state"
+touch "$tmp/launch-down"
+out=$(start c --code-mode 2>/dev/null) && fail "code mode launch down: exited 0"
+[[ $out == "$dry" ]] || fail "code mode dry run printed
+$dry
+but the start ran
+$out"
+rm "$tmp/launch-down"
+start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode" "$tmp/log" ||
+  fail "code mode: no mode field: $(cat "$tmp/log")"
+[[ $(grep -c -- "--env LEDGER_AS=c --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
+  fail "code mode: launch $(cat "$tmp/log")"
+ends_with_addendum "$tmp/brief c.md" || fail "code mode: brief $(cat "$tmp/brief c.md")"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.md") == 1 ]] || fail "code mode: lead terms not once"
+
 # --recover: task r lost its conversation. Its worktree has a pushed commit, an
 # unpushed one and an uncommitted file; its brief carries an older chief's terms.
 unset COS_LEAD_CONFIG
@@ -287,4 +320,15 @@ recover >/dev/null || fail "second recover: exited $?"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$rbrief.recover-2.md" ]] || fail "second recover: brief field"
 [[ $(grep -c '^## Where you are' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: nested the first"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
+# --recover takes the mode from the task, and refuses --code-mode.
+jq '.fields.mode = "codemode"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
+refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "code mode recover: exited $?"
+new3="$rbrief.recover-3.md"
+grep -qF -- "--task-file $new3 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
+  fail "code mode recover: launch $(cat "$tmp/log")"
+[[ $(grep -c '^## Terms' "$new3") == 1 ]] || fail "code mode recover: terms not once"
+ends_with_addendum "$new3" || fail "code mode recover: brief $(cat "$new3")"
 echo "cos-start: ok"

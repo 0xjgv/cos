@@ -21,7 +21,7 @@ from . import __version__
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill"}
-PROMPTS = ("cos", "lead", "distill")
+PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 USAGE = """usage: cos <command> [args]
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
@@ -31,7 +31,7 @@ USAGE = """usage: cos <command> [args]
   evidence <task>                      check a lead's evidence file against its PR head
   retro [--since <time>]               one JSON line per closed task
   distill [--dry-run]                  turn the week's retros into draft PRs
-  prompt <cos|lead|distill> [--chief ADDR]  print a packaged prompt
+  prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
   doctor                               check this machine's cos setup (read-only)
   install-launchd                      install the weekend distill launchd job
   version                              print the cos version"""
@@ -58,7 +58,7 @@ distill = _alias("distill")
 
 
 def prompt(args):
-    usage = "usage: cos prompt <cos|lead|distill> [--chief ADDR]"
+    usage = "usage: cos prompt <cos|lead|lead-codemode|distill> [--chief ADDR]"
     if len(args) not in (1, 3) or args[0] not in PROMPTS or (len(args) == 3 and args[1] != "--chief"):
         print(usage, file=sys.stderr)
         return 2
