@@ -28,7 +28,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 |---|---|
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos board` | The board once, one line per open task (`cos heartbeat --board`) |
-| `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost |
+| `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos retro` | One JSON line per closed task, for `cos distill` |
