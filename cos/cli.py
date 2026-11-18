@@ -6,8 +6,6 @@ cos-close, cos-start, cos-evidence, retro, distill) are kept as aliases with
 identical args and output, because running chiefs re-arm by them.
 """
 
-import fcntl
-import json
 import os
 import platform
 import re
@@ -17,6 +15,8 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .bin.leases import lease_status
+from .chief import launch as launch_chief
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
@@ -24,6 +24,7 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 USAGE = """usage: cos <command> [args]
+  chief [<claude args>]                 launch the only chief for this ledger
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
   board                                print the board once (cos heartbeat --board)
   start <lead> ...                     start a lead; --recover <lead> relaunches one
@@ -78,24 +79,6 @@ def _output(*command):
     return (done.stdout + done.stderr).strip() if done.returncode == 0 else None
 
 
-def _lease(lock):
-    """(running, owner) for a ledger's heartbeat.lock, without taking the lease."""
-    try:
-        with lock.open() as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                running = False
-            except BlockingIOError:
-                running = True
-            try:
-                owner = json.load(f)
-            except ValueError:
-                owner = {}
-    except OSError:
-        return False, {}
-    return running, owner if isinstance(owner, dict) else {}
-
-
 def _processes():
     """[(pid, ppid, argv)] of every process, split on spaces (no cos path holds one)."""
     out = _output("ps", "-axww", "-o", "pid=,ppid=,command=") or ""
@@ -126,9 +109,20 @@ def doctor(args):
 
     state = Path(os.environ.get("COS_STATE") or
                  Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
-    ledgers = sorted(p for p in state.glob("*") if (p / "events.jsonl").exists() or (p / "heartbeat.lock").exists())
-    for ledger_dir in ledgers:
-        running, owner = _lease(ledger_dir / "heartbeat.lock")
+    ledgers = {p.resolve() for p in state.glob("*")
+               if any((p / name).exists() for name in ("events.jsonl", "heartbeat.lock", "chief.lock"))}
+    if selected := os.environ.get("LEDGER_DIR"):
+        ledgers.add(Path(selected).resolve())
+    for ledger_dir in sorted(ledgers):
+        try:
+            managed, chief = lease_status(ledger_dir / "chief.lock")
+            running, owner = lease_status(ledger_dir / "heartbeat.lock")
+        except OSError as exc:
+            line(f"{ledger_dir}: {exc}", problem=True)
+            continue
+        if managed:
+            line(f"chief {ledger_dir.name}: pid {chief.get('pid')} "
+                 f"({chief.get('session')}, {chief.get('block')})")
         detail = f" (pid {owner.get('pid')}, started as {owner.get('invoked_as', 'cos-heartbeat')})" if running else ""
         line(f"heartbeat {ledger_dir.name}: {int(running)}{detail}")
         if running and owner.get("invoked_as", "cos-heartbeat") != "cos heartbeat":
@@ -207,7 +201,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):

@@ -12,6 +12,7 @@
 - `bash tests/retro.sh`: `cos retro` records (window, metrics, lessons, mode, PR counts, nulls when `gh` fails).
 - `bash tests/distill.sh`: `cos distill` skips an empty week, the dry run, that only a good run moves the cursor, and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest; it never runs `bypassPermissions`.
 - `python3.13 tests/cos-heartbeat-owner.py`: one heartbeat per ledger, independent ledgers, owner inspection and restart after exit.
+- `python3.13 -m unittest discover -s tests -p test_chief.py`: exclusive chief launch, independent ledgers, heartbeat shutdown and recovery.
 - `python3.13 -m unittest tests.test_cli`: the dispatcher and the old names, `cos prompt`, `cos doctor`, `cos install-launchd`.
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home make install`: a trial install that leaves PATH alone. Plain `make install` replaces the commands in `~/.local/bin`.
 

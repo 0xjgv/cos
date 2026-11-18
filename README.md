@@ -1,7 +1,7 @@
 # cos
 
-The chief of staff's tools, as one installed command. A chief (`ses cos` in
-`~/.utils`) drives leads, each a Claude session in its own worktree with one
+The chief of staff's tools, as one installed command. A chief (`cos chief`,
+also used by `ses cos` in `~/.utils`) drives leads, each a Claude session in its own worktree with one
 PR, and keeps their state in a [ledger](https://github.com/0xjgv/ledger) under
 `${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`. Moved out of `~/.utils`
 at 5cda6bf so chiefs and leads run a versioned, checksummed release instead of
@@ -9,7 +9,7 @@ a live dotfiles checkout, like `ledger` and `s1r`.
 
 ## Install
 
-There is no GitHub remote or release yet. Build and install from this checkout:
+Build and install from this checkout:
 
 ```sh
 make test      # every test
@@ -26,6 +26,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 
 | Command | What it does |
 |---|---|
+| `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos board` | The board once, one line per open task (`cos heartbeat --board`) |
 | `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
@@ -41,7 +42,17 @@ trial install can go to a throwaway directory. Bump `__version__` in
 The old names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`
 and `distill` are installed too and take the same args with the same output,
 for one release: running chiefs re-arm their heartbeats by them. Use the
-subcommands in anything new. `ses cos` reads its approach from `cos prompt cos`.
+subcommands in anything new.
+
+Exit Claude or close only its Rex pane to release chief ownership. The heartbeat
+started by that chief stops, and the next chief on the same ledger can start its
+own heartbeat. Lead panes, worktrees and ledger entries survive. Closing a whole
+Rex session closes the worker panes it contains.
+
+When upgrading from an older launcher, end any heartbeat and chief for that
+ledger in their own panes before starting a managed chief. An existing heartbeat
+blocks the launch and its owner is printed. Older chiefs without a running
+heartbeat are outside the managed lock.
 
 ## Heartbeat
 
