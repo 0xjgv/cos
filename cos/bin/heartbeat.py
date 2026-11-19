@@ -41,6 +41,14 @@ STALLED_S = minutes("COS_STALLED_MIN", 120)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+
+
+def solo_resume_text(pr):
+    """The wake a gone cos watch session reads when its PR has nothing to fix: nothing reopened it."""
+    return (f"cos-heartbeat: your session ended while it watched {pr}. Check your worktree and the PR "
+            f"(cos pr {pr}), then carry on; cos unwatch {pr} stops the watch.")
+
+
 CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
               'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
 
@@ -450,7 +458,7 @@ class Cycle:
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
                 self.alerts.add(f"no-worker:{task}")
-            elif resume(self.packet(task, s) if due else RESUME_TEXT):
+            elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
                 if due:
                     self.woke(pr, wake_id)

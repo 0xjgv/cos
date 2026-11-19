@@ -1107,6 +1107,8 @@ solo s 1 codex:thread-9 | board
 workers
 beats "solo codex, gone" ""
 [[ $(cat "$tmp/notified") == *"Reopen it with: cd /w && codex resume thread-9;"* ]] || fail "solo codex: '$(cat "$tmp/notified")'"
+# Nothing to fix: the wake says the session ended while it watched, not that a pane was reopened.
+[[ $(cat "$tmp/asked") == 'ask s cos-heartbeat: your session ended while it watched https://github.com/o/r/pull/1. Check your worktree and the PR (cos pr https://github.com/o/r/pull/1), then carry on; cos unwatch https://github.com/o/r/pull/1 stops the watch. --to fix --as heartbeat --json' ]] || fail "solo codex: asked '$(cat "$tmp/asked")'"
 rm "$tmp/notified"
 # A watch taken over (cos watch --take) by a session that is gone too: the new
 # owner gets its own wake and resume line, not the old owner's suppression.
