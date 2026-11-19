@@ -18,6 +18,7 @@ chief, and lookup reports it instead of resolving it.
 Runs under the system python3 (3.9) from cos start; stdlib only.
 """
 
+import fcntl
 import json
 import os
 import subprocess
@@ -41,12 +42,23 @@ def _path():
     return Path(ledger) / NAME
 
 
-def _write(path, record):
+def _update(path, change):
+    """Write change(the current record, or {}) unless it returns None, under one lock,
+    so a lookup's refresh never writes over a record the hook wrote meanwhile."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{NAME}.")
-    with os.fdopen(fd, "w") as f:
-        json.dump(record, f)
-    os.replace(tmp, path)
+    with open(path.with_name(NAME + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            current = json.loads(path.read_text())
+        except (OSError, ValueError):
+            current = {}
+        new = change(current if isinstance(current, dict) else {})
+        if new is None:
+            return
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{NAME}.")
+        with os.fdopen(fd, "w") as f:
+            json.dump(new, f)
+        os.replace(tmp, path)
 
 
 def record(args):
@@ -62,16 +74,12 @@ def record(args):
         print("cos chief-address: no session id and no address to record", file=sys.stderr)
         return 1
     token = os.environ.get("COS_CHIEF_TOKEN")
-    if not address:
-        # Keep this chief's last address: an offline report names it, and lookup falls
-        # back to it when Reason does not resolve a new session id (after /clear).
-        try:
-            old = json.loads(path.read_text())
-            address = old.get("address") if old.get("token") == token else None
-        except (OSError, ValueError, AttributeError):
-            pass
-    _write(path, {"session_id": session, "address": address, "token": token,
-                  "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    # Keep this chief's last address: an offline report names it, and lookup falls
+    # back to it when Reason does not resolve a new session id (after /clear).
+    _update(path, lambda old: {
+        "session_id": session, "token": token,
+        "address": address or (old.get("address") if old.get("token") == token else None),
+        "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
     return 0
 
 
@@ -123,7 +131,7 @@ def lookup(_args):
         return 1
     found = live[0]["address"]
     if found != address:
-        _write(path, dict(rec, address=found))
+        _update(path, lambda current: dict(rec, address=found) if current == rec else None)
     print(found)
     return 0
 

@@ -201,7 +201,11 @@ class ChiefAddressTests(unittest.TestCase):
 import json, os, sys
 assert sys.argv[1:] == ["who", "--json"], sys.argv
 me = os.environ.get("CLAUDE_CODE_SESSION_ID")
-rows = json.load(open(os.path.join(os.path.dirname(sys.argv[0]), "..", "reason.json")))
+root = os.path.join(os.path.dirname(sys.argv[0]), "..")
+rows = json.load(open(os.path.join(root, "reason.json")))
+# during-who.json: a record the chief's hook writes while this call runs.
+if os.path.exists(os.path.join(root, "during-who.json")):
+    os.replace(os.path.join(root, "during-who.json"), os.path.join(root, "ledger", "chief-address.json"))
 print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"] != "offline") for r in rows]}}))
 """)
         # Claude: runs the SessionStart hook from its --settings for $STUB_SID, again for
@@ -296,6 +300,15 @@ for line in sys.stdin:
         self.hook("sid-2")
         self.assertIsNone(json.loads(self.record.read_text())["address"])
         self.assertIn("session sid-2 is offline", self.lookup().stderr)
+
+    def test_lookup_refresh_keeps_a_record_written_meanwhile(self):
+        self.chief_start("sid-1")
+        self.sessions(("sid-1", "me/cos-x", "busy"))
+        # The chief runs /clear while a lead's lookup waits on Reason.
+        newer = dict(json.loads(self.record.read_text()), session_id="sid-2", address=None)
+        (self.root / "during-who.json").write_text(json.dumps(newer))
+        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
+        self.assertEqual(json.loads(self.record.read_text()), newer)
 
     def test_record_by_address_is_checked_by_address(self):
         # cos start in a chief not launched by cos chief: no lease, no token, no session id.
