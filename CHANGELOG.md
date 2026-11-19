@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- The heartbeat runs as `cos heartbeat --once --all` from a launchd job (`cos install-launchd`, every 300 s), one stateless cycle over every ledger with open work, instead of a loop the chief starts and re-arms. Each ledger is acted on under its own lease; a held lease is skipped. Sent and handled state persists across runs. The job carries PATH and REX_SERVER from install time.
+- Alerts never exit the heartbeat. Each becomes `ledger ask --to driver --key <alert>` (needs ledger 0.6.0); the chief waits on `ledger inbox --wait`. Ready notices are recorded for the chief as well as popped up for the human. Pop-ups find the human through `who --json`'s `.person`.
+- The cycle is Python (`cos/bin/heartbeat.py`): one GraphQL call per owner for every open PR, one `who` per cycle, `heartbeat-sent.json` saved after each send. A task with bad data is skipped with `ops: bad-data:<task>`; the rest of the cycle acts.
+- Leads are matched by the task's `owner=` (set by `cos start`) and name through `rex-agents status --all`; `cos close` refuses a missing or mismatched owner and removes a worktree only after the pane is gone. A conflict that returns after the base moves wakes the lead again.
+- Leads get their terms as a system prompt (`rex-agents launch --append-system-prompt-file`); the brief holds only the task. Leads send `DONE:` when their PR opens, as a ledger ask that survives the task closing.
+- `cos chief-address` records the chief's live Reason address with its chief.lock token; leads resolve it at send time, and an ended chief's record never wins.
+- Tests run with junk COS_CHIEF_TOKEN, LEDGER_DIR and LEDGER_AS, so none inherits a chief's environment.
 
 - The old command names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro` and `distill` are gone; use `cos heartbeat`, `cos close`, `cos start`, `cos evidence`, `cos retro` and `cos distill`. Re-arm any heartbeat started by an old name as `cos heartbeat` before upgrading; `cos doctor` names one. Reinstalling removes the old commands from the bin dir; `cos doctor` warns about any left there. A distill launchd job installed before `cos install-launchd` runs the removed `distill`: re-run `cos install-launchd`.
 - `cos close` and `cos evidence` read the task with `ledger show --json <task>` instead of the whole board; a done or dropped task is still `no open task`.
