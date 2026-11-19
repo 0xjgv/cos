@@ -9,6 +9,7 @@
 # branch, worktree, brief, done and sha fields (sha is the cos version,
 # cos-<version>), writes the packaged lead terms (`cos prompt lead`) with
 # CHIEF set to this session's Reason address to <brief without .md>.terms.md,
+# records that address in $LEDGER_DIR/chief-address.json (`cos chief-address`),
 # then runs `rex-agents launch --new-session <session>` with the brief as the
 # task and the terms file as --append-system-prompt-file, so the terms survive
 # compaction. When the installed rex-agents lacks that flag, or the brief
@@ -195,9 +196,11 @@ terms_steps() {
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
 }
-# launch_step <worktree> <brief>: launches the lead in the chief's session,
+# launch_step <worktree> <brief>: records the chief's address for
+# `cos chief-address`, then launches the lead in the chief's session,
 # with $terms_file as its appended system prompt when set.
 launch_step() {
+  step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
   local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model claude-opus-5-5
     --effort medium --permission-mode bypassPermissions --task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")

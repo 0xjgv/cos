@@ -1,8 +1,10 @@
 """Launch one interactive chief per ledger."""
 
 import fcntl
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import uuid
@@ -45,8 +47,12 @@ def launch(args):
             env = dict(os.environ, LEDGER_DIR=str(ledger), COS_CHIEF_TOKEN=token,
                        LEDGER_AS=os.environ.get("LEDGER_AS") or "driver")
             prompt = (Path(__file__).parent / "agents" / "cos.md").read_text().rstrip("\n")
+            # Records this session for chiefaddr.py lookup at every start, resume and /clear.
+            hook = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'bin' / 'chiefaddr.py'))} record"
+            settings = {"outputStyle": "Concise", "advisorModel": "off",
+                        "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": hook}]}]}}
             command = ["claude", "--model", "opus", "--name", name, *args,
-                       "--settings", '{"outputStyle":"Concise","advisorModel":"off"}',
+                       "--settings", json.dumps(settings),
                        "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
             # Keep Claude as the foreground process and hold the lease until it exits.
             os.set_inheritable(lease.fileno(), True)

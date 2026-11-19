@@ -95,7 +95,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CODE_SESSION_ID COS_CHIEF_TOKEN
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -179,6 +179,9 @@ rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
+# The start records the chief's address for `cos chief-address`.
+[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '[null,"me/cos-chief-home"]' ]] ||
+  fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
@@ -195,14 +198,16 @@ dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
-out=$(start b --session cos-x) || fail "start b: exited $?"
+out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b --session cos-x) || fail "start b: exited $?"
+[[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
+  fail "start b: chief session and lease token not recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
 but the start ran
 $out"
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file in $dry"
-[[ $(grep -c '^' <<<"$dry") == 5 ]] || fail "dry run: want 5 commands, got $dry"
+[[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
 grep -qF -- "--new-session cos-x --name b " "$tmp/log" || fail "--session: $(cat "$tmp/log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
