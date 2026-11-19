@@ -88,7 +88,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CODE_SESSION_ID
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CODE_SESSION_ID COS_CHIEF_TOKEN
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -186,8 +186,9 @@ rm -f "$tmp/log"
 dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
-out=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x) || fail "start b: exited $?"
-[[ $(jq -r .session_id "$LEDGER_DIR/chief-address.json") == sid-b ]] || fail "start b: no chief session recorded"
+out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b --session cos-x) || fail "start b: exited $?"
+[[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
+  fail "start b: chief session and lease token not recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
 but the start ran
