@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Covers: what cos-heartbeat handles without waking the chief and the alert it
 # raises when that fails (resuming a gone lead, chasing a silent one, closing a
-# task whose PR ended, re-sending a stalled PR's events or telling the human it
-# waits on review, telling the human once per head sha that a PR is ready to
-# merge, held behind the task named in its after field), sending no routine
-# PR events (the lead watches its own PR), the reminder it
-# sends the human for a stale inbox item, staying silent while healthy and when
-# a ledger, Rex or gh call fails, the handled-line skip, the loop exiting
-# on its first alert, and the --board lines.
+# task whose PR ended, waking a lead with a WAKE work packet when its PR's
+# actionable flags change, once per (sha, flags, threads), telling the human a
+# quiet PR waits on review, telling the human once per head sha that a PR is
+# ready to merge, held behind the task named in its after field), the reminder
+# it sends the human for a stale inbox item, staying silent while healthy and
+# when a ledger, Rex or gh call fails, the handled-line skip, the loop exiting
+# on its first alert, and the --board groups read from the snapshot.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -36,7 +36,8 @@ SH
 # named in its owner field ($CLAUDE_CODE_SESSION_ID by default). rex serves
 # them as one session's pane labels, beside a session that closes mid-read,
 # then promotes workers.json.1, .2 for the next reads. rex-agents resume logs
-# the lead to $tmp/resumed; resume-down makes it fail.
+# the lead to $tmp/resumed and its task text to $tmp/resume-task; resume-down
+# makes it fail.
 cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
 [ "$1" = --autostart=false ] && shift
@@ -58,15 +59,21 @@ cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 if [ "$1 $2" = "resume --name" ] && [ "$4" = --task ] && [ -n "$5" ]; then
   [ -e "$STUB/resume-down" ] && exit 1
-  echo "$3" >>"$STUB/resumed"; exit 0
+  echo "$3" >>"$STUB/resumed"; printf '%s\n' "$5" >>"$STUB/resume-task"; exit 0
 fi
 exit 1
 SH
-# gh serves pr-<number>. With $tmp/token-<owner>, gh auth token --user <owner>
-# prints it and that owner's PRs read only with it as GH_TOKEN.
+# gh serves pr-<number>, and log-<job> as the failed log of Actions job <job>.
+# With $tmp/token-<owner>, gh auth token --user <owner> prints it and that
+# owner's PRs read only with it as GH_TOKEN. A POST is logged to $tmp/posted;
+# post-down makes it fail. gh-down makes every call fail and
+# logs it to $tmp/gh-called.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
+[ -e "$STUB/gh-down" ] && { echo "$*" >>"$STUB/gh-called"; exit 1; }
 if [ "$1 $2 $3" = "auth token --user" ]; then cat "$STUB/token-$4" 2>/dev/null; exit; fi
+if [ "$1 $2 $4 $6" = "run view --job --log-failed" ]; then cat "$STUB/log-$5"; exit; fi
+if [ "$1 $2 $3" = "api -X POST" ]; then [ -e "$STUB/post-down" ] && exit 1; echo "$*" >>"$STUB/posted"; exit 0; fi
 for a; do case $a in number=*) n=${a#number=} ;; owner=*) o=${a#owner=} ;; esac; done
 [ ! -e "$STUB/token-$o" ] || [ "${GH_TOKEN-}" = "$(cat "$STUB/token-$o")" ] || exit 1
 [ "$1 $2" = "api graphql" ] && cat "$STUB/pr-$n"
@@ -120,22 +127,35 @@ board() { jq -s '{tasks: ., inbox: {}, head: 1}' >"$tmp/board.json"; }
 # workers <name>[@<owner>]...: the live worker panes.
 workers() { jq -n --args '{workers: [$ARGS.positional[] | split("@") as [$n, $o] | {name: $n, block: "b"} + if $o then {owner: $o} else {} end]}' "$@" >"$tmp/workers.json"; }
 # pr <number> <state> [key=value...]: the PR's GraphQL answer. Keys: sha,
-# mergeable, review, ci (the check rollup), failed (a failed check), threads
-# (unresolved count), quiet (minutes since its last GitHub activity). Defaults:
-# an open, mergeable, green PR titled "PR <number>" awaiting review, active 5
-# minutes ago.
+# base (the base branch's sha), mergeable, review, ci (the check rollup),
+# failed (a failed check, Actions job <number>), threads (unresolved count,
+# t0..t<n-1> on a.py opened by <by>), quiet (minutes since its last GitHub
+# activity), pushed (minutes since the head commit), reviews (login:STATE[:sha]
+# latest reviews, sha 0000000old by default), requested (pending reviewers,
+# comma-separated). Defaults: an open, mergeable, green PR titled
+# "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
+# committed 3 hours ago.
 pr() {
   local n=$1 s=$2; shift 2
   jq -n --arg s "$s" '($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {}) as $o
     | {data: {repository: {pullRequest: {state: $s, number: ($n | tonumber), title: "PR \($n)",
-        headRefOid: ($o.sha // "1111111aaaa"),
+        url: "https://github.com/o/r/pull/\($n)", headRefName: "feat", baseRefName: "main",
+        headRefOid: ($o.sha // "1111111aaaa"), baseRefOid: ($o.base // "9c1d2e4bbbb"),
         updatedAt: (now - ($o.quiet // "5" | tonumber) * 60 | todate),
         mergeable: ($o.mergeable // "MERGEABLE"), reviewDecision: (if $o.review == "null" then null else $o.review // "REVIEW_REQUIRED" end),
-        reviewThreads: {nodes: ([range($o.threads // "0" | tonumber) | {isResolved: false}] + [{isResolved: true}])},
-        commits: {nodes: [{commit: {statusCheckRollup: {
+        author: {login: "me"},
+        reviewRequests: {nodes: [($o.requested // "rev" | split(",")[] | select(. != "") | {requestedReviewer: {login: .}})]},
+        latestReviews: {nodes: [($o.reviews // "" | split(",")[] | select(. != "") | split(":")
+          | {author: {__typename: "User", login: .[0]}, state: .[1], commit: {oid: (.[2] // "0000000old")}})]},
+        reviewThreads: {nodes: ([range($o.threads // "0" | tonumber) | {id: "t\(.)", isResolved: false,
+          path: "a.py", line: (. + 1), comments: {nodes: [{author: {login: ($o.by // "rev")}, body: "fix \(.)\nmore",
+          url: "https://github.com/o/r/pull/\($n)#t\(.)"}]}}] + [{id: "done", isResolved: true}])},
+        commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
+          statusCheckRollup: {
           state: ($o.ci // if $o.failed then "FAILURE" else "SUCCESS" end),
           contexts: {nodes: ([{name: "lint", conclusion: "SUCCESS"}]
-            + if $o.failed then [{name: $o.failed, conclusion: "FAILURE"}] else [] end)}}}}]}}}}}' \
+            + if $o.failed then [{name: $o.failed, conclusion: "FAILURE",
+                detailsUrl: "https://github.com/o/r/actions/runs/9/job/\($n)"}] else [] end)}}}}]}}}}}' \
     --arg n "$n" --args "$@" >"$tmp/pr-$n"
 }
 # item <n> <status> <minutes open>
@@ -160,8 +180,8 @@ healthy() {
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json"
-  rm -f "$tmp/resumed" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
-  rm -f "$tmp/on-send.jq"
+  rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
+  rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -245,9 +265,10 @@ touch "$tmp/close-down"
 beats "close refused" "ops: close-failed:a close-failed:b"
 notified "close refused" ""
 
-# An open PR that is not ready and has had no GitHub activity for
-# COS_STALLED_MIN: the lead's open events are re-sent once, else the human is
-# told once it waits on review. The chief wakes only when that send fails.
+# An open PR that is not ready, has nothing for its lead and has had no GitHub
+# activity for COS_STALLED_MIN: the human is told once it waits on review. The
+# chief wakes only when that send fails. Work for the lead is a wake, never
+# a stall.
 healthy
 pr 2 OPEN quiet=121
 beats "PR quiet, awaiting review: human told" ""
@@ -260,14 +281,13 @@ notified "quiet under COS_STALLED_MIN" ""
 touch "$tmp/send-down"
 beats "telling the human fails" "ops: stalled:b"
 rm "$tmp/send-down"
-pr 2 OPEN failed=test
-beats "event: the lead's watcher has it" ""
-sent "event: the lead's watcher has it" ""
 pr 2 OPEN quiet=121 failed=test
-beats "lead sat on the event: sent" ""
-sent "lead sat on the event: sent" "me/b-2 PR https://github.com/o/r/pull/2 at 1111111: failed checks: test"
-beats "sent once per sha" ""
-sent "sent once per sha" ""
+beats "quiet with work for the lead: a wake, not a stall" ""
+[[ $(head -1 "$tmp/notified") == "me/b-2 WAKE ci-failed · PR #2 @ 1111111" ]] ||
+  fail "quiet with work for the lead: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+beats "woken once per sha and flags" ""
+sent "woken once per sha and flags" ""
 pr 2 OPEN quiet=121 review=APPROVED
 beats "a ready PR is not stalled" ""
 ready="--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
@@ -335,72 +355,194 @@ pr 1 OPEN review=APPROVED ci=PENDING
 beats "approved, checks pending" ""
 pr 1 OPEN review=APPROVED threads=1
 beats "approved, thread open" ""
-sent "approved, thread open" ""
-# The lead watches its own PR: no routine event reaches it from here. A PR
-# quiet for COS_STALLED_MIN gets one message per sha naming everything open.
+sent "approved, thread open: a wake, not a ready notice" "me/a WAKE review-threads · PR #1 @ 1111111
+thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/1#t0
+do: reply to and resolve each thread; push once, then end your turn."
+# The heartbeat is the one poller: it wakes the lead when the actionable flags
+# for its PR's head sha change to something non-empty, once per (sha, flags,
+# open threads), with the work in one message.
 healthy
-for event in failed=test mergeable=CONFLICTING review=CHANGES_REQUESTED threads=2; do
-  pr 2 OPEN "$event"
-  beats "no routine event: $event" ""
-  sent "no routine event: $event" ""
-done
-pr 2 OPEN failed=test mergeable=CONFLICTING review=CHANGES_REQUESTED threads=2 sha=4444444dddd quiet=121
-beats "quiet: one message names all" ""
-all="me/b-2 PR https://github.com/o/r/pull/2 at 4444444: failed checks: test; conflicts with its base: merge the base branch in; a review requested changes"
-sent "quiet: one message names all" "$all; 2 unresolved review threads"
-pr 2 OPEN failed=test mergeable=CONFLICTING review=CHANGES_REQUESTED threads=3 sha=4444444dddd quiet=121
-beats "quiet, same sha: sent once" ""
-sent "quiet, same sha: sent once" ""
-pr 2 OPEN sha=6666666ffff threads=1 ci=PENDING quiet=121
-beats "checks never settle: stalled sends" ""
-sent "checks never settle: stalled sends" "me/b-2 PR https://github.com/o/r/pull/2 at 6666666: 1 unresolved review threads"
-pr 2 OPEN sha=7777777aaaa ci=PENDING quiet=121
+for i in $(seq 1 20); do printf 'tests\trun\t2026-11-19T10:00:%02d.0000000Z log line %s\n' "$i" "$i"; done >"$tmp/log-2"
+pr 2 OPEN failed=test
+beats "CI turns red: one wake" ""
+sent "CI turns red: one wake" "me/b-2 WAKE ci-failed · PR #2 @ 1111111
+failed: test https://github.com/o/r/actions/runs/9/job/2
+$(for i in $(seq 6 20); do echo "  log line $i"; done)
+do: fix the failed checks; push once, then end your turn."
+beats "same sha and flags: no second wake" ""
+sent "same sha and flags: no second wake" ""
+pr 2 OPEN failed=test threads=1
+beats "a thread opens on the same sha: wake" ""
+[[ $(sed -n '1p;$p' "$tmp/notified") == "me/b-2 WAKE ci-failed+review-threads · PR #2 @ 1111111
+do: fix the failed checks; reply to and resolve each thread; push once, then end your turn." ]] ||
+  fail "a thread opens on the same sha: notified '$(cat "$tmp/notified")'"
+grep -qxF "thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/2#t0" "$tmp/notified" ||
+  fail "a thread opens on the same sha: no thread line"
+rm "$tmp/notified"
+pr 2 OPEN failed=test threads=2
+beats "another thread on the same sha: wake" ""
+[[ $(grep -c '^thread: ' "$tmp/notified") == 2 ]] || fail "another thread: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+pr 2 OPEN failed=test threads=2
+beats "same threads again: no wake" ""
+sent "same threads again: no wake" ""
+pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
+beats "conflict and red: one combined wake" ""
+[[ $(sed -n '1,3p;$p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
+conflict: feat conflicts with main @ 9c1d2e4
+failed: test https://github.com/o/r/actions/runs/9/job/2
+do: merge main in and resolve the conflicts; fix the failed checks; push once, then end your turn." ]] ||
+  fail "conflict and red: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+pr 2 OPEN sha=3333333cccc
+beats "green, waiting on review: no wake" ""
+sent "green, waiting on review: no wake" ""
+pr 2 OPEN sha=3333333cccc base=8888888eeee
+beats "base moved without conflict: no wake" ""
+sent "base moved without conflict: no wake" ""
+pr 2 OPEN sha=3333333cccc ci=PENDING
+beats "checks running: no wake" ""
+sent "checks running: no wake" ""
+pr 2 OPEN sha=3333333cccc review=CHANGES_REQUESTED
+beats "changes requested: wake" ""
+sent "changes requested: wake" "me/b-2 WAKE changes-requested · PR #2 @ 3333333
+review: CHANGES_REQUESTED
+do: address the requested changes; push once, then end your turn."
+pr 2 OPEN sha=3333333cccc
+beats "fixed: no wake" ""
+pr 2 OPEN sha=3333333cccc review=CHANGES_REQUESTED
+beats "the same flags come back on the same sha: no second wake" ""
+sent "the same flags come back on the same sha: no second wake" ""
+# A gone lead is resumed with the packet itself, once.
+workers a c other
+pr 2 OPEN sha=5555555eeee failed=test
+beats "lead gone: resumed with the packet" ""
+resumed "lead gone: resumed with the packet" "b"
+log resume-task "lead gone: resume task is the packet" "WAKE ci-failed · PR #2 @ 5555555
+failed: test https://github.com/o/r/actions/runs/9/job/2
+$(for i in $(seq 6 20); do echo "  log line $i"; done)
+do: fix the failed checks; push once, then end your turn."
+sent "lead gone: nothing sent" ""
+beats "lead still gone: chief, no second resume" "ops: no-worker:b"
+resumed "lead still gone: no second resume" ""
+workers a b c other
+beats "lead back: already woken for this sha" ""
+sent "lead back: already woken for this sha" ""
+pr 2 MERGED sha=5555555eeee failed=test
+beats "merged: close path unchanged" ""
+closed "merged: close path unchanged" "b"
+notified "merged: close path unchanged" "--notify me cos-x closed b: stub"
+# A failed log read still wakes the lead, without the tail.
+healthy
+rm "$tmp/log-2"
+pr 2 OPEN failed=test
+beats "no log tail: wake without it" ""
+sent "no log tail: wake without it" "me/b-2 WAKE ci-failed · PR #2 @ 1111111
+failed: test https://github.com/o/r/actions/runs/9/job/2
+do: fix the failed checks; push once, then end your turn."
+pr 2 OPEN quiet=121 sha=7777777aaaa ci=PENDING
 beats "checks never settle, nothing open: human told" ""
 notified "checks never settle, nothing open: human told" "--notify me cos-x PR https://github.com/o/r/pull/2 has had no GitHub activity for 120 minutes: checks PENDING, review REVIEW_REQUIRED"
-healthy
-workers b c other
-pr 1 OPEN failed=test quiet=121
-beats "check failed, lead gone: its resume covers it" ""
-sent "check failed, lead gone: its resume covers it" ""
-resumed "check failed, lead gone: its resume covers it" "a"
 # c's session is c, not the newer c-2 (another lead's name).
 { task c review 5 6; } | board
 workers c
-pr 6 OPEN failed=test quiet=121
+pr 6 OPEN failed=test
 beats "lead named like another" ""
-sent "lead named like another" "me/c PR https://github.com/o/r/pull/6 at 1111111: failed checks: test"
+[[ $(head -1 "$tmp/notified") == "me/c WAKE ci-failed · PR #6 @ 1111111" ]] ||
+  fail "lead named like another: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
 healthy
-pr 1 OPEN failed=test quiet=121
+pr 1 OPEN failed=test
 touch "$tmp/send-down"
 beats "send fails: wake the chief" "ops: no-worker:a"
+rm "$tmp/send-down"
+beats "send fails: retried next cycle" ""
+[[ $(head -1 "$tmp/notified") == "me/a WAKE ci-failed · PR #1 @ 1111111" ]] ||
+  fail "send fails: retried next cycle: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
 { task a done 5 1; task f review 5 5; } | board
 workers f
-pr 5 OPEN failed=test quiet=121
-rm "$tmp/send-down"
+pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
 
-# --board prints one line per open task with its next action, and sends and
-# marks nothing.
+# A reviewer whose latest review commented or requested changes on an older
+# head is re-requested once per (sha, reviewer) when every thread they opened
+# is resolved and no request is pending for them.
+posted() { log posted "$@"; }
+healthy
+pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED,carol:COMMENTED threads=1 by=alice
+beats "alice's thread open: no re-request" ""
+posted "alice's thread open: no re-request" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=carol"
+grep -q "^me/b-2 WAKE review-threads" "$tmp/notified" || fail "alice's thread open: no wake"
+rm "$tmp/notified"
+pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED,carol:COMMENTED
+beats "push and threads resolved: re-requested" ""
+posted "push and threads resolved: re-requested" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=alice"
+beats "re-requested once per sha" ""
+posted "re-requested once per sha" ""
+pr 2 OPEN requested=alice reviews=alice:CHANGES_REQUESTED sha=2222222bbbb
+beats "already requested: not re-requested" ""
+posted "already requested: not re-requested" ""
+pr 2 OPEN requested= reviews=alice:APPROVED,bob:COMMENTED:2222222bbbb sha=2222222bbbb
+beats "approved, or reviewed at this head: not re-requested" ""
+posted "approved, or reviewed at this head: not re-requested" ""
+pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED:2222222bbbb sha=2222222bbbb
+beats "changes requested at this head: the lead's work, no re-request" ""
+posted "changes requested at this head: no re-request" ""
+[[ $(head -1 "$tmp/notified") == "me/b-2 WAKE changes-requested · PR #2 @ 2222222" ]] ||
+  fail "changes requested at this head: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+rm "$tmp/notified"
+pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED:2222222bbbb sha=3333333cccc
+beats "pushed past requested changes: re-requested, no wake" ""
+posted "pushed past requested changes: re-requested" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=alice"
+sent "pushed past requested changes: no wake" ""
+pr 2 OPEN requested= reviews=alice:COMMENTED,dave:COMMENTED sha=4444444dddd
+touch "$tmp/post-down"
+beats "re-request fails: chief told" "ops: rerequest:b"
+rm "$tmp/post-down"
+beats "re-request retried" ""
+posted "re-request retried" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=alice -f reviewers[]=dave"
+got=$("$root/bin/cos-heartbeat" --board | sed -n '/^since last look/,$p')
+[[ $got == "since last look (24h):
+  b [#2 PR 2](https://github.com/o/r/pull/2) re-requested review from alice, carol, dave" ]] ||
+  fail "board lists the re-requests: got '$got'"
+
+# --board --live reads every open PR into the snapshot and prints the board
+# from it: its age, then one line per open task in its group. Plain --board
+# prints the same from the snapshot with no gh call. Neither sends nor marks.
 board_is() {
-  local got status=0
-  got=$("$root/bin/cos-heartbeat" --board) || status=$?
+  local got status=0 again
+  got=$("$root/bin/cos-heartbeat" --board --live) || status=$?
   [[ $status -eq 0 ]] || fail "$1: exited $status"
-  [[ $got == "$2" ]] || fail "$1: got '$got', want '$2'"
+  [[ $(head -1 <<<"$got") =~ ^snapshot:\ [0-9]+s\ old\ \(20[0-9-]+T[0-9:]+Z\)$ ]] || fail "$1: header '$(head -1 <<<"$got")'"
+  [[ $(sed 1d <<<"$got") == "$2" ]] || fail "$1: got '$(sed 1d <<<"$got")', want '$2'"
+  touch "$tmp/gh-down"
+  again=$("$root/bin/cos-heartbeat" --board) || fail "$1, from the snapshot: exited $?"
+  rm "$tmp/gh-down"
+  [[ ! -e $tmp/gh-called ]] || fail "$1, from the snapshot: called gh $(cat "$tmp/gh-called")"
+  [[ $(sed 1d <<<"$again") == "$2" ]] || fail "$1, from the snapshot: got '$again'"
   [[ ! -e $tmp/notified && ! -e $LEDGER_DIR/heartbeat-sent.json ]] || fail "$1: sent or marked"
 }
 url=https://github.com/o/r/pull
 healthy
-board_is "board, healthy" "a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review
-b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review
-c feat-c blocked no PR worker=live (rex pane) next: lead working"
+"$root/bin/cos-heartbeat" --board >"$tmp/out" || fail "board, no snapshot: exited $?"
+[[ $(head -1 "$tmp/out") == "snapshot: none yet; run cos board --live, or keep cos heartbeat running" ]] ||
+  fail "board, no snapshot: got '$(cat "$tmp/out")'"
+board_is "board, healthy" "needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
+  b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
+leads working:
+  c feat-c blocked no PR worker=live (rex pane) next: lead working"
 # Read from a plain shell: another chief's leads read live, a lead with no
 # pane gone, and a PR whose owner has a logged-in gh account reads with its token.
 echo tok-o >"$tmp/token-o"
 workers a@chief-0 other
 ( unset CLAUDE_CODE_SESSION_ID
-  board_is "board, plain shell" "a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review
-b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=gone (no rex pane) next: resume
-c feat-c blocked no PR worker=gone (no rex pane) next: resume" )
+  board_is "board, plain shell" "needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
+quiet:
+  b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=gone (no rex pane) next: resume
+  c feat-c blocked no PR worker=gone (no rex pane) next: resume" )
 rm "$tmp/token-o"
 pr 1 OPEN review=APPROVED threads=2
 pr 2 OPEN ci=PENDING
@@ -411,13 +553,38 @@ pr 6 OPEN review=null
 pr 7 MERGED
 pr 9 OPEN review=APPROVED
 workers a b f g h j
-board_is "board, next actions" "a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=2 worker=live (rex pane) next: lead fixing
-b feat-b review [#2 PR 2]($url/2) ci=PENDING review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: CI running
-f feat-f review [#5 PR 5]($url/5) ci=FAILURE review=APPROVED threads=0 worker=live (rex pane) next: lead fixing
-g feat-g review [#6 PR 6]($url/6) ci=SUCCESS review=NONE threads=0 worker=live (rex pane) next: human merges
-h feat-h review [#7 PR 7]($url/7) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: close
-i feat-i active $url/8 (gh read failed) worker=gone (no rex pane) next: resume
-j feat-j review [#9 PR 9]($url/9) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: human merges after g"
+board_is "board, next actions" "needs the human:
+  g feat-g review [#6 PR 6]($url/6) ci=SUCCESS review=NONE threads=0 worker=live (rex pane) next: human merges
+  j feat-j review [#9 PR 9]($url/9) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: human merges after g
+leads working:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=2 worker=live (rex pane) next: lead fixing review-threads
+  b feat-b review [#2 PR 2]($url/2) ci=PENDING review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: CI running
+  f feat-f review [#5 PR 5]($url/5) ci=FAILURE review=APPROVED threads=0 worker=live (rex pane) next: lead fixing ci-failed
+quiet:
+  h feat-h review [#7 PR 7]($url/7) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: close
+  i feat-i active $url/8 (gh read failed) worker=gone (no rex pane) next: resume"
+# After a cycle, a woken lead shows when it was woken and whether it pushed
+# since, and what the heartbeat closed shows as ended.
+rm -f "$LEDGER_DIR/pr-state.json"
+{ task a active 5 1; task b review 50 2; } | board
+pr 1 OPEN threads=1
+pr 2 MERGED
+workers a b
+"$root/bin/cos-heartbeat" --once >/dev/null || fail "board after a cycle: heartbeat failed"
+closed "board after a cycle: b closed" "b"
+rm -f "$tmp/notified"
+{ task a active 5 1; task b done 50 2; } | board
+touch "$tmp/gh-down"
+got=$("$root/bin/cos-heartbeat" --board | sed '1d; s/woken [0-9]*s ago/woken Ns ago/')
+rm "$tmp/gh-down"
+[[ $got == "leads working:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=1 worker=live (rex pane) next: lead fixing review-threads, lead woken Ns ago, no push since
+since last look (24h):
+  b [#2 PR 2]($url/2) merged" ]] || fail "board after a cycle: got '$got'"
+pr 1 OPEN threads=1 sha=2222222bbbb
+"$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board, pushed: --live failed"
+got=$("$root/bin/cos-heartbeat" --board | sed -n '3s/woken [0-9]*s ago/woken Ns ago/p')
+[[ $got == *"next: lead fixing review-threads, lead woken Ns ago, pushed since" ]] || fail "board, pushed: got '$got'"
 rm "$tmp/board.json"
 "$root/bin/cos-heartbeat" --board >/dev/null 2>&1 && fail "board, failed ledger: exited 0"
 
@@ -440,12 +607,14 @@ pr 1 OPEN review=APPROVED
 beats "waiting: do not announce ready" ""
 notified "waiting: do not announce ready" ""
 rm -f "$LEDGER_DIR/heartbeat-sent.json"
-board_is "board, waiting" "a feat-a blocked [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: waiting on b
-b feat-b active [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review"
+board_is "board, waiting" "needs the human:
+  b feat-b active [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
+quiet:
+  a feat-a blocked [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: waiting on b"
 
 # Completion wakes once, without changing the owner's state. Progress notes
 # do not cause redelivery; a missing acknowledgement eventually reaches chief.
-release='me/a cos-heartbeat: dependency b is done. Recheck your current wait and its evidence. If still waiting on b, run ledger set "$LEDGER_AS" state=active wait_for=, then check your worktree/PR and re-arm pr-watch.'
+release='me/a cos-heartbeat: dependency b is done. Recheck your current wait and its evidence. If still waiting on b, run ledger set "$LEDGER_AS" state=active wait_for=, then check your worktree and your PR (cos pr "$LEDGER_AS").'
 waiting
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
@@ -473,7 +642,8 @@ sent "release: no duplicate stall message" ""
 # Empty-string acknowledgements must keep the PR column in both consumers.
 healthy
 task a active 5 1 | jq -c '.fields.wait_for = ""' | board
-board_is "board, empty wait" "a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review"
+board_is "board, empty wait" "needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
 pr 1 MERGED
 beats "empty wait: merged PR closes" ""
 closed "empty wait: merged PR closes" "a"

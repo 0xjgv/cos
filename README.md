@@ -28,7 +28,8 @@ trial install can go to a throwaway directory. Bump `__version__` in
 |---|---|
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
-| `cos board` | The board once, one line per open task (`cos heartbeat --board`) |
+| `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
+| `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
 | `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
@@ -56,19 +57,62 @@ heartbeat are outside the managed lock.
 
 ## Heartbeat
 
-The heartbeat is the board watcher behind each lead's own `pr-watch`. It
-resumes a lead whose worker is gone, chases a silent one, sends a lead the open
-events of a PR quiet for two hours or tells you it waits on review, and closes
-a lead whose PR merged or closed with `cos close <task>` (lead, worktree, task;
-it refuses an open PR or a dirty worktree). It tells you once per push that a
-PR is ready for you to merge on GitHub (a task with `after=<task>` waits for
-that task to finish), and wakes the chief only when one of those fails or an
-ask waits on you and the reminder fails. `LEDGER_DIR=<ledger> cos board` prints
-the board for zero tokens: one line per open task with its PR, checks, review,
-threads, worker and next action. A worker is live while its rex-agents pane is
-open in any Rex session, whichever chief launched it, so the board reads the
-same from any shell. PRs of a repo whose owner is a logged-in gh account are
-read with that account's token (`cos/bin/cos-gh`).
+The heartbeat is the one poller. Leads do not watch their PRs and the chief
+does not ask them for status. Every cycle (`COS_HEARTBEAT_INTERVAL`, 300
+seconds) it reads each open task's PR with one `gh api graphql` call
+(`cos/bin/prstate.py`) and derives its state: head, mergeable, merge state,
+review decision, requested reviewers, unresolved threads, check rollup, the
+actionable flags and the next action. The same function backs `cos pr`.
+
+**Snapshot.** The cycle writes those states to `$LEDGER_DIR/pr-state.json`
+with `checked_at`. `LEDGER_DIR=<ledger> cos board` reads it with no GitHub
+call, so it is as old as the heartbeat's last cycle (5 minutes while it runs;
+older if it stopped); its first line prints the age. It groups each open task
+under needs the human (ready to merge, held by `after=`, or waiting on review
+with the head's age), leads working (woken and not pushed since, CI running,
+no PR yet) and quiet (waiting on a dependency, worker gone, read failed), then
+since last look: PRs that merged or closed and reviewers it re-requested in
+the last 24 hours. `cos board --live` refreshes the snapshot first.
+
+**Wake rule.** The actionable flags are `conflict` (mergeable is
+CONFLICTING), `ci-failed`, `changes-requested` (a review requested changes on
+the current head) and `review-threads` (unresolved threads). When they are
+non-empty and differ from the last wake for that head SHA, flags and set of open
+threads, the heartbeat sends the lead's live Reason session one message, the
+work packet:
+
+```
+WAKE conflict+ci-failed · PR #12 @ 03ffe30
+conflict: feat conflicts with main @ 9c1d2e4
+failed: tests https://github.com/o/r/actions/runs/1/job/2
+  <the failed job's last log lines, 15 at most>
+thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
+do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
+```
+
+Each (sha, flags, threads) wakes once: a push, a new flag or a new thread
+wakes again. Green checks, running checks, a pending review and a base that
+moved without conflict never wake a lead. A gone lead is resumed with the
+packet (`rex-agents resume --task`). A failed send is retried next cycle and
+reported as `no-worker:<lead>`.
+
+**Re-request.** When a reviewer's latest review commented or requested
+changes on an older head, every thread that reviewer opened is resolved, and
+no request is pending for them, the heartbeat re-requests them in one GitHub
+call, once per (sha, reviewer). Leads never re-request. A failure is
+`rerequest:<lead>` for the chief.
+
+It also resumes a lead whose worker is gone, chases a silent one, tells you
+when a PR with nothing for its lead sat quiet two hours waiting on review, and
+closes a lead whose PR merged or closed with `cos close <task>` (lead,
+worktree, task; it refuses an open PR or a dirty worktree). It tells you once
+per push that a PR is ready for you to merge on GitHub (a task with
+`after=<task>` waits for that task to finish), and wakes the chief only when
+one of those fails or an ask waits on you and the reminder fails. A worker is
+live while its rex-agents pane is open in any Rex session, whichever chief
+launched it, so the board reads the same from any shell. PRs of a repo whose
+owner is a logged-in gh account are read with that account's token
+(`cos/bin/cos-gh`).
 
 A lead reports done as data: `.cos/evidence.json` in its worktree (format in
 `cos prompt lead`) holds the PR, the head SHA it tested and, per done criterion,
@@ -91,8 +135,7 @@ available during a watch.
 
 For a shared failure, record its evidence and fix owner once in the ledger.
 Affected leads compare their failing logs, reuse the diagnosis and keep doing
-independent work. When a lead has nothing left until that fix lands, stop its
-watcher and park it:
+independent work. When a lead has nothing left until that fix lands, park it:
 
 ```sh
 ledger set <lead> state=active  # if currently in review
@@ -132,8 +175,8 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command and the old-name entry points; `prompt`, `doctor`, `install-launchd` |
-| `cos/bin/` | The tools, Bash scripts run from the installed package |
+| `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `prompt`, `doctor`, `install-launchd` |
+| `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (terms appended to each lead's brief), `distill.md` |
 | `cos/launchd/` | The distill launchd job template |
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |

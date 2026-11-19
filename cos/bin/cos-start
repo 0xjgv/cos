@@ -184,7 +184,7 @@ if (( recover )); then
     new=$first.recover-$n.md
   fi
 
-  resume=(rex-agents resume --name "$lead" --task 'cos-start --recover found this conversation and reopened it. Check your worktree, your PR and ledger show "$LEDGER_AS", re-arm your pr-watch watcher if your PR is open, then carry on.')
+  resume=(rex-agents resume --name "$lead" --task 'cos-start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then

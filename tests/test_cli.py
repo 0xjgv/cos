@@ -1,6 +1,7 @@
 """Covers the cos command: the dispatcher and the old names reaching the same
-packaged scripts with the same args and output, `cos prompt`, `cos doctor` on a
-healthy and a broken machine, and `cos install-launchd`."""
+packaged scripts with the same args and output, `cos prompt`, `cos pr` from one
+GraphQL call, `cos doctor` on a healthy and a broken machine, and
+`cos install-launchd`."""
 
 import fcntl
 import json
@@ -100,6 +101,69 @@ class PromptTests(unittest.TestCase):
             got = cos(args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos prompt", got.stderr)
+
+
+class PrTests(unittest.TestCase):
+    """cos pr: one gh api graphql call, read-only, printed as a few lines."""
+
+    PR = {"state": "OPEN", "number": 2838, "title": "Fix it", "url": "https://github.com/o/r/pull/2838",
+          "author": {"login": "me"}, "headRefName": "juan/cor-1838", "headRefOid": "03ffe30" + "a" * 33,
+          "baseRefName": "main", "baseRefOid": "9c1d2e4" + "b" * 33, "updatedAt": "2026-11-19T10:00:00Z",
+          "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY", "reviewDecision": "REVIEW_REQUIRED",
+          "latestReviews": {"nodes": []},
+          "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "yhoztak"}},
+                                       {"requestedReviewer": {"slug": "core"}}]},
+          "reviewThreads": {"nodes": [
+              {"id": "t1", "isResolved": False, "path": "a.py", "line": 3,
+               "comments": {"nodes": [{"author": {"login": "bot"}, "body": "Nit: rename\nmore", "url": "u#1"}]}},
+              {"id": "t2", "isResolved": True, "path": "b.py", "line": 1, "comments": {"nodes": []}}]},
+          "commits": {"nodes": [{"commit": {"committedDate": "2026-11-19T09:00:00Z", "statusCheckRollup": {
+              "state": "FAILURE", "contexts": {"nodes": [
+                  {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                  {"name": "unit", "status": "COMPLETED", "conclusion": "SKIPPED"},
+                  {"name": "tests part 2", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "d"},
+                  {"name": "e2e", "status": "IN_PROGRESS", "conclusion": None},
+                  {"context": "ci/legacy", "state": "PENDING"}]}}}}]}}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"repository": {"pullRequest": self.PR}}}))
+        task = {"id": "cor-1838", "lead": "cor-1838", "state": "review",
+                "fields": {"pr": self.PR["url"], "sha": "03ffe30", "after": "cor-1837"}}
+        (self.tmp / "board.json").write_text(json.dumps({"tasks": [task]}))
+        stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
+        stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
+                             f'"auth token") exit 1 ;; *) exit 9 ;; esac')
+        self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.tmp))
+
+    def test_prints_the_state_from_one_graphql_call(self):
+        (self.tmp / "heartbeat-sent.json").write_text(json.dumps(
+            {f"{self.PR['url']}:wake": f"{self.PR['headRefOid']}/conflict+ci-failed+review-threads/t1",
+             f"{self.PR['url']}:woken-at": str(int(__import__("time").time()) - 720)}))
+        for target in ("cor-1838", "2838", self.PR["url"]):
+            got = cos(["pr", target], env=self.env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertEqual(got.stdout, (
+                "[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
+                " · mergeable: CONFLICTING (main @ 9c1d2e4)\n"
+                "checks: 2 pass, 1 fail (tests part 2), 2 pending\n"
+                "review: REVIEW_REQUIRED · requested: yhoztak, core · threads: 1 open\n"
+                "  a.py:3 bot: Nit: rename u#1\n"
+                "ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n"
+                "state: conflict+ci-failed+review-threads → lead woken 12m ago, no push since\n"))
+        # One gh call per run besides the token lookup; the query's own lines follow its first.
+        calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
+                 if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
+        self.assertEqual([c.split(" -f ")[0] for c in calls], ["api graphql -F owner=o -F name=r -F number=2838"] * 3)
+
+    def test_unknown_target_and_failed_read(self):
+        got = cos(["pr", "nope"], env=self.env)
+        self.assertEqual((got.returncode, got.stderr.strip()),
+                         (2, f"cos pr: no task nope with a PR in {self.tmp}; pass the PR URL"))
+        (self.tmp / "pr.json").write_text("{}")
+        got = cos(["pr", "cor-1838"], env=self.env)
+        self.assertEqual((got.returncode, got.stderr.strip()), (1, f"cos pr: gh read of {self.PR['url']} failed"))
 
 
 class DoctorTests(unittest.TestCase):

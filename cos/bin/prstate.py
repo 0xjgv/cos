@@ -1,0 +1,382 @@
+"""PR state for cos: one GraphQL read of a PR, its actionable flags and next action.
+
+state(url) is the one state function. cos heartbeat runs it each cycle for every
+open task's PR and keeps the result in $LEDGER_DIR/pr-state.json (the snapshot);
+cos board renders that snapshot without a network call; cos pr runs it live.
+
+  prstate.py refresh <snapshot>               stdin `ledger board --all --json`: read each
+                                              open task's PR, rewrite the snapshot, print the
+                                              cycle id fresh entries carry
+  prstate.py packet <snapshot> <task>         the WAKE message for the task's PR
+  prstate.py board <snapshot> <sent> <live>   stdin the heartbeat's open-task rows: the board
+
+Runs under the system python3 (3.9) from cos heartbeat; stdlib only.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+  state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
+  reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
+  reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
+  reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}}}
+  commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
+    ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"""
+FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
+FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads")
+LOG_LINES = 15
+MAX_THREADS = 10
+SINCE_S = 24 * 3600
+ENDED_KEPT_S = 7 * 24 * 3600
+URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
+
+
+def gh(url, *args, timeout=60):
+    """gh's stdout as the owner of url's repo (cos-gh), or None when it fails."""
+    try:
+        done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True,
+                              timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def derive(pr):
+    """The state of one GraphQL pullRequest node: what cos needs, flags and next action."""
+    commit = ((pr.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}
+    rollup = commit.get("statusCheckRollup") or {"state": "SUCCESS"}
+    passed, failed, pending = 0, [], []
+    for c in ((rollup.get("contexts") or {}).get("nodes") or []):
+        name = c.get("name") or c.get("context") or "?"
+        result = c.get("conclusion") or c.get("state")
+        if result in FAILED:
+            failed.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or ""})
+        elif result in PENDING or ("status" in c and c.get("status") != "COMPLETED") or not result:
+            pending.append(name)
+        else:
+            passed += 1
+    ci = rollup.get("state") or "SUCCESS"
+    if ci in ("FAILURE", "ERROR") and not failed:
+        failed.append({"name": "checks failed", "url": ""})
+    threads = []
+    for t in ((pr.get("reviewThreads") or {}).get("nodes") or []):
+        if t.get("isResolved"):
+            continue
+        first = ((t.get("comments") or {}).get("nodes") or [{}])[0]
+        threads.append({"id": t.get("id") or "", "path": t.get("path") or "",
+                        "line": t.get("line") or t.get("originalLine"),
+                        "author": (first.get("author") or {}).get("login") or "",
+                        "body": (first.get("body") or "").strip().split("\n")[0][:200],
+                        "url": first.get("url") or ""})
+    review = pr.get("reviewDecision")
+    requested = [r.get("login") or r.get("slug") for r in
+                 (n.get("requestedReviewer") or {} for n in (pr.get("reviewRequests") or {}).get("nodes") or [])]
+    sha, opened_by = pr.get("headRefOid") or "", {t["author"] for t in threads}
+    # A reviewer to re-request: their latest review commented or requested changes on an
+    # older head, every thread they opened is resolved, and no request is pending for them.
+    rerequest, changes_at = [], []
+    for r in (pr.get("latestReviews") or {}).get("nodes") or []:
+        who, at_head = r.get("author") or {}, (r.get("commit") or {}).get("oid") == sha
+        if r.get("state") == "CHANGES_REQUESTED":
+            changes_at.append(at_head)
+        if (r.get("state") in ("COMMENTED", "CHANGES_REQUESTED") and not at_head and who.get("login")
+                and who.get("__typename") != "Bot" and who["login"] != (pr.get("author") or {}).get("login")
+                and who["login"] not in requested and who["login"] not in opened_by):
+            rerequest.append(who["login"])
+    s = {"state": pr.get("state"), "number": pr.get("number"), "title": pr.get("title") or "",
+         "url": pr.get("url") or "", "branch": pr.get("headRefName") or "", "sha": sha,
+         "base": pr.get("baseRefName") or "", "base_sha": pr.get("baseRefOid") or "",
+         "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
+         "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
+         "rerequest": rerequest if pr.get("state") == "OPEN" else [],
+         "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
+         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate")}
+    on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
+          # Changes were requested on this head; once the lead pushes, the reviewer is re-requested.
+          "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
+          "review-threads": bool(threads)}
+    s["flags"] = [f for f in FLAGS if on[f]]
+    s["ready"] = (review in ("APPROVED", None) and ci == "SUCCESS" and s["mergeable"] == "MERGEABLE"
+                  and not threads)
+    if s["state"] in ("MERGED", "CLOSED"):
+        s["next"] = "close"
+    elif s["flags"]:
+        s["next"] = "lead fixing"
+    elif ci in ("PENDING", "EXPECTED"):
+        s["next"] = "CI running"
+    elif s["ready"]:
+        s["next"] = "human merges"
+    else:
+        s["next"] = "waiting on review"
+    s["wake_key"] = wake_key(s)
+    return s
+
+
+def state(url):
+    """The PR's state from one gh api graphql call, or None when the URL or gh fails."""
+    m = URL.search(url)
+    if not m:
+        return None
+    out = gh(url, "api", "graphql", "-F", f"owner={m[1]}", "-F", f"name={m[2]}", "-F", f"number={m[3]}",
+             "-f", f"query={QUERY}")
+    try:
+        pr = json.loads(out)["data"]["repository"]["pullRequest"]
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not isinstance(pr, dict) or not pr.get("headRefOid"):
+        return None
+    s = derive(pr)
+    s["url"] = s["url"] or url
+    return s
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def epoch(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def ago(seconds):
+    seconds = max(0, int(seconds))
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
+
+
+def load(path):
+    try:
+        data = json.loads(Path(path).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def refresh(snapshot, board):
+    """Read every open task's PR into the snapshot; return the cycle id of fresh entries.
+
+    A failed read keeps the task's last entry, marked read_failed, under its old cycle.
+    Entries of ended tasks stay a week, so the board can show what merged or closed.
+    """
+    old = load(snapshot).get("prs") or {}
+    cycle = f"{time.time():.6f}"
+    checked = now_iso()
+    prs = {}
+    for t in board.get("tasks") or []:
+        tid, url = t.get("id"), (t.get("fields") or {}).get("pr") or ""
+        if t.get("state") in ("done", "dropped") or not url:
+            continue
+        s = state(url)
+        if s is None:
+            prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
+        else:
+            prs[tid] = dict(s, task=tid, lead=t.get("lead") or tid, cycle=cycle, checked_at=checked)
+    for tid, entry in old.items():
+        at = epoch(entry.get("checked_at") or "")
+        if tid not in prs and at and time.time() - at < ENDED_KEPT_S:
+            prs[tid] = entry
+    tmp = Path(f"{snapshot}.tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(json.dumps({"checked_at": checked, "cycle": cycle, "prs": prs}, indent=1) + "\n")
+    os.replace(tmp, snapshot)
+    return cycle
+
+
+def log_tail(url, check_url, budget):
+    """The last lines of a failed Actions job's log, timestamps dropped; [] when not an Actions job."""
+    m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
+    repo = URL.search(url)
+    if not m or not repo or budget <= 0:
+        return []
+    out = gh(url, "run", "view", m[1], "--job", m[2], "--log-failed", "-R", f"{repo[1]}/{repo[2]}") or ""
+    lines = [re.sub(r"^\S+Z ", "", line.split("\t")[-1]).rstrip() for line in out.splitlines()]
+    return [line for line in lines if line.strip()][-budget:]
+
+
+def packet(s):
+    """The WAKE message: everything the lead would otherwise fetch, then one do: line."""
+    lines = [f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"]
+    todo = []
+    if "conflict" in s["flags"]:
+        lines.append(f"conflict: {s['branch']} conflicts with {s['base']} @ {s['base_sha'][:7]}")
+        todo.append(f"merge {s['base']} in and resolve the conflicts")
+    if "ci-failed" in s["flags"]:
+        budget = LOG_LINES
+        for c in s["checks"]["failed"]:
+            lines.append(f"failed: {c['name']} {c['url']}".rstrip())
+            tail = log_tail(s["url"], c["url"], budget)
+            budget -= len(tail)
+            lines += ["  " + line for line in tail]
+        todo.append("fix the failed checks")
+    if "changes-requested" in s["flags"]:
+        lines.append("review: CHANGES_REQUESTED")
+        todo.append("address the requested changes")
+    if "review-threads" in s["flags"]:
+        for t in s["threads"][:MAX_THREADS]:
+            lines.append(f"thread: {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}")
+        if len(s["threads"]) > MAX_THREADS:
+            lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
+        todo.append("reply to and resolve each thread")
+    lines.append(f"do: {'; '.join(todo)}; push once, then end your turn.")
+    return "\n".join(lines)
+
+
+def wake_key(s):
+    """What a lead was woken for: the head, the flags and the open threads. A change re-wakes."""
+    return f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] for t in s['threads']))}"
+
+
+def woken(s, sent, url):
+    """'lead woken 12m ago, no push since' when the lead was woken for the PR at url
+    (the task's pr field, which keys heartbeat-sent.json), else ''."""
+    key, at = sent.get(f"{url}:wake") or "", sent.get(f"{url}:woken-at") or ""
+    if not key or not at.isdigit():
+        return ""
+    since = "no push since" if key.split("/")[0] == s["sha"] else "pushed since"
+    return f"lead woken {ago(time.time() - int(at))} ago, {since}"
+
+
+def pr_link(s):
+    return f"[#{s['number']} {s['title']}]({s['url']})"
+
+
+def board(snapshot, sent, live, rows):
+    """The board: the snapshot's age, then each open task in its group, then
+    since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
+    snap, sent, live = load(snapshot), load(sent), f" {live} "
+    prs = snap.get("prs") or {}
+    at = epoch(snap.get("checked_at") or "")
+    out = [f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
+           "snapshot: none yet; run cos board --live, or keep cos heartbeat running"]
+    groups = {"needs the human": [], "leads working": [], "quiet": []}
+    for t, after, wait_for, wait_status in rows:
+        lead = t.get("lead") or t["id"]
+        fields = t.get("fields") or {}
+        head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
+        gone = f" {lead} " not in live
+        worker = "gone (no rex pane)" if gone else "live (rex pane)"
+        nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
+               "invalid": f"check dependency {wait_for}"}.get(wait_status, "")
+        url = fields.get("pr") or ""
+        s = prs.get(t["id"])
+        if not url:
+            nxt = nxt or ("resume" if gone else "lead working")
+            line = f"{head} no PR worker={worker} next: {nxt}"
+        elif not s or s.get("read_failed") or not s.get("sha"):
+            nxt = nxt or ("resume" if gone else "-")
+            why = "gh read failed" if s and s.get("read_failed") else "not in snapshot yet"
+            line = f"{head} {url} ({why}) worker={worker} next: {nxt}"
+        else:
+            if s["state"] in ("MERGED", "CLOSED"):
+                nxt = "close"
+            elif nxt:
+                pass
+            elif gone:
+                nxt = "resume"
+            else:
+                nxt = s["next"]
+                if nxt == "lead fixing":
+                    nxt += " " + "+".join(s["flags"])
+                    w = woken(s, sent, url)
+                    nxt += f", {w}" if w else ""
+                elif nxt == "human merges" and after != "-":
+                    nxt += f" after {after}"
+                elif nxt == "waiting on review":
+                    pushed = epoch(s.get("committed_at") or "")
+                    nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
+            line = (f"{head} {pr_link(s)} ci={s['checks']['rollup']} review={s['review']} "
+                    f"threads={len(s['threads'])} worker={worker} next: {nxt}")
+        if nxt.startswith(("human merges", "waiting on review")):
+            groups["needs the human"].append(line)
+        elif nxt.startswith(("lead fixing", "CI running", "lead working")):
+            groups["leads working"].append(line)
+        else:
+            groups["quiet"].append(line)
+    open_ids = {r[0]["id"] for r in rows}
+    recent = [f"  {s.get('lead') or tid} {pr_link(s)} {s['state'].lower()}" for tid, s in sorted(prs.items())
+              if tid not in open_ids and s.get("state") in ("MERGED", "CLOSED")
+              and time.time() - (epoch(s.get("checked_at") or "") or 0) < SINCE_S]
+    by_url = {(r[0].get("fields") or {}).get("pr"): r[0].get("lead") or r[0]["id"] for r in rows}
+    by_url.update({s.get("url"): s.get("lead") or tid for tid, s in prs.items() if s.get("url")})
+    links = {s.get("url"): pr_link(s) for s in prs.values() if s.get("sha")}
+    asked = {}
+    for key, value in sent.items():
+        url, _, who = key.partition(":rerequested:")
+        at = (value or "").split(" ")[-1]
+        if who and at.isdigit() and time.time() - int(at) < SINCE_S:
+            asked.setdefault(url, []).append(who)
+    recent += [f"  {by_url.get(url, '-')} {links.get(url, url)} re-requested review from {', '.join(sorted(who))}"
+               for url, who in sorted(asked.items())]
+    for name, lines in groups.items():
+        if lines:
+            out += [f"{name}:"] + ["  " + line for line in lines]
+    if recent:
+        out += ["since last look (24h):"] + recent
+    return "\n".join(out)
+
+
+def show(s, task, sent, url):
+    """cos pr: a few lines on one PR's live state."""
+    c = s["checks"]
+    mergeable = f"mergeable: {s['mergeable']}"
+    if s["mergeable"] == "CONFLICTING":
+        mergeable += f" ({s['base']} @ {s['base_sha'][:7]})"
+    lines = [f"{pr_link(s)} {s['branch']} @ {s['sha'][:7]} · {s['state'].lower()} · {mergeable}"]
+    checks = f"checks: {c['pass']} pass, {len(c['failed'])} fail"
+    if c["failed"]:
+        checks += f" ({', '.join(f['name'] for f in c['failed'])})"
+    lines.append(checks + f", {len(c['pending'])} pending")
+    review = f"review: {s['review']}"
+    if s["requested"]:
+        review += f" · requested: {', '.join(s['requested'])}"
+    lines.append(review + f" · threads: {len(s['threads'])} open")
+    lines += [f"  {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}" for t in s["threads"]]
+    if task:
+        f = task.get("fields") or {}
+        ledger = f"ledger: {task.get('id')} state={task.get('state')}"
+        if f.get("sha"):
+            ledger += f" sha={f['sha']}"
+            # cos start records the cos version there; compare only a commit SHA.
+            if re.fullmatch(r"[0-9a-f]{7,40}", f["sha"]):
+                ledger += " (matches head)" if s["sha"].startswith(f["sha"]) else " (not the head)"
+        if f.get("after"):
+            ledger += f" · after={f['after']}"
+        lines.append(ledger)
+    w = woken(s, sent, url) if s["flags"] else ""
+    lines.append(f"state: {'+'.join(s['flags']) or s['next']}" + (f" → {w}" if w else ""))
+    return "\n".join(lines)
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "refresh":
+        print(refresh(argv[1], json.load(sys.stdin)))
+        return 0
+    if len(argv) == 3 and argv[0] == "packet":
+        s = (load(argv[1]).get("prs") or {}).get(argv[2])
+        if not s or not s.get("flags"):
+            return 1
+        print(packet(s))
+        return 0
+    if len(argv) == 4 and argv[0] == "board":
+        print(board(argv[1], argv[2], argv[3], json.load(sys.stdin)))
+        return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
