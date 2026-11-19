@@ -5,8 +5,9 @@
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
 # `ledger inbox --for human --json`, the rex-agents worker panes in every Rex
-# session, and one GraphQL read of each open task's pr field (prstate.py), as the
-# repo owner's gh account when one is logged in. It writes those PR states to
+# session, and every open task's pr field (prstate.py: one GraphQL call per repo
+# owner, as that owner's gh account when one is logged in, 20 PRs per call), and
+# `reason-network who` at most once. It writes those PR states to
 # $LEDGER_DIR/pr-state.json, the snapshot cos board reads. Leads do not poll
 # their PRs: this script is the one poller and wakes a lead when its PR needs it.
 #
@@ -23,7 +24,7 @@
 #                           changes-requested, review-threads) are non-empty and differ
 #                           from the last wake for its head sha: sends the lead's live
 #                           Reason session on this machine (named after the lead) one
-#                           WAKE message with the work (prstate.py packet), or resumes a
+#                           WAKE message with the work (prstate.packet), or resumes a
 #                           gone lead with it. Once per (sha, flags, open threads); green,
 #                           waiting on review or a moved base without conflict never wake
 #   a review addressed      a reviewer whose latest review commented or requested
@@ -38,7 +39,8 @@
 #                           reviewer or on checks that never settle)
 #   an ask waiting          reminds the human of an inbox item open for them
 #                           $COS_HUMAN_WAIT_MIN minutes (60)
-# $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done. While nothing
+# $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done; a cycle reads it
+# once and writes it once, atomically, when it changed. While nothing
 # needs the chief it prints nothing. Otherwise it prints one line, every alert
 # on the board sorted and space-separated in two groups, `decision: ...` for
 # what needs the chief's judgment and `ops: ...` for routine work that failed,
@@ -60,7 +62,7 @@
 # they persist, and the script fires only on an alert outside it. An alert that
 # clears leaves the handled set, so it fires again if it comes back.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
-# goes to stderr), skips the cycle; a failed gh call skips that PR. Both retry next cycle. --once runs one cycle and exits.
+# goes to stderr), skips the cycle; a failed gh read skips its PRs. Both retry next cycle. --once runs one cycle and exits.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the
 # snapshot's age, then one line per open task in its group (needs the human,
@@ -80,314 +82,15 @@
 # A worker is live while its rex-agents pane is open in any Rex session,
 # whichever chief launched it: `rex-agents status` lists only the caller's own
 # workers, so a restarted chief or a plain shell would read every lead gone.
+#
+# This script holds the lease (cos-heartbeat-owner.py) and keeps the argv; the
+# cycle and the board run in heartbeat.py beside it.
 set -u
-
+here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 if [[ ${1-} == --owned ]]; then
   shift
 elif [[ ${1-} != --board ]]; then
-  script=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")
-  exec python3 "$(dirname "$script")/cos-heartbeat-owner.py" "$script" "$@"
+  exec python3 "$here/cos-heartbeat-owner.py" "$here/cos-heartbeat" "$@"
 fi
-
-once=0 board=0 board_live=0 board_all=0
-case ${1-} in
-  --once) once=1; shift ;;
-  --board) board=1; [[ " $* " == *" --live "* ]] && board_live=1; [[ " $* " == *" --all "* ]] && board_all=1 ;;
-esac
-handled=" ${1-} "
-interval=${COS_HEARTBEAT_INTERVAL:-300}
-silent_s=$(( ${COS_SILENT_MIN:-90} * 60 ))
-stalled_s=$(( ${COS_STALLED_MIN:-120} * 60 ))
-here=$(dirname "$(realpath "$0")")
-wait_s=$(( ${COS_HUMAN_WAIT_MIN:-60} * 60 ))
-reason=${REASON_NETWORK:-$HOME/.reason/bin/reason-network}
-sent=${LEDGER_DIR:-.}/heartbeat-sent.json
-snap=${LEDGER_DIR:-.}/pr-state.json
-# The task's PR from this cycle's snapshot as a tab-separated line: state,
-# number, short sha, mergeable, review, check rollup, ready, unresolved threads,
-# quiet (no activity for $stalled seconds), flags joined by + (- when none),
-# wake key, reviewers to re-request joined by , (- when none), title. Tab is
-# IFS whitespace, so no column but the last may be empty.
-pr_fields='.cycle as $cycle | .prs[$task] | select(. != null and .cycle == $cycle)
-  | [.state, .number, .sha[:7], .mergeable, .review, .checks.rollup, .ready, (.threads | length),
-     (now - (.updated_at | fromdateiso8601) >= $stalled),
-     (.flags | if length == 0 then "-" else join("+") end), .wake_key,
-     (.rerequest | if length == 0 then "-" else join(",") end), .title]
-  | @tsv'
-
-# json <filter> <command...>: the command's stdout if it succeeds and the
-# filter holds on it.
-json() {
-  local filter=$1 out; shift
-  out=$("$@" 2>/dev/null) && jq -e "$filter" >/dev/null 2>&1 <<<"$out" && printf '%s' "$out"
-}
-
-# refresh <board json>: read each open task's PR into the snapshot and print
-# it. Fails when the snapshot cannot be written.
-refresh() { python3 "$here/prstate.py" refresh "$snap" <<<"$1"; }
-
-# pr_read <task> <snapshot text>: the task's pr_fields line, from the snapshot
-# this cycle wrote. Fails when its read failed.
-pr_read() {
-  jq -er --arg task "$1" --argjson stalled "$stalled_s" "$pr_fields" <<<"$2" 2>/dev/null
-}
-
-# live_workers: " <name> ... " for every rex-agents worker pane, labeled
-# rex-agents:<driver>:<name>[:group], in every Rex session; a session that
-# closes mid-read is skipped, as rex-agents does. Fails when a Rex read does.
-# shortcut: any driver's pane with the lead's name counts, so two chiefs' leads
-# sharing a name read as one; scope by driver if lead names ever collide.
-live_workers() {
-  local sessions s out names=""
-  sessions=$(rex --autostart=false ls --json 2>/dev/null </dev/null |
-    jq -er '.sessions | arrays | map(.session_id) | join(" ")') || return 1
-  for s in $sessions; do
-    if ! out=$(rex --autostart=false block ls -s "$s" --json 2>&1 </dev/null); then
-      [[ $out =~ session\ target\ \"[^\"]+\"\ not\ found ]] && continue
-      return 1
-    fi
-    names+=" $(jq -er '.blocks | arrays | map(.label // "" | select(startswith("rex-agents:"))
-      | split(":")[2]) | join(" ")' <<<"$out" 2>/dev/null)" || return 1
-  done
-  echo "$names "
-}
-
-# notify <text>: pop text up on the human's screen, after the ledger's name.
-# Fails when it cannot.
-notify() {
-  local me
-  me=$("$reason" who --json 2>/dev/null </dev/null |
-    jq -er '.sessions[] | select(.is_me) | .address | split("/")[0]') || return 1
-  "$reason" send --notify "$me" "$(basename "${LEDGER_DIR:-cos}") $1" >/dev/null 2>&1 </dev/null
-}
-
-# remind <n>: pop inbox item n up on the human's screen. Fails when it cannot.
-remind() {
-  local text
-  text=$(ledger inbox --for human --json 2>/dev/null |
-    jq -er --argjson n "$1" '.[] | select(.n == $n) | .text') || return 1
-  notify "#$1 waits on you: $text"
-}
-
-# was <key> / mark <key> <value>: what heartbeat-sent.json holds for key.
-was() { jq -r --arg k "$1" '.[$k] // ""' "$sent" 2>/dev/null; }
-mark() {
-  mkdir -p "$(dirname "$sent")"
-  { jq --arg k "$1" --arg v "$2" '.[$k] = $v' "$sent" 2>/dev/null ||
-      jq -n --arg k "$1" --arg v "$2" '{($k): $v}'; } >"$sent.tmp" && mv "$sent.tmp" "$sent"
-}
-
-# to_lead <lead> <text>: send text to the lead's live session on this machine,
-# named <lead>, else <lead>-<n> (Reason renames a reopened session).
-to_lead() {
-  local addr
-  addr=$("$reason" who --json 2>/dev/null </dev/null | jq -er --arg n "$1" '
-    (.sessions[] | select(.is_me) | .machine) as $m
-    | [.sessions[] | select(.machine == $m and .status != "offline")] as $s
-    | ([$s[] | select(.name == $n)] | max_by(.since))
-      // ([$s[] | select(.name | test("^\($n)-[0-9]+$"))] | max_by(.since)) | .address') &&
-    "$reason" send "$addr" "$2" >/dev/null 2>&1 </dev/null
-}
-
-# packet <task> <flags> <n> <sha>: the WAKE message for the task's PR, with the
-# work in it; a short one when the packet cannot be built.
-packet() {
-  python3 "$here/prstate.py" packet "$snap" "$1" 2>/dev/null ||
-    printf 'WAKE %s · PR #%s @ %s\ndo: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.' "$2" "$3" "$4"
-}
-
-# rerequest <task> <pr> <n> <sha> <login,...>: re-request the reviewers not yet
-# re-requested for this sha, in one GitHub call. Prints rerequest:<task> when it fails.
-rerequest() {
-  local r who=() args=()
-  [[ $2 =~ github\.com/([^/]+)/([^/]+)/pull/ ]] || return 0
-  for r in ${5//,/ }; do [[ $(was "$2:rerequested:$r") == "$4 "* ]] || who+=("$r"); done
-  (( ${#who[@]} )) || return 0
-  for r in "${who[@]}"; do args+=(-f "reviewers[]=$r"); done
-  if "$here/cos-gh" "$2" api -X POST "repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/pulls/$3/requested_reviewers" \
-    "${args[@]}" >/dev/null 2>&1 </dev/null; then
-    for r in "${who[@]}"; do mark "$2:rerequested:$r" "$4 $(date +%s)"; done
-  else echo "rerequest:$1"; fi
-}
-
-# woke <pr> <key>: record the wake, so the same (sha, flags, threads) never wakes twice.
-woke() { mark "$1:wake" "$2"; mark "$1:woken-at" "$(date +%s)"; }
-
-resume_text='Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.'
-chase_text="cos-heartbeat: no ledger event from you for $(( silent_s / 60 )) minutes. Record where you are with ledger say \"\$LEDGER_AS\" \"<status>\"; do not answer this message."
-
-# open_tasks: [task, open merge predecessor or "-", wait_for or "-", wait status].
-# Validate the whole wait chain so a cycle cannot silently park every owner.
-open_tasks='def open: .state | IN("done", "dropped") | not;
-  def wait_state($all; $seen):
-    (.fields.wait_for // "") as $w
-    | if $w == "" then "none"
-      elif .state != "blocked" or ($seen | index($w)) != null then "invalid"
-      else ([$all[] | select(.id == $w)] | first) as $d
-        | if $d == null or $d.state == "dropped" then "invalid"
-          elif $d.state == "done" then "ready"
-          elif ($d | wait_state($all; $seen + [$w])) == "invalid" then "invalid"
-          else "waiting" end
-      end;
-  .tasks as $all | $all[] | select(open) | (.fields.after // "") as $a
-  | [., (if any($all[]; .id == $a and open) then $a else "-" end),
-     (.fields.wait_for | select(. != "") // "-"), wait_state($all; [.id])]'
-
-# Prints one alert per line; returns 1 when a call failed.
-alerts() {
-  local board inbox live task lead tstate silent after pr state n sha mergeable review ci ready
-  local open quiet title flags key rereq gone chased out wait_for wait_status wake pending snapshot due text
-  board=$(json '.tasks | type == "array"' ledger board --all --json) || return 1
-  inbox=$(json 'type == "array"' ledger inbox --for human --json) || return 1
-  live=$(live_workers) || return 1
-  snapshot=$(refresh "$board") || return 1
-  jq -r --argjson wait "$wait_s" '.[]
-    | select(.status == "open" and .to == "human" and now - (.at | fromdateiso8601) >= $wait)
-    | "human-wait:#\(.n)"' <<<"$inbox" || return 1
-  jq -r --argjson silent "$silent_s" "$open_tasks"' | .[1] as $after | .[2] as $wait | .[3] as $ws | .[0]
-    | [.id, .lead // .id, .state, (.state == "active" and now - (.updated | fromdateiso8601) >= $silent),
-       $after, $wait, $ws, .fields.pr // ""] | @tsv' <<<"$board" |
-    while IFS=$'\t' read -r task lead tstate silent after wait_for wait_status pr; do
-      state=""
-      [[ -n $pr ]] && IFS=$'\t' read -r state n sha mergeable review ci ready open quiet flags key rereq title \
-        < <(pr_read "$task" "$snapshot")
-      if [[ $state == MERGED || $state == CLOSED ]]; then
-        if out=$(cos close "$task" 2>/dev/null </dev/null); then notify "$out"
-        else echo "close-failed:$task"; fi
-        continue
-      fi
-      gone=0; [[ $live == *" $lead "* ]] || gone=1
-      case $wait_status in
-        waiting)
-          [[ -z $(was "wait:$task") ]] || mark "wait:$task" ""
-          [[ -z $(was "resume:$task") ]] || mark "resume:$task" ""
-          continue ;;
-        invalid) echo "dependency:$task"; continue ;;
-        ready)
-          if (( gone )); then
-            [[ -z $(was "resume:$task") ]] || { echo "no-worker:$task"; continue; }
-          else
-            [[ -z $(was "resume:$task") ]] || mark "resume:$task" ""
-            if [[ $(was "wait:$task") == "$wait_for" ]]; then
-              pending=$(was "wait-chase:$task")
-              pending=${pending:-1}
-              mark "wait-chase:$task" $(( pending + 1 ))
-              (( pending < 3 )) || echo "dependency:$task"
-              continue
-            fi
-          fi
-          wake="cos-heartbeat: dependency $wait_for is done. Recheck your current wait and its evidence. If still waiting on $wait_for, run ledger set \"\$LEDGER_AS\" state=active wait_for=, then check your worktree and your PR (cos pr \"\$LEDGER_AS\")."
-          if (( gone )); then
-            rex-agents resume --name "$lead" --task "$wake" >/dev/null 2>&1 </dev/null
-          else to_lead "$lead" "$wake"; fi
-          if [[ $? != 0 ]]; then echo "no-worker:$task"; continue; fi
-          mark "wait:$task" "$wait_for" || { echo "dependency:$task"; continue; }
-          mark "wait-chase:$task" 1
-          (( gone )) && mark "resume:$task" 1
-          # The release already asks the lead to check the PR; do not wake it
-          # again for this same head and flags on the next cycle.
-          [[ $state == OPEN && $flags != - ]] && woke "$pr" "$key"
-          continue ;;
-        none) [[ -z $(was "wait:$task") ]] || mark "wait:$task" "" ;;
-      esac
-      # A wake is due when the PR has work for its lead it was not woken for.
-      due=0
-      [[ $state == OPEN && $flags != - && $(was "$pr:wake") != "$key" ]] && due=1
-      if (( gone )) && [[ $tstate =~ ^(active|review|blocked)$ ]]; then
-        if [[ -n $(was "resume:$task") ]]; then echo "no-worker:$task"
-        else
-          text=$resume_text
-          (( due )) && text=$(packet "$task" "$flags" "$n" "$sha")
-          if rex-agents resume --name "$lead" --task "$text" >/dev/null 2>&1 </dev/null; then
-            mark "resume:$task" 1
-            (( due )) && woke "$pr" "$key"
-          else echo "no-worker:$task"; fi
-        fi
-        due=0
-      elif (( !gone )) && [[ -n $(was "resume:$task") ]]; then mark "resume:$task" ""
-      fi
-      # chase:<task> counts the cycles since the chase, which counts as 1.
-      chased=$(was "chase:$task")
-      if [[ $silent == false ]]; then [[ -n $chased ]] && mark "chase:$task" ""
-      elif (( gone )); then :
-      elif [[ -z $chased ]]; then
-        if to_lead "$lead" "$chase_text"; then mark "chase:$task" 1; else echo "silent:$task"; fi
-      else
-        mark "chase:$task" $(( chased + 1 ))
-        (( chased < 3 )) || echo "silent:$task"
-      fi
-      [[ $state == OPEN ]] || continue
-      [[ $rereq == - ]] || rerequest "$task" "$pr" "$n" "$sha" "$rereq"
-      if (( due && !gone )); then
-        if to_lead "$lead" "$(packet "$task" "$flags" "$n" "$sha")"; then woke "$pr" "$key"
-        else echo "no-worker:$task"; fi
-      fi
-      if [[ $ready == true ]]; then
-        if [[ $after != - || $(was "$pr:ready") == "$sha" ]]; then :
-        elif notify "$task: #$n $title $pr is ready to merge (review $review, checks green)"; then
-          mark "$pr:ready" "$sha"
-        else echo "pr-ready:$task"; fi
-      elif [[ $quiet == true && $flags == - && $(was "$pr:stalled") != "$sha" ]]; then
-        if notify "PR $pr has had no GitHub activity for $(( stalled_s / 60 )) minutes: checks $ci, review $review"; then
-          mark "$pr:stalled" "$sha"
-        else echo "stalled:$task"; fi
-      fi
-    done
-}
-
-# Prints the board from the snapshot, refreshed first with --live; returns 1
-# when a ledger or Rex read failed. With --all, a ledger with no open task or
-# no snapshot prints one line instead.
-show_board() {
-  local b live
-  b=$(json '.tasks | type == "array"' ledger board --all --json) ||
-    { echo "cos-heartbeat: ledger read failed" >&2; return 1; }
-  (( !board_live )) || refresh "$b" >/dev/null ||
-    { echo "cos-heartbeat: cannot write $snap" >&2; return 1; }
-  if (( board_all )); then
-    jq -e "[$open_tasks] | length > 0" <<<"$b" >/dev/null || { echo "no open tasks"; return 0; }
-    [[ -e $snap ]] || { echo "no pr-state.json: its heartbeat is older than cos 0.2.0 or not running;" \
-      "cos board --all --live reads GitHub"; return 0; }
-  fi
-  live=$(live_workers) || { echo "cos-heartbeat: Rex read failed" >&2; return 1; }
-  jq -c "[$open_tasks]" <<<"$b" | python3 "$here/prstate.py" board "$snap" "$sent" "$live"
-}
-
-# Prints show_board for each ledger beside this one; returns 1 when any failed.
-show_all() {
-  local root=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos} d status=0 sep=""
-  [[ -z ${LEDGER_DIR-} ]] || root=$(dirname "$(realpath "$LEDGER_DIR")")
-  for d in "$root"/*/; do
-    d=${d%/}
-    [[ -e $d/events.jsonl ]] || continue
-    printf '%s== %s (%s)\n' "$sep" "${d##*/}" "$d"
-    sep=$'\n'
-    ( export LEDGER_DIR=$d; sent=$d/heartbeat-sent.json snap=$d/pr-state.json; show_board ) || status=1
-  done
-  [[ -n $sep ]] || echo "no ledgers under $root"
-  return $status
-}
-
-(( board_all )) && { show_all; exit; }
-(( board )) && { show_board; exit; }
-
-while :; do
-  if found=$(alerts); then
-    line=$(sort -u <<<"$found" | grep . | paste -sd ' ' -)
-    kept="" new=0
-    for alert in $line; do
-      if [[ $handled == *" $alert "* ]]; then kept+=" $alert"
-      elif [[ $alert == human-wait:#* ]] && remind "${alert#*#}"; then kept+=" $alert"
-      else new=1; fi
-    done
-    if (( new )); then
-      decision=$(tr ' ' '\n' <<<"$line" | grep -E '^(pr-ready|human-wait):' | paste -sd ' ' -)
-      ops=$(tr ' ' '\n' <<<"$line" | grep -Ev '^(pr-ready|human-wait):' | paste -sd ' ' -)
-      echo "${decision:+decision: $decision}${decision:+${ops:+ }}${ops:+ops: $ops}"
-      exit 0
-    fi
-    handled="$kept "
-  fi
-  (( once )) && exit 0
-  sleep "$interval"
-done
+# Not exec: cos doctor finds a running heartbeat by this bash process.
+python3 "$here/heartbeat.py" "$@"

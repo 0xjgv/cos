@@ -1,13 +1,9 @@
-"""PR state for cos: one GraphQL read of a PR, its actionable flags and next action.
+"""PR state for cos: GraphQL reads of PRs, their actionable flags and next action.
 
-state(url) is the one state function. cos heartbeat runs it each cycle for every
-open task's PR and keeps the result in $LEDGER_DIR/pr-state.json (the snapshot);
-cos board renders that snapshot without a network call; cos pr runs it live.
-
-  prstate.py refresh <snapshot>               stdin `ledger board --all --json`: read each
-                                              open task's PR, rewrite the snapshot and print it
-  prstate.py packet <snapshot> <task>         the WAKE message for the task's PR
-  prstate.py board <snapshot> <sent> <live>   stdin the heartbeat's open-task rows: the board
+states(urls) is the one state function. cos heartbeat (heartbeat.py) runs it each cycle
+for every open task's PR, batched per repo owner, and keeps the result in
+$LEDGER_DIR/pr-state.json (the snapshot); cos board renders that snapshot without a
+network call; cos pr runs state(url) live.
 
 Runs under the system python3 (3.9) from cos heartbeat; stdlib only.
 """
@@ -23,7 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+# The fields read for each PR; states() asks for many PRs in one query, one alias each.
+FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
@@ -31,7 +28,10 @@ QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$ow
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
-    ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}"""
+    ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}"""
+# shortcut: 20 PRs per query keeps each well under GitHub's node limit (~1k nodes per PR);
+# raise it if a ledger holds many more open PRs per owner.
+CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads")
@@ -48,14 +48,15 @@ SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incomp
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 
 
-def gh(url, *args, timeout=60):
-    """gh's stdout as the owner of url's repo (cos-gh), or None when it fails."""
+def gh(url, *args, timeout=60, partial=False):
+    """gh's stdout as the owner of url's repo (cos-gh), or None when it fails.
+    partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh."""
     try:
         done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True,
                               timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return done.stdout if done.returncode == 0 else None
+    return done.stdout if done.returncode == 0 or partial else None
 
 
 def derive(pr):
@@ -148,22 +149,52 @@ def first_line(text):
     return (text or "").strip().split("\n")[0][:200]
 
 
+def states(urls):
+    """{url: the PR's state, or None when the URL or its read fails}: one gh api graphql
+    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A failed alias fails only
+    its own PR; a call that fails whole is retried one PR per call."""
+    found = dict.fromkeys(urls)
+    owners = {}
+    for url in found:
+        m = URL.search(url)
+        if m:
+            owners.setdefault(m[1], []).append((url, m))
+    for prs in owners.values():
+        for start in range(0, len(prs), CHUNK):
+            batch = prs[start:start + CHUNK]
+            args, decl, aliases = [], [], []
+            for i, (_, m) in enumerate(batch):
+                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}", "-F", f"n{i}={m[3]}"]
+                decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
+                aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
+            query = f"query({','.join(decl)}){{{' '.join(aliases)}}}\n{FRAGMENT}"
+            out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
+            try:
+                data = json.loads(out)["data"]
+            except (TypeError, ValueError, KeyError):
+                if len(batch) > 1:  # a batch that times out or fails whole: read each PR alone
+                    found.update((url, state(url)) for url, _ in batch)
+                continue
+            for i, (url, _) in enumerate(batch):
+                try:
+                    pr = data[f"p{i}"]["pullRequest"]
+                except (TypeError, KeyError):
+                    continue
+                if not isinstance(pr, dict) or not pr.get("headRefOid"):
+                    continue
+                try:
+                    s = derive(pr)
+                except Exception as exc:  # one odd PR must not stop the others
+                    print(f"prstate: {url}: {exc!r}", file=sys.stderr)
+                    continue
+                s["url"] = s["url"] or url
+                found[url] = s
+    return found
+
+
 def state(url):
-    """The PR's state from one gh api graphql call, or None when the URL or gh fails."""
-    m = URL.search(url)
-    if not m:
-        return None
-    out = gh(url, "api", "graphql", "-F", f"owner={m[1]}", "-F", f"name={m[2]}", "-F", f"number={m[3]}",
-             "-f", f"query={QUERY}")
-    try:
-        pr = json.loads(out)["data"]["repository"]["pullRequest"]
-    except (TypeError, ValueError, KeyError):
-        return None
-    if not isinstance(pr, dict) or not pr.get("headRefOid"):
-        return None
-    s = derive(pr)
-    s["url"] = s["url"] or url
-    return s
+    """One PR's state (cos pr), or None when the URL or gh fails."""
+    return states([url])[url]
 
 
 def now_iso():
@@ -196,7 +227,7 @@ def load(path):
 def refresh(snapshot, board):
     """Read every open task's PR into the snapshot; return the snapshot written.
 
-    Entries read now carry the snapshot's cycle; a caller reads from the text returned,
+    Entries read now carry the snapshot's cycle; a caller reads from the snapshot returned,
     so a concurrent cos board --live cannot swap the file under it.
 
     A failed read keeps the task's last entry, marked read_failed, under its old cycle.
@@ -206,15 +237,12 @@ def refresh(snapshot, board):
     cycle = f"{time.time():.6f}"
     checked = now_iso()
     prs = {}
-    for t in board.get("tasks") or []:
-        tid, url = t.get("id"), (t.get("fields") or {}).get("pr") or ""
-        if t.get("state") in ("done", "dropped") or not url:
-            continue
-        try:
-            s = state(url)
-        except Exception as exc:  # one odd PR must not stop the others
-            print(f"prstate: {url}: {exc!r}", file=sys.stderr)
-            s = None
+    tasks = [t for t in board.get("tasks") or []
+             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+    read = states([t["fields"]["pr"] for t in tasks])
+    for t in tasks:
+        tid, url = t.get("id"), t["fields"]["pr"]
+        s = read[url]
         if s is None:
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
@@ -223,13 +251,22 @@ def refresh(snapshot, board):
         at = epoch(entry.get("checked_at") or "")
         if tid not in prs and at and time.time() - at < ENDED_KEPT_S:
             prs[tid] = entry
-    text = json.dumps({"schema": SCHEMA, "checked_at": checked, "cycle": cycle, "prs": prs}, indent=1) + "\n"
-    Path(snapshot).parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=Path(snapshot).parent, prefix=".pr-state.")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    os.replace(tmp, snapshot)
-    return text
+    snap = {"schema": SCHEMA, "checked_at": checked, "cycle": cycle, "prs": prs}
+    save(snapshot, snap)
+    return snap
+
+
+def save(path, data):
+    """Write data to path as JSON atomically (a temp file, then a rename)."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=Path(path).parent, prefix=f".{Path(path).stem}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(data, indent=1) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def log_tail(url, check_url, budget):
@@ -397,24 +434,3 @@ def show(s, task, sent, url):
     w = woken(s, sent, url) if s["flags"] else ""
     lines.append(f"state: {'+'.join(s['flags']) or s['next']}" + (f" → {w}" if w else ""))
     return "\n".join(lines)
-
-
-def main(argv):
-    if len(argv) == 2 and argv[0] == "refresh":
-        sys.stdout.write(refresh(argv[1], json.load(sys.stdin)))
-        return 0
-    if len(argv) == 3 and argv[0] == "packet":
-        s = (load(argv[1]).get("prs") or {}).get(argv[2])
-        if not s or not s.get("flags"):
-            return 1
-        print(packet(s))
-        return 0
-    if len(argv) == 4 and argv[0] == "board":
-        print(board(argv[1], argv[2], argv[3], json.load(sys.stdin)))
-        return 0
-    print(__doc__.strip(), file=sys.stderr)
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

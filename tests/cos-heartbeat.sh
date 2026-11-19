@@ -67,6 +67,9 @@ fi
 exit 1
 SH
 # gh serves pr-<number>, and log-<job> as the failed log of Actions job <job>.
+# api graphql answers one alias p<i> per PR asked (-f o<i>=<owner>, -F n<i>=<number>)
+# and logs the call to $tmp/graphql-calls; a PR with no fixture answers null and
+# fails the call, as GitHub does, with the other PRs' data on stdout.
 # With $tmp/token-<owner>, gh auth token --user <owner> prints it and that
 # owner's PRs read only with it as GH_TOKEN. A POST is logged to $tmp/posted;
 # post-down makes it fail. gh-down makes every call fail and
@@ -77,18 +80,32 @@ cat >"$tmp/bin/gh" <<'SH'
 if [ "$1 $2 $3" = "auth token --user" ]; then cat "$STUB/token-$4" 2>/dev/null; exit; fi
 if [ "$1 $2 $4 $6" = "run view --job --log-failed" ]; then cat "$STUB/log-$5"; exit; fi
 if [ "$1 $2 $3" = "api -X POST" ]; then [ -e "$STUB/post-down" ] && exit 1; echo "$*" >>"$STUB/posted"; exit 0; fi
-for a; do case $a in number=*) n=${a#number=} ;; owner=*) o=${a#owner=} ;; esac; done
-[ ! -e "$STUB/token-$o" ] || [ "${GH_TOKEN-}" = "$(cat "$STUB/token-$o")" ] || exit 1
-[ "$1 $2" = "api graphql" ] && cat "$STUB/pr-$n"
+[ "$1 $2" = "api graphql" ] || exit 1
+printf '%s\n' "$*" | head -1 >>"$STUB/graphql-calls"
+# batch-down fails every call that asks for more than one PR, with no output.
+[ -e "$STUB/batch-down" ] && case " $* " in *" n1="*) exit 1 ;; esac
+data='{}' status=0
+for a; do
+  case $a in
+    o[0-9]*=*) o=${a#*=}; [ ! -e "$STUB/token-$o" ] || [ "${GH_TOKEN-}" = "$(cat "$STUB/token-$o")" ] || exit 1 ;;
+    n[0-9]*=*) i=${a%%=*}; i=p${i#n}; f=$STUB/pr-${a#*=}
+      if [ -e "$f" ]; then data=$(jq -c --arg i "$i" --argjson d "$data" '$d + {($i): .data.repository}' "$f")
+      else data=$(jq -nc --arg i "$i" --argjson d "$data" '$d + {($i): null}'); status=1; fi ;;
+  esac
+done
+printf '{"data": %s}\n' "$data"
+exit $status
 SH
-# reason-network logs each send to $tmp/notified; reason-down makes it fail,
-# send-down only its sends. Each lead has a session on this machine, b an
-# offline one and a newer live one.
+# reason-network logs each send to $tmp/notified, each who to $tmp/who-calls,
+# and at each send heartbeat-sent.json's checksum (none when absent) to
+# $tmp/sent-seen; reason-down makes it fail, send-down only its sends. Each lead
+# has a session on this machine, b an offline one and a newer live one.
 cat >"$tmp/bin/reason-network" <<'SH'
 #!/bin/sh
 [ -e "$STUB/reason-down" ] && exit 1
 case "$1" in
-  who) echo '{"sessions": [{"is_me": false, "address": "you/x", "name": "a", "machine": "n", "status": "idle", "since": 9},
+  who) echo who >>"$STUB/who-calls"
+    echo '{"sessions": [{"is_me": false, "address": "you/x", "name": "a", "machine": "n", "status": "idle", "since": 9},
     {"is_me": true, "address": "me/cos-x", "name": "cos-x", "machine": "m", "status": "busy", "since": 1},
     {"is_me": false, "address": "me/a", "name": "a", "machine": "m", "status": "idle", "since": 1},
     {"is_me": false, "address": "me/b", "name": "b", "machine": "m", "status": "offline", "since": 1},
@@ -98,6 +115,7 @@ case "$1" in
   send)
     [ -e "$STUB/send-down" ] && exit 1
     shift; echo "$*" >>"$STUB/notified"
+    { cksum <"$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || echo none; } >>"$STUB/sent-seen"
     if [ -e "$STUB/on-send.jq" ]; then
       jq -f "$STUB/on-send.jq" "$STUB/board.json" >"$STUB/board.next"
       mv "$STUB/board.next" "$STUB/board.json"
@@ -194,7 +212,7 @@ healthy() {
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
-  rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
+  rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -789,6 +807,42 @@ mv "$tmp/board.next" "$tmp/board.json"
 printf '%s\n' '.tasks[0].fields.wait_for = "new-fix"' >"$tmp/on-send.jq"
 beats "release: owner records a new wait" ""
 jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the owners new wait"
+
+# One cycle reads every open PR of one owner in one GraphQL call, reads
+# `reason-network who` once however many messages it sends, and writes
+# heartbeat-sent.json once, after its last send.
+healthy
+{ task a active 91 1; task b review 50 2; task c review 5 3; } | board
+workers a b c
+pr 1 OPEN failed=test; pr 2 OPEN review=APPROVED; pr 3 OPEN quiet=121
+rm -f "$tmp/graphql-calls" "$tmp/who-calls" "$tmp/sent-seen"
+beats "one cycle, several sends" ""
+[[ $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f query="* ]] ||
+  fail "one cycle: graphql calls '$(cat "$tmp/graphql-calls")'"
+[[ $(grep -c . "$tmp/notified") -ge 4 && $(cat "$tmp/who-calls") == who ]] ||
+  fail "one cycle: who read $(grep -c . "$tmp/who-calls") times for sends '$(cat "$tmp/notified")'"
+[[ $(sort -u "$tmp/sent-seen") == none ]] || fail "one cycle: heartbeat-sent.json written before a send: $(cat "$tmp/sent-seen")"
+jq -e --arg u "$url" '[(("chase:a"), "\($u)/1:wake", "\($u)/1:woken-at", "\($u)/2:ready", "\($u)/3:stalled") as $k | has($k)] | all' \
+  "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "one cycle: marks $(cat "$LEDGER_DIR/heartbeat-sent.json")"
+rm -f "$tmp/notified"
+# A batch call that fails whole is retried one PR per call.
+healthy
+pr 2 MERGED
+touch "$tmp/batch-down"
+rm -f "$tmp/graphql-calls"
+beats "batch fails whole: each PR read alone" ""
+rm "$tmp/batch-down"
+closed "batch fails whole: each PR read alone" "b"
+[[ $(grep -c . "$tmp/graphql-calls") == 3 ]] || fail "batch fails whole: calls '$(cat "$tmp/graphql-calls")'"
+rm -f "$tmp/notified"
+# A gone lead outside active, review and blocked is neither resumed nor sent its wake.
+healthy
+{ task f todo 5 5; } | board
+workers a
+pr 5 OPEN failed=test
+beats "gone lead in todo: no wake, no alert" ""
+sent "gone lead in todo: nothing sent" ""
+resumed "gone lead in todo: not resumed" ""
 
 # Failed calls are not empty data: nothing fires, even though every lead
 # would read as gone.

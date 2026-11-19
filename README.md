@@ -60,10 +60,14 @@ heartbeat are outside the managed lock.
 
 The heartbeat is the one poller. Leads do not watch their PRs and the chief
 does not ask them for status. Every cycle (`COS_HEARTBEAT_INTERVAL`, 300
-seconds) it reads each open task's PR with one `gh api graphql` call
-(`cos/bin/prstate.py`) and derives its state: head, mergeable, merge state,
+seconds) it reads every open task's PR (`cos/bin/prstate.py`), one
+`gh api graphql` call per repo owner and 20 PRs (a PR whose read fails fails
+alone), and derives each PR's state: head, mergeable, merge state,
 review decision, requested reviewers, unresolved threads, check rollup, the
-actionable flags and the next action. The same function backs `cos pr`.
+actionable flags and the next action. The same function backs `cos pr`. The
+cycle itself runs in `cos/bin/heartbeat.py`: it reads `reason-network who` at
+most once for all its messages, and `heartbeat-sent.json` once, and writes that
+file once, atomically, when the cycle changed it.
 
 **Snapshot.** The cycle writes those states to `$LEDGER_DIR/pr-state.json`
 with `checked_at`. `LEDGER_DIR=<ledger> cos board` reads it with no GitHub
@@ -215,7 +219,7 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `prompt`, `doctor`, `install-launchd` |
-| `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board |
+| `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (terms appended to each lead's brief), `distill.md` |
 | `cos/launchd/` | The distill launchd job template |
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |
