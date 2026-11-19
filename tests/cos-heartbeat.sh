@@ -37,7 +37,9 @@ case "$1" in
     [ -e "$STUB/ask-down" ] && exit 1
     n=$(( $(cat "$STUB/asked" 2>/dev/null | grep -c .) + 10 ))
     echo "$*" >>"$STUB/asked"; printf '{"seq": %s}\n' "$n" ;;
-  answer) echo "$*" >>"$STUB/answered" ;;
+  answer) echo "$*" >>"$STUB/answered"
+    [ -e "$STUB/answer-taken" ] && { echo "ledger: #$2 is answered: done by chief" >&2; exit 1; }
+    exit 0 ;;
   set) echo "$*" >>"$STUB/set" ;;
   *) exit 2 ;;
 esac
@@ -107,6 +109,8 @@ STUB=\${STUB:-$tmp}
 SH
 cat >>"$tmp/bin/reason-network" <<'SH'
 [ -e "$STUB/reason-down" ] && exit 1
+# conv-who-down fails a read as one conversation, as a flaky Reason would.
+[ -e "$STUB/conv-who-down" ] && [ "$1" = who ] && [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && exit 1
 case "$1" in
   who) echo "who${CLAUDE_CODE_SESSION_ID:+ $CLAUDE_CODE_SESSION_ID}" | sed 's/ chief-1$//' >>"$STUB/who-calls"
     echo '{"person": "me", "machine": "m",
@@ -1079,4 +1083,50 @@ beats "lead's ask waits, no chief" ""
 bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
 beats "popped up once" ""
 bells "popped up once" ""
+# An item someone else answered (the chief, once it acted) still clears its alert,
+# so the alert is delivered again when it comes back.
+healthy
+{ task a active 5 1; } | board
+workers
+touch "$tmp/resume-down"
+beats "taken: raised" "ops: no-worker:a"
+workers a
+touch "$tmp/answer-taken"
+beats "taken: cleared though answered" ""
+rm "$tmp/answer-taken"
+jq -e 'has("alert:no-worker:a") | not' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "taken: alert still held"
+workers
+beats "taken: back, delivered again" "ops: no-worker:a"
+# A task with no owner keeps its PR's other work: the human still hears a PR is ready.
+healthy
+{ task a active 5 1 | jq -c 'del(.fields.owner)'; } | board
+workers
+pr 1 OPEN review=APPROVED
+beats "no owner, ready PR" "ops: owner:a"
+notified "no owner, ready PR" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+resumed "no owner, ready PR: not resumed" ""
+# A failed Reason read for a solo task's conversation is not "gone".
+healthy
+solo s 1 claude-code:conv-s | board
+workers
+pr 1 OPEN failed=test
+touch "$tmp/conv-who-down"
+beats "solo, Reason read fails" ""
+rm "$tmp/conv-who-down"
+[[ ! -e $tmp/asked && ! -e $tmp/notified ]] || fail "solo read fails: asked '$(cat "$tmp/asked" 2>/dev/null)', notified '$(cat "$tmp/notified" 2>/dev/null)'"
+# A chief that holds the ledger's chief.lock is live though its address is
+# unknown: its mailbox is read, so a lead's item is not popped up, and the bell says so.
+healthy
+{ task a active 5 1; } | board
+workers
+touch "$tmp/resume-down"
+jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver", text: "lead-x: DONE: x", at: $at, status: "open"}' | inbox
+mkdir -p "$LEDGER_DIR"
+python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); time.sleep(30)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+holder=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+beats "chief holds the lease, no address" "ops: no-worker:a"
+kill "$holder"; wait "$holder" 2>/dev/null || true
+notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10"
 echo "cos-heartbeat: ok"

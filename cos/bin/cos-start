@@ -156,7 +156,6 @@ fail() {
   ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
-# launch_step <worktree> <brief>: launches the lead in the chief's session.
 # The conversation that owns the lead's rex-agents worker, for the heartbeat.
 owner=""
 if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID

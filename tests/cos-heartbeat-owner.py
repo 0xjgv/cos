@@ -74,11 +74,21 @@ class OwnerTests(unittest.TestCase):
 # and counts its starts in $LEDGER_DIR/starts.
 FAKE = """
 echo started >>"$LEDGER_DIR/starts"
+env >"$LEDGER_DIR/env"
 while :; do
   [ -e "$LEDGER_DIR/healthy" ] && touch "$LEDGER_DIR/heartbeat.beat"
   sleep 0.1
 done
 """
+
+
+def wait_for_file(path, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not path.exists() or not path.stat().st_size:
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 class EnsureTests(unittest.TestCase):
@@ -132,6 +142,20 @@ class EnsureTests(unittest.TestCase):
         self.assertIn(f"running, pid {owner['pid']}", second.stdout)
         self.assertEqual(self.owner()["pid"], owner["pid"])
         self.assertEqual((self.ledger / "starts").read_text(), "started\n")
+
+    def test_the_heartbeat_does_not_carry_its_starters_identity(self):
+        env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter", CODEX_THREAD_ID="t", CLAUDECODE="1",
+                   REX_SESSION="session:s", REX_BLOCK="block:b", LEDGER_AS="lead-x", COS_CHIEF_TOKEN="tok",
+                   REASON_NETWORK_AGENT="claude-code", REASON_NETWORK_SESSION="starter")
+        got = self.run_lock("--ensure", env=env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertTrue(wait_for_file(self.ledger / "env"))
+        seen = dict(line.split("=", 1) for line in (self.ledger / "env").read_text().splitlines() if "=" in line)
+        for key in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE", "REX_SESSION", "REX_BLOCK",
+                    "LEDGER_AS", "COS_CHIEF_TOKEN", "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION"):
+            self.assertNotIn(key, seen)
+        self.assertEqual(seen["LEDGER_DIR"], str(self.ledger.resolve()))
+        self.assertIsNone(self.owner().get("session"))
 
     def test_wedged_owner_is_replaced(self):
         first = self.run_lock("--ensure")

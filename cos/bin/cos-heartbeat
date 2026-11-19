@@ -22,7 +22,8 @@
 # (owner=claude-code:<id> or codex:<id>, set by cos start). Its messages go to its
 # worker's own conversation, which Reason resolves to its live session. A task
 # with no owner, or whose lead's name is on another conversation's pane, or on
-# two of its owner's, is left alone with owner:<id>. A solo task (cos watch,
+# two of its owner's, gets owner:<id> and is neither resumed, chased nor woken;
+# its PR's other work (re-requests, ready, stalled) goes on. A solo task (cos watch,
 # kind=solo) is live while its owner conversation's Reason session is; gone, it
 # cannot be reopened, so a wake waits as an inbox item for it and the human gets
 # the line that reopens it (claude --resume or codex resume). Its PR ending sets
@@ -58,8 +59,9 @@
 # Alerts are messages, never an exit: each alert new since it last cleared gets
 # one inbox item for the chief (`ledger ask <task> --to driver`, keyed by alert
 # and occurrence with `--key` when the ledger has it) and one doorbell line: to
-# the live chief over Reason (cos chief-address), else a pop-up for the human.
-# An alert that clears answers its item. A failed ask or bell retries next cycle,
+# the live chief over Reason (cos chief-address), else a pop-up for the human
+# (saying whether a chief holds chief.lock with no address, or none is live).
+# An alert that clears answers its item, or finds it answered already. A failed ask or bell retries next cycle,
 # apart. With no chief live, an item a lead left for the chief pops up for the
 # human once it has waited $COS_HUMAN_WAIT_MIN. A cycle with a new alert prints
 # one line, every alert sorted and space-separated in two groups, `decision: ...`

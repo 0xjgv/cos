@@ -23,6 +23,7 @@ import traceback
 from pathlib import Path
 
 import prstate
+from leases import lease_status
 
 HERE = Path(__file__).resolve().parent
 LEDGER = os.environ.get("LEDGER_DIR") or "."
@@ -113,8 +114,10 @@ def worker_conversation(owner, name):
         rec = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
+    if not isinstance(rec, dict):
+        return None
     conv = f"{'codex' if rec.get('kind') == 'codex' else 'claude-code'}:{rec.get('id')}"
-    return conv if isinstance(rec, dict) and OWNER.fullmatch(conv) else None
+    return conv if OWNER.fullmatch(conv) else None
 
 
 def digest(text):
@@ -165,6 +168,22 @@ def open_rows(board):
         after = a if any(x.get("id") == a and is_open(x) for x in tasks) else "-"
         rows.append([t, after, f.get("wait_for") or "-", wait_state(t, [t.get("id")])])
     return rows
+
+
+READ_FAILED = object()
+
+
+def conversation_address(conv):
+    """The live Reason address of conversation conv ("<kind>:<id>"), None when it has
+    none, READ_FAILED when who failed. Reason marks a conversation's own session is_me
+    when only its id is set."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
+                    REASON, "who", "--json", env=as_conversation(conv, env))
+    if who is None:
+        return READ_FAILED
+    live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
+    return latest(live).get("address") if live else None
 
 
 def latest(sessions):
@@ -226,21 +245,16 @@ class Cycle:
         return run(REASON, "send", "--notify", me, f"{Path(LEDGER).name or 'cos'} {text}")[0]
 
     def address(self, conv):
-        """The live Reason address of conversation conv ("<kind>:<id>") on this machine, else
-        None. Reason marks a conversation's own session is_me when only its id is set."""
+        """conversation_address, read once a cycle per conversation."""
         if conv not in self.addresses:
-            env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
-            who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                            REASON, "who", "--json", env=as_conversation(conv, env))
-            live = [x for x in (who or {}).get("sessions", []) if x.get("is_me") and x.get("status") != "offline"]
-            self.addresses[conv] = latest(live).get("address") if live else None
+            self.addresses[conv] = conversation_address(conv)
         return self.addresses[conv]
 
     def to_lead(self, t, text):
         """Send text to the task's conversation: a lead's is its worker's, a solo task's its owner."""
         conv = t.get("conv")
         to = conv and self.address(conv)
-        return bool(to) and run(REASON, "send", to, text)[0]
+        return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
 
     def ask(self, task, text, to, key):
         """Open one inbox item for `to` per key, on task; its number, else None. With an
@@ -351,21 +365,25 @@ class Cycle:
             return False
         # Liveness and the recipient come from the task's recorded owner, never the
         # name alone: unmatched or ambiguous leaves the work pending with an alert.
-        h = owner_hash(owner)
+        # blind: nothing tells whether the lead is live or where it is, so this cycle
+        # neither resumes, chases nor wakes it; the PR's other work goes on.
+        h, blind, gone = owner_hash(owner), False, False
         if h is None:
             self.alerts.add(f"owner:{task}")
-            return False
-        if solo:
+            blind = True
+        elif solo:
             t["conv"] = owner
-            gone = self.address(owner) is None
+            to = self.address(owner)
+            blind, gone = to is READ_FAILED, to is None
         else:
             rows = [w for w in self.live if w["name"] == lead]
             mine = [w for w in rows if w["owner"] == h]
             if len(mine) > 1 or (rows and not mine):
                 self.alerts.add(f"owner:{task}")
-                return False
-            gone = not mine
-            t["conv"] = worker_conversation(owner, lead) if mine else None
+                blind = True
+            else:
+                gone = not mine
+                t["conv"] = worker_conversation(owner, lead) if mine else None
 
         def resume(text):
             """Reopen a gone lead with text; a solo session cannot be reopened, so its text
@@ -385,7 +403,9 @@ class Cycle:
             self.alerts.add(f"dependency:{task}")
             return False
         flags = "+".join(s.get("flags") or [])
-        if wait_status == "ready":
+        if wait_status == "ready" and blind:
+            pass  # the release waits until the lead can be reached
+        elif wait_status == "ready":
             if gone:
                 if self.was(f"resume:{task}"):
                     self.alerts.add(f"no-worker:{task}")
@@ -415,10 +435,10 @@ class Cycle:
                 self.woke(pr, s["wake_key"])
             self.save()
             return True
-        if self.was(f"wait:{task}"):
+        if self.was(f"wait:{task}") and wait_status != "ready":
             self.mark(f"wait:{task}", "")
         # A wake is due when the PR has work for its lead it was not woken for.
-        due = state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != s["wake_key"]
+        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != s["wake_key"]
         if gone and tstate in ("active", "review", "blocked"):
             if self.was(f"resume:{task}"):
                 self.alerts.add(f"no-worker:{task}")
@@ -430,14 +450,14 @@ class Cycle:
             else:
                 self.alerts.add(f"no-worker:{task}")
             due = False
-        elif not gone and self.was(f"resume:{task}"):
+        elif not gone and not blind and self.was(f"resume:{task}"):
             self.mark(f"resume:{task}", "")
         # chase:<task> counts the cycles since the chase, which counts as 1.
         chased = self.was(f"chase:{task}")
         if not silent:
             if chased:
                 self.mark(f"chase:{task}", "")
-        elif gone:
+        elif gone or blind:
             pass
         elif not chased:
             if self.to_lead(t, CHASE_TEXT):
@@ -511,12 +531,17 @@ def alert_line(alerts):
 
 
 def chief_address():
-    """The live chief's Reason address (cos chief-address), else None."""
+    """(live, address): the live chief's Reason address (cos chief-address); without
+    one, whether a chief still holds the ledger's chief.lock (live, address unknown)."""
     lookup = HERE / "chiefaddr.py"
-    if not lookup.exists():
-        return None
-    ok, out, _ = run(sys.executable, str(lookup), "lookup")
-    return out.strip() if ok and out.strip() else None
+    if lookup.exists():
+        ok, out, _ = run(sys.executable, str(lookup), "lookup")
+        if ok and out.strip():
+            return True, out.strip()
+    try:
+        return lease_status(Path(LEDGER) / "chief.lock")[0], None
+    except OSError:
+        return False, None
 
 
 def deliver(cycle, found, tasks):
@@ -530,8 +555,11 @@ def deliver(cycle, found, tasks):
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
         n = cycle.was(f"alert:{a}")
-        if n.isdigit() and not run("ledger", "answer", n, "cleared", "--as", "heartbeat")[0]:
-            continue  # retried next cycle
+        if n.isdigit():
+            ok, out, err = run("ledger", "answer", n, "cleared", "--as", "heartbeat")
+            # Someone answered it first (the chief, once it acted): it is closed all the same.
+            if not ok and not re.search(r"is (answered|closed)|[Uu]nknown", out + err):
+                continue  # retried next cycle
         for key in (f"alert:{a}", f"rang:{a}"):
             cycle.sent.pop(key, None)
         cycle.changed = True
@@ -552,15 +580,16 @@ def deliver(cycle, found, tasks):
                       f"alert:{a}#{occurrence}")
         cycle.mark(f"alert:{a}", n if n is not None else "?")  # ? retries the ask next cycle
     ring = sorted(a for a in found if not cycle.was(f"rang:{a}") and cycle.was(f"alert:{a}"))
-    chief = chief_address()
+    live, chief = chief_address()
     if ring:
         items = " ".join(f"#{cycle.was(f'alert:{a}')}" for a in ring if cycle.was(f"alert:{a}").isdigit())
         line = f"cos-heartbeat {Path(LEDGER).name}: {alert_line(ring)}" + (f" (ledger inbox {items})" if items else "")
-        if (chief and run(REASON, "send", chief, line)[0]) or \
-                cycle.notify(f"no chief is live: {alert_line(ring)}" + (f"; ledger inbox {items}" if items else "")):
+        to_human = f"{'the chief has no Reason address' if live else 'no chief is live'}: {alert_line(ring)}" + \
+            (f"; ledger inbox {items}" if items else "")
+        if (chief and run(REASON, "send", chief, line)[0]) or cycle.notify(to_human):
             for a in ring:
                 cycle.mark(f"rang:{a}", 1)
-    if not chief:
+    if not live:
         # No chief reads the mailbox: an item left for one (a lead's QUESTION:, DONE:,
         # FAILED:) pops up for the human once it has waited $COS_HUMAN_WAIT_MIN.
         items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--json") or []
@@ -634,7 +663,12 @@ def show_board(ledger, live_read, env=None):
         return 1
     # A lead is live only on a pane of the conversation its task records as owner.
     owners = {(r[0].get("lead") or r[0]["id"], owner_hash((r[0].get("fields") or {}).get("owner"))) for r in rows}
-    names = sorted({w["name"] for w in live if (w["name"], w["owner"]) in owners})
+    names = {w["name"] for w in live if (w["name"], w["owner"]) in owners}
+    # A solo task (cos watch) is live while its conversation's Reason session is.
+    names |= {r[0].get("lead") or r[0]["id"] for r in rows if (r[0].get("fields") or {}).get("kind") == "solo"
+              and owner_hash((r[0].get("fields") or {}).get("owner"))
+              and isinstance(conversation_address(r[0]["fields"]["owner"]), str)}
+    names = sorted(names)
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(names), rows))
     return 0
 

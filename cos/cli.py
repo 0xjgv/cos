@@ -175,9 +175,9 @@ def watch(args):
              f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
-        name = next(s["name"] for s in json.loads(_output(str(reason), "who", "--json") or "{}")["sessions"]
-                    if s.get("is_me"))
-    except (ValueError, KeyError, TypeError, StopIteration):
+        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
+        name = next(s["name"] for s in json.loads(who)["sessions"] if s.get("is_me"))
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
         name = ""
     if not (owner and name):
         print("cos watch: no Reason session or conversation id for this shell; "

@@ -353,7 +353,9 @@ class WatchTests(unittest.TestCase):
         (bin_dir / "ledger").write_text(LEDGER)
         (bin_dir / "ledger").chmod(0o755)
         stub(bin_dir, "rex-agents", "exit 1")
-        self.reason = stub(bin_dir, "reason-network", """[ "$1 $2" = "who --json" ] && echo '{"person": "me",
+        # A warning on stderr must not hide the JSON on stdout.
+        self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
+[ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
                         REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",

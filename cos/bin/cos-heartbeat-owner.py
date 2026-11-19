@@ -23,6 +23,11 @@ from datetime import datetime, timezone
 from leases import lease_status, read_owner, write_owner
 
 
+# The starting session's identity: a conversation, its Reason session, its Rex pane, its task.
+STARTER = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE", "REASON_NETWORK_AGENT",
+           "REASON_NETWORK_SESSION", "REX_SESSION", "REX_BLOCK", "LEDGER_AS", "COS_CHIEF_TOKEN")
+
+
 def interval():
     try:
         return int(os.environ.get("COS_HEARTBEAT_INTERVAL", "300"))
@@ -83,7 +88,9 @@ def ensure_one(worker, ledger):
                       file=sys.stderr)
                 return 1
         log = (ledger / "heartbeat.log").open("a")
-        env = dict(os.environ, LEDGER_DIR=str(ledger))
+        # The heartbeat outlives its starter: it must not act or send as that session.
+        env = {k: v for k, v in os.environ.items() if k not in STARTER}
+        env["LEDGER_DIR"] = str(ledger)
         process = subprocess.Popen([sys.executable, __file__, worker], env=env, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, start_new_session=True)
         log.close()
