@@ -8,6 +8,8 @@
 # ~/.claude or the cos source repo ($COS_SRC); a branch of a repo with no origin
 # stays local, is reported, and the run stays good.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/distill-test.XXXXXX")

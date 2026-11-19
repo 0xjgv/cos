@@ -6,6 +6,10 @@ import subprocess
 import tempfile
 import time
 import unittest
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+    os.environ.pop(_key, None)
+
 
 
 ROOT = Path(__file__).resolve().parents[1]

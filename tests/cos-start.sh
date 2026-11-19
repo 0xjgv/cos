@@ -10,6 +10,8 @@
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
 # the end of the brief when rex-agents lacks that flag or the brief holds them.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")

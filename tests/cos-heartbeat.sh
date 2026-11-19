@@ -10,6 +10,8 @@
 # on its first alert, the --board groups read from the snapshot, and
 # --board --all: a section per ledger, no gh call or write.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-heartbeat-test.XXXXXX")
@@ -994,7 +996,7 @@ cp "$tmp/gone" "$tmp/workers.json.2"
 mv "$tmp/gone" "$tmp/workers.json"
 "$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" &
 pid=$!
-for _ in {1..50}; do [[ -s $tmp/out ]] && break; sleep 0.1; done
+for _ in {1..300}; do [[ -s $tmp/out ]] && break; sleep 0.1; done  # up to 30 s on a loaded machine
 sleep 0.5
 kill -0 "$pid" 2>/dev/null || fail "loop: exited on an alert"
 kill "$pid"; wait "$pid" 2>/dev/null || true
@@ -1060,6 +1062,16 @@ beats "solo, live: woken" ""
 [[ $(head -1 "$tmp/notified") == "me/fix WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo live: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
 resumed "solo, live: not resumed by rex-agents" ""
+beats "solo, same watch: woken once" ""
+sent "solo, same watch: woken once" ""
+# Another session takes the watch over (cos watch --take): it gets the
+# outstanding work once, though the head, flags and threads did not change.
+solo s 1 claude-code:conv-a | board
+beats "solo, taken over: the new owner is woken" ""
+[[ $(head -1 "$tmp/notified") == "me/a WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo takeover: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+beats "solo, taken over: once" ""
+sent "solo, taken over: once" ""
 healthy
 solo s 1 claude-code:conv-gone | board
 workers

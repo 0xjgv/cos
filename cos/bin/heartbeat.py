@@ -392,12 +392,16 @@ class Cycle:
                 gone = not mine
                 t["conv"] = worker_conversation(owner, lead) if mine else None
 
+        # A wake is sent once per (head, flags, threads) and recipient: a new owner, such as
+        # a session that took a watch over, gets the outstanding work once.
+        wake_id = f"{s.get('wake_key')}@{owner}"
+
         def resume(text):
             """Reopen a gone lead with text; a solo session cannot be reopened, so its text
             waits in the ledger for it and the human gets the line that reopens it."""
             if not solo:
                 return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
-            n = self.ask(task, text, lead, f"wake:{task}:{digest(s.get('wake_key') or 'resume')}")
+            n = self.ask(task, text, lead, f"wake:{task}:{digest(wake_id if s else 'resume')}")
             return n is not None and self.notify(
                 f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
                 f"it reads #{n} with: LEDGER_DIR={Path(LEDGER).resolve()} ledger inbox --as {lead}")
@@ -439,20 +443,20 @@ class Cycle:
             # The release already asks the lead to check the PR; do not wake it
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
-                self.woke(pr, s["wake_key"])
+                self.woke(pr, wake_id)
             self.save()
             return True
         if self.was(f"wait:{task}") and wait_status != "ready":
             self.mark(f"wait:{task}", "")
         # A wake is due when the PR has work for its lead it was not woken for.
-        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != s["wake_key"]
+        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != wake_id
         if gone and tstate in ("active", "review", "blocked"):
             if self.was(f"resume:{task}"):
                 self.alerts.add(f"no-worker:{task}")
             elif resume(self.packet(task, s) if due else RESUME_TEXT):
                 self.mark(f"resume:{task}", 1)
                 if due:
-                    self.woke(pr, s["wake_key"])
+                    self.woke(pr, wake_id)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -482,7 +486,7 @@ class Cycle:
             self.rerequest(task, pr, s)
         if due and not gone:
             if self.to_lead(t, self.packet(task, s)):
-                self.woke(pr, s["wake_key"])
+                self.woke(pr, wake_id)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")

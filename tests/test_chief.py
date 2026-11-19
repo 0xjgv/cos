@@ -7,6 +7,9 @@ import sys
 import tempfile
 import time
 import unittest
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+    os.environ.pop(_key, None)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,6 +215,7 @@ print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"]
         # each `hook <sid>` line (resume, compaction, /clear), and exits on an empty line.
         self.script("claude", f"""#!{sys.executable}
 import json, os, subprocess, sys
+
 settings = json.loads(sys.argv[sys.argv.index("--settings") + 1])
 hook = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
 fire = lambda sid: subprocess.run(hook, shell=True, check=True, text=True, input=json.dumps({{"session_id": sid}}))

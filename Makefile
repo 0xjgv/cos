@@ -10,6 +10,10 @@ help:
 	    'make install                           Build dist/ and install it as the cos uv tool (honours UV_TOOL_DIR, UV_TOOL_BIN_DIR, COS_HOME)' \
 	    'make release [BUMP=patch|minor|major]  Tag the next version on main and push it; CI publishes it (needs the GitHub remote)'
 
+# A chief's variables are set to junk, so a test that inherits one fails here.
+test: export COS_CHIEF_TOKEN = leaked-chief-token
+test: export LEDGER_AS = leaked-ledger-as
+test: export LEDGER_DIR = /nonexistent/leaked-ledger-dir
 test:
 	@set -e; for t in tests/*.sh; do bash "$$t"; done
 	$(PYTHON) tests/cos-heartbeat-owner.py

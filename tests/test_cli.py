@@ -18,6 +18,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+    os.environ.pop(_key, None)
 
 OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro", "distill")
 
@@ -301,6 +304,7 @@ class LaunchdTests(unittest.TestCase):
 LEDGER = f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
+
 d = Path(os.environ["LEDGER_DIR"]); d.mkdir(parents=True, exist_ok=True)
 (d / "events.jsonl").touch()
 with (d / "calls").open("a") as log:
