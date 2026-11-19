@@ -297,7 +297,7 @@ def doctor(args):
     gh = _output("gh", "auth", "status") or ""
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
-    if platform.system() == "Darwin":
+    if shutil.which("launchctl"):  # launchd hosts only
         # Every ledger's heartbeat is launchd's job: without it nothing watches the leads.
         loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{HEARTBEAT_LABEL}") is not None
         line(f"launchd {HEARTBEAT_LABEL}: loaded" if loaded else
