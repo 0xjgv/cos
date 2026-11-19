@@ -134,6 +134,9 @@ refuses "no brief" "cos-start: no brief file: $tmp/nope.md" a --repo "$repo" --b
 for bad in list rm done prune; do
   refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D
 done
+printf 'my notes\n' >"$tmp/brief a.terms.md"
+refuses "foreign terms file" "cos-start: $tmp/brief a.terms.md exists without the lead terms: move it, or name the brief otherwise" a "${ok_args[@]}"
+rm "$tmp/brief a.terms.md"
 refuses "not a repo" "cos-start: not a git repo: $tmp/home" a --repo "$tmp/home" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
 usage=$("$root/bin/cos-start" --help) || fail "--help: exited $?"
 [[ $usage == "usage: cos-start <lead> --repo "* ]] || fail "--help: got '$usage'"
