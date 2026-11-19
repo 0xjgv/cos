@@ -3,35 +3,40 @@
 # Usage: cos start <lead> --repo <dir> --branch <branch> --title <title>
 #                  --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
 #        cos start --recover <lead> [--session <name>] [--dry-run]
-# The old name cos-start takes the same args, for one release.
 #
 # Adds task <lead> to $LEDGER_DIR (`ledger new`, state todo), creates or reuses
 # the worktree with `wt-impl <branch>` from <repo>, sets the task's repo,
 # branch, worktree, brief, done and sha fields (sha is the cos version,
-# cos-<version>), appends the packaged lead terms (`cos prompt lead`) to the
-# brief with CHIEF set to this session's Reason address, then runs
-# `rex-agents launch --new-session <session>`. The lead sets itself active.
+# cos-<version>), writes the packaged lead terms (`cos prompt lead`) with
+# CHIEF set to this session's Reason address to <brief without .md>.terms.md,
+# then runs `rex-agents launch --new-session <session>` with the brief as the
+# task and the terms file as --append-system-prompt-file, so the terms survive
+# compaction. When the installed rex-agents lacks that flag, or the brief
+# already holds the terms (an earlier cos appended them), the terms go at the
+# end of the brief instead. The lead sets itself active.
 # The task's owner field records the launching conversation (claude-code:<id>
 # or codex:<id>), so the heartbeat can resume and close the lead after this
 # chief is gone.
 # --code-mode pilots Claude Code's Code Mode on this lead: it sets the task's
-# mode=codemode, appends the code-mode terms (`cos prompt lead-codemode`) after
+# mode=codemode, adds the code-mode terms (`cos prompt lead-codemode`) after
 # the lead terms, and launches with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
 # <session> defaults to the chief's: `ses cos` names $LEDGER_DIR after it.
 # Each command prints before it runs; --dry-run prints them and runs none.
 #
 # Inputs are checked before any change. Rerunning continues: an existing task,
-# worktree or appended terms is reused, and a live worker ends the run. A task
-# past todo with no live worker is refused: `rex-agents resume` it instead. A
-# failed step prints the step, its error, the command and the rerun line,
-# posts `start failed: <step>: <error>` on the task, and exits 1.
+# worktree or terms file is reused, the terms are never added twice, and a
+# live worker ends the run. A task past todo with no live worker is refused:
+# `rex-agents resume` it instead. A failed step prints the step, its error,
+# the command and the rerun line, posts `start failed: <step>: <error>` on the
+# task, and exits 1. A <brief without .md>.terms.md that cos did not write
+# (it lacks the terms) is refused, never overwritten, by --recover too.
 #
 # --recover relaunches a lead whose conversation is lost, from its task's
 # record. It refuses while the lead has a live worker, and ends without
 # recovering when `rex-agents resume` reopens the conversation. Otherwise it
 # writes <brief>.recover-<n>.md beside the first brief: that brief without
 # its terms, the done field, where the worktree and PR stand, and every `say`
-# line on the task, then the terms as above. It sets the task's brief to it,
+# line on the task; the terms go beside it as above. It sets the task's brief to it,
 # launches the lead the same way in the task's worktree, and posts
 # `recovered: <new brief>`. A rerun before that line writes the same brief
 # again. Tasks done or dropped are refused. A task with mode=codemode is
@@ -39,13 +44,13 @@
 set -u
 
 argv=("$@")
-# The rerun hint names the command as it was typed (`cos start` or the old
-# `cos-start`), not the package path, which moves when uv reinstalls the tool.
+# The rerun hint names the command as it was typed (`cos start`), not the
+# package path, which moves when uv reinstalls the tool.
 self=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra self <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
-       cos-start --recover <lead> [--session <name>] [--dry-run]"
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
+       cos start --recover <lead> [--session <name>] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 # q <words>: the words quoted for the shell, space-separated.
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -132,6 +137,26 @@ fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: rex-agents resume --name $lead"
 
+# check_sysprompt: sets $sysprompt to 1 when rex-agents launch takes
+# --append-system-prompt-file, else 0 with a note that the terms go in the brief.
+check_sysprompt() {
+  sysprompt=1
+  rex-agents launch --help 2>/dev/null | grep -qF -- --append-system-prompt-file && return
+  sysprompt=0
+  echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
+}
+# check_terms_file <brief>: refuses a <brief without .md>.terms.md that cos
+# did not write (it lacks the terms) where the terms file would go.
+check_terms_file() {
+  local t=${1%.md}.terms.md
+  (( ! sysprompt )) || [[ ! -e $t ]] || grep -qF -- "$marker" "$t" ||
+    die "$t exists without the lead terms: move it"
+}
+if (( ! recover )); then
+  check_sysprompt
+  grep -qF -- "$marker" "$brief" || check_terms_file "$brief"
+fi
+
 verb=start
 (( recover )) && verb=recover
 errf=$(mktemp "${TMPDIR:-/tmp}/cos-start.XXXXXX") || die "mktemp failed"
@@ -161,11 +186,30 @@ owner=""
 if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
 elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
 fi
-# launch_step <worktree> <brief>: launches the lead in the chief's session.
+# terms_steps <brief>: adds the lead terms, and with --code-mode the code-mode
+# terms, to <brief without .md>.terms.md, or to the brief when rex-agents lacks
+# --append-system-prompt-file or the brief already holds them. Sets $terms_file
+# to the terms file, or "" for the brief. Terms already in place are kept; a
+# recovery brief was just written without them, though its ledger lines may
+# quote them, so it always gets them.
+terms_steps() {
+  local dest=$1 op='>>' had=0
+  terms_file=""
+  if (( sysprompt )) && { (( recover )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
+    terms_file=${1%.md}.terms.md dest=${1%.md}.terms.md op='>'
+  fi
+  (( recover )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
+  (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
+  [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
+    step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
+}
+# launch_step <worktree> <brief>: launches the lead in the chief's session,
+# with $terms_file as its appended system prompt when set.
 launch_step() {
   local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model claude-opus-5-5
-    --effort medium --permission-mode bypassPermissions --task-file "$2"
-    --env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead")
+    --effort medium --permission-mode bypassPermissions --task-file "$2")
+  [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   # Variadic, so it goes last.
@@ -192,7 +236,7 @@ if (( recover )); then
     new=$first.recover-$n.md
   fi
 
-  resume=(rex-agents resume --name "$lead" --task 'cos-start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
@@ -204,6 +248,8 @@ if (( recover )); then
     [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
       fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
   fi
+  check_sysprompt
+  check_terms_file "$new"
 
   # listing <label> <lines>: "<label>: none." or the lines fenced under it.
   listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }
@@ -239,7 +285,7 @@ if (( recover )); then
 
 ## Recovery
 
-Your earlier conversation on this task is lost. \`cos-start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
+Your earlier conversation on this task is lost. \`cos start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
 
 ## Done
 
@@ -265,8 +311,7 @@ ${says:-none}"
 $text
 
 $eof"
-  step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$new")"
-  [[ $mode != codemode ]] || step codemode-brief "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$new")"
+  terms_steps "$new"
   launch_step "$wt" "$new"
   step say "ledger say $(q "$lead" "recovered: $new")"
   (( dry )) || echo "cos-start: recovered $lead in $wt from $new"
@@ -291,8 +336,6 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_
 [[ -z $mode ]] || fields+=("mode=$mode")
 [[ -z $owner ]] || fields+=("owner=$owner")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
-grep -qF -- "$marker" "$brief" || step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$brief")"
-[[ $mode != codemode ]] || grep -qxF -- "$codemode_marker" "$brief" ||
-  step codemode-brief "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$brief")"
+terms_steps "$brief"
 launch_step "$wt" "$brief"
 (( dry )) || echo "cos-start: started $lead in $wt"

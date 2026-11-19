@@ -6,9 +6,10 @@
 # COS_DOWNLOAD_BASE  release base URL, or a directory holding the assets (`make install`)
 # COS_HOME           where release wheels are kept (default: $HOME/.local/share/cos)
 # COS_BIN_DIR        where uv puts the commands (default: `uv tool dir --bin`, usually $HOME/.local/bin)
-# Installs `cos` and the old names cos-heartbeat, cos-close, cos-start,
-# cos-evidence, retro and distill, replacing whatever held those names in the bin
-# dir. uv installs the wheel as a tool and downloads Python 3.11+ when none is present.
+# Installs `cos`, replacing whatever held that name in the bin dir; a reinstall
+# over an older cos removes its old commands (cos-heartbeat, cos-close, cos-start,
+# cos-evidence, retro, distill). uv installs the wheel as a tool and downloads
+# Python 3.11+ when none is present.
 set -eu
 
 REPO=0xjgv/cos
@@ -65,8 +66,7 @@ mkdir -p "$home/releases"
 cp "$tmp/$wheel" "$home/releases/$wheel"
 
 bin_dir=$(uv tool dir --bin)
-# --force replaces what held the old names, such as ~/.local/bin symlinks into ~/.utils,
-# and reinstalls a rebuilt wheel of the same version.
+# --force replaces what held the name and reinstalls a rebuilt wheel of the same version.
 uv tool install --quiet --force --python '>=3.11' "$home/releases/$wheel" || die "uv tool install failed for $wheel"
 installed=$("$bin_dir/cos" version) || die "installed cos does not run"
 [ "$installed" = "$wheel_version" ] || die "installed cos reported $installed"

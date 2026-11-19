@@ -33,20 +33,20 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
-| `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
+| `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step, the terms as the lead's appended system prompt (`x.terms.md` beside brief `x.md`, or the end of the brief when rex-agents lacks `--append-system-prompt-file`); `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
+<<<<<<< HEAD
 | `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that every cos command on PATH is this install. Exits 1 on a problem; warns about processes started under an old name |
 | `cos install-launchd [--heartbeat]` | Installs the weekend `cos distill` launchd job; `--heartbeat` installs the job that runs `cos heartbeat --ensure --all` at login and every 5 minutes, with the installing shell's PATH |
+=======
+| `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` on PATH is this install. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
+| `cos install-launchd` | Installs the weekend `cos distill` launchd job |
+>>>>>>> origin/main
 | `cos version` | Prints the version |
-
-The old names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`
-and `distill` are installed too and take the same args with the same output,
-for one release: running chiefs re-arm their heartbeats by them. Use the
-subcommands in anything new.
 
 Exit Claude or close only its Rex pane to release chief ownership. The heartbeat
 keeps running: it belongs to the ledger, not the chief, and the next chief's
@@ -262,9 +262,14 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 |---|---|
 | `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `watch`, `unwatch`, `prompt`, `doctor`, `install-launchd` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease |
+<<<<<<< HEAD
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (terms appended to each lead's brief), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
+=======
+| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
+| `cos/launchd/` | The distill launchd job template |
+>>>>>>> origin/main
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish, for when cos has a GitHub remote |
