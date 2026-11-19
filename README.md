@@ -156,10 +156,36 @@ when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 worktree, task; it refuses an open PR or a dirty worktree). It tells you once
 per push that a PR is ready for you to merge on GitHub (a task with
-`after=<task>` waits for that task to finish), and wakes the chief only when
-one of those fails or an ask waits on you and the reminder fails. A worker is
-live while its rex-agents pane is open in any Rex session, whichever chief
-launched it, so the board reads the same from any shell. PRs of a repo whose
+`after=<task>` waits for that task to finish), and tells the chief only when
+one of those fails or an ask waits on you and the reminder fails. A lead is
+live while a rex-agents pane of the conversation its task records as `owner`
+is open in any Rex session (`rex-agents status --all`), so the board reads the
+same from any shell; its messages go to that worker's own conversation, which
+Reason resolves to its live session. A task with no owner, or whose lead's name
+is on another conversation's pane, gets an `owner:<task>` alert instead of a
+resume or a wake.
+
+**Alerts are messages.** The heartbeat never exits on an alert. Each alert new
+since it last cleared gets one `ledger inbox` item for the chief (`ledger ask
+<task> --to driver`, keyed by alert and occurrence when the ledger has `ask
+--key`) and one doorbell line: to the live chief over Reason (`cos
+chief-address`), else a pop-up for you. An alert that clears answers its item
+`cleared`. With no chief live, an item a lead left for the chief (leads `ledger
+ask - "<lead>: <message>" --to driver` before each `QUESTION:`, `DONE:` or
+`FAILED:`) pops up for you after `COS_HUMAN_WAIT_MIN`. A chief that starts later
+reads them with `ledger inbox`. Reason is the doorbell; the ledger is the
+mailbox.
+
+**Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR
+url>` from its own shell: the PR becomes a task in the shared
+`~/.local/state/cos/solo` ledger, keyed by its canonical URL, with the
+session's Reason name, conversation and directory, and the solo heartbeat is
+ensured. It wakes that session like a lead while its Reason session is live.
+Gone, the session cannot be reopened by rex-agents: the wake waits as an inbox
+item for it, and you get the line that reopens it (`claude --resume <id>` or
+`codex resume <id>`) and reads the item. A merged or closed PR ends the watch;
+`cos unwatch <PR url>` ends it early, and another session takes it over with
+`cos watch <PR url> --take`. PRs of a repo whose
 owner is a logged-in gh account are read with that account's token
 (`cos/bin/cos-gh`).
 
