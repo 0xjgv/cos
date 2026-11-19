@@ -22,7 +22,11 @@
 # worker's own conversation, which Reason resolves to its live session. A task
 # with no owner, or whose lead's name is on another conversation's pane, or on
 # two of its owner's, gets owner:<id> and is neither resumed, chased nor woken;
-# its PR's other work (re-requests, ready, stalled) goes on.
+# its PR's other work (re-requests, ready, stalled) goes on. A solo task (cos watch,
+# kind=solo) is live while its owner conversation's Reason session is; gone, it
+# cannot be reopened, so a wake waits as an inbox item for it and the human gets
+# the line that reopens it (claude --resume or codex resume). Its PR ending sets
+# the task done or dropped.
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR

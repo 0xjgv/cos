@@ -30,6 +30,8 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped). launchd runs it every 5 minutes |
+| `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
+| `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
@@ -175,6 +177,18 @@ ask - "<lead>: <message>" --to driver` before each `QUESTION:`, `DONE:` or
 reads them with `ledger inbox`. Reason is the doorbell; the ledger is the
 mailbox.
 
+**Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR
+url>` from its own shell: the PR becomes a task in the shared
+`~/.local/state/cos/solo` ledger, keyed by its canonical URL, with the
+session's Reason name, conversation and directory. The launchd heartbeat
+(`cos heartbeat --once --all`) reads it with every other ledger and wakes that
+session like a lead while its Reason session is live. Gone, the session cannot
+be reopened by rex-agents: the wake waits as an inbox item for it, and you get
+the line that reopens it (`claude --resume <id>` or `codex resume <id>`) and
+reads the item. Every alert goes to you, since no chief runs on `solo`. A
+merged or closed PR ends the watch; `cos unwatch <PR url>` ends it early, and
+another session takes it over with `cos watch <PR url> --take`.
+
 PRs of a repo whose
 owner is a logged-in gh account are read with that account's token
 (`cos/bin/cos-gh`).
@@ -243,7 +257,7 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command; `pr`, `chief-address`, `prompt`, `doctor`, `install-launchd` |
+| `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
