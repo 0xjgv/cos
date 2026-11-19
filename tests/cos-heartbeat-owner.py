@@ -163,7 +163,7 @@ class EnsureTests(unittest.TestCase):
 
     def test_all_ensures_ledgers_with_open_tasks(self):
         state = self.root / "state"
-        for name in ("open", "closed"):
+        for name in ("open", "asked", "closed"):
             (state / name).mkdir(parents=True)
             (state / name / "events.jsonl").touch()
             (state / name / "healthy").touch()
@@ -172,17 +172,19 @@ class EnsureTests(unittest.TestCase):
         bin_dir.mkdir()
         ledger = bin_dir / "ledger"
         ledger.write_text('#!/bin/sh\ncase "$LEDGER_DIR" in */open) echo \'{"tasks": [{"id": "a"}]}\' ;;'
-                          ' *) echo \'{"tasks": []}\' ;; esac\n')
+                          ' */asked) echo \'{"tasks": [], "inbox": {"driver": 1}}\' ;;'
+                          ' *) echo \'{"tasks": [], "inbox": {}}\' ;; esac\n')
         ledger.chmod(0o755)
         env = dict(self.env, COS_STATE=str(state), PATH=f"{bin_dir}:{os.environ['PATH']}")
         env.pop("LEDGER_DIR")
         got = self.run_lock("--ensure", "--all", env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(got.stdout.count("started, pid"), 1, got.stdout)
-        self.assertIn(str((state / "open").resolve()), got.stdout)
-        opened = dict(self.env, LEDGER_DIR=str(state / "open"))
-        self.addCleanup(lambda: self.kill_owner_of(opened))
-        self.assertTrue(json.loads(self.run_lock("--owner", env=opened).stdout)["running"])
+        self.assertEqual(got.stdout.count("started, pid"), 2, got.stdout)
+        for name in ("open", "asked"):
+            self.assertIn(str((state / name).resolve()), got.stdout)
+            opened = dict(self.env, LEDGER_DIR=str(state / name))
+            self.addCleanup(self.kill_owner_of, opened)
+            self.assertTrue(json.loads(self.run_lock("--owner", env=opened).stdout)["running"])
         self.assertFalse((state / "closed" / "heartbeat.lock").exists())
 
     def kill_owner_of(self, env):

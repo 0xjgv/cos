@@ -5,7 +5,9 @@
 # never -f); a blocked task stepping through active; a worktree already gone;
 # stopping before the ledger when cleanup or wt-impl fails; reading the PR
 # with its owner's gh token when that account is logged in; and cleanup run as
-# the task's owner conversation, whichever conversation runs cos close.
+# the task's owner conversation, whichever conversation runs cos close;
+# refusing a task with no owner or whose lead name is another conversation's
+# live worker; and keeping the worktree while the worker is still open.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -37,12 +39,20 @@ fi
 [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ] && exit 1
 [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-state" ] && cat "$STUB/pr-state"
 SH
+# rex-agents status --all lists $tmp/panes ("<name> <owner hash>" lines);
+# cleanup closes the panes of the owner it runs as, unless $tmp/pane-sticks.
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+if [ "$1 $2" = "status --all" ]; then
+  [ -e "$STUB/status-down" ] && exit 1
+  jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: .[1]}]}' "$STUB/panes"; exit
+fi
 echo "rex-agents $*" >>"$STUB/log"
-[ -z "${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}" ] ||
-  echo "as ${CLAUDE_CODE_SESSION_ID:-} ${CODEX_THREAD_ID:-}" >>"$STUB/log"
-[ ! -e "$STUB/cleanup-down" ]
+me=$(printf '%s' "${CODEX_THREAD_ID:+codex:$CODEX_THREAD_ID}${CLAUDE_CODE_SESSION_ID:+claude-code:$CLAUDE_CODE_SESSION_ID}" |
+  shasum -a 256 | cut -c 1-16)
+[ ! -e "$STUB/cleanup-down" ] || exit 1
+[ -e "$STUB/pane-sticks" ] || { grep -v " $me\$" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"; }
+exit 0
 SH
 cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
@@ -51,6 +61,9 @@ echo "wt-impl $* in $PWD" >>"$STUB/log"
 SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp"
+hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
+# lead-a is live, launched by chief-1.
+echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CLAUDECODE
 
@@ -63,7 +76,8 @@ git -C "$repo" worktree add -q -b feat-a "$wt"
 # task <state> [extra jq on the task]: the board with task a on feat-a.
 task() {
   jq -n --arg s "$1" --arg wt "$wt" "{tasks: [{id: \"a\", state: \$s, lead: \"lead-a\",
-    fields: {branch: \"feat-a\", worktree: \$wt, pr: \"https://github.com/o/r/pull/1\"}} | ${2:-.}]}" \
+    fields: {branch: \"feat-a\", worktree: \$wt, pr: \"https://github.com/o/r/pull/1\",
+    owner: \"claude-code:chief-1\"}} | ${2:-.}]}" \
     >"$tmp/board.json"
 }
 
@@ -146,15 +160,32 @@ rm "$tmp/owner-only" "$tmp/owner-login"
 task review '.fields.worktree += " gone"'
 closes "worktree gone" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 ledger set a state=done"
-# Cleanup runs as the conversation that launched the lead, not the caller's.
-task review '.fields.owner = "claude-code:chief-1"'
-CLAUDE_CODE_SESSION_ID=heartbeat CODEX_THREAD_ID=x closes "claude owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
-as chief-1 
-wt-impl rm feat-a in $repo
-ledger set a state=done"
+# Cleanup runs as the conversation that launched the lead, not the caller's:
+# only then does the stub close the pane.
 task review '.fields.owner = "codex:thread-1"'
+echo "lead-a $(hash codex:thread-1)" >"$tmp/panes"
 CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "codex owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
-as  thread-1
 wt-impl rm feat-a in $repo
 ledger set a state=done"
+[[ ! -s $tmp/panes ]] || fail "codex owner: pane left: $(cat "$tmp/panes")"
+# No owner, or a malformed one, is refused before anything runs.
+task review 'del(.fields.owner)'
+refuses "no owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
+task review '.fields.owner = "chief-1"'
+refuses "bad owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
+# Another conversation's live worker with the lead's name is not ours to close.
+task review
+echo "lead-a $(hash claude-code:other)" >"$tmp/panes"
+refuses "other owner's pane" "cos-close: a: a live worker lead-a belongs to another conversation ($(hash claude-code:other)), not claude-code:chief-1"
+touch "$tmp/status-down"
+refuses "status down" "cos-close: a: rex-agents status --all failed"
+rm "$tmp/status-down"
+# A pane cleanup did not close keeps the worktree and the task.
+echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
+touch "$tmp/pane-sticks"
+rm -f "$tmp/log"
+err=$("$root/bin/cos-close" a 2>&1 >/dev/null) && fail "pane sticks: exited 0"
+[[ $err == "cos-close: a: worker lead-a is still open after cleanup; its worktree stays" ]] || fail "pane sticks: '$err'"
+[[ $(cat "$tmp/log") == "rex-agents cleanup --name lead-a" ]] || fail "pane sticks: ran '$(cat "$tmp/log")'"
+rm "$tmp/pane-sticks"
 echo "cos-close: ok"

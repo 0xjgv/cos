@@ -2,7 +2,7 @@
 """Hold a per-ledger lease while the heartbeat runs, and ensure one runs.
 
 --ensure [--all] makes sure one healthy heartbeat runs for $LEDGER_DIR (with
---all, for every ledger under $COS_STATE with an open task), the way cos start
+--all, for every ledger under $COS_STATE with an open task or inbox item), the way cos start
 and rex-agents launch are idempotent: under $LEDGER_DIR/ensure.lock it exits 0
 with the owner when the lease is held and the loop touched heartbeat.beat
 within 3 intervals; replaces a wedged owner (TERM, then KILL, its supervisor
@@ -103,7 +103,7 @@ def ensure_one(worker, ledger):
 
 
 def open_ledgers():
-    """Every ledger under $COS_STATE whose board lists an open task."""
+    """Every ledger under $COS_STATE whose board lists an open task or inbox item."""
     root = Path(os.environ.get("COS_STATE") or
                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
     found = []
@@ -111,7 +111,8 @@ def open_ledgers():
         try:
             done = subprocess.run(["ledger", "board", "--json"], env=dict(os.environ, LEDGER_DIR=str(ledger)),
                                   capture_output=True, text=True, timeout=20)
-            if json.loads(done.stdout)["tasks"]:
+            board = json.loads(done.stdout)
+            if board["tasks"] or any((board.get("inbox") or {}).values()):
                 found.append(ledger.resolve())
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
             print(f"heartbeat {ledger}: ledger board failed; skipped", file=sys.stderr)
