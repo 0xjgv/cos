@@ -20,7 +20,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 case "$1" in
-  show) jq -e --arg t "$3" 'select(.id == $t)' "$STUB/task.json" 2>/dev/null ||
+  show) cat "$STUB/task.json" 2>/dev/null ||
     { echo '{"error": "unknown_task"}'; exit 1; } ;;
   set) shift; echo "ledger set $*" >>"$STUB/log" ;;
   *) exit 2 ;;
@@ -100,6 +100,8 @@ task done
 refuses "done task" "cos-close: a: no open task"
 task dropped
 refuses "dropped task" "cos-close: a: no open task"
+task review '.id = "7"'
+refuses "another record" "cos-close: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-close: a: no open task"
 [[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"

@@ -219,8 +219,7 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
-        self.assertIn(f"warning: cos-close on PATH ({self.bin}/cos-close) is an old cos command; use `cos close`",
-                      got.stdout)
+        self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
         for pid in (21, 22, 24):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
         for pid in (23, 25):  # a subshell of 22, an editor

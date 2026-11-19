@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- The old command names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro` and `distill` are gone; use `cos heartbeat`, `cos close`, `cos start`, `cos evidence`, `cos retro` and `cos distill`. Re-arm any heartbeat started by an old name as `cos heartbeat` before upgrading; `cos doctor` names one. Reinstalling removes the old commands from the bin dir.
+- The old command names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro` and `distill` are gone; use `cos heartbeat`, `cos close`, `cos start`, `cos evidence`, `cos retro` and `cos distill`. Re-arm any heartbeat started by an old name as `cos heartbeat` before upgrading; `cos doctor` names one. Reinstalling removes the old commands from the bin dir; `cos doctor` warns about any left there. A distill launchd job installed before `cos install-launchd` runs the removed `distill`: re-run `cos install-launchd`.
 - `cos close` and `cos evidence` read the task with `ledger show --json <task>` instead of the whole board; a done or dropped task is still `no open task`.
-- `cos evidence`, `cos retro` and `cos distill` run gh through `cos-gh`, as the repo owner's account when it is logged in. `cos distill` takes the owner from each repo's origin URL instead of assuming 0xjgv; `cos-gh` accepts scp-style URLs (`git@github.com:<owner>/<repo>`).
+- `cos evidence`, `cos retro` and `cos distill` run gh through `cos-gh`, as the repo owner's account when it is logged in. `cos distill` takes the owner from each repo's origin URL instead of assuming 0xjgv; `cos-gh` accepts scp-style URLs (`git@github.com:<owner>/<repo>`, also through an ssh host alias). In distill the owner's token now wins over an inherited `GH_TOKEN`, as in the other cos-gh callers.
 
 ## 0.2.1
 

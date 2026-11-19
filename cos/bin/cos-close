@@ -16,7 +16,9 @@ set -u
 die() { echo "cos-close: $*" >&2; exit 1; }
 [[ $# -eq 1 ]] || die "usage: cos close <task>"
 id=$1
-t=$(ledger show --json "$id" 2>/dev/null) && jq -e '.state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
+# ledger show reads an all-digit ref as an inbox item, so the id must match.
+t=$(ledger show --json "$id" 2>/dev/null) &&
+  jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
   die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 lead=$(field '.lead // .id') state=$(field .state)

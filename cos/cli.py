@@ -187,9 +187,10 @@ def doctor(args):
         line(f"cos: {found}")
     else:
         line(f"cos: {found or 'not on PATH'}, not the installed cos {want}", problem=True)
+    # An old install left its commands beside cos.
     for sub, name in SCRIPTS.items():
-        if found := shutil.which(name):
-            print(f"warning: {name} on PATH ({found}) is an old cos command; use `cos {sub}`")
+        if (old := Path(sys.argv[0]).parent / name).exists():
+            print(f"warning: {old} is an old cos command; use `cos {sub}`")
     return 1 if problems else 0
 
 
