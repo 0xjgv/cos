@@ -128,7 +128,9 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_HEARTBEAT_INTERVAL=0
 export REASON_NETWORK="$tmp/bin/reason-network" LEDGER_DIR="$tmp/state/cos-x"
 export CLAUDE_CODE_SESSION_ID=chief-1
-unset COS_SILENT_MIN COS_HUMAN_WAIT_MIN COS_STALLED_MIN
+# A chief's shell exports its ledger, task id and (before 0.3) its chief token:
+# none of them may reach the heartbeat under test.
+unset COS_SILENT_MIN COS_HUMAN_WAIT_MIN COS_STALLED_MIN COS_CHIEF_TOKEN LEDGER_AS
 
 # ago <minutes>: an ISO timestamp that many minutes back.
 ago() { jq -nr "now - $1 * 60 | todate"; }
@@ -214,6 +216,10 @@ notified() { log notified "$@"; }
 sent() { log notified "$@"; }
 resumed() { log resumed "$@"; }
 closed() { log closed "$@"; }
+# A chief token leaked from a chief's shell does not stop the heartbeat: it
+# belongs to the ledger, not to a chief.
+healthy
+COS_CHIEF_TOKEN=leaked beats "chief token in the environment" ""
 healthy
 beats "healthy" ""
 
