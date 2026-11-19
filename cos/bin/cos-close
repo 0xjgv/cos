@@ -6,7 +6,8 @@
 # and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
 # owner's gh account when one is logged in, says the PR is MERGED or CLOSED and
 # `git -C <worktree> status --porcelain` prints nothing.
-# Then it runs `rex-agents cleanup --name <lead>`, `wt-impl rm <branch>` from the
+# Then it runs `rex-agents cleanup --name <lead>` as the task's owner field (the
+# conversation that launched the lead, which may be gone), `wt-impl rm <branch>` from the
 # repo root (never -f), and `ledger set <task> state=done` for a merge or
 # `state=dropped` for a close, and prints one line. Any failed step stops it
 # with one stderr line. A worktree already gone is skipped, so a close that
@@ -20,7 +21,15 @@ t=$(ledger board --json 2>/dev/null | jq -ec --arg t "$id" '.tasks[] | select(.i
   die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 lead=$(field '.lead // .id') state=$(field .state)
-pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree)
+pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree) owner=$(field .fields.owner)
+# rex-agents closes only the panes of the conversation that launched them.
+# shortcut: acts as that conversation through its id variable; switch to
+# `rex-agents cleanup --owner` once rex-agents has it.
+as_owner=()
+case $owner in
+  claude-code:?*) as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${owner#claude-code:}") ;;
+  codex:?*) as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${owner#codex:}") ;;
+esac
 [[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
 
 pr_state=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
@@ -37,7 +46,7 @@ if [[ -d $wt ]]; then
     die "$id: no repo for $wt"
 fi
 
-rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
+${as_owner[@]+"${as_owner[@]}"} rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
 if [[ -d $wt ]]; then
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi

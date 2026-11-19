@@ -3,8 +3,9 @@
 # missing fields with one stderr line and no action; closing a merged PR as done
 # and a closed one as dropped (cleanup by name, wt-impl rm from the repo root,
 # never -f); a blocked task stepping through active; a worktree already gone;
-# stopping before the ledger when cleanup or wt-impl fails; and reading the PR
-# with its owner's gh token when that account is logged in.
+# stopping before the ledger when cleanup or wt-impl fails; reading the PR
+# with its owner's gh token when that account is logged in; and cleanup run as
+# the task's owner conversation, whichever conversation runs cos close.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -39,6 +40,8 @@ SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 echo "rex-agents $*" >>"$STUB/log"
+[ -z "${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}" ] ||
+  echo "as ${CLAUDE_CODE_SESSION_ID:-} ${CODEX_THREAD_ID:-}" >>"$STUB/log"
 [ ! -e "$STUB/cleanup-down" ]
 SH
 cat >"$tmp/bin/wt-impl" <<'SH'
@@ -49,7 +52,7 @@ SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE
+unset GIT_DIR GIT_WORK_TREE CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CLAUDECODE
 
 repo="$tmp/my repo"
 wt="$repo/.worktrees/feat a"
@@ -142,5 +145,16 @@ rm "$tmp/owner-only" "$tmp/owner-login"
 # A close that failed after wt-impl rm runs again without the worktree.
 task review '.fields.worktree += " gone"'
 closes "worktree gone" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
+ledger set a state=done"
+# Cleanup runs as the conversation that launched the lead, not the caller's.
+task review '.fields.owner = "claude-code:chief-1"'
+CLAUDE_CODE_SESSION_ID=heartbeat CODEX_THREAD_ID=x closes "claude owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
+as chief-1 
+wt-impl rm feat-a in $repo
+ledger set a state=done"
+task review '.fields.owner = "codex:thread-1"'
+CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "codex owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
+as  thread-1
+wt-impl rm feat-a in $repo
 ledger set a state=done"
 echo "cos-close: ok"

@@ -35,31 +35,20 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
-# workers.json lists the worker panes, each launched by the chief session
-# named in its owner field ($CLAUDE_CODE_SESSION_ID by default). rex serves
-# them as one session's pane labels, beside a session that closes mid-read,
-# then promotes workers.json.1, .2 for the next reads. rex-agents resume logs
-# the lead to $tmp/resumed and its task text to $tmp/resume-task; resume-down
-# makes it fail.
-cat >"$tmp/bin/rex" <<'SH'
-#!/bin/sh
-[ "$1" = --autostart=false ] && shift
-case "$1 $2" in
-  "ls --json") [ -e "$STUB/workers.json" ] &&
-    echo '{"sessions": [{"session_id": "s0", "label": "x"}, {"session_id": "s1", "label": "cos-x"}]}' ;;
-  "block ls")
-    [ "$4" = s0 ] && { echo 'Error: session target "s0" not found' >&2; exit 3; }
-    [ "$4" = s1 ] && jq -e '{blocks: ([{label: "shell"}] + [.workers[]
-      | {label: "rex-agents:\(.owner // env.CLAUDE_CODE_SESSION_ID):\(.name)", block_id: .block}])}' "$STUB/workers.json" ||
-      exit 1
-    [ -e "$STUB/workers.json.1" ] && mv "$STUB/workers.json.1" "$STUB/workers.json"
-    [ -e "$STUB/workers.json.2" ] && mv "$STUB/workers.json.2" "$STUB/workers.json.1"
-    exit 0 ;;
-  *) exit 1 ;;
-esac
-SH
+# workers.json lists the live workers, each launched by the chief session
+# named in its owner field ($CLAUDE_CODE_SESSION_ID by default). rex-agents
+# status --all serves them, then promotes workers.json.1, .2 for the next reads.
+# rex-agents resume logs the lead to $tmp/resumed and its task text to
+# $tmp/resume-task; resume-down makes it fail.
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+if [ "$1 $2" = "status --all" ]; then
+  jq -e '{workers: [.workers[] | {name, owner: (.owner // env.CLAUDE_CODE_SESSION_ID), session: "s1", block}]}' \
+    "$STUB/workers.json" || exit 1
+  [ -e "$STUB/workers.json.1" ] && mv "$STUB/workers.json.1" "$STUB/workers.json"
+  [ -e "$STUB/workers.json.2" ] && mv "$STUB/workers.json.2" "$STUB/workers.json.1"
+  exit 0
+fi
 if [ "$1 $2" = "resume --name" ] && [ "$4" = --task ] && [ -n "$5" ]; then
   [ -e "$STUB/resume-down" ] && exit 1
   echo "$3" >>"$STUB/resumed"; printf '%s\n' "$5" >>"$STUB/resume-task"; exit 0
@@ -88,8 +77,9 @@ cat >"$tmp/bin/reason-network" <<'SH'
 #!/bin/sh
 [ -e "$STUB/reason-down" ] && exit 1
 case "$1" in
-  who) echo '{"sessions": [{"is_me": false, "address": "you/x", "name": "a", "machine": "n", "status": "idle", "since": 9},
-    {"is_me": true, "address": "me/cos-x", "name": "cos-x", "machine": "m", "status": "busy", "since": 1},
+  who) echo '{"person": "me", "machine": "m",
+    "sessions": [{"is_me": false, "address": "you/x", "name": "a", "machine": "n", "status": "idle", "since": 9},
+    {"is_me": false, "address": "me/cos-x", "name": "cos-x", "machine": "m", "status": "busy", "since": 1},
     {"is_me": false, "address": "me/a", "name": "a", "machine": "m", "status": "idle", "since": 1},
     {"is_me": false, "address": "me/b", "name": "b", "machine": "m", "status": "offline", "since": 1},
     {"is_me": false, "address": "me/b-2", "name": "b-2", "machine": "m", "status": "live", "since": 2},

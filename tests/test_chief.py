@@ -18,13 +18,14 @@ class ChiefTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="cos chief ")
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        self.addCleanup(self.kill_heartbeats)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
                         COS_HEARTBEAT_INTERVAL="300")
-        for key in ("COS_CHIEF_TOKEN", "LEDGER_AS"):
+        for key in ("LEDGER_AS",):
             self.env.pop(key, None)
         self.script("ledger", """#!/bin/sh
 ps -o pgid= -p "$$" >"$LEDGER_DIR/beat-pgid"
@@ -41,14 +42,23 @@ if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"]]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
-if "--watch" in sys.argv:
-    subprocess.Popen([sys.executable, "-m", "cos.cli", "heartbeat"],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
 (Path(os.environ["LEDGER_DIR"]) / "ready").touch()
 print("ready", flush=True)
 sys.stdin.readline()
 """)
+
+    def kill_heartbeats(self):
+        """Every heartbeat a chief left running under the temp dir: they outlive their chiefs."""
+        for lock in self.root.rglob("heartbeat.lock"):
+            try:
+                owner = json.loads(lock.read_text())
+            except ValueError:
+                continue
+            for pid, kill in ((owner.get("worker"), os.killpg), (owner.get("pid"), os.kill)):
+                try:
+                    kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, TypeError):
+                    pass
 
     def script(self, name, source):
         path = self.bin / name
@@ -113,7 +123,7 @@ sys.stdin.readline()
         result = subprocess.run([*CLI, "chief", "--report", "--resume", "a b"],
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 0, result.stderr)
-        args, ledger, actor = json.loads(result.stdout)
+        args, ledger, actor = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args[:7], ["--model", "opus", "--name", "cos-myrepo", "--report", "--resume", "a b"])
         self.assertIn("# Chief of staff", args[args.index("--append-system-prompt") + 1])
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
@@ -130,58 +140,47 @@ sys.stdin.readline()
         self.assertIn("block:first", result.stderr)
         self.assertIn("session:chief-tests", result.stderr)
         stdout, _ = first.communicate("\n", timeout=5)
-        self.assertEqual(stdout, "ready\n")
+        self.assertTrue(stdout.endswith("started, pid %d\nready\n" % self.heartbeat_owner()["pid"]), stdout)
         restart = self.cli("chief")
         self.assertEqual(restart.returncode, 0, restart.stderr)
 
-    def test_graceful_quit_and_crash_leave_other_ledger_running(self):
+    def test_chief_ensures_a_heartbeat_that_outlives_it(self):
         other_env = dict(self.env, LEDGER_DIR=str(self.root / "other"), REX_BLOCK="block:second")
-        other = self.start("chief", "--hold", "--watch", env=other_env)
+        other = self.start("chief", "--hold", env=other_env)
         self.heartbeat_started(other_env)
+        other_beat = self.heartbeat_owner(other_env)["pid"]
         for crash in (False, True):
             with self.subTest(crash=crash):
-                first = self.start("chief", "--hold", "--watch")
-                self.heartbeat_started()
+                first = self.start("chief", "--hold")
+                self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
+                if not crash:
+                    self.heartbeat_started()
+                beat = self.heartbeat_owner()["pid"]
                 if crash:
                     first.kill()
                     first.communicate(timeout=5)
                 else:
                     first.communicate("\n", timeout=5)
                     self.assertEqual(first.returncode, 0)
-                self.wait_for(lambda: not self.heartbeat_owner()["running"])
-                self.assertTrue(self.heartbeat_owner(other_env)["running"])
+                (self.root / "ledger" / "ready").unlink()
+                # The chief is gone; its heartbeat is not.
+                self.assertEqual(self.heartbeat_owner()["pid"], beat)
+                self.assertEqual(self.heartbeat_owner(other_env)["pid"], other_beat)
                 self.assertIsNone(other.poll())
+                # A new chief finds it healthy and starts no second one.
                 restarted = self.cli("chief")
                 self.assertEqual(restarted.returncode, 0, restarted.stderr)
+                self.assertIn(f"running, pid {beat}", restarted.stdout)
         other.communicate("\n", timeout=5)
-        self.wait_for(lambda: not self.heartbeat_owner(other_env)["running"])
+        self.assertEqual(self.heartbeat_owner(other_env)["pid"], other_beat)
 
-    def test_existing_unmanaged_heartbeat_is_left_running(self):
+    def test_existing_heartbeat_is_kept(self):
         legacy = self.start("heartbeat")
         self.heartbeat_started()
         result = self.cli("chief")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("heartbeat", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"running, pid {self.heartbeat_owner()['pid']}", result.stdout)
         self.assertIsNone(legacy.poll())
-        self.assertTrue(self.heartbeat_owner()["running"])
         legacy.terminate()
         legacy.communicate(timeout=5)
         self.wait_for(lambda: not self.heartbeat_owner()["running"])
-
-    def test_managed_heartbeat_handles_pane_hangup(self):
-        first = self.start("chief", "--hold", "--watch")
-        self.heartbeat_started()
-        os.kill(self.heartbeat_owner()["pid"], signal.SIGHUP)
-        first.communicate("\n", timeout=5)
-        self.wait_for(lambda: not self.heartbeat_owner()["running"])
-        restarted = self.cli("chief")
-        self.assertEqual(restarted.returncode, 0, restarted.stderr)
-
-    def test_managed_ledger_refuses_heartbeat_from_another_pane(self):
-        first = self.start("chief", "--hold")
-        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
-        self.assertIsNone(first.poll(), first.stderr.read() if first.poll() is not None else "")
-        result = self.cli("heartbeat", "--once", env=dict(self.env, REX_BLOCK="block:second"))
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("chief", result.stderr)
-        self.assertFalse(self.heartbeat_owner()["running"])

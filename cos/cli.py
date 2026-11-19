@@ -25,12 +25,15 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
+HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
 USAGE = """usage: cos <command> [args]
   chief [<claude args>]                 launch the only chief for this ledger
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
+  heartbeat --ensure [--all]           start this ledger's heartbeat detached unless a healthy one runs
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
+  watch <PR url>                       have the heartbeat watch this session's PR (no chief needed)
   start <lead> ...                     start a lead; --recover <lead> relaunches one
   close <task>                         close a lead whose PR merged or closed
   evidence <task>                      check a lead's evidence file against its PR head
@@ -38,7 +41,8 @@ USAGE = """usage: cos <command> [args]
   distill [--dry-run]                  turn the week's retros into draft PRs
   prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
   doctor                               check this machine's cos setup (read-only)
-  install-launchd                      install the weekend distill launchd job
+  install-launchd [--heartbeat]        install the weekend distill launchd job; --heartbeat: the job
+                                       that ensures every open ledger's heartbeat every 5 minutes
   version                              print the cos version"""
 
 
@@ -109,6 +113,65 @@ def pr(args):
     return 0
 
 
+def _state_root():
+    return Path(os.environ.get("COS_STATE") or
+                Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+
+
+def watch(args):
+    """Add this session's PR to the shared solo ledger and ensure its heartbeat.
+
+    The task is <repo>-<number>, lead = this session's Reason name, owner = its
+    conversation. Rerunning updates the fields, so the latest session to run it
+    owns the PR.
+    """
+    match = prstate.URL.search(args[0]) if len(args) == 1 else None
+    if not match:
+        print("usage: cos watch <PR url>", file=sys.stderr)
+        return 2
+    url = "https://" + match.group(0)
+    reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
+    try:
+        name = next(s["name"] for s in json.loads(_output(str(reason), "who", "--json") or "{}")["sessions"]
+                    if s.get("is_me"))
+    except (ValueError, KeyError, TypeError, StopIteration):
+        print("cos watch: no Reason session for this shell; run it from the agent session that owns the PR",
+              file=sys.stderr)
+        return 1
+    owner = (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
+             f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    ledger_dir = _state_root() / "solo"
+    task = re.sub(r"[^a-z0-9-]", "-", f"{match.group(2)}-{match.group(3)}".lower())
+    env = dict(os.environ, LEDGER_DIR=str(ledger_dir), LEDGER_AS=name)
+
+    def ledger(*argv):
+        print("ledger " + " ".join(argv), flush=True)
+        done = subprocess.run(["ledger", *argv], env=env, capture_output=True, text=True)
+        if done.returncode:
+            print(f"cos watch: ledger {argv[0]} failed: {(done.stderr or done.stdout).strip()}", file=sys.stderr)
+        return done
+
+    ledger_dir.mkdir(parents=True, exist_ok=True)
+    shown = subprocess.run(["ledger", "show", "--json", task], env=env, capture_output=True, text=True)
+    state = json.loads(shown.stdout).get("state") if shown.returncode == 0 else None
+    if state in ("done", "dropped"):
+        print(f"cos watch: {task} is {state} in {ledger_dir}", file=sys.stderr)
+        return 1
+    if state is None and ledger("new", "--lead", name, "--", task, url).returncode:
+        return 1
+    fields = [f"lead={name}", f"pr={url}", "kind=solo", f"cwd={os.getcwd()}",
+              *([f"owner={owner}"] if owner else [])]
+    if ledger("set", task, *fields).returncode:
+        return 1
+    for step in {None: ("active", "review"), "todo": ("active", "review"), "active": ("review",),
+                 "blocked": ("active", "review")}.get(state, ()):
+        if ledger("set", task, f"state={step}").returncode:
+            return 1
+    heartbeat = PKG / "bin" / "cos-heartbeat"
+    return subprocess.run([str(heartbeat), "--ensure"], env=dict(env, COS_INVOKED_AS="cos heartbeat"),
+                          stdin=subprocess.DEVNULL).returncode
+
+
 def _output(*command):
     """The command's stdout and stderr, or None when it is missing or fails."""
     try:
@@ -146,8 +209,7 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    state = Path(os.environ.get("COS_STATE") or
-                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+    state = _state_root()
     ledgers = {p.resolve() for p in state.glob("*")
                if any((p / name).exists() for name in ("events.jsonl", "heartbeat.lock", "chief.lock"))}
     if selected := os.environ.get("LEDGER_DIR"):
@@ -208,25 +270,29 @@ def doctor(args):
 
 
 def install_launchd(args):
-    if args:
-        print("usage: cos install-launchd", file=sys.stderr)
+    if args not in ([], ["--heartbeat"]):
+        print("usage: cos install-launchd [--heartbeat]", file=sys.stderr)
         return 2
     if platform.system() != "Darwin":
         print("cos install-launchd: launchd is macOS only", file=sys.stderr)
         return 1
     home = Path.home()
+    label, log_dir, what = ((HEARTBEAT_LABEL, home / ".local/state/cos",
+                             "cos heartbeat --ensure --all: at login and every 5 minutes") if args else
+                            (LAUNCHD_LABEL, home / ".local/state/cos/distill", "cos distill: Saturday and Sunday 10:00"))
     cos = Path(sys.argv[0]).absolute()
-    agent = home / "Library/LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
-    (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
+    agent = home / "Library/LaunchAgents" / f"{label}.plist"
+    log_dir.mkdir(parents=True, exist_ok=True)
     agent.parent.mkdir(parents=True, exist_ok=True)
-    template = (PKG / "launchd" / f"{LAUNCHD_LABEL}.plist").read_text()
-    agent.write_text(template.replace("__HOME__", str(home)).replace("__COS__", str(cos)))
+    template = (PKG / "launchd" / f"{label}.plist").read_text()
+    agent.write_text(template.replace("__HOME__", str(home)).replace("__COS__", str(cos))
+                     .replace("__PATH__", os.environ.get("PATH", "")))
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
     if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
         print(f"cos install-launchd: launchctl bootstrap {domain} {agent} failed", file=sys.stderr)
         return 1
-    print(f"Loaded {agent} (cos distill: Saturday and Sunday 10:00)")
+    print(f"Loaded {agent} ({what})")
     return 0
 
 
@@ -240,7 +306,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "pr": pr, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "pr": pr, "watch": watch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):

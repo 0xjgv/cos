@@ -5,10 +5,9 @@ import os
 import re
 import subprocess
 import sys
-import uuid
 from pathlib import Path
 
-from .bin.leases import lease_status, read_owner, write_owner
+from .bin.leases import read_owner, write_owner
 
 
 def _location(owner):
@@ -25,7 +24,6 @@ def launch(args):
     name = ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     ledger = Path(os.environ.get("LEDGER_DIR") or state / "cos" / name).resolve()
-    token = uuid.uuid4().hex
     try:
         ledger.mkdir(parents=True, exist_ok=True)
         with (ledger / "chief.lock").open("a+") as lease:
@@ -35,15 +33,13 @@ def launch(args):
                 print(f"cos chief: {ledger} already has a chief in {_location(read_owner(lease))}",
                       file=sys.stderr)
                 return 1
-            running, heartbeat = lease_status(ledger / "heartbeat.lock")
-            if running:
-                print(f"cos chief: {ledger} still has a heartbeat in {_location(heartbeat)}; "
-                      "let it stop or end it in its owner pane, then retry", file=sys.stderr)
-                return 1
             write_owner(lease, {"pid": os.getpid(), "session": os.environ.get("REX_SESSION"),
-                                "block": os.environ.get("REX_BLOCK"), "token": token})
-            env = dict(os.environ, LEDGER_DIR=str(ledger), COS_CHIEF_TOKEN=token,
-                       LEDGER_AS=os.environ.get("LEDGER_AS") or "driver")
+                                "block": os.environ.get("REX_BLOCK")})
+            env = dict(os.environ, LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver")
+            # The heartbeat outlives this chief; a failed ensure is printed, not fatal.
+            heartbeat = Path(__file__).parent / "bin" / "cos-heartbeat"
+            subprocess.run([str(heartbeat), "--ensure"], env=dict(env, COS_INVOKED_AS="cos heartbeat"),
+                           stdin=subprocess.DEVNULL)
             prompt = (Path(__file__).parent / "agents" / "cos.md").read_text().rstrip("\n")
             command = ["claude", "--model", "opus", "--name", name, *args,
                        "--settings", '{"outputStyle":"Concise","advisorModel":"off"}',

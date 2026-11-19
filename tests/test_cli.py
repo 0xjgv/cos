@@ -1,13 +1,14 @@
 """Covers the cos command: the dispatcher and the old names reaching the same
 packaged scripts with the same args and output, `cos prompt`, `cos pr` from one
-GraphQL call, `cos doctor` on a healthy and a broken machine, and
-`cos install-launchd`."""
+GraphQL call, `cos doctor` on a healthy and a broken machine,
+`cos install-launchd` (and its --heartbeat job), and `cos watch`."""
 
 import fcntl
 import json
 import os
 from pathlib import Path
 import platform
+import signal
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,126 @@ class LaunchdTests(unittest.TestCase):
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
                              f"bootout gui/{uid} {agent}\nbootstrap gui/{uid} {agent}\n")
+
+    def test_install_launchd_heartbeat_ensures_every_ledger(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            (root / "bin").mkdir()
+            stub(root / "bin", "launchctl", f'echo "$*" >>"{root}/launchctl.log"')
+            env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin")
+            got = cos(["install-launchd", "--heartbeat"], argv0=root / "tools/cos", env=env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            agent = root / "home/Library/LaunchAgents/com.0xjgv.cos-heartbeat.plist"
+            text = agent.read_text()
+            self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>heartbeat</string>\n"
+                          "    <string>--ensure</string>\n    <string>--all</string>", text)
+            # The installing shell's PATH, so the job finds rex where that shell does.
+            self.assertIn(f"<string>{root / 'bin'}:/usr/bin:/bin</string>", text)
+            self.assertNotIn("__", text)
+            self.assertEqual(subprocess.run(["plutil", "-lint", str(agent)], capture_output=True).returncode, 0)
+            self.assertFalse((root / "home/Library/LaunchAgents/com.0xjgv.distill.plist").exists())
+            uid = os.getuid()
+            self.assertEqual((root / "launchctl.log").read_text(),
+                             f"bootout gui/{uid} {agent}\nbootstrap gui/{uid} {agent}\n")
+            self.assertEqual(cos(["install-launchd", "--bogus"], env=env).returncode, 2)
+
+
+# A file-backed ledger: new, show --json, set (fields, lead, state) and board.
+LEDGER = f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+d = Path(os.environ["LEDGER_DIR"]); d.mkdir(parents=True, exist_ok=True)
+(d / "events.jsonl").touch()
+with (d / "calls").open("a") as log:
+    log.write(" ".join(sys.argv[1:]) + " as " + os.environ.get("LEDGER_AS", "") + "\\n")
+cmd, args = sys.argv[1], sys.argv[2:]
+def path(t): return d / (t + ".json")
+if cmd == "show":
+    p = path(args[-1])
+    if not p.exists():
+        print('{{"error": "unknown_task"}}'); sys.exit(1)
+    print(p.read_text()); sys.exit(0)
+if cmd == "new":
+    task, title = args[-2:]
+    if path(task).exists(): sys.exit(1)
+    path(task).write_text(json.dumps({{"id": task, "title": title, "lead": args[1], "state": "todo", "fields": {{}}}}))
+    sys.exit(0)
+if cmd == "set":
+    t = json.loads(path(args[0]).read_text())
+    for kv in args[1:]:
+        k, _, v = kv.partition("=")
+        if k in ("state", "lead"): t[k] = v
+        else: t["fields"][k] = v
+    path(args[0]).write_text(json.dumps(t)); sys.exit(0)
+sys.exit(1)
+"""
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos watch ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.addCleanup(self.kill_heartbeats)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ledger").write_text(LEDGER)
+        (bin_dir / "ledger").chmod(0o755)
+        stub(bin_dir, "rex-agents", "exit 1")
+        self.reason = stub(bin_dir, "reason-network", """[ "$1 $2" = "who --json" ] && echo '{"person": "me",
+  "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
+        self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
+                        REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",
+                        COS_HEARTBEAT_INTERVAL="300")
+        for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID"):
+            self.env.pop(key, None)
+        self.solo = self.root / "state" / "solo"
+
+    def kill_heartbeats(self):
+        for lock in self.root.rglob("heartbeat.lock"):
+            try:
+                owner = json.loads(lock.read_text())
+            except ValueError:
+                continue
+            for pid, kill in ((owner.get("worker"), os.killpg), (owner.get("pid"), os.kill)):
+                try:
+                    kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, TypeError):
+                    pass
+
+    def task(self):
+        return json.loads((self.solo / "r-7.json").read_text())
+
+    def test_adds_the_pr_to_the_solo_ledger_and_ensures_its_heartbeat(self):
+        url = "https://github.com/o/r/pull/7"
+        got = cos(["watch", url + "/files"], env=self.env, cwd=self.root)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        task = self.task()
+        self.assertEqual((task["state"], task["lead"]), ("review", "fix-login"))
+        self.assertEqual(task["fields"], {"pr": url, "kind": "solo",
+                                          "cwd": str(self.root.resolve()), "owner": "claude-code:conv-1"})
+        self.assertIn(f"heartbeat {self.solo.resolve()}: started, pid", got.stdout)
+        owner = json.loads((self.solo / "heartbeat.lock").read_text())
+        # A rerun from a later session takes the PR over and starts no second heartbeat.
+        env = dict(self.env, CLAUDE_CODE_SESSION_ID="conv-2")
+        again = cos(["watch", url], env=env, cwd=self.root)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.task()["fields"]["owner"], "claude-code:conv-2")
+        self.assertEqual(self.task()["state"], "review")
+        self.assertIn(f"running, pid {owner['pid']}", again.stdout)
+        calls = (self.solo / "calls").read_text()
+        self.assertEqual(calls.count("new "), 1, calls)
+        self.assertIn("as fix-login", calls)
+
+    def test_refusals(self):
+        bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("usage: cos watch <PR url>", bad.stderr)
+        stub(self.root / "bin", "reason-network", """echo '{"sessions": [{"name": "x", "is_me": false}]}'""")
+        lost = cos(["watch", "https://github.com/o/r/pull/7"], env=self.env)
+        self.assertEqual(lost.returncode, 1)
+        self.assertIn("no Reason session", lost.stderr)
+        self.assertFalse(self.solo.exists())
 
 
 if __name__ == "__main__":

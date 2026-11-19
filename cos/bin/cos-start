@@ -11,6 +11,9 @@
 # cos-<version>), appends the packaged lead terms (`cos prompt lead`) to the
 # brief with CHIEF set to this session's Reason address, then runs
 # `rex-agents launch --new-session <session>`. The lead sets itself active.
+# The task's owner field records the launching conversation (claude-code:<id>
+# or codex:<id>), so the heartbeat can resume and close the lead after this
+# chief is gone.
 # --code-mode pilots Claude Code's Code Mode on this lead: it sets the task's
 # mode=codemode, appends the code-mode terms (`cos prompt lead-codemode`) after
 # the lead terms, and launches with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
@@ -154,6 +157,12 @@ fail() {
   exit 1
 }
 # launch_step <worktree> <brief>: launches the lead in the chief's session.
+# The conversation that owns the lead's rex-agents worker, for the heartbeat.
+owner=""
+if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
+elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
+fi
+# launch_step <worktree> <brief>: launches the lead in the chief's session.
 launch_step() {
   local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model claude-opus-5-5
     --effort medium --permission-mode bypassPermissions --task-file "$2"
@@ -252,7 +261,7 @@ ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
   # The brief is set before it is written, so a rerun finds it and writes it again.
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -281,6 +290,7 @@ else
 fi
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")
 [[ -z $mode ]] || fields+=("mode=$mode")
+[[ -z $owner ]] || fields+=("owner=$owner")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 grep -qF -- "$marker" "$brief" || step brief "sed $(q "s#CHIEF#$chief#g" "$terms") >> $(q "$brief")"
 [[ $mode != codemode ]] || grep -qxF -- "$codemode_marker" "$brief" ||

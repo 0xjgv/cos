@@ -78,8 +78,9 @@
 # print; it then exits 1.
 #
 # A worker is live while its rex-agents pane is open in any Rex session,
-# whichever chief launched it: `rex-agents status` lists only the caller's own
-# workers, so a restarted chief or a plain shell would read every lead gone.
+# whichever chief launched it: `rex-agents status --all`, since plain
+# `rex-agents status` lists only the caller's own workers, so a restarted chief
+# or a detached heartbeat would read every lead gone.
 set -u
 
 if [[ ${1-} == --owned ]]; then
@@ -132,32 +133,24 @@ pr_read() {
   jq -er --arg task "$1" --argjson stalled "$stalled_s" "$pr_fields" <<<"$2" 2>/dev/null
 }
 
-# live_workers: " <name> ... " for every rex-agents worker pane, labeled
-# rex-agents:<driver>:<name>[:group], in every Rex session; a session that
-# closes mid-read is skipped, as rex-agents does. Fails when a Rex read does.
-# shortcut: any driver's pane with the lead's name counts, so two chiefs' leads
-# sharing a name read as one; scope by driver if lead names ever collide.
+# live_workers: " <name> ... " for every live rex-agents worker in every Rex
+# session, whichever conversation launched it (`rex-agents status --all`).
+# Fails when the read does.
+# shortcut: any owner's worker with the lead's name counts, so two chiefs' leads
+# sharing a name read as one; scope by owner if lead names ever collide.
 live_workers() {
-  local sessions s out names=""
-  sessions=$(rex --autostart=false ls --json 2>/dev/null </dev/null |
-    jq -er '.sessions | arrays | map(.session_id) | join(" ")') || return 1
-  for s in $sessions; do
-    if ! out=$(rex --autostart=false block ls -s "$s" --json 2>&1 </dev/null); then
-      [[ $out =~ session\ target\ \"[^\"]+\"\ not\ found ]] && continue
-      return 1
-    fi
-    names+=" $(jq -er '.blocks | arrays | map(.label // "" | select(startswith("rex-agents:"))
-      | split(":")[2]) | join(" ")' <<<"$out" 2>/dev/null)" || return 1
-  done
-  echo "$names "
+  local names
+  names=$(rex-agents status --all 2>/dev/null </dev/null |
+    jq -er '.workers | arrays | map(.name) | join(" ")') || return 1
+  echo " $names "
 }
 
 # notify <text>: pop text up on the human's screen, after the ledger's name.
 # Fails when it cannot.
 notify() {
   local me
-  me=$("$reason" who --json 2>/dev/null </dev/null |
-    jq -er '.sessions[] | select(.is_me) | .address | split("/")[0]') || return 1
+  # .person, not the is_me session: a detached heartbeat runs in no agent session.
+  me=$("$reason" who --json 2>/dev/null </dev/null | jq -er '.person') || return 1
   "$reason" send --notify "$me" "$(basename "${LEDGER_DIR:-cos}") $1" >/dev/null 2>&1 </dev/null
 }
 
@@ -182,7 +175,7 @@ mark() {
 to_lead() {
   local addr
   addr=$("$reason" who --json 2>/dev/null </dev/null | jq -er --arg n "$1" '
-    (.sessions[] | select(.is_me) | .machine) as $m
+    .machine as $m
     | [.sessions[] | select(.machine == $m and .status != "offline")] as $s
     | ([$s[] | select(.name == $n)] | max_by(.since))
       // ([$s[] | select(.name | test("^\($n)-[0-9]+$"))] | max_by(.since)) | .address') &&
@@ -388,6 +381,8 @@ while :; do
     fi
     handled="$kept "
   fi
+  # cos heartbeat --ensure reads this as alive, even when the cycle's reads failed.
+  touch "${LEDGER_DIR:-.}/heartbeat.beat"
   (( once )) && exit 0
   sleep "$interval"
 done
