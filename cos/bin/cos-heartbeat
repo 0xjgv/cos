@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cos heartbeat — wake the chief of staff only when its board needs it.
-# Usage: cos heartbeat [--once] [<handled-line>] | cos board [--live] (cos heartbeat --board [--live])
+# Usage: cos heartbeat [--once] [<handled-line>] | cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
 # The old name cos-heartbeat takes the same args, for one release.
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
@@ -71,6 +71,12 @@
 # snapshot first. It sends and marks nothing, and exits 1 when the ledger or
 # Rex read fails.
 #
+# --board --all prints the same for every ledger (a directory with events.jsonl)
+# beside $LEDGER_DIR, else under ${XDG_STATE_HOME:-~/.local/state}/cos: a
+# "== <name> (<dir>)" line, then its board, or one line when it has no open task
+# or no pr-state.json. A failed ledger read prints its error and the rest still
+# print; it then exits 1.
+#
 # A worker is live while its rex-agents pane is open in any Rex session,
 # whichever chief launched it: `rex-agents status` lists only the caller's own
 # workers, so a restarted chief or a plain shell would read every lead gone.
@@ -83,10 +89,10 @@ elif [[ ${1-} != --board ]]; then
   exec python3 "$(dirname "$script")/cos-heartbeat-owner.py" "$script" "$@"
 fi
 
-once=0 board=0 board_live=0
+once=0 board=0 board_live=0 board_all=0
 case ${1-} in
   --once) once=1; shift ;;
-  --board) board=1; [[ ${2-} == --live ]] && board_live=1 ;;
+  --board) board=1; [[ " $* " == *" --live "* ]] && board_live=1; [[ " $* " == *" --all "* ]] && board_all=1 ;;
 esac
 handled=" ${1-} "
 interval=${COS_HEARTBEAT_INTERVAL:-300}
@@ -330,7 +336,8 @@ alerts() {
 }
 
 # Prints the board from the snapshot, refreshed first with --live; returns 1
-# when a ledger or Rex read failed.
+# when a ledger or Rex read failed. With --all, a ledger with no open task or
+# no snapshot prints one line instead.
 show_board() {
   local b live
   b=$(json '.tasks | type == "array"' ledger board --all --json) &&
@@ -338,9 +345,29 @@ show_board() {
     { echo "cos-heartbeat: ledger or Rex read failed" >&2; return 1; }
   (( !board_live )) || refresh "$b" >/dev/null ||
     { echo "cos-heartbeat: cannot write $snap" >&2; return 1; }
+  if (( board_all )); then
+    jq -e "[$open_tasks] | length > 0" <<<"$b" >/dev/null || { echo "no open tasks"; return 0; }
+    [[ -e $snap ]] || { echo "no pr-state.json: its heartbeat is older than cos 0.2.0 or not running;" \
+      "cos board --all --live reads GitHub"; return 0; }
+  fi
   jq -c "[$open_tasks]" <<<"$b" | python3 "$here/prstate.py" board "$snap" "$sent" "$live"
 }
 
+# Prints show_board for each ledger beside this one; returns 1 when any failed.
+show_all() {
+  local root=${XDG_STATE_HOME:-$HOME/.local/state}/cos d status=0 sep=""
+  [[ -z ${LEDGER_DIR-} ]] || root=$(dirname "$LEDGER_DIR")
+  for d in "$root"/*/; do
+    d=${d%/}
+    [[ -e $d/events.jsonl ]] || continue
+    printf '%s== %s (%s)\n' "$sep" "${d##*/}" "$d"
+    sep=$'\n'
+    ( export LEDGER_DIR=$d; sent=$d/heartbeat-sent.json snap=$d/pr-state.json; show_board ) || status=1
+  done
+  return $status
+}
+
+(( board_all )) && { show_all; exit; }
 (( board )) && { show_board; exit; }
 
 while :; do

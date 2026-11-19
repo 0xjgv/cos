@@ -7,7 +7,8 @@
 # ready to merge, held behind the task named in its after field), the reminder
 # it sends the human for a stale inbox item, staying silent while healthy and
 # when a ledger, Rex or gh call fails, the handled-line skip, the loop exiting
-# on its first alert, and the --board groups read from the snapshot.
+# on its first alert, the --board groups read from the snapshot, and
+# --board --all: a section per ledger, no gh call or write.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -17,16 +18,18 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve fixtures from $tmp: board.json, inbox.json, workers.json and
-# pr-<number> (the PR's GraphQL answer). A missing fixture makes that call fail.
+# Stubs serve fixtures from $tmp: board.json (or $LEDGER_DIR/board.json),
+# inbox.json, workers.json and pr-<number> (the PR's GraphQL answer). A missing
+# fixture makes that call fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
+f=$LEDGER_DIR/board.json; [ -e "$f" ] || f=$STUB/board.json
 case "$1" in
   board)
     case " $* " in
-      *' --all '*) cat "$STUB/board.json" ;;
-      *) jq '.tasks |= map(select(.state != "done" and .state != "dropped"))' "$STUB/board.json" ;;
+      *' --all '*) cat "$f" ;;
+      *) jq '.tasks |= map(select(.state != "done" and .state != "dropped"))' "$f" ;;
     esac ;;
   inbox) cat "$STUB/inbox.json" ;;
   *) exit 2 ;;
@@ -615,6 +618,61 @@ got=$("$root/bin/cos-heartbeat" --board | sed -n '3s/woken [0-9]*s ago/woken Ns 
 [[ $got == *"next: lead fixing review-threads, lead woken Ns ago, pushed since" ]] || fail "board, pushed: got '$got'"
 rm "$tmp/board.json"
 "$root/bin/cos-heartbeat" --board >/dev/null 2>&1 && fail "board, failed ledger: exited 0"
+
+# --board --all prints a section per ledger (a directory with events.jsonl)
+# beside $LEDGER_DIR, else under $XDG_STATE_HOME/cos: its name, then its board
+# from its snapshot, with no gh call and no write. A ledger with no snapshot or
+# no open task prints one line. --all --live refreshes every ledger first.
+all=$tmp/xdg/cos
+mkdir -p "$all"/{alpha,beta,delta,gamma,notes}
+for l in alpha beta delta gamma; do : >"$all/$l/events.jsonl"; done
+task a active 5 1 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/alpha/board.json"
+task b review 5 2 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/beta/board.json"
+task d done 5 4 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/delta/board.json"
+task c active 5 3 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/gamma/board.json"
+pr 1 OPEN; pr 2 OPEN; pr 3 OPEN
+workers a b c
+for l in alpha beta; do
+  LEDGER_DIR=$all/$l "$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board --all: $l --live failed"
+done
+need="needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
+beta="needs the human:
+  b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
+before=$(find "$all" -type f -exec cksum {} + | sort)
+rm -f "$tmp/gh-called"; touch "$tmp/gh-down"
+got=$(LEDGER_DIR=$all/beta "$root/bin/cos-heartbeat" --board --all | sed 's/^snapshot: [0-9]*s old .*/snapshot: S/') ||
+  fail "board --all: exited $?"
+rm "$tmp/gh-down"
+[[ ! -e $tmp/gh-called ]] || fail "board --all: called gh $(cat "$tmp/gh-called")"
+[[ $(find "$all" -type f -exec cksum {} + | sort) == "$before" ]] || fail "board --all: wrote a file"
+[[ $got == "== alpha ($all/alpha)
+snapshot: S
+$need
+
+== beta ($all/beta)
+snapshot: S
+$beta
+
+== delta ($all/delta)
+no open tasks
+
+== gamma ($all/gamma)
+no pr-state.json: its heartbeat is older than cos 0.2.0 or not running; cos board --all --live reads GitHub" ]] ||
+  fail "board --all: got '$got'"
+got=$( unset LEDGER_DIR; XDG_STATE_HOME=$tmp/xdg "$root/bin/cos-heartbeat" --board --all --live |
+  sed 's/^snapshot: [0-9]*s old .*/snapshot: S/') || fail "board --all --live: exited $?"
+for l in alpha beta delta gamma; do
+  [[ -e $all/$l/pr-state.json ]] || fail "board --all --live: $l not refreshed"
+done
+[[ ! -e $all/notes/pr-state.json ]] || fail "board --all --live: wrote into a directory with no ledger"
+[[ $got == *"== delta ($all/delta)
+no open tasks
+
+== gamma ($all/gamma)
+snapshot: S
+needs the human:
+  c feat-c active [#3 PR 3]($url/3) ci=SUCCESS"* ]] || fail "board --all --live: got '$got'"
 
 # A known dependency parks the lead, even when its PR is red or its worker
 # has ended. after remains only a merge-order constraint.
