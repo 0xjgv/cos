@@ -59,7 +59,7 @@
 #
 # Alerts are messages, never an exit: each alert new since it last cleared gets
 # one inbox item for the chief (`ledger ask - --to driver`, on no task, keyed
-# by alert and occurrence with `--key` when the ledger has it) and one doorbell line: to
+# by alert and occurrence with `--key`) and one doorbell line: to
 # the live chief over Reason (cos chief-address), else a pop-up for the human
 # (saying whether a chief holds chief.lock with no address, or none is live).
 # An alert that clears answers its item, or finds it answered already. A failed ask or bell retries next cycle,

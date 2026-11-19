@@ -1,11 +1,12 @@
 # cos
 
-The chief of staff's tools, as one installed command. A chief (`cos chief`,
+The chief of staff's tools, as one installed package with two commands, `cos`
+and `ledger`. A chief (`cos chief`,
 also used by `ses cos` in `~/.utils`) drives leads, each a Claude session in its own worktree with one
-PR, and keeps their state in a [ledger](https://github.com/0xjgv/ledger) under
+PR, and keeps their state in a [ledger](#ledger) under
 `${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`. Moved out of `~/.utils`
 at 5cda6bf so chiefs and leads run a versioned, checksummed release instead of
-a live dotfiles checkout, like `ledger` and `s1r`.
+a live dotfiles checkout, like `s1r`.
 
 ## Install
 
@@ -17,6 +18,11 @@ make package   # dist/: cos-<version>-py3-none-any.whl, install.sh, checksums.tx
 make install   # installs dist/ with `uv tool install --force` into `uv tool dir --bin`
 cos doctor     # check the machine
 ```
+
+One install gives two commands from one wheel, `cos` and `ledger`, at one
+version. It also uninstalls a standalone `ledger` uv tool if one is left: that
+tool's record still claims the `ledger` command, so uninstalling it later would
+delete cos's `ledger`.
 
 `make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `COS_HOME`, so a
 trial install can go to a throwaway directory. Bump `__version__` in
@@ -41,8 +47,9 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
-| `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` on PATH is this install. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
+| `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5 minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
+| `cos ledger <verb> [args]` | Runs [ledger](#ledger): the same code and output as `ledger <verb>` |
 | `cos version` | Prints the version |
 
 Exit Claude or close only its Rex pane to release chief ownership. The
@@ -58,6 +65,45 @@ lead's worker, so `cos close` and the heartbeat act as it, even after that chief
 is gone. A task with no owner field (started before it) is never resumed, woken
 or closed by name: `cos close` refuses it and the heartbeat raises `owner:<task>`
 until the chief sets it.
+
+## ledger
+
+A per-repo record of work for a driver agent (chief of staff) and its leads:
+tasks, who leads them, their state, messages, and one inbox. It records facts
+and never acts: no launching, waking, or verifying agents. It ships with cos:
+the same install puts `ledger` on PATH beside `cos`, and `cos ledger <verb>`
+runs the same code. cos, its prompts and its leads call it as `ledger <verb>`.
+`ledger version` prints the cos version; `ledger update` only says to
+reinstall cos.
+
+- Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock. `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist. A chief's ledger is `LEDGER_DIR=${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
+- Names: `--as <name>` or `LEDGER_AS`; the default is `driver`. Nothing checks them.
+- States: `todo → active → review → done`, plus `blocked` and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
+- Inbox: `ask` opens an item for a name (`driver` by default, `human` for you); `answer` closes it, and the answer shows once in the asker's inbox. Ending a task closes its items.
+
+```sh
+ledger new login "Fix login" --lead ana             # driver
+ledger set login state=active branch=fix-login      # any field; key= clears it
+ledger say login "root cause: stale cookie"         # message on the task
+ledger ask login "Postgres or SQLite?" --wait       # blocks until answered (100s default)
+ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
+ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
+ledger answer 4 "merge"                             # --as human
+ledger inbox [--for human | --all] [--wait [--after SEQ]]  # ends with "head: SEQ"; --after waits past it
+ledger board [--all]
+ledger show login | ledger show 4
+ledger stats [--where sha=abc123 ...]               # cycle time, time in state, reworks, blocks, answer waits
+ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
+ledger version                                      # the cos version
+```
+
+Tag a note that should outlive the task by starting it with `decision:`, `lesson:` or `assumption:`. `recall` reads only tagged notes, so untagged progress messages stay in `show` and out of recall.
+
+`ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one). The open item must have the same task and recipient, else `ask` refuses with `key_conflict`. Once that item is answered or closed, the key opens a new item, so put recurrence in the key (a SHA, a date). Keys are opaque: 1-128 of `A-Z a-z 0-9 . _ : / @ # + = -`, starting with a letter or digit. `show #n` and `--json` include the key.
+
+Re-arm a wait without a gap: pass the last `head:` (or `board --json`'s `"head"`) as `--after`; old open items no longer wake you, new ones and unseen answers do.
+
+Add `--json` to any command for machine output. Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carry over; proofs are dropped.
 
 ## Heartbeat
 
@@ -259,9 +305,10 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
+| `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
-| `tests/` | Bash tests per tool and `test_cli.py` for the command |
+| `tests/` | Bash tests per tool, `test_cli.py` for the command and `test_ledger.py` for ledger |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish, for when cos has a GitHub remote |

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- ledger ships inside cos. Its code moved to `cos/ledger` with its history (merged from ledger 0.6.0, `bfaf1b0`), and its tests run in `make test`. The cos wheel installs two commands, `cos` and `ledger`, so the two can no longer drift. Stores, `events.jsonl`, `LEDGER_DIR` and `LEDGER_AS` are unchanged; nothing is migrated.
+- `cos ledger <verb>` runs the same code as `ledger <verb>` and prints the same output, errors included (`ledger: <message>`). Prompts and the heartbeat keep calling `ledger <verb>`.
+- `ledger version` prints the cos version (0.4.0, down from ledger's 0.6.0).
+- `ledger update` no longer installs anything: it prints `ledger update: ledger ships with cos; reinstall cos` and exits 2. Update ledger by reinstalling cos.
+- The heartbeat always sends `ledger ask --key`; it no longer runs `ledger ask --help` to probe for it, and no longer keeps an `ask:<key>` mark in `heartbeat-sent.json` (old marks stay, unread).
+- `cos doctor` checks that `ledger` on PATH is the one installed beside `cos`: `ledger: <path>`, else `PROBLEM ledger: <found>, not this install's <want>` (another `ledger` earlier on PATH). It no longer prints ledger's version.
+- Upgrading: `make install` (or the release `install.sh`) installs `cos` and `ledger`, then uninstalls a standalone `ledger` uv tool and installs once more, so no later `uv tool uninstall ledger` can delete cos's `ledger`. It checks that both commands print the new version. Do not install standalone ledger again: its `install.sh` takes the `ledger` command back.
+- `LEDGER_VERSION`, `LEDGER_DOWNLOAD_BASE`, `LEDGER_HOME` and `LEDGER_BIN_DIR` are no longer read; installs use `COS_VERSION`, `COS_DOWNLOAD_BASE`, `COS_HOME` and `COS_BIN_DIR`.
+
 ## 0.3.1
 
 - `cos watch <PR url> [--take]` and `cos unwatch <PR url>` are back: a session with no chief adds its PR to the shared `solo` ledger, and the launchd heartbeat (`cos heartbeat --once --all`) wakes it over Reason when the PR needs work. A gone session gets its wake as an inbox item and you get the line that reopens it; a merged or closed PR ends the watch. `cos watch` starts no heartbeat: run `cos install-launchd` once.

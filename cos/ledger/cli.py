@@ -10,7 +10,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, model
+from .. import __version__
+from . import model
 from .store import Store, Corrupt
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -377,7 +378,7 @@ def parser():
         A("text", nargs="?", help="only notes whose text, task id or title contains this"),
         A("--tag", action="append", help=f"note tag to read, repeatable (default: {', '.join(model.RECALL_TAGS)})"))
     add("version", cmd_version, "print the version")
-    sub.add_parser("update", help="install the latest or a given release").add_argument("version", nargs="?")
+    sub.add_parser("update", help="retired: ledger ships with cos; reinstall cos").add_argument("version", nargs="?")
     return p
 
 
@@ -387,11 +388,8 @@ def main(argv=None):
         return hook_session_start()
     args = parser().parse_args(argv)
     if args.command == "update":
-        if args.version and not re.fullmatch(r"v?\d+\.\d+\.\d+", args.version):
-            print("usage: ledger update [vX.Y.Z]", file=sys.stderr)
-            return 2
-        from .update import update
-        return update(args.version)
+        print("ledger update: ledger ships with cos; reinstall cos", file=sys.stderr)
+        return 2
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
         need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")

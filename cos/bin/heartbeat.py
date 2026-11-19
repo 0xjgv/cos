@@ -126,16 +126,6 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-_KEYS = []
-
-
-def ask_keys():
-    """Whether this ledger's ask takes --key (create-or-return one open item per key)."""
-    if not _KEYS:
-        _KEYS.append("--key" in run("ledger", "ask", "--help")[1])
-    return _KEYS[0]
-
-
 def resume_hint(t):
     """The shell line that reopens a solo task's conversation in its directory."""
     f = t.get("fields") or {}
@@ -274,23 +264,15 @@ class Cycle:
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
 
     def ask(self, task, text, to, key):
-        """Open one inbox item for `to` per key, on task; its number, else None. With an
-        older ledger (no ask --key) heartbeat-sent.json keeps the key's item instead."""
+        """Open one inbox item for `to` per key, on task; its number, else None."""
         key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
-        command = ["ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json"]
-        if ask_keys():
-            command += ["--key", key]
-        elif self.was(f"ask:{key}"):
-            return int(self.was(f"ask:{key}"))
-        ok, out, err = run(*command)
+        ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", key)
         try:
             item = json.loads(out) if ok else {}
             n = int(item.get("n") or item.get("seq"))
         except (ValueError, TypeError, AttributeError):
             print(f"cos-heartbeat: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
             return None
-        self.mark(f"ask:{key}", n)
-        self.save()
         return n
 
     def remind(self, n):

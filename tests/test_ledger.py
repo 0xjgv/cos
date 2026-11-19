@@ -10,7 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from ledger import model  # noqa: E402
+from cos.ledger import model  # noqa: E402
+LEDGER = [sys.executable, "-c",
+          f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
 
 
 class Ledger(unittest.TestCase):
@@ -26,7 +28,7 @@ class Ledger(unittest.TestCase):
 
     def run_l(self, *argv, who=None, ok=True, cwd=None):
         env = dict(self.env, LEDGER_AS=who) if who else self.env
-        r = subprocess.run([sys.executable, str(ROOT / "bin/ledger"), *argv], cwd=cwd or self.repo, env=env,
+        r = subprocess.run([*LEDGER, *argv], cwd=cwd or self.repo, env=env,
                            capture_output=True, text=True)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -108,7 +110,7 @@ class Ledger(unittest.TestCase):
     def test_ask_wait_returns_answer(self):
         self.run_l("new", "x", "X")
         env = dict(self.env, LEDGER_AS="ana")
-        p = subprocess.Popen([sys.executable, str(ROOT / "bin/ledger"), "ask", "x", "go?", "--wait", "--json"],
+        p = subprocess.Popen([*LEDGER, "ask", "x", "go?", "--wait", "--json"],
                              cwd=self.repo, env=env, stdout=subprocess.PIPE, text=True)
         for _ in range(50):
             if len(self.log()) == 2:
@@ -130,7 +132,7 @@ class Ledger(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - start, 1)
         self.assertIn("#2 [x] driver → driver", r.stdout)
         self.assertTrue(r.stdout.endswith("head: 2\n"))
-        p = subprocess.Popen([sys.executable, str(ROOT / "bin/ledger"), "inbox", "--wait", "--after", "2", "--json"],
+        p = subprocess.Popen([*LEDGER, "inbox", "--wait", "--after", "2", "--json"],
                              cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True)
         time.sleep(1)
         self.run_l("ask", "x", "new?", who="ana")
@@ -165,7 +167,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual([t["id"] for t in self.json("board")["tasks"]], ["x"])
         self.assertEqual([t["id"] for t in json.loads(self.run_l("board", "--json", cwd=other).stdout)["tasks"]], ["x"])
         self.assertFalse((self.repo / ".git/ledger").exists() or (other / ".git/ledger").exists())
-        hook = [sys.executable, str(ROOT / "bin/ledger"), "_hook", "session-start"]
+        hook = [*LEDGER, "_hook", "session-start"]
         r = subprocess.run(hook, input=json.dumps({"cwd": str(other)}), env=dict(self.env, LEDGER_AS="ana"),
                            capture_output=True, text=True)
         self.assertIn("Your tasks: x (todo)", r.stdout)
@@ -194,7 +196,7 @@ class Ledger(unittest.TestCase):
     def test_hook(self):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("ask", "x", "q?", "--to", "ana")
-        hook = [sys.executable, str(ROOT / "bin/ledger"), "_hook", "session-start"]
+        hook = [*LEDGER, "_hook", "session-start"]
         payload = json.dumps({"cwd": str(self.repo)})
         r = subprocess.run(hook, input=payload, env=dict(self.env, LEDGER_AS="ana"), capture_output=True, text=True)
         text = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -315,12 +317,20 @@ class Ledger(unittest.TestCase):
 
     def test_ask_key_concurrent_processes(self):
         self.run_l("new", "x", "X")
-        cmd = [sys.executable, str(ROOT / "bin/ledger"), "ask", "x", "alert", "--key", "k1", "--json"]
+        cmd = [*LEDGER, "ask", "x", "alert", "--key", "k1", "--json"]
         ps = [subprocess.Popen(cmd, cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True) for _ in range(6)]
         outs = [json.loads(p.communicate(timeout=20)[0]) for p in ps]
         self.assertEqual({o["seq"] for o in outs}, {2})
         self.assertEqual(sorted(o["existing"] for o in outs), [False] + [True] * 5)
         self.assertEqual([e["kind"] for e in self.log()], ["new", "ask"])
+
+    def test_update_points_at_cos(self):
+        # A dead proxy: an update that reached for the network would fail differently.
+        self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
+        for argv in (("update",), ("update", "v0.6.0")):
+            r = self.run_l(*argv, ok=False)
+            self.assertEqual((r.returncode, r.stdout, r.stderr),
+                             (2, "", "ledger update: ledger ships with cos; reinstall cos\n"), argv)
 
 
 def v2(seq, kind, **fields):

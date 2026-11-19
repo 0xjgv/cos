@@ -35,7 +35,6 @@ case "$1" in
     esac ;;
   inbox) cat "$STUB/inbox.json" ;;
   ask)
-    [ "$2" = --help ] && { [ -e "$STUB/ask-key" ] && echo "  --key KEY"; echo "  --to TO"; exit 0; }
     [ -e "$STUB/ask-down" ] && exit 1
     n=$(( $(cat "$STUB/asked" 2>/dev/null | grep -c .) + 10 ))
     echo "$*" >>"$STUB/asked"; printf '{"seq": %s}\n' "$n" ;;
@@ -295,8 +294,8 @@ workers a@chief-0 b@chief-0 c other
 beats "leads' names on another conversation's panes" "ops: owner:a owner:b"
 resumed "leads' names on another conversation's panes" ""
 bells "leads' names on another conversation's panes" "--notify me cos-x no chief is live: ops: owner:a owner:b; ledger inbox #10 #11"
-[[ $(cat "$tmp/asked") == "ask - owner:a: ${owner_hint} --to driver --as heartbeat --json
-ask - owner:b: ${owner_hint} --to driver --as heartbeat --json" ]] || fail "owner alerts: asked '$(cat "$tmp/asked")'"
+[[ $(cat "$tmp/asked") == "ask - owner:a: ${owner_hint} --to driver --as heartbeat --json --key alert:owner:a#1
+ask - owner:b: ${owner_hint} --to driver --as heartbeat --json --key alert:owner:b#1" ]] || fail "owner alerts: asked '$(cat "$tmp/asked")'"
 # A task with no owner field is never resumed by name; neither is it closed.
 { task a active 5 1 | jq -c 'del(.fields.owner)'; task b review 50 2; } | board
 workers b
@@ -1004,7 +1003,7 @@ got=$(cat "$tmp/out")
 [[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got', stderr $(cat "$tmp/loop-err"), workers $(ls "$tmp"/workers.json*)"
 [[ ! -e $tmp/workers.json.1 ]] || fail "loop: fired before the alert cleared and came back"
 no_worker_hint="resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why"
-[[ $(cat "$tmp/asked") == "ask - no-worker:c: $no_worker_hint --to driver --as heartbeat --json" ]] ||
+[[ $(cat "$tmp/asked") == "ask - no-worker:c: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:c#1" ]] ||
   fail "loop: asked '$(cat "$tmp/asked")'"
 bells "loop: one bell" "--notify me cos-x no chief is live: ops: no-worker:c; ledger inbox #10"
 
@@ -1020,16 +1019,16 @@ beats "alert cleared" ""
 [[ $(cat "$tmp/answered") == "answer 10 cleared --as heartbeat" ]] || fail "cleared: answered '$(cat "$tmp/answered" 2>/dev/null)'"
 workers
 beats "alert back" "ops: no-worker:a"
-[[ $(sed -n 2p "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json" ]] ||
+[[ $(sed -n 2p "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:a#2" ]] ||
   fail "back: asked '$(cat "$tmp/asked")'"
 bells "raised and back: one bell each" "--notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #10
 --notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #11"
-# A failed ask is retried next cycle without a second bell; with ask --key the
+# A failed ask is retried next cycle without a second bell, under the same key: the
 # ledger dedupes by alert and occurrence.
 healthy
 { task a active 5 1; } | board
 workers
-touch "$tmp/resume-down" "$tmp/ask-down" "$tmp/ask-key"
+touch "$tmp/resume-down" "$tmp/ask-down"
 beats "ask fails" "ops: no-worker:a"
 bells "ask fails: the bell still rings" "--notify me cos-x no chief is live: ops: no-worker:a"
 rm "$tmp/ask-down"
@@ -1037,7 +1036,6 @@ beats "ask retried" ""
 [[ $(cat "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:a#1" ]] ||
   fail "ask retried: asked '$(cat "$tmp/asked")'"
 bells "ask retried: no second bell" ""
-rm "$tmp/ask-key"
 # A bell that fails rings again next cycle, without a second item.
 healthy
 { task a active 5 1; } | board
@@ -1101,7 +1099,7 @@ pr 1 OPEN failed=test
 beats "solo, gone" ""
 resumed "solo, gone: not resumed by rex-agents" ""
 [[ $(head -1 "$tmp/asked") == "ask s WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
-[[ $(tail -1 "$tmp/asked") == *" --to fix --as heartbeat --json" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
+[[ $(tail -1 "$tmp/asked") =~ " --to fix --as heartbeat --json --key wake:s:"[0-9a-f]{12}$ ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
 notified "solo, gone: the human gets the resume line" "--notify me cos-x s: fix is gone and its PR https://github.com/o/r/pull/1 waits on it. Reopen it with: cd /w && claude --resume conv-gone; it reads #10 with: LEDGER_DIR=$LEDGER_DIR ledger inbox --as fix"
 beats "solo, still gone" "ops: no-worker:s"
 healthy
@@ -1115,7 +1113,7 @@ rm "$tmp/notified"
 solo s 1 claude-code:conv-new | board
 rm -f "$tmp/asked" "$tmp/notified"
 beats "solo, taken over while gone: the new owner's resume" ""
-[[ $(tail -1 "$tmp/asked") == *" --to fix --as heartbeat --json" ]] || fail "solo takeover gone: asked '$(cat "$tmp/asked" 2>/dev/null)'"
+[[ $(tail -1 "$tmp/asked") =~ " --to fix --as heartbeat --json --key wake:s:"[0-9a-f]{12}$ ]] || fail "solo takeover gone: asked '$(cat "$tmp/asked" 2>/dev/null)'"
 [[ $(cat "$tmp/notified") == *"claude --resume conv-new;"* ]] || fail "solo takeover gone: notified '$(cat "$tmp/notified" 2>/dev/null)'"
 rm -f "$tmp/notified"
 # A directory with spaces is quoted, so the resume line runs as pasted.
