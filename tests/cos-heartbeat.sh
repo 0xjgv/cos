@@ -130,9 +130,12 @@ workers() { jq -n --args '{workers: [$ARGS.positional[] | split("@") as [$n, $o]
 # base (the base branch's sha), mergeable, review, ci (the check rollup),
 # failed (a failed check, Actions job <number>), threads (unresolved count,
 # t0..t<n-1> on a.py opened by <by>), quiet (minutes since its last GitHub
-# activity), pushed (minutes since the head commit), reviews (login:STATE[:sha]
-# latest reviews, sha 0000000old by default), requested (pending reviewers,
-# comma-separated). Defaults: an open, mergeable, green PR titled
+# activity), pushed (minutes since the head commit), reply (the login that
+# last commented in each thread; the PR's author is me), reviews (login:STATE[:sha]
+# latest reviews, sha 0000000old by default; all but COMMENTED are also the
+# latest opinionated ones), approved (users whose latest opinionated review is
+# APPROVED), requested (pending reviewers, comma-separated; team:<slug> for a
+# team). Defaults: an open, mergeable, green PR titled
 # "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
 # committed 3 hours ago.
 pr() {
@@ -144,12 +147,19 @@ pr() {
         updatedAt: (now - ($o.quiet // "5" | tonumber) * 60 | todate),
         mergeable: ($o.mergeable // "MERGEABLE"), reviewDecision: (if $o.review == "null" then null else $o.review // "REVIEW_REQUIRED" end),
         author: {login: "me"},
-        reviewRequests: {nodes: [($o.requested // "rev" | split(",")[] | select(. != "") | {requestedReviewer: {login: .}})]},
+        reviewRequests: {nodes: [($o.requested // "rev" | split(",")[] | select(. != "")
+          | {requestedReviewer: (if startswith("team:") then {__typename: "Team", slug: .[5:]} else {__typename: "User", login: .} end)})]},
         latestReviews: {nodes: [($o.reviews // "" | split(",")[] | select(. != "") | split(":")
           | {author: {__typename: "User", login: .[0]}, state: .[1], commit: {oid: (.[2] // "0000000old")}})]},
+        latestOpinionatedReviews: {nodes: ([($o.reviews // "" | split(",")[] | select(. != "") | split(":")
+          | select(.[1] != "COMMENTED") | {author: {login: .[0]}, state: .[1], commit: {oid: (.[2] // "0000000old")}})]
+          + [($o.approved // "" | split(",")[] | select(. != "") | {author: {login: .}, state: "APPROVED"})])},
         reviewThreads: {nodes: ([range($o.threads // "0" | tonumber) | {id: "t\(.)", isResolved: false,
           path: "a.py", line: (. + 1), comments: {nodes: [{author: {login: ($o.by // "rev")}, body: "fix \(.)\nmore",
-          url: "https://github.com/o/r/pull/\($n)#t\(.)"}]}}] + [{id: "done", isResolved: true}])},
+          url: "https://github.com/o/r/pull/\($n)#t\(.)"}]},
+          replies: {nodes: ([{id: "c\(.)", author: {login: ($o.by // "rev")}, body: "fix \(.)\nmore"}]
+            + if $o.reply then [{id: "r\(.)-\($o.reply)", author: {login: $o.reply}, body: "answer"}] else [] end)}}]
+          + [{id: "done", isResolved: true}])},
         commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
           statusCheckRollup: {
           state: ($o.ci // if $o.failed then "FAILURE" else "SUCCESS" end),
@@ -386,6 +396,14 @@ rm "$tmp/notified"
 pr 2 OPEN failed=test threads=2
 beats "same threads again: no wake" ""
 sent "same threads again: no wake" ""
+pr 2 OPEN failed=test threads=2 reply=me
+beats "the lead replies in a thread: no wake" ""
+sent "the lead replies in a thread: no wake" ""
+pr 2 OPEN failed=test threads=2 reply=rev
+beats "the reviewer answers in a thread: wake" ""
+grep -qxF "thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/2#t0 · latest rev: answer" "$tmp/notified" ||
+  fail "the reviewer answers in a thread: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
 pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
 beats "conflict and red: one combined wake" ""
 [[ $(sed -n '1,3p;$p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
@@ -486,6 +504,12 @@ posted "already requested: not re-requested" ""
 pr 2 OPEN requested= reviews=alice:APPROVED,bob:COMMENTED:2222222bbbb sha=2222222bbbb
 beats "approved, or reviewed at this head: not re-requested" ""
 posted "approved, or reviewed at this head: not re-requested" ""
+pr 2 OPEN requested= reviews=erin:COMMENTED approved=erin sha=2222222bbbb
+beats "approved, then replied in a thread: not re-requested" ""
+posted "approved, then replied in a thread: not re-requested" ""
+pr 2 OPEN requested=team:core reviews=bob:COMMENTED sha=2222222bbbb
+beats "a team request pending: its member is still re-requested" ""
+posted "a team request pending: its member is still re-requested" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=bob"
 pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED:2222222bbbb sha=2222222bbbb
 beats "changes requested at this head: the lead's work, no re-request" ""
 posted "changes requested at this head: no re-request" ""
@@ -504,7 +528,7 @@ beats "re-request retried" ""
 posted "re-request retried" "api -X POST repos/o/r/pulls/2/requested_reviewers -f reviewers[]=alice -f reviewers[]=dave"
 got=$("$root/bin/cos-heartbeat" --board | sed -n '/^since last look/,$p')
 [[ $got == "since last look (24h):
-  b [#2 PR 2](https://github.com/o/r/pull/2) re-requested review from alice, carol, dave" ]] ||
+  b [#2 PR 2](https://github.com/o/r/pull/2) re-requested review from alice, bob, carol, dave" ]] ||
   fail "board lists the re-requests: got '$got'"
 
 # --board --live reads every open PR into the snapshot and prints the board
@@ -701,6 +725,11 @@ beats "failed gh skips only that PR" ""
 closed "failed gh skips only that PR" "a"
 rm "$tmp/pr-1"
 beats "failed gh stays silent" ""
+healthy
+echo '{"data": {"repository": {"pullRequest": {"headRefOid": "x", "reviewThreads": {"nodes": [null]}}}}}' >"$tmp/pr-2"
+pr 1 MERGED
+beats "an odd PR skips only that PR" ""
+closed "an odd PR skips only that PR" "a"
 healthy
 echo '{"error": "Rex unavailable"}' >"$tmp/workers.json"
 beats "Rex without worker panes stays silent" ""

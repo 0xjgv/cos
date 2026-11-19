@@ -75,11 +75,11 @@ conflict: <branch> conflicts with <base> @ <base sha7>
 failed: <check name> <job URL>
   <last lines of the failed job's log>
 review: CHANGES_REQUESTED
-thread: <path>:<line> <author>: <first line> <URL>
+thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their newest reply>
 do: <what to do>; push once, then end your turn.
 ```
 
-`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA and set of flags and open threads; a push, a new flag or a new thread can wake you again. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread or a reviewer's answer in an open thread wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
 
 Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
 

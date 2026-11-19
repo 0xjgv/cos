@@ -59,8 +59,8 @@
 # <handled-line> is the line from the previous run: its alerts stay quiet while
 # they persist, and the script fires only on an alert outside it. An alert that
 # clears leaves the handled set, so it fires again if it comes back.
-# A failed ledger or Rex call skips the cycle; a failed gh call skips
-# that PR. Both retry next cycle. --once runs one cycle and exits.
+# A failed ledger or Rex call, or a snapshot that cannot be written (its error
+# goes to stderr), skips the cycle; a failed gh call skips that PR. Both retry next cycle. --once runs one cycle and exits.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the
 # snapshot's age, then one line per open task in its group (needs the human,
@@ -102,7 +102,7 @@ snap=${LEDGER_DIR:-.}/pr-state.json
 # quiet (no activity for $stalled seconds), flags joined by + (- when none),
 # wake key, reviewers to re-request joined by , (- when none), title. Tab is
 # IFS whitespace, so no column but the last may be empty.
-pr_fields='.prs[$task] | select(. != null and .cycle == $cycle)
+pr_fields='.cycle as $cycle | .prs[$task] | select(. != null and .cycle == $cycle)
   | [.state, .number, .sha[:7], .mergeable, .review, .checks.rollup, .ready, (.threads | length),
      (now - (.updated_at | fromdateiso8601) >= $stalled),
      (.flags | if length == 0 then "-" else join("+") end), .wake_key,
@@ -116,14 +116,14 @@ json() {
   out=$("$@" 2>/dev/null) && jq -e "$filter" >/dev/null 2>&1 <<<"$out" && printf '%s' "$out"
 }
 
-# refresh <board json>: read each open task's PR into the snapshot; prints the
-# cycle id this read's entries carry, or nothing when the snapshot cannot be written.
-refresh() { python3 "$here/prstate.py" refresh "$snap" <<<"$1" 2>/dev/null; }
+# refresh <board json>: read each open task's PR into the snapshot and print
+# it. Fails when the snapshot cannot be written.
+refresh() { python3 "$here/prstate.py" refresh "$snap" <<<"$1"; }
 
-# pr_read <task> <cycle>: the task's pr_fields line. Fails when its read failed.
+# pr_read <task> <snapshot text>: the task's pr_fields line, from the snapshot
+# this cycle wrote. Fails when its read failed.
 pr_read() {
-  [[ -n $2 ]] && jq -er --arg task "$1" --arg cycle "$2" --argjson stalled "$stalled_s" \
-    "$pr_fields" "$snap" 2>/dev/null
+  jq -er --arg task "$1" --argjson stalled "$stalled_s" "$pr_fields" <<<"$2" 2>/dev/null
 }
 
 # live_workers: " <name> ... " for every rex-agents worker pane, labeled
@@ -230,11 +230,11 @@ open_tasks='def open: .state | IN("done", "dropped") | not;
 # Prints one alert per line; returns 1 when a call failed.
 alerts() {
   local board inbox live task lead tstate silent after pr state n sha mergeable review ci ready
-  local open quiet title flags key rereq gone chased out wait_for wait_status wake pending cycle due text
+  local open quiet title flags key rereq gone chased out wait_for wait_status wake pending snapshot due text
   board=$(json '.tasks | type == "array"' ledger board --all --json) || return 1
   inbox=$(json 'type == "array"' ledger inbox --for human --json) || return 1
   live=$(live_workers) || return 1
-  cycle=$(refresh "$board")
+  snapshot=$(refresh "$board") || return 1
   jq -r --argjson wait "$wait_s" '.[]
     | select(.status == "open" and .to == "human" and now - (.at | fromdateiso8601) >= $wait)
     | "human-wait:#\(.n)"' <<<"$inbox" || return 1
@@ -244,7 +244,7 @@ alerts() {
     while IFS=$'\t' read -r task lead tstate silent after wait_for wait_status pr; do
       state=""
       [[ -n $pr ]] && IFS=$'\t' read -r state n sha mergeable review ci ready open quiet flags key rereq title \
-        < <(pr_read "$task" "$cycle")
+        < <(pr_read "$task" "$snapshot")
       if [[ $state == MERGED || $state == CLOSED ]]; then
         if out=$(cos close "$task" 2>/dev/null </dev/null); then notify "$out"
         else echo "close-failed:$task"; fi
@@ -336,7 +336,7 @@ show_board() {
   b=$(json '.tasks | type == "array"' ledger board --all --json) &&
     live=$(live_workers) ||
     { echo "cos-heartbeat: ledger or Rex read failed" >&2; return 1; }
-  (( !board_live )) || [[ -n $(refresh "$b") ]] ||
+  (( !board_live )) || refresh "$b" >/dev/null ||
     { echo "cos-heartbeat: cannot write $snap" >&2; return 1; }
   jq -c "[$open_tasks]" <<<"$b" | python3 "$here/prstate.py" board "$snap" "$sent" "$live"
 }

@@ -90,15 +90,16 @@ thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
-Each (sha, flags, threads) wakes once: a push, a new flag or a new thread
-wakes again. Green checks, running checks, a pending review and a base that
+Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a
+reviewer's answer in an open thread wakes again; the lead's own reply and a PR
+conversation comment do not. Green checks, running checks, a pending review and a base that
 moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
 
 **Re-request.** When a reviewer's latest review commented or requested
-changes on an older head, every thread that reviewer opened is resolved, and
-no request is pending for them, the heartbeat re-requests them in one GitHub
+changes on an older head, they have not approved, every thread that reviewer
+opened is resolved, and no request is pending for them by name, the heartbeat re-requests them in one GitHub
 call, once per (sha, reviewer). Leads never re-request. A failure is
 `rerequest:<lead>` for the chief.
 
