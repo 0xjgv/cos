@@ -97,8 +97,9 @@ printf '{"data": %s}\n' "$data"
 exit $status
 SH
 # reason-network logs each send to $tmp/notified, each who to $tmp/who-calls,
-# and at each send heartbeat-sent.json's checksum (none when absent) to
-# $tmp/sent-seen; reason-down makes it fail, send-down only its sends. Each lead
+# and at each send heartbeat-sent.json's keys (none when absent) to
+# $tmp/sent-seen; reason-down makes it fail, send-down only its sends; with
+# $tmp/kill-at-send holding n, its n-th send SIGKILLs the heartbeat. Each lead
 # has a session on this machine, b an offline one and a newer live one.
 cat >"$tmp/bin/reason-network" <<'SH'
 #!/bin/sh
@@ -115,7 +116,10 @@ case "$1" in
   send)
     [ -e "$STUB/send-down" ] && exit 1
     shift; echo "$*" >>"$STUB/notified"
-    { cksum <"$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || echo none; } >>"$STUB/sent-seen"
+    { jq -c keys "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || echo none; } >>"$STUB/sent-seen"
+    if [ -e "$STUB/kill-at-send" ] && [ "$(grep -c . "$STUB/sent-seen")" = "$(cat "$STUB/kill-at-send")" ]; then
+      kill -9 "$PPID"
+    fi
     if [ -e "$STUB/on-send.jq" ]; then
       jq -f "$STUB/on-send.jq" "$STUB/board.json" >"$STUB/board.next"
       mv "$STUB/board.next" "$STUB/board.json"
@@ -809,8 +813,8 @@ beats "release: owner records a new wait" ""
 jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the owners new wait"
 
 # One cycle reads every open PR of one owner in one GraphQL call, reads
-# `reason-network who` once however many messages it sends, and writes
-# heartbeat-sent.json once, after its last send.
+# `reason-network who` once however many messages it sends, and saves
+# heartbeat-sent.json right after each send, so a SIGKILL repeats none.
 healthy
 { task a active 91 1; task b review 50 2; task c review 5 3; } | board
 workers a b c
@@ -821,9 +825,36 @@ beats "one cycle, several sends" ""
   fail "one cycle: graphql calls '$(cat "$tmp/graphql-calls")'"
 [[ $(grep -c . "$tmp/notified") -ge 4 && $(cat "$tmp/who-calls") == who ]] ||
   fail "one cycle: who read $(grep -c . "$tmp/who-calls") times for sends '$(cat "$tmp/notified")'"
-[[ $(sort -u "$tmp/sent-seen") == none ]] || fail "one cycle: heartbeat-sent.json written before a send: $(cat "$tmp/sent-seen")"
+[[ $(sed -n 1p "$tmp/sent-seen") == none && $(sed -n 2p "$tmp/sent-seen") == *'"chase:a"'* &&
+   $(sed -n 4p "$tmp/sent-seen") == *"$url/2:ready"* ]] || fail "one cycle: marks not saved per send: $(cat "$tmp/sent-seen")"
 jq -e --arg u "$url" '[(("chase:a"), "\($u)/1:wake", "\($u)/1:woken-at", "\($u)/2:ready", "\($u)/3:stalled") as $k | has($k)] | all' \
   "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "one cycle: marks $(cat "$LEDGER_DIR/heartbeat-sent.json")"
+rm -f "$tmp/notified"
+# SIGKILL at the second send: the first send's mark is on disk, so the next
+# cycle does not repeat it.
+healthy
+{ task a active 91 1; task b review 50 2; task c review 5 3; } | board
+workers a b c
+pr 1 OPEN failed=test; pr 2 OPEN review=APPROVED; pr 3 OPEN quiet=121
+rm -f "$tmp/sent-seen"
+echo 2 >"$tmp/kill-at-send"
+"$root/bin/cos-heartbeat" --once >/dev/null 2>&1 && fail "killed cycle: exited 0"
+rm "$tmp/kill-at-send"
+jq -e 'has("chase:a")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "killed cycle: chase mark lost"
+rm -f "$tmp/notified"
+beats "after the kill: no second chase" ""
+grep -q "no ledger event" "$tmp/notified" && fail "after the kill: chased again: $(cat "$tmp/notified")"
+rm -f "$tmp/notified"
+# Bad data in one task or inbox item skips only it, with bad-data:<id>.
+healthy
+{ task b review 50 2; task x active 5 | jq -c '.updated = "garbage"'; } | board
+{ item 3 open 10; item 7 open 70 | jq -c '.at = "junk"'; } | inbox
+pr 2 MERGED
+got=$("$root/bin/cos-heartbeat" --once 2>"$tmp/err") || fail "bad data: exited $?"
+[[ $got == "ops: bad-data:#7 bad-data:x" ]] || fail "bad data: got '$got'"
+closed "bad data: the merged PR still closes" "b"
+grep -q "cos-heartbeat: x: skipped, bad data" "$tmp/err" || fail "bad data: stderr '$(cat "$tmp/err")'"
+beats "bad data, handled" "" "ops: bad-data:#7 bad-data:x" 2>/dev/null
 rm -f "$tmp/notified"
 # A batch call that fails whole is retried one PR per call.
 healthy

@@ -40,7 +40,8 @@
 #   an ask waiting          reminds the human of an inbox item open for them
 #                           $COS_HUMAN_WAIT_MIN minutes (60)
 # $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done; a cycle reads it
-# once and writes it once, atomically, when it changed. While nothing
+# once, saves it atomically right after each send or resume, and once at the end
+# for what its checks changed. While nothing
 # needs the chief it prints nothing. Otherwise it prints one line, every alert
 # on the board sorted and space-separated in two groups, `decision: ...` for
 # what needs the chief's judgment and `ops: ...` for routine work that failed,
@@ -58,6 +59,9 @@
 #   rerequest:<id>         re-requesting a reviewer on the task's PR failed
 #   dependency:<id>        wait_for is missing, dropped, cyclic, used outside blocked,
 #                          or still uncleared three cycles after the wake was delivered
+#   bad-data:<id>          the task (or inbox item #<n>) has data the cycle cannot read,
+#                          such as a malformed timestamp; it is skipped, the rest act.
+#                          The error goes to stderr
 # <handled-line> is the line from the previous run: its alerts stay quiet while
 # they persist, and the script fires only on an alert outside it. An alert that
 # clears leaves the handled set, so it fires again if it comes back.
