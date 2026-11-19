@@ -6,6 +6,7 @@ One poller. The heartbeat computes each PR's state; leads sleep until their PR n
 
 For chiefs:
 - `cos board` reads `$LEDGER_DIR/pr-state.json`, the snapshot the heartbeat writes each cycle, with no GitHub call. Its first line is the snapshot's age. Tasks are grouped: needs the human, leads working, quiet, then since last look (merged, closed, reviewers re-requested in 24h). `cos board --live` reads GitHub first.
+- `pr-state.json` carries `"schema": 1`; its fields are documented in the README for tools that read it.
 - `cos pr <lead|number|PR url>` prints one PR's live state from one GraphQL call.
 - Status is `cos board`. Never message a lead for status.
 - The heartbeat wakes a lead with a `WAKE <flags> · PR #<n> @ <sha7>` message that carries the work (failed checks with job URLs and log tails, the base for a conflict, open threads, a `do:` line) when the flags conflict, ci-failed, changes-requested or review-threads change to something non-empty: once per (sha, flags, open threads, newest reviewer comment in each). A reviewer's answer in an open thread wakes the lead; its own reply does not; a PR conversation comment does not. It no longer waits for a PR to sit quiet two hours before sending a lead its events. A gone lead is resumed with the packet.

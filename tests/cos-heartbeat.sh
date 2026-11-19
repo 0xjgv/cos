@@ -549,6 +549,10 @@ board_is() {
 }
 url=https://github.com/o/r/pull
 healthy
+"$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board, schema: --live failed"
+jq -e '.schema == 1 and (.checked_at | fromdateiso8601) > 0 and (.prs.a | .cycle and .flags and .wake_key and .task_url)' \
+  "$LEDGER_DIR/pr-state.json" >/dev/null || fail "board, schema: $(cat "$LEDGER_DIR/pr-state.json")"
+rm "$LEDGER_DIR/pr-state.json"
 "$root/bin/cos-heartbeat" --board >"$tmp/out" || fail "board, no snapshot: exited $?"
 [[ $(head -1 "$tmp/out") == "snapshot: none yet; run cos board --live, or keep cos heartbeat running" ]] ||
   fail "board, no snapshot: got '$(cat "$tmp/out")'"

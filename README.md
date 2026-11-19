@@ -74,6 +74,34 @@ no PR yet) and quiet (waiting on a dependency, worker gone, read failed), then
 since last look: PRs that merged or closed and reviewers it re-requested in
 the last 24 hours. `cos board --live` refreshes the snapshot first.
 
+`pr-state.json` (other tools may read it; `schema` changes only on an
+incompatible change):
+
+| Field | Meaning |
+|---|---|
+| `schema` | `1` |
+| `checked_at` | UTC time of the cycle that wrote it, `YYYY-MM-DDTHH:MM:SSZ` |
+| `cycle` | Id of that cycle; an entry is fresh when its `cycle` equals this |
+| `prs.<task>` | One entry per task, open or ended in the last 7 days |
+| `.task`, `.lead`, `.task_url` | The ledger task, its lead and its `pr` field |
+| `.state` | `OPEN`, `MERGED` or `CLOSED` |
+| `.number`, `.title`, `.url`, `.branch`, `.sha` | The PR and its full head SHA |
+| `.base`, `.base_sha` | The base branch and its SHA |
+| `.mergeable`, `.merge_state`, `.review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
+| `.requested` | Logins and team slugs with a pending review request |
+| `.threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
+| `.checks` | `rollup` (GitHub's state), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
+| `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
+| `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, in that order |
+| `.ready` | Approved or no review required, checks green, mergeable, no open threads |
+| `.next` | `close`, `lead fixing`, `CI running`, `human merges` or `waiting on review` |
+| `.rerequest` | Logins the heartbeat should re-request now |
+| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`: what a wake was sent for |
+| `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |
+
+Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
+(`<pr url>:wake`, `<pr url>:woken-at`, `<pr url>:rerequested:<login>`).
+
 **Wake rule.** The actionable flags are `conflict` (mergeable is
 CONFLICTING), `ci-failed`, `changes-requested` (a review requested changes on
 the current head) and `review-threads` (unresolved threads). When they are

@@ -44,6 +44,7 @@ LOG_LINES = 15  # log tail lines per packet, across all failed checks
 MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
 SINCE_S = 24 * 3600
 ENDED_KEPT_S = 7 * 24 * 3600
+SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incompatible change
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 
 
@@ -222,7 +223,7 @@ def refresh(snapshot, board):
         at = epoch(entry.get("checked_at") or "")
         if tid not in prs and at and time.time() - at < ENDED_KEPT_S:
             prs[tid] = entry
-    text = json.dumps({"checked_at": checked, "cycle": cycle, "prs": prs}, indent=1) + "\n"
+    text = json.dumps({"schema": SCHEMA, "checked_at": checked, "cycle": cycle, "prs": prs}, indent=1) + "\n"
     Path(snapshot).parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=Path(snapshot).parent, prefix=".pr-state.")
     with os.fdopen(fd, "w") as f:
