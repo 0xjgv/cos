@@ -88,7 +88,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CODE_SESSION_ID
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -168,6 +168,9 @@ rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus
   fail "rerun: terms appended $(grep -c 'Reason address' "$tmp/brief a.md") times"
 grep -q CHIEF "$tmp/brief a.md" && fail "rerun: CHIEF left in the brief"
 head -1 "$tmp/brief a.md" | grep -qxF 'Do the thing.' || fail "rerun: brief lost its text"
+# The start records the chief's address for `cos chief-address`.
+[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '[null,"me/cos-chief-home"]' ]] ||
+  fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
@@ -183,12 +186,13 @@ rm -f "$tmp/log"
 dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
-out=$(start b --session cos-x) || fail "start b: exited $?"
+out=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x) || fail "start b: exited $?"
+[[ $(jq -r .session_id "$LEDGER_DIR/chief-address.json") == sid-b ]] || fail "start b: no chief session recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
 but the start ran
 $out"
-[[ $(grep -c '^' <<<"$dry") == 5 ]] || fail "dry run: want 5 commands, got $dry"
+[[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
 grep -qF -- "--new-session cos-x --name b " "$tmp/log" || fail "--session: $(cat "$tmp/log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"

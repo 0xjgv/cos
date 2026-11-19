@@ -185,3 +185,78 @@ sys.stdin.readline()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("chief", result.stderr)
         self.assertFalse(self.heartbeat_owner()["running"])
+
+
+class ChiefAddressTests(unittest.TestCase):
+    """The chief's SessionStart hook records its session; cos chief-address resolves it live."""
+
+    script, cli = ChiefTests.script, ChiefTests.cli
+
+    def setUp(self):
+        ChiefTests.setUp(self)
+        # Reason's who: the sessions in reason.json, `is_me` for the one whose
+        # session id is CLAUDE_CODE_SESSION_ID; offline sessions never resolve.
+        # It finds the file by its own path: the lookup runs it with a bare environment.
+        self.script("reason-network", f"""#!{sys.executable}
+import json, os, sys
+assert sys.argv[1:] == ["who", "--json"], sys.argv
+me = os.environ.get("CLAUDE_CODE_SESSION_ID")
+rows = json.load(open(os.path.join(os.path.dirname(sys.argv[0]), "..", "reason.json")))
+print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"] != "offline") for r in rows]}}))
+""")
+        self.reason = self.root / "reason.json"
+        self.env["REASON_NETWORK"] = str(self.bin / "reason-network")
+        self.env.pop("CLAUDE_CODE_SESSION_ID", None)
+        self.record = self.root / "ledger" / "chief-address.json"
+
+    def chief_start(self, session):
+        """Launch the chief and run its SessionStart hook as Claude would."""
+        result = self.cli("chief", "--report")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads(result.stdout)[0]
+        settings = json.loads(args[args.index("--settings") + 1])
+        hook = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        done = subprocess.run(hook, shell=True, env=self.env, input=json.dumps({"session_id": session}),
+                              capture_output=True, text=True, timeout=8)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def sessions(self, *rows):
+        self.reason.write_text(json.dumps([dict(zip(("sid", "address", "status"), r)) for r in rows]))
+
+    def test_chief_start_records_its_session(self):
+        self.chief_start("sid-1")
+        self.assertEqual(json.loads(self.record.read_text())["session_id"], "sid-1")
+
+    def test_lookup_returns_the_newest_live_chief(self):
+        self.chief_start("sid-1")
+        self.sessions(("sid-1", "me/cos-x", "busy"))
+        self.assertEqual(self.cli("chief-address").stdout, "me/cos-x\n")
+        # The chief restarts: Reason keeps cos-x a day, so the new one is cos-x-2.
+        self.chief_start("sid-2")
+        self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-2", "me/cos-x-2", "idle"))
+        result = self.cli("chief-address")
+        self.assertEqual((result.returncode, result.stdout), (0, "me/cos-x-2\n"), result.stderr)
+        self.assertEqual(json.loads(self.record.read_text())["address"], "me/cos-x-2")
+
+    def test_offline_chief_is_reported_not_used(self):
+        self.chief_start("sid-1")
+        self.sessions(("sid-1", "me/cos-x", "busy"))
+        self.assertEqual(self.cli("chief-address").returncode, 0)
+        self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-9", "me/cos-x-2", "busy"))
+        result = self.cli("chief-address")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("the chief me/cos-x is offline", result.stderr)
+
+    def test_record_by_address_is_checked_by_address(self):
+        # cos start records the address it resolved when it has no session id.
+        subprocess.run([sys.executable, str(ROOT / "cos/bin/chiefaddr.py"), "record", "me/cos-x"],
+                       env=self.env, check=True, stdin=subprocess.DEVNULL)
+        self.sessions(("sid-1", "me/cos-x", "busy"))
+        self.assertEqual(self.cli("chief-address").stdout, "me/cos-x\n")
+        self.sessions(("sid-1", "me/cos-x", "offline"))
+        self.assertIn("offline", self.cli("chief-address").stderr)
+
+    def test_no_record_is_reported(self):
+        result = self.cli("chief-address")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no chief recorded", result.stderr)
