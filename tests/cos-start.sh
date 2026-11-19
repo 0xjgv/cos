@@ -181,8 +181,8 @@ rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
-# The start records the chief's address for `cos chief-address`.
-[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '[null,"me/cos-chief-home"]' ]] ||
+# The start records the chief's address, and its session, for `cos chief-address`.
+[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '["chief-conv","me/cos-chief-home"]' ]] ||
   fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 
 # A live worker ends the run; a started task with no worker is refused.
@@ -196,7 +196,7 @@ refuses "no worker" "cos-start: task a is active with no live worker: rex-agents
 # --dry-run prints exactly what a fresh start runs, and runs nothing.
 export COS_LEAD_CONFIG="$tmp/work config"
 rm -f "$tmp/log"
-dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
+dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
