@@ -77,11 +77,12 @@ the last 24 hours. `cos board --live` refreshes the snapshot first.
 
 **Every chief.** `cos board --all` prints one section per ledger, a directory
 with `events.jsonl`, in the parent of `$LEDGER_DIR` (else
-`${XDG_STATE_HOME:-~/.local/state}/cos`): a `== <chief> (<ledger dir>)` line,
-then that ledger's board. A ledger with no open task prints `no open tasks`.
-A ledger with no `pr-state.json` (its heartbeat is older than 0.2.0 or not
-running) prints one line saying so; the rest still print. It reads snapshots
-only. `cos board --all --live` refreshes every ledger's snapshot first.
+`${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`): a `== <chief> (<ledger
+dir>)` line, then that ledger's board, or `no ledgers under <dir>` when it
+finds none. A ledger with no open task prints `no open tasks`. A ledger with
+no `pr-state.json` (its heartbeat is older than 0.2.0 or not running) prints
+one line saying so; the rest still print. It reads snapshots only. `cos board
+--all --live` refreshes every ledger's snapshot first.
 
 `pr-state.json` (other tools may read it; `schema` changes only on an
 incompatible change):

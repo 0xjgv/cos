@@ -673,6 +673,18 @@ no open tasks
 snapshot: S
 needs the human:
   c feat-c active [#3 PR 3]($url/3) ci=SUCCESS"* ]] || fail "board --all --live: got '$got'"
+# A ledger whose read fails prints its error; the rest still print; it exits 1.
+echo '{}' >"$all/beta/board.json"
+status=0
+got=$(LEDGER_DIR=$all/alpha "$root/bin/cos-heartbeat" --board --all 2>"$tmp/err") || status=$?
+[[ $status -eq 1 && $(cat "$tmp/err") == "cos-heartbeat: ledger read failed" ]] ||
+  fail "board --all, failed ledger: exited $status, stderr '$(cat "$tmp/err")'"
+[[ $got == *"== beta ($all/beta)
+
+== delta ($all/delta)
+no open tasks"* && $got == *"  a feat-a active"* ]] || fail "board --all, failed ledger: got '$got'"
+got=$(COS_STATE=$tmp/none LEDGER_DIR= "$root/bin/cos-heartbeat" --board --all)
+[[ $got == "no ledgers under $tmp/none" ]] || fail "board --all, no ledgers: got '$got'"
 
 # A known dependency parks the lead, even when its PR is red or its worker
 # has ended. after remains only a merge-order constraint.
