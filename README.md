@@ -66,8 +66,11 @@ alone), and derives each PR's state: head, mergeable, merge state,
 review decision, requested reviewers, unresolved threads, check rollup, the
 actionable flags and the next action. The same function backs `cos pr`. The
 cycle itself runs in `cos/bin/heartbeat.py`: it reads `reason-network who` at
-most once for all its messages, and `heartbeat-sent.json` once, and writes that
-file once, atomically, when the cycle changed it.
+most once for all its messages, and `heartbeat-sent.json` once. It saves that
+file atomically right after each send or resume, so a killed heartbeat does not
+repeat one, and once at the end of the cycle for its other marks. A task (or
+inbox item) with data it cannot read, such as a malformed timestamp, is skipped
+with a `bad-data:<id>` alert; the rest of the cycle still acts.
 
 **Snapshot.** The cycle writes those states to `$LEDGER_DIR/pr-state.json`
 with `checked_at`. `LEDGER_DIR=<ledger> cos board` reads it with no GitHub

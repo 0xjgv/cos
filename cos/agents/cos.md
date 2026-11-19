@@ -16,6 +16,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
   - `pr-ready:<lead>`: telling me its PR is ready failed. Tell me yourself in one line.
   - `human-wait:#<n>`: needs nothing from you unless it is the only alert; then the reminder failed, so remind me.
   - `dependency:<lead>`: inspect its `wait_for` field. The dependency is missing, dropped or cyclic, the waiting task is not blocked, or the lead has not cleared its completed wait three cycles after delivery. Repair the dependency or choose a new owner; do not send another wake before checking the ledger.
+  - `bad-data:<lead>` (or `bad-data:#<n>` for an inbox item): the heartbeat skips it each cycle because a field it reads, such as a timestamp, is malformed; its stderr names the error. Run `ledger show <lead>`, fix the field, and tell me if you cannot.
 
 ## What needs me
 

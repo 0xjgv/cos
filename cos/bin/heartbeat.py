@@ -5,8 +5,10 @@
 
 One cycle reads the ledger board and inbox, the Rex worker panes, every open PR
 (prstate.states: one GraphQL call per repo owner), `reason-network who` at most
-once, and heartbeat-sent.json once; it writes heartbeat-sent.json once, atomically,
-when something changed. Runs under the system python3 (3.9); stdlib only.
+once, and heartbeat-sent.json once. It saves heartbeat-sent.json atomically right
+after each send or resume that marks it (a SIGKILL must not repeat a WAKE or a
+pop-up), and once at the end for the marks of pure checks. Runs under the system
+python3 (3.9); stdlib only.
 """
 
 import json
@@ -208,6 +210,7 @@ class Cycle:
                f"repos/{m[1]}/{m[2]}/pulls/{s['number']}/requested_reviewers", *args)[0]:
             for r in who:
                 self.mark(f"{pr}:rerequested:{r}", f"{sha} {int(time.time())}")
+            self.save()
         else:
             self.alerts.add(f"rerequest:{task}")
 
@@ -229,20 +232,31 @@ class Cycle:
             print(f"cos-heartbeat: cannot write {snap_path}: {exc}", file=sys.stderr)
             return None
         for i in self.inbox:
-            if i.get("status") == "open" and i.get("to") == "human" and since(i.get("at")) >= WAIT_S:
-                self.alerts.add(f"human-wait:#{i.get('n')}")
+            try:
+                if i.get("status") == "open" and i.get("to") == "human" and since(i.get("at")) >= WAIT_S:
+                    self.alerts.add(f"human-wait:#{i.get('n')}")
+            except ValueError as exc:
+                self.bad(f"#{i.get('n')}", exc)
         released = []
         try:
             for t, after, wait_for, wait_status in open_rows(board):
-                if self.act(t, after, wait_for, wait_status, snap):
-                    released.append(t["id"])
+                # Bad data in one task (a timestamp, a snapshot entry) skips only that task.
+                try:
+                    if self.act(t, after, wait_for, wait_status, snap):
+                        released.append(t["id"])
+                except Exception as exc:
+                    self.bad(t.get("id"), exc)
         finally:
-            # What went out is marked even when a later task raises or SIGTERM ends the cycle.
+            # Each send saved its marks at once; this saves the checks', also on SIGTERM.
             saved = self.save()
         if not saved:
             # The release would repeat each cycle unmarked: tell the chief.
             self.alerts.update(f"dependency:{task}" for task in released)
         return self.alerts
+
+    def bad(self, what, exc):
+        print(f"cos-heartbeat: {what}: skipped, bad data: {exc!r}", file=sys.stderr)
+        self.alerts.add(f"bad-data:{what}")
 
     def act(self, t, after, wait_for, wait_status, snap):
         """Act on one open task, adding its alerts. True when its dependency release went out."""
@@ -300,6 +314,7 @@ class Cycle:
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
                 self.woke(pr, s["wake_key"])
+            self.save()
             return True
         if self.was(f"wait:{task}"):
             self.mark(f"wait:{task}", "")
@@ -312,6 +327,7 @@ class Cycle:
                 self.mark(f"resume:{task}", 1)
                 if due:
                     self.woke(pr, s["wake_key"])
+                self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
             due = False
@@ -327,6 +343,7 @@ class Cycle:
         elif not chased:
             if self.to_lead(lead, CHASE_TEXT):
                 self.mark(f"chase:{task}", 1)
+                self.save()
             else:
                 self.alerts.add(f"silent:{task}")
         else:
@@ -340,6 +357,7 @@ class Cycle:
         if due and not gone:
             if self.to_lead(lead, self.packet(task, s)):
                 self.woke(pr, s["wake_key"])
+                self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
         sha = s["sha"][:7]
@@ -349,12 +367,14 @@ class Cycle:
             elif self.notify(f"{task}: #{s['number']} {s['title']} {pr} is ready to merge "
                              f"(review {s['review']}, checks green)"):
                 self.mark(f"{pr}:ready", sha)
+                self.save()
             else:
                 self.alerts.add(f"pr-ready:{task}")
         elif time.time() - updated >= STALLED_S and not flags and self.was(f"{pr}:stalled") != sha:
             if self.notify(f"PR {pr} has had no GitHub activity for {STALLED_S // 60} minutes: "
                            f"checks {s['checks']['rollup']}, review {s['review']}"):
                 self.mark(f"{pr}:stalled", sha)
+                self.save()
             else:
                 self.alerts.add(f"stalled:{task}")
         return False
