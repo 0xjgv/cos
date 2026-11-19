@@ -43,7 +43,7 @@ case "$1" in
     [ -e "$STUB/answer-taken" ] && { echo "ledger: #$2 is answered: done by chief" >&2; exit 1; }
     exit 0 ;;
   set) echo "$*" >>"$STUB/set" ;;
-  say) echo "$*" >>"$STUB/said" ;;
+  say) [ -e "$STUB/say-down" ] && exit 1; echo "$*" >>"$STUB/said" ;;
   *) exit 2 ;;
 esac
 SH
@@ -1159,4 +1159,63 @@ for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 kill "$holder"; wait "$holder" 2>/dev/null || true
 grep -qF "$all/y: another heartbeat holds it; skipped" "$tmp/err" || fail "once --all, held: stderr '$(cat "$tmp/err")'"
 notified "once --all, held: only x acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+# With no chief live, a lead's message left for the chief pops up for the human
+# once it has waited COS_HUMAN_WAIT_MIN; the heartbeat's own items do not.
+healthy
+{ item 3 open 10; jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver",
+  text: "lead-x: QUESTION: which base?", at: $at, status: "open"}';
+  jq -nc --arg at "$(ago 61)" '{n: 6, task: "a", from: "heartbeat", to: "driver", text: "no-worker:a", at: $at, status: "open"}'; } | inbox
+beats "lead's ask waits, no chief" ""
+bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
+beats "popped up once" ""
+bells "popped up once" ""
+# A ready notice's ledger say that fails is retried next cycle, once; the human
+# is not told twice.
+healthy
+{ task a active 5 1; } | board
+pr 1 OPEN review=APPROVED
+rm -f "$tmp/said"
+touch "$tmp/say-down"
+beats "ready, say fails" ""
+[[ ! -e $tmp/said ]] || fail "ready, say fails: said '$(cat "$tmp/said")'"
+rm "$tmp/say-down"
+rm -f "$tmp/notified"
+beats "ready, say retried" ""
+beats "ready, said once" ""
+[[ $(cat "$tmp/said") == "say a ready: #1 @ 1111111" ]] || fail "ready, say retried: said '$(cat "$tmp/said" 2>/dev/null)'"
+notified "ready, the human told once" ""
+# A notice from before the chief's marks existed owes nothing: no say on upgrade.
+rm -f "$tmp/said"
+jq 'with_entries(select(.key | endswith(":ready-said") or endswith(":ready-told") | not))' \
+  "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+beats "ready, marked before upgrade" ""
+[[ ! -e $tmp/said ]] || fail "ready, upgrade: said '$(cat "$tmp/said")'"
+# A PR alert stays open while its PR cannot be read; a lead alert does not wait on GitHub.
+healthy
+{ task a active 5 1; } | board
+workers a
+pr 1 MERGED
+touch "$tmp/close-down"
+beats "close fails" "ops: close-failed:a"
+touch "$tmp/gh-down"
+rm -f "$tmp/answered"
+beats "gh down: the close alert is kept" ""
+[[ ! -e $tmp/answered ]] || fail "gh down: answered '$(cat "$tmp/answered")'"
+rm "$tmp/gh-down" "$tmp/close-down"
+beats "gh back: closed" ""
+# A wake mark from before recipients were recorded counts as sent.
+healthy
+{ task b review 5 2; } | board
+pr 2 OPEN failed=test
+beats "woken" ""
+rm "$tmp/notified"
+jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else . end)' \
+  "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+beats "old bare wake mark: not woken again" ""
+notified "old bare wake mark: not woken again" ""
+# An unknown option is a usage error, not a handled line for a loop that never ends.
+status=0
+"$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?
+[[ $status == 2 && $(cat "$tmp/err") == "cos heartbeat: unknown option --ensure;"* ]] ||
+  fail "unknown option: exited $status, '$(cat "$tmp/err")'"
 echo "cos-heartbeat: ok"

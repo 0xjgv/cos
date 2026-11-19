@@ -128,14 +128,25 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-# Any conversation's worker counts: a lead an earlier chief launched is still live,
-# and rex-agents refuses a second pane with its name.
-workers=$(rex-agents status --all 2>/dev/null | jq -er '.workers | map(.name)' 2>/dev/null) ||
+# The conversation that owns the lead's rex-agents worker, for the heartbeat.
+owner=""
+if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
+elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
+fi
+# Every conversation's workers: a lead an earlier chief launched is still live, and
+# rex-agents refuses a second pane with its name. It is this task's worker only when
+# its owner is the task's (else this conversation's, for a new task).
+workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
   die "rex-agents status --all failed"
-if jq -e --arg n "$lead" 'index($n)' <<<"$workers" >/dev/null; then
+if [[ $workers != "[]" ]]; then
   (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation"
-  echo "cos-start: $lead already has a live worker"
-  exit 0
+  ours=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
+  ours=${ours:-$owner}
+  if [[ -n $ours ]] && jq -e --arg h "$(printf '%s' "$ours" | shasum -a 256 | cut -c 1-16)" 'index($h)' <<<"$workers" >/dev/null; then
+    echo "cos-start: $lead already has a live worker"
+    exit 0
+  fi
+  die "a live worker named $lead belongs to another conversation: choose another lead name"
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: rex-agents resume --name $lead"
@@ -184,11 +195,6 @@ fail() {
   ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
-# The conversation that owns the lead's rex-agents worker, for the heartbeat.
-owner=""
-if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
-elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
-fi
 # terms_steps <brief>: adds the lead terms, and with --code-mode the code-mode
 # terms, to <brief without .md>.terms.md, or to the brief when rex-agents lacks
 # --append-system-prompt-file or the brief already holds them. Sets $terms_file

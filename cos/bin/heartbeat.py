@@ -428,7 +428,8 @@ class Cycle:
         if self.was(f"wait:{task}") and wait_status != "ready":
             self.mark(f"wait:{task}", "")
         # A wake is due when the PR has work for its lead it was not woken for.
-        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != wake_id
+        # A bare wake_key is a mark from before recipients were recorded: the same wake.
+        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
         if gone and tstate in ("active", "review", "blocked"):
             if self.was(f"resume:{task}"):
                 self.alerts.add(f"no-worker:{task}")
@@ -477,15 +478,20 @@ class Cycle:
                     f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, checks green)"):
                 self.alerts.add(f"pr-ready:{task}")
             else:
+                if self.was(f"{pr}:ready") != sha:
+                    # The chief hears it too: due marks, so a failure retries next cycle
+                    # (a notice from before these marks owes nothing).
+                    self.mark(f"{pr}:ready-said", f"due {sha}")
+                    self.mark(f"{pr}:ready-told", f"due {sha}")
                 self.mark(f"{pr}:ready", sha)
                 self.save()
-                # The chief hears it too, each marked apart so a failure retries next cycle:
-                # on the task, and over Reason when a chief is live.
-                if self.was(f"{pr}:ready-said") != sha and run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")[0]:
+                # On the task, and over Reason when a chief is live.
+                if self.was(f"{pr}:ready-said") == f"due {sha}" and \
+                        run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")[0]:
                     self.mark(f"{pr}:ready-said", sha)
                     self.save()
                 chief = self.chief()[1]
-                if chief and self.was(f"{pr}:ready-told") != sha and run(
+                if chief and self.was(f"{pr}:ready-told") == f"due {sha}" and run(
                         REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
                                                f"{task} #{s['number']} {pr} @ {sha}")[0]:
                     self.mark(f"{pr}:ready-told", sha)
@@ -524,6 +530,10 @@ HINTS = {
 }
 
 
+# Alerts read from a task's PR: kept while its read fails, since nothing was observed.
+PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed")
+
+
 def alert_line(alerts):
     decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:"))]
     ops = [a for a in sorted(alerts) if a not in decision]
@@ -554,12 +564,12 @@ def deliver(cycle, found):
     keys the ask) apart, so a failed bell retries without a second item. The occurrence
     and ? are saved before the ask, so a crash between them retries the same keyed ask.
     Items go on no task (ledger ask -): an item on a task would count as the task's own
-    event and hide a silent lead. An alert on a task whose PR read failed this cycle is
-    kept, not cleared: nothing was observed. Delivery is at least once: a crash after
+    event and hide a silent lead. An alert read from a task's PR (PR_ALERTS) whose read
+    failed this cycle is kept, not cleared: nothing was observed. Delivery is at least once: a crash after
     a send and before its mark repeats that send. Prints every alert's line when one is new."""
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
-        if a.split(":", 1)[1] in cycle.unread:
+        if a.split(":", 1)[0] in PR_ALERTS and a.split(":", 1)[1] in cycle.unread:
             continue
         n = cycle.was(f"alert:{a}")
         if n.isdigit():
@@ -669,18 +679,23 @@ def once_all():
     urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
     read = prstate.states(urls)
-    for ledger, board in boards.items():
-        with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
-            try:
-                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                print(f"cos-heartbeat: {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
-                continue
-            write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
-                                "started_at": prstate.now_iso()})
-            use_ledger(ledger)
-            print(f"== {Path(ledger).name}", flush=True)
-            run_cycle(Cycle(), board, read, live)
+    for ledger in boards:
+        try:
+            with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"cos-heartbeat: {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
+                    continue
+                write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
+                                    "started_at": prstate.now_iso()})
+                use_ledger(ledger)
+                print(f"== {Path(ledger).name}", flush=True)
+                # The board again, under the lease: another heartbeat may have acted since
+                # the first read. PRs it now lists that were not read then read here.
+                run_cycle(Cycle(), None, read, live)
+        except OSError as exc:  # one bad ledger skips only itself
+            print(f"cos-heartbeat: {ledger}: {exc}; skipped", file=sys.stderr)
     return 0
 
 
@@ -763,6 +778,11 @@ def main(argv):
         return show_board(LEDGER, "--live" in argv)
     if sorted(argv) == ["--all", "--once"]:
         return once_all()
+    unknown = [a for a in argv if a.startswith("--") and a != "--once"]
+    if unknown:
+        print(f"cos heartbeat: unknown option {unknown[0]}; usage: cos heartbeat [--once] [<handled-line>] "
+              "| --once --all | --owner | --board [--all] [--live]", file=sys.stderr)
+        return 2
     once = argv[:1] == ["--once"]
     if once:
         argv = argv[1:]

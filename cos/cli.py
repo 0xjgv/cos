@@ -161,14 +161,16 @@ def doctor(args):
                  f"({chief.get('session')}, {chief.get('block')})")
         detail = f" (pid {owner.get('pid')}, started as {owner.get('invoked_as', 'cos-heartbeat')})" if running else ""
         line(f"heartbeat {ledger_dir.name}: {int(running)}{detail}")
-        if running and owner.get("invoked_as", "cos-heartbeat") != "cos heartbeat":
+        if running and owner.get("invoked_as", "cos-heartbeat") not in ("cos heartbeat", "cos heartbeat --once --all"):
             print(f"warning: heartbeat {ledger_dir.name} was started as {owner.get('invoked_as', 'cos-heartbeat')}; "
                   "re-arm it as `cos heartbeat`")
 
     procs = _processes()
     beats = {pid: argv for pid, _, argv in procs
              if len(argv) > 1 and Path(argv[0]).name in ("bash", "sh") and Path(argv[1]).name == "cos-heartbeat"
-             and "--board" not in argv and "--owner" not in argv}
+             and "--board" not in argv and "--owner" not in argv
+             # launchd's --once --all takes each ledger's lease itself.
+             and not {"--once", "--all"} <= set(argv)}
     parents = {pid: ppid for pid, ppid, _ in procs}
     for pid, argv in beats.items():
         # A heartbeat's subshells show the same command; count only the top one.
@@ -185,6 +187,11 @@ def doctor(args):
     gh = _output("gh", "auth", "status") or ""
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
+    if platform.system() == "Darwin":
+        # Every ledger's heartbeat is launchd's job: without it nothing watches the leads.
+        loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{HEARTBEAT_LABEL}") is not None
+        line(f"launchd {HEARTBEAT_LABEL}: loaded" if loaded else
+             f"launchd {HEARTBEAT_LABEL}: not loaded; run `cos install-launchd`", problem=not loaded)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

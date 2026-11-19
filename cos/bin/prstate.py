@@ -240,7 +240,9 @@ def refresh(snapshot, board, read=None):
     prs = {}
     tasks = [t for t in board.get("tasks") or []
              if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-    read = read if read is not None else states([t["fields"]["pr"] for t in tasks])
+    urls = [t["fields"]["pr"] for t in tasks]
+    read = dict(read or {})
+    read.update(states([u for u in urls if u not in read]) if any(u not in read for u in urls) else {})
     for t in tasks:
         tid, url = t.get("id"), t["fields"]["pr"]
         s = read.get(url)

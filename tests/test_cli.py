@@ -170,6 +170,8 @@ class DoctorTests(unittest.TestCase):
         stub(self.bin, "ledger", 'echo 0.4.0')
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
+        # launchctl print finds the heartbeat job unless unloaded exists.
+        stub(self.bin, "launchctl", f'[ -e "{self.dir}/unloaded" ] && exit 113; echo loaded')
         stub(self.bin, "gh", 'echo "  ✓ Logged in to github.com account alice (keyring)"\n'
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
         self.ps = self.dir / "ps.txt"
@@ -198,16 +200,21 @@ class DoctorTests(unittest.TestCase):
 
     def test_healthy(self):
         self.lease("cos-a", {"pid": 11, "invoked_as": "cos heartbeat"})
+        # launchd's run holds cos-b's lease for its cycle, with no supervisor.
+        self.lease("cos-b", {"pid": 15, "invoked_as": "cos heartbeat --once --all"})
         pkg = cli.PKG / "bin"
         self.ps.write_text(f"   11     1 python3 {pkg}/cos-heartbeat-owner.py {pkg}/cos-heartbeat\n"
                            f"   12    11 bash {pkg}/cos-heartbeat --owned\n"
                            f"   13    12 bash {pkg}/cos-heartbeat --owned\n"
-                           f"   14     1 bash {pkg}/cos-heartbeat --board\n")
+                           f"   14     1 bash {pkg}/cos-heartbeat --board\n"
+                           f"   15     1 bash {pkg}/cos-heartbeat --once --all\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         for want in (f"cos {__version__}", "ledger 0.4.0", "s1r 0.3.0",
-                     "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)", "heartbeat cos-b: 0",
-                     "gh accounts: alice, bob", "rex: ", "reason-network: ", f"cos: {self.bin}/cos"):
+                     "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)",
+                     "heartbeat cos-b: 1 (pid 15, started as cos heartbeat --once --all)",
+                     "gh accounts: alice, bob", "launchd com.0xjgv.cos-heartbeat: loaded", "rex: ",
+                     "reason-network: ", f"cos: {self.bin}/cos"):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
@@ -240,11 +247,13 @@ class DoctorTests(unittest.TestCase):
         (self.bin / "ledger").unlink()
         (self.home / ".reason/bin/reason-network").unlink()
         stub(self.bin, "gh", "exit 1")
+        (self.dir / "unloaded").touch()
         got = self.doctor()
         self.assertEqual(got.returncode, 1)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
-        self.assertEqual(len(problems), 6, got.stdout)
+        self.assertEqual(len(problems), 7, got.stdout)
         for want in ("ledger: not installed", "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
+                     "launchd com.0xjgv.cos-heartbeat: not loaded; run `cos install-launchd`",
                      "rex: not on PATH", "reason-network: missing",
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)

@@ -58,8 +58,11 @@ echo "$wt"
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+# status --all lists $STUB/workers, "<name> [<owner hash>]" lines; launch and
+# resume add one owned by the calling conversation.
+me=$(printf '%s' "claude-code:${CLAUDE_CODE_SESSION_ID:-}" | shasum -a 256 | cut -c 1-16)
 if [ "$1" = status ]; then
-  jq -Rn '{workers: [inputs | {name: .}]}' "$STUB/workers"; exit
+  jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: (.[1] // "")}]}' "$STUB/workers"; exit
 fi
 if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
@@ -70,10 +73,10 @@ echo "rex-agents $*" >>"$STUB/log"
 if [ "$1" = resume ]; then
   echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
   [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $3 at /x/$3.json; yours: none" >&2; exit 1; }
-  echo "$3" >>"$STUB/workers"; exit 0
+  echo "$3 $me" >>"$STUB/workers"; exit 0
 fi
 [ -e "$STUB/launch-down" ] && { echo "rex-agents: error: Rex is down" >&2; exit 1; }
-while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2" >>"$STUB/workers"; shift; done
+while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2 $me" >>"$STUB/workers"; shift; done
 echo '{"name": "x"}'
 SH
 # gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
@@ -178,7 +181,7 @@ grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv
 rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
-[[ $(worktrees) == 2 && $(cat "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
+[[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
 # The terms file holds the terms with the chief's address, once; the brief only the task.
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
@@ -192,6 +195,9 @@ cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat
 rm -f "$tmp/log"
 [[ $(start a) == "cos-start: a already has a live worker" ]] || fail "live worker: wrong output"
 [[ ! -e $tmp/log ]] || fail "live worker: ran $(cat "$tmp/log")"
+# Another conversation's live worker with that name is not this lead: refused.
+echo "a $(printf '%s' claude-code:other-chief | shasum -a 256 | cut -c 1-16)" >"$tmp/workers"
+refuses "another conversation's worker" "cos-start: a live worker named a belongs to another conversation: choose another lead name" a "${ok_args[@]}"
 : >"$tmp/workers"
 echo active >"$tmp/tasks/a"
 refuses "no worker" "cos-start: task a is active with no live worker: rex-agents resume --name a" a "${ok_args[@]}"
