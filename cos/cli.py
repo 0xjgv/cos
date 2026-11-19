@@ -1,9 +1,7 @@
 """cos: one command for the chief of staff's tools.
 
 The tools stay Bash scripts in cos/bin; this module only finds them inside the
-installed package and runs them. The old command names (cos-heartbeat,
-cos-close, cos-start, cos-evidence, retro, distill) are kept as aliases with
-identical args and output, because running chiefs re-arm by them.
+installed package and runs them.
 """
 
 import json
@@ -45,21 +43,10 @@ USAGE = """usage: cos <command> [args]
 def run(script, args, invoked_as):
     """Replace this process with a packaged script; $0 stays inside the package."""
     path = PKG / "bin" / script
-    # The heartbeat lease records it, so doctor can name heartbeats started by an old name.
+    # The heartbeat lease records it, so doctor can name heartbeats started by an old
+    # install's command; cos start prints it in its rerun hint.
     os.environ["COS_INVOKED_AS"] = invoked_as
     os.execv(path, [str(path), *args])
-
-
-def _alias(script):
-    return lambda: run(script, sys.argv[1:], script)
-
-
-cos_heartbeat = _alias("cos-heartbeat")
-cos_close = _alias("cos-close")
-cos_start = _alias("cos-start")
-cos_evidence = _alias("cos-evidence")
-retro = _alias("retro")
-distill = _alias("distill")
 
 
 def prompt(args):
@@ -179,13 +166,10 @@ def doctor(args):
             line(f"heartbeat pid {pid} holds no ledger lease, so it may duplicate another: {' '.join(argv)}",
                  problem=True)
     names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py"}
-    # The commands this cos installed sit beside the one running.
-    here = Path(sys.argv[0]).resolve().parent
     for pid, ppid, argv in procs:
-        # A script run by path (`vim distill` is not one), outside the package and this install's bin.
+        # A script run by path (`vim distill` is not one), outside the package.
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
-        if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep) \
-                and Path(os.path.realpath(script)).parent != here:
+        if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
 
     gh = _output("gh", "auth", "status") or ""
@@ -197,13 +181,16 @@ def doctor(args):
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
 
-    for name in ("cos", *SCRIPTS.values()):
-        found = shutil.which(name)
-        want = os.path.realpath(here / name)
-        if found and os.path.realpath(found) == want:
-            line(f"{name}: {found}")
-        else:
-            line(f"{name}: {found or 'not on PATH'}, not the installed cos {want}", problem=True)
+    # The cos this doctor runs from is the installed one.
+    found, want = shutil.which("cos"), os.path.realpath(sys.argv[0])
+    if found and os.path.realpath(found) == want:
+        line(f"cos: {found}")
+    else:
+        line(f"cos: {found or 'not on PATH'}, not the installed cos {want}", problem=True)
+    # An old install left its commands beside cos.
+    for sub, name in SCRIPTS.items():
+        if (old := Path(sys.argv[0]).parent / name).exists():
+            print(f"warning: {old} is an old cos command; use `cos {sub}`")
     return 1 if problems else 0
 
 

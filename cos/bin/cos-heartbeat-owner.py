@@ -45,7 +45,7 @@ def main():
         write_owner(lease, {"pid": os.getpid(), "ledger": str(ledger),
                             "session": os.environ.get("REX_SESSION"),
                             "block": os.environ.get("REX_BLOCK"),
-                            # `cos doctor` warns when a heartbeat was started by an old name.
+                            # `cos doctor` warns when a heartbeat was started by an old install's command.
                             "invoked_as": os.environ.get("COS_INVOKED_AS", "cos-heartbeat"),
                             "started_at": datetime.now(timezone.utc).isoformat()})
         process = pending_signal = None

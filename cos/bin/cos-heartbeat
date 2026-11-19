@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # cos heartbeat — wake the chief of staff only when its board needs it.
 # Usage: cos heartbeat [--once] [<handled-line>] | cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
-# The old name cos-heartbeat takes the same args, for one release.
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
 # `ledger inbox --for human --json`, the rex-agents worker panes in every Rex

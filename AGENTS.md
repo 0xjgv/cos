@@ -13,12 +13,12 @@
 - `bash tests/distill.sh`: `cos distill` skips an empty week, the dry run, that only a good run moves the cursor, and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest; it never runs `bypassPermissions`.
 - `python3.13 tests/cos-heartbeat-owner.py`: one heartbeat per ledger, independent ledgers, owner inspection and restart after exit.
 - `python3.13 -m unittest discover -s tests -p test_chief.py`: exclusive chief launch, independent ledgers, heartbeat shutdown and recovery.
-- `python3.13 -m unittest tests.test_cli`: the dispatcher and the old names, `cos pr` from one GraphQL call, `cos prompt`, `cos doctor`, `cos install-launchd`.
+- `python3.13 -m unittest tests.test_cli`: the dispatcher, `cos pr` from one GraphQL call, `cos prompt`, `cos doctor`, `cos install-launchd`.
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home make install`: a trial install that leaves PATH alone. Plain `make install` replaces the commands in `~/.local/bin`.
 
 ## Rules
 
-- Keep the old names (`cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`, `distill`) working with identical args and output until a release removes them on purpose; running chiefs re-arm by them. Write new docs and prompts with the subcommands.
+- `cos` is the only installed command; the scripts in `cos/bin/` run through its subcommands. Write docs and prompts with the subcommands.
 - Never run a heartbeat in loop mode against a real ledger under `~/.local/state/cos/`: it resumes, wakes, chases, re-requests reviewers and closes real leads. `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` rewrites only the snapshot).
 - One poller: `cos heartbeat` (`cos/bin/cos-heartbeat` holds the lease, `cos/bin/heartbeat.py` runs the cycle) reads PRs (`cos/bin/prstate.py`), writes `$LEDGER_DIR/pr-state.json` and wakes leads with `WAKE` packets. Leads and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`). New behavior gets a case that fails without it.
