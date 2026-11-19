@@ -242,6 +242,7 @@ print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"]
         self.chief_start("sid-1")
         self.sessions(("sid-1", "me/cos-x", "busy"))
         self.assertEqual(self.cli("chief-address").returncode, 0)
+        self.chief_start("sid-1")  # a resume or compaction fires the hook again
         self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-9", "me/cos-x-2", "busy"))
         result = self.cli("chief-address")
         self.assertEqual((result.returncode, result.stdout), (1, ""))

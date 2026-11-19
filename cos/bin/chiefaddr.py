@@ -53,6 +53,13 @@ def record(args):
     if not (session or address):
         print("cos chief-address: no session id and no address to record", file=sys.stderr)
         return 1
+    if not address:
+        # A resume or compaction keeps the session: keep the address an offline report names.
+        try:
+            old = json.loads(path.read_text())
+            address = old.get("address") if old.get("session_id") == session else None
+        except (OSError, ValueError, AttributeError):
+            pass
     _write(path, {"session_id": session, "address": address,
                   "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
     return 0
