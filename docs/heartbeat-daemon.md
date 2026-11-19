@@ -2,6 +2,29 @@
 
 Status: approved by the chief (D1-D5). The proposal below is kept as written; where it differs from the code (ensure from `cos start`, idle exit, the no-owner fallback), "As built" is what shipped. Base origin/main @ 027cc33.
 
+
+## Revision: launchd's bounded cycle, not daemons (chief and user, 2026-11-19)
+
+Shipped in PR #9 instead of D1/D2's supervisor and Q5:
+
+- No per-ledger detached daemon, no `--ensure`, no beat file, no wedge-kill.
+  launchd runs `cos heartbeat --once --all` every 5 minutes: one stateless cycle
+  over every ledger with an open task or open inbox item (the ledgers `cos board
+  --all` walks), every open PR in one GraphQL call per repo owner across them,
+  each ledger's cycle under its own lease taken without waiting, so overlapping
+  runs never act twice. What was sent persists in each ledger's
+  heartbeat-sent.json, so runs never repeat an ask, bell or pop-up. Nothing is
+  left running to supervise. `cos install-launchd` installs the job with the
+  installing shell's PATH and REX_SERVER.
+- The chief waits with `ledger inbox --wait` in the background instead of running
+  and re-arming a heartbeat; alerts are keyed `ledger ask - --to driver --key`.
+- Solo sessions (`cos watch`, `unwatch`, `--take`) move to a later PR (branch
+  hb-solo-watch).
+- Kept: the owner field and owner+name matching, fail-closed `cos close`,
+  alerts as messages, task-independent lead asks, the `.person` notify fix.
+
+The rest of this document is the approved first design, kept for its trade-offs.
+
 ## Today, and what breaks
 
 - `cos-heartbeat-owner.py` holds `$LEDGER_DIR/heartbeat.lock` (flock) and, when

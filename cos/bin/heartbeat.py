@@ -11,6 +11,7 @@ pop-up), and once at the end for the marks of pure checks. Runs under the system
 python3 (3.9); stdlib only.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ import traceback
 from pathlib import Path
 
 import prstate
-from leases import lease_status
+from leases import lease_status, write_owner
 
 HERE = Path(__file__).resolve().parent
 LEDGER = os.environ.get("LEDGER_DIR") or "."
@@ -120,10 +121,6 @@ def worker_conversation(owner, name):
     return conv if OWNER.fullmatch(conv) else None
 
 
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-
 _KEYS = []
 
 
@@ -132,14 +129,6 @@ def ask_keys():
     if not _KEYS:
         _KEYS.append("--key" in run("ledger", "ask", "--help")[1])
     return _KEYS[0]
-
-
-def resume_hint(t):
-    """The shell line that reopens a solo task's conversation in its directory."""
-    f = t.get("fields") or {}
-    kind, conv = OWNER.fullmatch(f.get("owner") or "").groups()
-    resume = f"codex resume {conv}" if kind == "codex" else f"claude --resume {conv}"
-    return f"cd {f.get('cwd') or '~'} && {resume}"
 
 
 def open_rows(board):
@@ -259,7 +248,7 @@ class Cycle:
         return self.addresses[conv]
 
     def to_lead(self, t, text):
-        """Send text to the task's conversation: a lead's is its worker's, a solo task's its owner."""
+        """Send text to the lead's worker's own conversation, resolved to its live Reason session."""
         conv = t.get("conv")
         to = conv and self.address(conv)
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
@@ -305,20 +294,21 @@ class Cycle:
         else:
             self.alerts.add(f"rerequest:{task}")
 
-    def check(self):
-        """The cycle's alerts; None when a ledger, Rex or snapshot write failed."""
-        self.board = board = read_board()
+    def check(self, board=None, read=None, live=None):
+        """The cycle's alerts; None when a ledger, Rex or snapshot write failed. --once --all
+        passes the board, the PR states and the workers it read once for every ledger."""
+        self.board = board = board or read_board()
         if board is None:
             return None
         self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--as", "heartbeat", "--json")
         if self.inbox is None:
             return None
-        self.live = live_workers()
+        self.live = live if live is not None else live_workers()
         if self.live is None:
             return None
         snap_path = Path(LEDGER) / "pr-state.json"
         try:
-            snap = prstate.refresh(snap_path, board)
+            snap = prstate.refresh(snap_path, board, read)
         except OSError as exc:
             print(f"cos-heartbeat: cannot write {snap_path}: {exc}", file=sys.stderr)
             return None
@@ -354,7 +344,7 @@ class Cycle:
         task, lead, tstate = t["id"], t.get("lead") or t["id"], t.get("state")
         silent = tstate == "active" and since(t.get("updated")) >= SILENT_S
         f = t.get("fields") or {}
-        pr, owner, solo = f.get("pr") or "", f.get("owner") or "", f.get("kind") == "solo"
+        pr, owner = f.get("pr") or "", f.get("owner") or ""
         s = (snap["prs"].get(task) or {}) if pr else {}
         updated = prstate.epoch(s.get("updated_at") or "")
         if s.get("cycle") != snap["cycle"] or updated is None:
@@ -363,11 +353,7 @@ class Cycle:
                 self.unread.add(task)
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
-            if solo:  # no worktree or worker to clean: end the watch
-                to = "done" if state == "MERGED" else "dropped"
-                ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
-            else:
-                ok, out, _ = run("cos", "close", task)
+            ok, out, _ = run("cos", "close", task)
             if ok:
                 self.notify(out.rstrip("\n"))
             else:
@@ -381,10 +367,6 @@ class Cycle:
         if h is None:
             self.alerts.add(f"owner:{task}")
             blind = True
-        elif solo:
-            t["conv"] = owner
-            to = self.address(owner)
-            blind, gone = to is READ_FAILED, to is None
         else:
             rows = [w for w in self.live if w["name"] == lead]
             mine = [w for w in rows if w["owner"] == h]
@@ -395,19 +377,13 @@ class Cycle:
                 gone = not mine
                 t["conv"] = worker_conversation(owner, lead) if mine else None
 
-        # A wake is sent once per (head, flags, threads) and recipient: a new owner, such as
-        # a session that took a watch over, gets the outstanding work once.
+        # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
+        # relaunched by another chief) gets the outstanding work once.
         wake_id = f"{s.get('wake_key')}@{owner}"
 
         def resume(text):
-            """Reopen a gone lead with text; a solo session cannot be reopened, so its text
-            waits in the ledger for it and the human gets the line that reopens it."""
-            if not solo:
-                return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
-            n = self.ask(task, text, lead, f"wake:{task}:{digest(wake_id if s else 'resume')}")
-            return n is not None and self.notify(
-                f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
-                f"it reads #{n} with: LEDGER_DIR={Path(LEDGER).resolve()} ledger inbox --as {lead}")
+            """Reopen a gone lead with text, as the conversation that launched it."""
+            return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
         if wait_status == "waiting":
             for key in (f"wait:{task}", f"resume:{task}"):
                 if self.was(key):
@@ -641,6 +617,73 @@ def deliver(cycle, found):
         print(alert_line(found), flush=True)
 
 
+def run_cycle(cycle, *args):
+    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does."""
+    try:
+        found = cycle.check(*args)
+        if found is not None:
+            deliver(cycle, found)
+    except Exception:
+        traceback.print_exc()
+
+
+def ledgers():
+    """Every ledger (a directory with events.jsonl) beside $LEDGER_DIR, else under
+    ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}, as `cos board --all` walks them."""
+    root = os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+    if os.environ.get("LEDGER_DIR"):
+        root = os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
+        if Path(root).is_dir() else []
+    return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
+
+
+def use_ledger(ledger):
+    """Point this process (the cycle and every command it runs) at ledger."""
+    global LEDGER
+    LEDGER = ledger
+    os.environ["LEDGER_DIR"] = ledger
+
+
+def once_all():
+    """One cycle over every ledger with an open task or an open inbox item: the boards and
+    workers read once, every open PR in one GraphQL call per repo owner, then each
+    ledger's cycle under its own lease (heartbeat.lock), taken without waiting, so an
+    overlapping run or a running `cos heartbeat` skips that ledger instead of acting
+    twice. Stateless between runs but for each ledger's heartbeat-sent.json."""
+    root, found = ledgers()
+    boards = {}
+    for ledger in found:
+        board = read_board(dict(os.environ, LEDGER_DIR=ledger))
+        if board is None:
+            print(f"cos-heartbeat: {ledger}: ledger read failed; skipped", file=sys.stderr)
+            continue
+        if open_rows(board) or any((board.get("inbox") or {}).values()):
+            boards[ledger] = board
+    if not boards:
+        return 0
+    live = live_workers()
+    if live is None:
+        print("cos-heartbeat: rex-agents status --all failed; every ledger skipped", file=sys.stderr)
+        return 1
+    urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
+            if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+    read = prstate.states(urls)
+    for ledger, board in boards.items():
+        with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(f"cos-heartbeat: {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
+                continue
+            write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
+                                "started_at": prstate.now_iso()})
+            use_ledger(ledger)
+            print(f"== {Path(ledger).name}", flush=True)
+            run_cycle(Cycle(), board, read, live)
+    return 0
+
+
 def loop(once, handled):
     """Run cycles; --once runs one. Alerts are delivered (deliver), never an exit.
     A handled line from an older chief's re-arm counts its alerts as delivered."""
@@ -656,14 +699,7 @@ def loop(once, handled):
                     cycle.mark(f"alert:{a}", cycle.was(f"alert:{a}") or "-")
                     cycle.mark(f"rang:{a}", 1)
         first = False
-        try:
-            found = cycle.check()
-            if found is not None:
-                deliver(cycle, found)
-        except Exception:  # a bug or odd data skips the cycle, as a failed read does
-            traceback.print_exc()
-        # cos heartbeat --ensure reads this as alive, even when the cycle's reads failed.
-        (Path(LEDGER) / "heartbeat.beat").touch()
+        run_cycle(cycle)
         if once:
             return 0
         time.sleep(interval)
@@ -701,31 +737,18 @@ def show_board(ledger, live_read, env=None):
     ids = []
     for r in rows:
         t, f = r[0], r[0].get("fields") or {}
-        if f.get("kind") == "solo":
-            # A solo task (cos watch) is live while its conversation's Reason session is.
-            up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
-        else:
-            up = (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs
-        if up:
+        if (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs:
             ids.append(t["id"])
-    names = ids
-    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(names), rows))
+    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows))
     return 0
 
 
 def show_all(live_read):
-    """show_board for each ledger (a directory with events.jsonl) beside this one; 1 when any failed."""
-    root = os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
-    if os.environ.get("LEDGER_DIR"):
-        root = os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
-    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
-        if Path(root).is_dir() else []
+    """show_board for each ledger beside this one (ledgers()); 1 when any failed."""
+    root, found = ledgers()
     status, sep = 0, ""
-    for d in dirs:
-        if not (d / "events.jsonl").exists():
-            continue
-        ledger = f"{root}/{d.name}"
-        print(f"{sep}== {d.name} ({ledger})")
+    for ledger in found:
+        print(f"{sep}== {Path(ledger).name} ({ledger})")
         sep = "\n"
         status |= show_board(ledger, live_read, dict(os.environ, LEDGER_DIR=ledger))
     if not sep:
@@ -738,6 +761,8 @@ def main(argv):
         if "--all" in argv:
             return show_all("--live" in argv)
         return show_board(LEDGER, "--live" in argv)
+    if sorted(argv) == ["--all", "--once"]:
+        return once_all()
     once = argv[:1] == ["--once"]
     if once:
         argv = argv[1:]

@@ -123,8 +123,7 @@ case "$1" in
     {"address": "me/b", "name": "b", "conv": "conv-b", "machine": "m", "status": "offline", "since": 1},
     {"address": "me/b-2", "name": "b-2", "conv": "conv-b", "machine": "m", "status": "live", "since": 2},
     {"address": "me/c", "name": "c", "conv": "conv-c", "machine": "m", "status": "idle", "since": 1},
-    {"address": "me/c-2", "name": "c-2", "conv": "conv-c-2", "machine": "m", "status": "idle", "since": 5},
-    {"address": "me/fix", "name": "fix", "conv": "conv-s", "machine": "m", "status": "idle", "since": 1}]}' |
+    {"address": "me/c-2", "name": "c-2", "conv": "conv-c-2", "machine": "m", "status": "idle", "since": 5}]}' |
       jq --arg me "${CLAUDE_CODE_SESSION_ID:-}" '.sessions |= map(.is_me = (.conv == $me) | del(.conv))' ;;
   send)
     [ -e "$STUB/send-down" ] && exit 1
@@ -295,8 +294,8 @@ workers a@chief-0 b@chief-0 c other
 beats "leads' names on another conversation's panes" "ops: owner:a owner:b"
 resumed "leads' names on another conversation's panes" ""
 bells "leads' names on another conversation's panes" "--notify me cos-x no chief is live: ops: owner:a owner:b; ledger inbox #10 #11"
-[[ $(cat "$tmp/asked") == "ask a owner:a: ${owner_hint} --to driver --as heartbeat --json
-ask b owner:b: ${owner_hint} --to driver --as heartbeat --json" ]] || fail "owner alerts: asked '$(cat "$tmp/asked")'"
+[[ $(cat "$tmp/asked") == "ask - owner:a: ${owner_hint} --to driver --as heartbeat --json
+ask - owner:b: ${owner_hint} --to driver --as heartbeat --json" ]] || fail "owner alerts: asked '$(cat "$tmp/asked")'"
 # A task with no owner field is never resumed by name; neither is it closed.
 { task a active 5 1 | jq -c 'del(.fields.owner)'; task b review 50 2; } | board
 workers b
@@ -1004,7 +1003,7 @@ got=$(cat "$tmp/out")
 [[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got', stderr $(cat "$tmp/loop-err"), workers $(ls "$tmp"/workers.json*)"
 [[ ! -e $tmp/workers.json.1 ]] || fail "loop: fired before the alert cleared and came back"
 no_worker_hint="resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why"
-[[ $(cat "$tmp/asked") == "ask c no-worker:c: $no_worker_hint --to driver --as heartbeat --json" ]] ||
+[[ $(cat "$tmp/asked") == "ask - no-worker:c: $no_worker_hint --to driver --as heartbeat --json" ]] ||
   fail "loop: asked '$(cat "$tmp/asked")'"
 bells "loop: one bell" "--notify me cos-x no chief is live: ops: no-worker:c; ledger inbox #10"
 
@@ -1020,7 +1019,7 @@ beats "alert cleared" ""
 [[ $(cat "$tmp/answered") == "answer 10 cleared --as heartbeat" ]] || fail "cleared: answered '$(cat "$tmp/answered" 2>/dev/null)'"
 workers
 beats "alert back" "ops: no-worker:a"
-[[ $(sed -n 2p "$tmp/asked") == "ask a no-worker:a: $no_worker_hint --to driver --as heartbeat --json" ]] ||
+[[ $(sed -n 2p "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json" ]] ||
   fail "back: asked '$(cat "$tmp/asked")'"
 bells "raised and back: one bell each" "--notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #10
 --notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #11"
@@ -1034,7 +1033,7 @@ beats "ask fails" "ops: no-worker:a"
 bells "ask fails: the bell still rings" "--notify me cos-x no chief is live: ops: no-worker:a"
 rm "$tmp/ask-down"
 beats "ask retried" ""
-[[ $(cat "$tmp/asked") == "ask a no-worker:a: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:a#1" ]] ||
+[[ $(cat "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:a#1" ]] ||
   fail "ask retried: asked '$(cat "$tmp/asked")'"
 bells "ask retried: no second bell" ""
 rm "$tmp/ask-key"
@@ -1048,64 +1047,6 @@ rm "$tmp/send-down"
 beats "bell retried" ""
 bells "bell retried" "--notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #10"
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "bell retried: asked '$(cat "$tmp/asked")'"
-# A solo task (cos watch) is live while its conversation's Reason session is:
-# its wake goes there. Gone, it cannot be reopened: the wake waits in the
-# ledger for it and the human gets the line that reopens it, Claude or Codex.
-solo() {
-  task "$1" review 5 "$2" | jq -c --arg o "$3" '.lead = "fix" | .fields += {kind: "solo", owner: $o, cwd: "/w"}'
-}
-healthy
-solo s 1 claude-code:conv-s | board
-workers
-pr 1 OPEN failed=test
-beats "solo, live: woken" ""
-[[ $(head -1 "$tmp/notified") == "me/fix WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo live: notified '$(cat "$tmp/notified")'"
-rm "$tmp/notified"
-resumed "solo, live: not resumed by rex-agents" ""
-beats "solo, same watch: woken once" ""
-sent "solo, same watch: woken once" ""
-# Another session takes the watch over (cos watch --take): it gets the
-# outstanding work once, though the head, flags and threads did not change.
-solo s 1 claude-code:conv-a | board
-beats "solo, taken over: the new owner is woken" ""
-[[ $(head -1 "$tmp/notified") == "me/a WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo takeover: notified '$(cat "$tmp/notified")'"
-rm "$tmp/notified"
-beats "solo, taken over: once" ""
-sent "solo, taken over: once" ""
-healthy
-solo s 1 claude-code:conv-gone | board
-workers
-pr 1 OPEN failed=test
-beats "solo, gone" ""
-resumed "solo, gone: not resumed by rex-agents" ""
-[[ $(head -1 "$tmp/asked") == "ask s WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
-[[ $(tail -1 "$tmp/asked") == *" --to fix --as heartbeat --json" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
-notified "solo, gone: the human gets the resume line" "--notify me cos-x s: fix is gone and its PR https://github.com/o/r/pull/1 waits on it. Reopen it with: cd /w && claude --resume conv-gone; it reads #10 with: LEDGER_DIR=$LEDGER_DIR ledger inbox --as fix"
-beats "solo, still gone" "ops: no-worker:s"
-healthy
-solo s 1 codex:thread-9 | board
-workers
-beats "solo codex, gone" ""
-[[ $(cat "$tmp/notified") == *"Reopen it with: cd /w && codex resume thread-9;"* ]] || fail "solo codex: '$(cat "$tmp/notified")'"
-rm "$tmp/notified"
-healthy
-solo s 1 claude-code:conv-s | board
-pr 1 MERGED
-rm -f "$tmp/set"
-beats "solo, merged" ""
-closed "solo, merged: no cos close" ""
-[[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged: set '$(cat "$tmp/set" 2>/dev/null)'"
-notified "solo, merged" "--notify me cos-x closed s: https://github.com/o/r/pull/1 MERGED, state=done"
-# With no chief live, a lead's message left for the chief pops up for the human
-# once it has waited COS_HUMAN_WAIT_MIN; the heartbeat's own items do not.
-healthy
-{ item 3 open 10; jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver",
-  text: "lead-x: QUESTION: which base?", at: $at, status: "open"}';
-  jq -nc --arg at "$(ago 61)" '{n: 6, task: "a", from: "heartbeat", to: "driver", text: "no-worker:a", at: $at, status: "open"}'; } | inbox
-beats "lead's ask waits, no chief" ""
-bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
-beats "popped up once" ""
-bells "popped up once" ""
 # An item someone else answered (the chief, once it acted) still clears its alert,
 # so the alert is delivered again when it comes back.
 healthy
@@ -1128,15 +1069,6 @@ pr 1 OPEN review=APPROVED
 beats "no owner, ready PR" "ops: owner:a"
 notified "no owner, ready PR" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
 resumed "no owner, ready PR: not resumed" ""
-# A failed Reason read for a solo task's conversation is not "gone".
-healthy
-solo s 1 claude-code:conv-s | board
-workers
-pr 1 OPEN failed=test
-touch "$tmp/conv-who-down"
-beats "solo, Reason read fails" ""
-rm "$tmp/conv-who-down"
-[[ ! -e $tmp/asked && ! -e $tmp/notified ]] || fail "solo read fails: asked '$(cat "$tmp/asked" 2>/dev/null)', notified '$(cat "$tmp/notified" 2>/dev/null)'"
 # A chief that holds the ledger's chief.lock is live though its address is
 # unknown: its mailbox is read, so a lead's item is not popped up, and the bell says so.
 healthy
@@ -1190,4 +1122,41 @@ closed "hold cleared and merged in one cycle" "b"
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next" && mv "$tmp/board.next" "$tmp/board.json"
 got=$("$root/bin/cos-heartbeat" --board) || fail "board after an unseen merge: exited $?"
 [[ $got == *"  b [#2 PR 2](https://github.com/o/r/pull/2) merged"* ]] || fail "board after an unseen merge: '$got'"
+# --once --all: one cycle over every ledger with open work, every open PR in one
+# GraphQL call per owner, each ledger under its own lease: a ledger whose lease
+# another heartbeat holds is skipped, the rest act.
+healthy
+all=$tmp/once-all
+mkdir -p "$all/x" "$all/y" "$all/z" "$all/w"
+for l in x y z w; do : >"$all/$l/events.jsonl"; done
+{ task a active 5 1; } | jq -s '{tasks: ., inbox: {}}' >"$all/x/board.json"
+{ task b review 5 2; } | jq -s '{tasks: ., inbox: {}}' >"$all/y/board.json"
+{ task c done 5 3; } | jq -s '{tasks: ., inbox: {}}' >"$all/z/board.json"
+{ task d done 5 4; } | jq -s '{tasks: ., inbox: {driver: 1}}' >"$all/w/board.json"
+workers a b
+pr 1 OPEN review=APPROVED; pr 2 OPEN review=APPROVED
+rm -f "$tmp/graphql-calls"
+got=$( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all 2>"$tmp/err") ||
+  fail "once --all: exited $?, stderr $(cat "$tmp/err")"
+[[ $(grep -c . "$tmp/graphql-calls") == 1 && $(cat "$tmp/graphql-calls") == *" -F n0=1 "*" -F n1=2 "* ]] ||
+  fail "once --all: graphql calls '$(cat "$tmp/graphql-calls")'"
+[[ -e $all/x/pr-state.json && -e $all/y/pr-state.json && ! -e $all/z/pr-state.json ]] ||
+  fail "once --all: snapshots $(ls "$all"/*/pr-state.json)"
+# w has no open task but an open inbox item: it gets its cycle too.
+[[ $got == *"== w"* && $got == *"== x"* && $got == *"== y"* && $got != *"== z"* ]] || fail "once --all: ledgers '$got'"
+notified "once --all: each ledger acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)
+--notify me y b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
+# A second run repeats nothing: what each ledger sent persists in its own heartbeat-sent.json.
+( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) || fail "once --all again: exited $?"
+notified "once --all again: nothing repeated" ""
+# y's lease is held by another heartbeat: y is skipped, x still acts.
+rm "$all/x/heartbeat-sent.json" "$all/y/heartbeat-sent.json"
+python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); time.sleep(30)' "$all/y/heartbeat.lock" >"$tmp/held" &
+holder=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>"$tmp/err" ) || fail "once --all, held: exited $?"
+kill "$holder"; wait "$holder" 2>/dev/null || true
+grep -qF "$all/y: another heartbeat holds it; skipped" "$tmp/err" || fail "once --all, held: stderr '$(cat "$tmp/err")'"
+notified "once --all, held: only x acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
 echo "cos-heartbeat: ok"

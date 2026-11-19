@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cos heartbeat — watch a ledger's leads and PRs; tell the chief only what needs it.
-# Usage: cos heartbeat [--once] [<handled-line>] | cos heartbeat --ensure [--all] | cos heartbeat --owner
+# Usage: cos heartbeat [--once] [<handled-line>] | cos heartbeat --once --all | cos heartbeat --owner
 #        cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
@@ -22,11 +22,7 @@
 # worker's own conversation, which Reason resolves to its live session. A task
 # with no owner, or whose lead's name is on another conversation's pane, or on
 # two of its owner's, gets owner:<id> and is neither resumed, chased nor woken;
-# its PR's other work (re-requests, ready, stalled) goes on. A solo task (cos watch,
-# kind=solo) is live while its owner conversation's Reason session is; gone, it
-# cannot be reopened, so a wake waits as an inbox item for it and the human gets
-# the line that reopens it (claude --resume or codex resume). Its PR ending sets
-# the task done or dropped.
+# its PR's other work (re-requests, ready, stalled) goes on.
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR
@@ -58,8 +54,8 @@
 # for what its checks changed.
 #
 # Alerts are messages, never an exit: each alert new since it last cleared gets
-# one inbox item for the chief (`ledger ask <task> --to driver`, keyed by alert
-# and occurrence with `--key` when the ledger has it) and one doorbell line: to
+# one inbox item for the chief (`ledger ask - --to driver`, on no task, keyed
+# by alert and occurrence with `--key` when the ledger has it) and one doorbell line: to
 # the live chief over Reason (cos chief-address), else a pop-up for the human
 # (saying whether a chief holds chief.lock with no address, or none is live).
 # An alert that clears answers its item, or finds it answered already. A failed ask or bell retries next cycle,
@@ -87,9 +83,18 @@
 #                          conversation's pane or on two of its owner's
 # <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
-# goes to stderr), skips the cycle; a failed gh read skips its PRs. Both retry next cycle. --once runs one cycle and exits.
-# Every iteration touches $LEDGER_DIR/heartbeat.beat; --ensure (cos-heartbeat-owner.py)
-# reads it to tell a healthy heartbeat from a wedged one.
+# goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
+# their tasks' alerts as they were. Both retry next cycle. --once runs one cycle
+# and exits. What was sent and delivered persists in heartbeat-sent.json, so
+# separate --once runs never repeat an ask, a bell or a pop-up. Delivery is at
+# least once: a crash between a send and its mark repeats that send.
+#
+# --once --all runs one cycle over every ledger with an open task or an open
+# inbox item (the ledgers --board --all walks): the boards and workers read
+# once, every open PR in one GraphQL call per repo owner, then each ledger's
+# cycle under its lease, taken without waiting, so an overlapping run or a
+# running `cos heartbeat` skips that ledger. launchd runs it every 5 minutes
+# (`cos install-launchd`); no heartbeat needs a chief.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the
 # snapshot's age, then one line per open task in its group (needs the human,
@@ -107,17 +112,18 @@
 # print; it then exits 1.
 #
 # Workers are read with `rex-agents status --all`, since plain `rex-agents
-# status` lists only the caller's own workers, so a restarted chief or a
-# detached heartbeat would read every lead gone; the board, too, counts a
-# lead live only on its owner's pane.
+# status` lists only the caller's own workers, so a restarted chief or launchd
+# would read every lead gone; the board, too, counts a lead live only on its
+# owner's pane.
 #
 # This script holds the lease (cos-heartbeat-owner.py) and keeps the argv; the
-# cycle and the board run in heartbeat.py beside it.
+# cycle and the board run in heartbeat.py beside it, which takes each ledger's
+# lease itself for --once --all.
 set -u
 here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 if [[ ${1-} == --owned ]]; then
   shift
-elif [[ ${1-} != --board ]]; then
+elif [[ ${1-} != --board && " $* " != " --once --all " && " $* " != " --all --once " ]]; then
   exec python3 "$here/cos-heartbeat-owner.py" "$here/cos-heartbeat" "$@"
 fi
 # Not exec: cos doctor finds a running heartbeat by this bash process.

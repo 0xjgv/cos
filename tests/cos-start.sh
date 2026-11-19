@@ -68,6 +68,7 @@ if [ "$1 $2" = "launch --help" ]; then
 fi
 echo "rex-agents $*" >>"$STUB/log"
 if [ "$1" = resume ]; then
+  echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
   [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $3 at /x/$3.json; yours: none" >&2; exit 1; }
   echo "$3" >>"$STUB/workers"; exit 0
 fi
@@ -314,6 +315,16 @@ out=$(recover) || fail "recover resumable: exited $?"
   fail "recover resumable: ran $(cat "$tmp/log")"
 rm "$tmp/resumable"
 : >"$tmp/workers"
+# The worker belongs to the conversation the task records as its owner, maybe an
+# earlier chief's: --recover resumes as that conversation, not as this one.
+jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
+touch "$tmp/resumable"
+rm -f "$tmp/resumed-as"
+recover >/dev/null || fail "recover as owner: exited $?"
+[[ $(cat "$tmp/resumed-as") == "resume as old-chief" ]] || fail "recover as owner: '$(cat "$tmp/resumed-as")'"
+rm "$tmp/resumable"
+: >"$tmp/workers"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
 
 rm -f "$tmp/log"
 dry=$(recover --dry-run) || fail "recover dry run: exited $?"

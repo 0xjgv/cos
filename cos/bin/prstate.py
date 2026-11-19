@@ -224,12 +224,13 @@ def load(path):
         return {}
 
 
-def refresh(snapshot, board):
+def refresh(snapshot, board, read=None):
     """Read every open task's PR into the snapshot; return the snapshot written.
 
     Entries read now carry the snapshot's cycle; a caller reads from the snapshot returned,
     so a concurrent cos board --live cannot swap the file under it.
 
+    read: PR states already read (states() over several ledgers' PRs), else read here.
     A failed read keeps the task's last entry, marked read_failed, under its old cycle.
     Entries of ended tasks stay a week, so the board can show what merged or closed.
     """
@@ -239,10 +240,10 @@ def refresh(snapshot, board):
     prs = {}
     tasks = [t for t in board.get("tasks") or []
              if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-    read = states([t["fields"]["pr"] for t in tasks])
+    read = read if read is not None else states([t["fields"]["pr"] for t in tasks])
     for t in tasks:
         tid, url = t.get("id"), t["fields"]["pr"]
-        s = read[url]
+        s = read.get(url)
         if s is None:
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
