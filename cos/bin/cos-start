@@ -27,7 +27,7 @@
 # `rex-agents resume` it instead. A failed step prints the step, its error,
 # the command and the rerun line, posts `start failed: <step>: <error>` on the
 # task, and exits 1. A <brief without .md>.terms.md that cos did not write
-# (it lacks the terms) is refused, never overwritten.
+# (it lacks the terms) is refused, never overwritten, by --recover too.
 #
 # --recover relaunches a lead whose conversation is lost, from its task's
 # record. It refuses while the lead has a live worker, and ends without
@@ -143,11 +143,16 @@ check_sysprompt() {
   sysprompt=0
   echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
 }
+# check_terms_file <brief>: refuses a <brief without .md>.terms.md that cos
+# did not write (it lacks the terms) where the terms file would go.
+check_terms_file() {
+  local t=${1%.md}.terms.md
+  (( ! sysprompt )) || [[ ! -e $t ]] || grep -qF -- "$marker" "$t" ||
+    die "$t exists without the lead terms: move it"
+}
 if (( ! recover )); then
   check_sysprompt
-  t=${brief%.md}.terms.md
-  (( ! sysprompt )) || grep -qF -- "$marker" "$brief" || [[ ! -e $t ]] || grep -qF -- "$marker" "$t" ||
-    die "$t exists without the lead terms: move it, or name the brief otherwise"
+  grep -qF -- "$marker" "$brief" || check_terms_file "$brief"
 fi
 
 verb=start
@@ -237,6 +242,7 @@ if (( recover )); then
       fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
   fi
   check_sysprompt
+  check_terms_file "$new"
 
   # listing <label> <lines>: "<label>: none." or the lines fenced under it.
   listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }

@@ -135,7 +135,7 @@ for bad in list rm done prune; do
   refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D
 done
 printf 'my notes\n' >"$tmp/brief a.terms.md"
-refuses "foreign terms file" "cos-start: $tmp/brief a.terms.md exists without the lead terms: move it, or name the brief otherwise" a "${ok_args[@]}"
+refuses "foreign terms file" "cos-start: $tmp/brief a.terms.md exists without the lead terms: move it" a "${ok_args[@]}"
 rm "$tmp/brief a.terms.md"
 refuses "not a repo" "cos-start: not a git repo: $tmp/home" a --repo "$tmp/home" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
 usage=$("$root/bin/cos-start" --help) || fail "--help: exited $?"
@@ -317,6 +317,18 @@ grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"
+
+# A recovery terms file cos did not write is refused before any change.
+printf 'my notes\n' >"$rbrief.recover-1.terms.md"
+rm -f "$tmp/log"
+status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: $rbrief.recover-1.terms.md exists without the lead terms: move it" ]] ||
+  fail "recover foreign terms file: exited $status with '$err'"
+[[ $(grep -cv '^rex-agents resume ' "$tmp/log") == 0 ]] || fail "recover foreign terms file: ran $(cat "$tmp/log")"
+[[ $(cat "$rbrief.recover-1.terms.md") == 'my notes' && ! -e $new1 ]] || fail "recover foreign terms file: changed files"
+cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover foreign terms file: changed the task"
+rm "$rbrief.recover-1.terms.md"
 
 # A failed launch leaves the brief and its record; the rerun reuses both.
 touch "$tmp/launch-down"
