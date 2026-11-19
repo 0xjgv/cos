@@ -299,5 +299,119 @@ class LaunchdTests(unittest.TestCase):
                              f"bootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n")
             self.assertEqual(cos(["install-launchd", "--bogus"], env=env).returncode, 2)
 
+LEDGER = f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+
+d = Path(os.environ["LEDGER_DIR"]); d.mkdir(parents=True, exist_ok=True)
+(d / "events.jsonl").touch()
+with (d / "calls").open("a") as log:
+    log.write(" ".join(sys.argv[1:]) + " as " + os.environ.get("LEDGER_AS", "") + "\\n")
+cmd, args = sys.argv[1], sys.argv[2:]
+def path(t): return d / (t + ".json")
+if cmd == "board":
+    print(json.dumps({{"tasks": [json.loads(p.read_text()) for p in sorted(d.glob("*.json"))]}})); sys.exit(0)
+if cmd == "say": sys.exit(0)
+if cmd == "show":
+    p = path(args[-1])
+    if not p.exists():
+        print('{{"error": "unknown_task"}}'); sys.exit(1)
+    print(p.read_text()); sys.exit(0)
+if cmd == "new":
+    task, title = args[-2:]
+    if path(task).exists(): sys.exit(1)
+    path(task).write_text(json.dumps({{"id": task, "title": title, "lead": args[1], "state": "todo", "fields": {{}}}}))
+    sys.exit(0)
+if cmd == "set":
+    t = json.loads(path(args[0]).read_text())
+    for kv in args[1:]:
+        k, _, v = kv.partition("=")
+        if k in ("state", "lead"): t[k] = v
+        else: t["fields"][k] = v
+    path(args[0]).write_text(json.dumps(t)); sys.exit(0)
+sys.exit(1)
+"""
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos watch ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ledger").write_text(LEDGER)
+        (bin_dir / "ledger").chmod(0o755)
+        stub(bin_dir, "rex-agents", "exit 1")
+        # A warning on stderr must not hide the JSON on stdout.
+        self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
+[ "$1 $2" = "who --json" ] && echo '{"person": "me",
+  "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
+        self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
+                        REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",
+                        COS_HEARTBEAT_INTERVAL="300")
+        for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID"):
+            self.env.pop(key, None)
+        self.solo = self.root / "state" / "solo"
+
+    def task(self, task_id="o-r-7"):
+        return json.loads((self.solo / f"{task_id}.json").read_text())
+
+    def test_adds_the_pr_to_the_solo_ledger_for_the_launchd_heartbeat(self):
+        url = "https://github.com/o/r/pull/7"
+        got = cos(["watch", "https://github.com/O/R/pull/7/files"], env=self.env, cwd=self.root)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        task = self.task()
+        self.assertEqual((task["state"], task["lead"]), ("review", "fix-login"))
+        self.assertEqual(task["fields"], {"pr": url, "kind": "solo",
+                                          "cwd": str(self.root.resolve()), "owner": "claude-code:conv-1"})
+        # The launchd job's --once --all reads the solo ledger; watch starts no heartbeat.
+        self.assertIn("watching https://github.com/o/r/pull/7 as o-r-7", got.stdout)
+        self.assertFalse((self.solo / "heartbeat.lock").exists())
+        # The same conversation again: nothing changes.
+        again = cos(["watch", url], env=self.env, cwd=self.root)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("ledger ", again.stdout)
+        # Another conversation is refused, then takes it over with --take.
+        other = dict(self.env, CLAUDE_CODE_SESSION_ID="conv-2")
+        refused = cos(["watch", url], env=other, cwd=self.root)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("watched by fix-login (claude-code:conv-1) as o-r-7; rerun with --take", refused.stderr)
+        self.assertEqual(self.task()["fields"]["owner"], "claude-code:conv-1")
+        taken = cos(["watch", url, "--take"], env=dict(other, CLAUDE_CODE_SESSION_ID="", CODEX_THREAD_ID="t-9"),
+                    cwd=self.root)
+        self.assertEqual(taken.returncode, 0, taken.stderr)
+        self.assertEqual((self.task()["state"], self.task()["fields"]["owner"]), ("review", "codex:t-9"))
+        calls = (self.solo / "calls").read_text()
+        self.assertEqual(calls.count("new "), 1, calls)
+        self.assertIn("say o-r-7 taken over by fix-login (codex:t-9)", calls)
+
+    def test_unwatch_then_watch_again_opens_a_new_task(self):
+        url = "https://github.com/o/r/pull/7"
+        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
+        gone = cos(["unwatch", url], env=self.env)
+        self.assertEqual(gone.returncode, 0, gone.stderr)
+        self.assertEqual(self.task()["state"], "dropped")
+        self.assertIn("is not watched", cos(["unwatch", url], env=self.env).stdout)
+        again = cos(["watch", url], env=self.env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.task("o-r-7-2")["state"], "review")
+
+    def test_refusals(self):
+        bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("usage: cos watch <PR url>", bad.stderr)
+        self.assertEqual(cos(["watch", "https://github.com/o/r/pull/7", "--bogus"], env=self.env).returncode, 2)
+        self.assertEqual(cos(["unwatch"], env=self.env).returncode, 2)
+        no_conv = dict(self.env, CLAUDE_CODE_SESSION_ID="")
+        lost = cos(["watch", "https://github.com/o/r/pull/7"], env=no_conv)
+        self.assertEqual(lost.returncode, 1)
+        self.assertIn("no Reason session or conversation id", lost.stderr)
+        stub(self.root / "bin", "reason-network", """echo '{"sessions": [{"name": "x", "is_me": false}]}'""")
+        lost = cos(["watch", "https://github.com/o/r/pull/7"], env=self.env)
+        self.assertEqual(lost.returncode, 1)
+        self.assertIn("no Reason session", lost.stderr)
+        self.assertFalse((self.solo / "o-r-7.json").exists())
+
 if __name__ == "__main__":
     unittest.main()

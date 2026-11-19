@@ -121,6 +121,10 @@ def worker_conversation(owner, name):
     return conv if OWNER.fullmatch(conv) else None
 
 
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
 _KEYS = []
 
 
@@ -129,6 +133,14 @@ def ask_keys():
     if not _KEYS:
         _KEYS.append("--key" in run("ledger", "ask", "--help")[1])
     return _KEYS[0]
+
+
+def resume_hint(t):
+    """The shell line that reopens a solo task's conversation in its directory."""
+    f = t.get("fields") or {}
+    kind, conv = OWNER.fullmatch(f.get("owner") or "").groups()
+    resume = f"codex resume {conv}" if kind == "codex" else f"claude --resume {conv}"
+    return f"cd {f.get('cwd') or '~'} && {resume}"
 
 
 def open_rows(board):
@@ -248,7 +260,8 @@ class Cycle:
         return self.addresses[conv]
 
     def to_lead(self, t, text):
-        """Send text to the lead's worker's own conversation, resolved to its live Reason session."""
+        """Send text to the task's conversation (a lead's worker's, a solo task's owner),
+        resolved to its live Reason session."""
         conv = t.get("conv")
         to = conv and self.address(conv)
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
@@ -344,7 +357,7 @@ class Cycle:
         task, lead, tstate = t["id"], t.get("lead") or t["id"], t.get("state")
         silent = tstate == "active" and since(t.get("updated")) >= SILENT_S
         f = t.get("fields") or {}
-        pr, owner = f.get("pr") or "", f.get("owner") or ""
+        pr, owner, solo = f.get("pr") or "", f.get("owner") or "", f.get("kind") == "solo"
         s = (snap["prs"].get(task) or {}) if pr else {}
         updated = prstate.epoch(s.get("updated_at") or "")
         if s.get("cycle") != snap["cycle"] or updated is None:
@@ -353,7 +366,11 @@ class Cycle:
                 self.unread.add(task)
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
-            ok, out, _ = run("cos", "close", task)
+            if solo:  # no worktree or worker to clean: end the watch
+                to = "done" if state == "MERGED" else "dropped"
+                ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
+            else:
+                ok, out, _ = run("cos", "close", task)
             if ok:
                 self.notify(out.rstrip("\n"))
             else:
@@ -367,6 +384,10 @@ class Cycle:
         if h is None:
             self.alerts.add(f"owner:{task}")
             blind = True
+        elif solo:  # a solo task (cos watch) is live while its owner's Reason session is
+            t["conv"] = owner
+            to = self.address(owner)
+            blind, gone = to is READ_FAILED, to is None
         else:
             rows = [w for w in self.live if w["name"] == lead]
             mine = [w for w in rows if w["owner"] == h]
@@ -378,12 +399,19 @@ class Cycle:
                 t["conv"] = worker_conversation(owner, lead) if mine else None
 
         # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
-        # relaunched by another chief) gets the outstanding work once.
+        # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
         wake_id = f"{s.get('wake_key')}@{owner}"
 
         def resume(text):
-            """Reopen a gone lead with text, as the conversation that launched it."""
-            return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
+            """Reopen a gone lead with text, as the conversation that launched it. A solo
+            session cannot be reopened: its text waits in the ledger and the human gets the
+            line that reopens it."""
+            if not solo:
+                return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
+            n = self.ask(task, text, lead, f"wake:{task}:{digest(wake_id if s else 'resume')}")
+            return n is not None and self.notify(
+                f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
+                f"it reads #{n} with: LEDGER_DIR={Path(LEDGER).resolve()} ledger inbox --as {lead}")
         if wait_status == "waiting":
             for key in (f"wait:{task}", f"resume:{task}"):
                 if self.was(key):
@@ -752,7 +780,12 @@ def show_board(ledger, live_read, env=None):
     ids = []
     for r in rows:
         t, f = r[0], r[0].get("fields") or {}
-        if (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs:
+        if f.get("kind") == "solo":
+            # A solo task (cos watch) is live while its conversation's Reason session is.
+            up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
+        else:
+            up = (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs
+        if up:
             ids.append(t["id"])
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows))
     return 0

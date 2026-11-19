@@ -18,8 +18,8 @@ Shipped in PR #9 instead of D1/D2's supervisor and Q5:
   installing shell's PATH and REX_SERVER.
 - The chief waits with `ledger inbox --wait` in the background instead of running
   and re-arming a heartbeat; alerts are keyed `ledger ask - --to driver --key`.
-- Solo sessions (`cos watch`, `unwatch`, `--take`) move to a later PR (branch
-  hb-solo-watch).
+- Solo sessions (`cos watch`, `unwatch`, `--take`) came back in 0.3.1 on the
+  launchd job: `cos watch` writes the `solo` ledger and starts no heartbeat.
 - Kept: the owner field and owner+name matching, fail-closed `cos close`,
   alerts as messages, task-independent lead asks, the `.person` notify fix.
 

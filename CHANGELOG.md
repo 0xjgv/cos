@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- `cos watch <PR url> [--take]` and `cos unwatch <PR url>` are back: a session with no chief adds its PR to the shared `solo` ledger, and the launchd heartbeat (`cos heartbeat --once --all`) wakes it over Reason when the PR needs work. A gone session gets its wake as an inbox item and you get the line that reopens it; a merged or closed PR ends the watch. `cos watch` starts no heartbeat: run `cos install-launchd` once.
+
 ## 0.3.0
 
 - The heartbeat runs as `cos heartbeat --once --all` from a launchd job (`cos install-launchd`, every 300 s), one stateless cycle over every ledger with open work, instead of a loop the chief starts and re-arms. Each ledger is acted on under its own lease; a held lease is skipped. Sent and handled state persists across runs. The job carries PATH and REX_SERVER from install time.

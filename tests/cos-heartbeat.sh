@@ -123,7 +123,8 @@ case "$1" in
     {"address": "me/b", "name": "b", "conv": "conv-b", "machine": "m", "status": "offline", "since": 1},
     {"address": "me/b-2", "name": "b-2", "conv": "conv-b", "machine": "m", "status": "live", "since": 2},
     {"address": "me/c", "name": "c", "conv": "conv-c", "machine": "m", "status": "idle", "since": 1},
-    {"address": "me/c-2", "name": "c-2", "conv": "conv-c-2", "machine": "m", "status": "idle", "since": 5}]}' |
+    {"address": "me/c-2", "name": "c-2", "conv": "conv-c-2", "machine": "m", "status": "idle", "since": 5},
+    {"address": "me/fix", "name": "fix", "conv": "conv-s", "machine": "m", "status": "idle", "since": 1}]}' |
       jq --arg me "${CLAUDE_CODE_SESSION_ID:-}" '.sessions |= map(.is_me = (.conv == $me) | del(.conv))' ;;
   send)
     [ -e "$STUB/send-down" ] && exit 1
@@ -1069,6 +1070,63 @@ pr 1 OPEN review=APPROVED
 beats "no owner, ready PR" "ops: owner:a"
 notified "no owner, ready PR" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
 resumed "no owner, ready PR: not resumed" ""
+# A solo task (cos watch) is live while its conversation's Reason session is:
+# its wake goes there. Gone, it cannot be reopened: the wake waits in the
+# ledger for it and the human gets the line that reopens it, Claude or Codex.
+solo() {
+  task "$1" review 5 "$2" | jq -c --arg o "$3" '.lead = "fix" | .fields += {kind: "solo", owner: $o, cwd: "/w"}'
+}
+healthy
+solo s 1 claude-code:conv-s | board
+workers
+pr 1 OPEN failed=test
+beats "solo, live: woken" ""
+[[ $(head -1 "$tmp/notified") == "me/fix WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo live: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+resumed "solo, live: not resumed by rex-agents" ""
+beats "solo, same watch: woken once" ""
+sent "solo, same watch: woken once" ""
+# Another session takes the watch over (cos watch --take): it gets the
+# outstanding work once, though the head, flags and threads did not change.
+solo s 1 claude-code:conv-a | board
+beats "solo, taken over: the new owner is woken" ""
+[[ $(head -1 "$tmp/notified") == "me/a WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo takeover: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+beats "solo, taken over: once" ""
+sent "solo, taken over: once" ""
+healthy
+solo s 1 claude-code:conv-gone | board
+workers
+pr 1 OPEN failed=test
+beats "solo, gone" ""
+resumed "solo, gone: not resumed by rex-agents" ""
+[[ $(head -1 "$tmp/asked") == "ask s WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
+[[ $(tail -1 "$tmp/asked") == *" --to fix --as heartbeat --json" ]] || fail "solo gone: asked '$(cat "$tmp/asked")'"
+notified "solo, gone: the human gets the resume line" "--notify me cos-x s: fix is gone and its PR https://github.com/o/r/pull/1 waits on it. Reopen it with: cd /w && claude --resume conv-gone; it reads #10 with: LEDGER_DIR=$LEDGER_DIR ledger inbox --as fix"
+beats "solo, still gone" "ops: no-worker:s"
+healthy
+solo s 1 codex:thread-9 | board
+workers
+beats "solo codex, gone" ""
+[[ $(cat "$tmp/notified") == *"Reopen it with: cd /w && codex resume thread-9;"* ]] || fail "solo codex: '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+healthy
+solo s 1 claude-code:conv-s | board
+pr 1 MERGED
+rm -f "$tmp/set"
+beats "solo, merged" ""
+closed "solo, merged: no cos close" ""
+[[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged: set '$(cat "$tmp/set" 2>/dev/null)'"
+notified "solo, merged" "--notify me cos-x closed s: https://github.com/o/r/pull/1 MERGED, state=done"
+# A failed Reason read for a solo task's conversation is not "gone".
+healthy
+solo s 1 claude-code:conv-s | board
+workers
+pr 1 OPEN failed=test
+touch "$tmp/conv-who-down"
+beats "solo, Reason read fails" ""
+rm "$tmp/conv-who-down"
+[[ ! -e $tmp/asked && ! -e $tmp/notified ]] || fail "solo read fails: asked '$(cat "$tmp/asked" 2>/dev/null)', notified '$(cat "$tmp/notified" 2>/dev/null)'"
 # A chief that holds the ledger's chief.lock is live though its address is
 # unknown: its mailbox is read, so a lead's item is not popped up, and the bell says so.
 healthy

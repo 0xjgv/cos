@@ -31,6 +31,8 @@ USAGE = """usage: cos <command> [args]
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
+  watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
+  unwatch <PR url>                     stop watching it
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
   start <lead> ...                     start a lead; --recover <lead> relaunches one
   close <task>                         close a lead whose PR merged or closed
@@ -104,6 +106,114 @@ def pr(args):
     sent = prstate.load(Path(ledger_dir) / "heartbeat-sent.json") if ledger_dir else {}
     print(prstate.show(s, task, sent, url))
     return 0
+
+
+def _state_root():
+    return Path(os.environ.get("COS_STATE") or
+                Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+
+
+def _solo(args, usage):
+    """(canonical PR url, solo ledger env, open task or None, its id) for cos watch and unwatch; None on bad args."""
+    match = prstate.URL.search(args[0]) if args else None
+    if not match:
+        print(usage, file=sys.stderr)
+        return None
+    owner, repo, number = match.groups()
+    url = f"https://github.com/{owner}/{repo}/pull/{number}".lower()
+    ledger_dir = _state_root() / "solo"
+    ledger_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, LEDGER_DIR=str(ledger_dir))
+    done = subprocess.run(["ledger", "board", "--all", "--json"], env=env, capture_output=True, text=True)
+    try:
+        tasks = json.loads(done.stdout)["tasks"]
+    except (ValueError, KeyError, TypeError):
+        print(f"cos watch: ledger board failed in {ledger_dir}", file=sys.stderr)
+        return None
+    # A PR is watched by the one open task whose pr field is its canonical URL;
+    # a PR watched before and dropped gets a new task, <id>-<n>.
+    task = next((t for t in tasks if t.get("state") not in ("done", "dropped")
+                 and (t.get("fields") or {}).get("pr") == url), None)
+    base = re.sub(r"[^a-z0-9-]", "-", f"{owner}-{repo}-{number}".lower())
+    ids = {t.get("id") for t in tasks}
+    task_id = task["id"] if task else next(f"{base}-{n}" if n > 1 else base for n in range(1, len(ids) + 2)
+                                           if (f"{base}-{n}" if n > 1 else base) not in ids)
+    return url, env, task, task_id
+
+
+def _ledger(env, *argv):
+    print("ledger " + " ".join(argv), flush=True)
+    done = subprocess.run(["ledger", *argv], env=env, capture_output=True, text=True)
+    if done.returncode:
+        print(f"cos watch: ledger {argv[0]} failed: {(done.stderr or done.stdout).strip()}", file=sys.stderr)
+    return done.returncode == 0
+
+
+def watch(args):
+    """Have the heartbeat watch this session's PR from the shared solo ledger.
+
+    The PR's open task (keyed by its canonical URL) records lead = this
+    session's Reason name, owner = its conversation, cwd. A rerun by the same
+    conversation changes nothing; another conversation watching it is refused
+    unless --take.
+    """
+    usage = "usage: cos watch <PR url> [--take]"
+    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]):
+        print(usage, file=sys.stderr)
+        return 2
+    found = _solo(args, usage)
+    if not found:
+        return 2 if not prstate.URL.search(args[0]) else 1
+    url, env, task, task_id = found
+    owner = (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
+             f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
+    try:
+        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
+        name = next(s["name"] for s in json.loads(who)["sessions"] if s.get("is_me"))
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
+        name = ""
+    if not (owner and name):
+        print("cos watch: no Reason session or conversation id for this shell; "
+              "run it from the agent session that owns the PR", file=sys.stderr)
+        return 1
+    env["LEDGER_AS"] = name
+    if task:
+        held = (task.get("fields") or {}).get("owner")
+        if held != owner and "--take" not in args:
+            print(f"cos watch: {url} is watched by {task.get('lead')} ({held}) as {task_id}; "
+                  f"rerun with --take to take it over", file=sys.stderr)
+            return 1
+    elif not _ledger(env, "new", "--lead", name, "--", task_id, url):
+        return 1
+    state = task["state"] if task else "todo"
+    if not task or (task.get("fields") or {}).get("owner") != owner or task.get("lead") != name:
+        if not _ledger(env, "set", task_id, f"lead={name}", f"pr={url}", "kind=solo", f"cwd={os.getcwd()}",
+                       f"owner={owner}"):
+            return 1
+        if task:
+            _ledger(env, "say", task_id, f"taken over by {name} ({owner})")
+    for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("active", "review")}.get(state, ()):
+        if not _ledger(env, "set", task_id, f"state={step}"):
+            return 1
+    print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5 minutes")
+    return 0
+
+
+def unwatch(args):
+    """Stop watching a PR: drop its open solo task."""
+    usage = "usage: cos unwatch <PR url>"
+    if len(args) != 1:
+        print(usage, file=sys.stderr)
+        return 2
+    found = _solo(args, usage)
+    if not found:
+        return 2 if not prstate.URL.search(args[0]) else 1
+    url, env, task, task_id = found
+    if not task:
+        print(f"cos unwatch: {url} is not watched")
+        return 0
+    return 0 if _ledger(env, "set", task_id, "state=dropped") else 1
 
 
 def _output(*command):
@@ -252,7 +362,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):
