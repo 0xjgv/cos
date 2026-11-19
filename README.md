@@ -26,8 +26,10 @@ trial install can go to a throwaway directory. Bump `__version__` in
 
 | Command | What it does |
 |---|---|
-| `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
+| `cos chief [<claude args>]` | Launches one interactive chief per ledger, after `cos heartbeat --ensure`. On a conflict, prints the current owner's Rex location |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
+| `cos heartbeat --ensure [--all]` | Starts the ledger's heartbeat detached unless a healthy one runs; replaces a wedged one. `--all`: every ledger under `~/.local/state/cos` with an open task |
+| `cos watch <PR url>` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation, and ensures its heartbeat |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
@@ -38,7 +40,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that every cos command on PATH is this install. Exits 1 on a problem; warns about processes started under an old name |
-| `cos install-launchd` | Installs the weekend `cos distill` launchd job |
+| `cos install-launchd [--heartbeat]` | Installs the weekend `cos distill` launchd job; `--heartbeat` installs the job that runs `cos heartbeat --ensure --all` at login and every 5 minutes, with the installing shell's PATH |
 | `cos version` | Prints the version |
 
 The old names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`
@@ -47,14 +49,15 @@ for one release: running chiefs re-arm their heartbeats by them. Use the
 subcommands in anything new.
 
 Exit Claude or close only its Rex pane to release chief ownership. The heartbeat
-started by that chief stops, and the next chief on the same ledger can start its
-own heartbeat. Lead panes, worktrees and ledger entries survive. Closing a whole
-Rex session closes the worker panes it contains.
+keeps running: it belongs to the ledger, not the chief, and the next chief's
+`cos heartbeat --ensure` finds it healthy and leaves it. Lead panes, worktrees
+and ledger entries survive. Closing a whole Rex session closes the worker panes
+it contains.
 
-When upgrading from an older launcher, end any heartbeat and chief for that
-ledger in their own panes before starting a managed chief. An existing heartbeat
-blocks the launch and its owner is printed. Older chiefs without a running
-heartbeat are outside the managed lock.
+`cos start` records the launching conversation on the task (`owner=claude-code:<id>`
+or `codex:<id>`). rex-agents lets only that conversation resume or close the
+lead's worker, so `cos close` and the heartbeat act as it, even after that chief
+is gone. Tasks started before this field act as the caller, as before.
 
 ## Heartbeat
 
@@ -167,8 +170,18 @@ Detailed logs stay in evidence files, and messages carry decisions and changes.
 
 Only one heartbeat may act on a ledger at a time.
 `LEDGER_DIR=<ledger> cos heartbeat --owner` reports the lock status, supervisor
-PID, session and start time. A second heartbeat fails before sending anything;
-a different ledger is independent. The lease uses Python 3's file locking and
+and worker PIDs, interval, session and start time. A second heartbeat fails before sending anything;
+a different ledger is independent.
+
+`cos heartbeat --ensure` is the idempotent way to start one, like `cos start`
+for leads. Under `$LEDGER_DIR/ensure.lock` it prints the owner and exits 0 when
+the lease is held and the loop touched `$LEDGER_DIR/heartbeat.beat` within three
+intervals (every iteration touches it, even one whose reads failed). An owner
+with an older beat is wedged: ensure sends its supervisor and worker group TERM,
+then KILL, and starts a new one. Otherwise it starts one in its own session,
+with output in `$LEDGER_DIR/heartbeat.log`, and waits for its lease record.
+It kills only `cos-heartbeat` processes. `cos chief` and `cos watch` run it;
+call it blindly from anywhere else. The lease uses Python 3's file locking and
 survives a supervisor crash while its worker still runs. `--board` remains
 available during a watch.
 
@@ -214,10 +227,11 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `prompt`, `doctor`, `install-launchd` |
+| `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `watch`, `prompt`, `doctor`, `install-launchd` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (terms appended to each lead's brief), `distill.md` |
-| `cos/launchd/` | The distill launchd job template |
+| `cos/launchd/` | The distill and heartbeat launchd job templates |
+| `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish, for when cos has a GitHub remote |
