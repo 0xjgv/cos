@@ -1,6 +1,6 @@
 # Heartbeat daemon: design
 
-Status: proposal (cos-hb-daemon, phase 1). Base origin/main @ 027cc33.
+Status: approved by the chief (D1-D5), with the build notes under "As built". Base origin/main @ 027cc33.
 
 ## Today, and what breaks
 
@@ -180,6 +180,16 @@ heartbeat (no-op), reads `cos board` + `ledger inbox`.
 - **D4** Solo: `cos watch` + `solo` ledger, wake over Reason, pop-up (no
   auto-reopen) when gone, no `gh pr create` hook.
 - **D5** One chief per ledger stays.
+
+## As built
+
+- Ensure runs from `cos chief`, `cos watch` and the launchd job, not `cos start`;
+  no idle exit. A heartbeat a chief ensured runs until killed, so a new lead is
+  always watched; an ensure step in `cos start` would also spawn a real daemon
+  in every `cos start` test.
+- The launchd job is installed only by `cos install-launchd --heartbeat`; its
+  plist records the installing shell's PATH (launchd's lacks `rex`).
+- The heartbeat reads live workers with `rex-agents status --all`.
 
 ## Skipped
 
