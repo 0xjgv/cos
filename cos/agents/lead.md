@@ -6,7 +6,7 @@ You own this work until its PR merges. Your chief, the driver that launched you,
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR or a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
-A restarted chief has a new address. Before each send, run `cos chief-address` and send to the address it prints (`CHIEF` if the command does not exist). If it reports the chief offline, or the send fails or is `queued` with `last seen …` or `the session is offline`, send it with `notify: true` to your user instead, the one exception to talking only to the chief. Do it before you go idle.
+A restarted chief has a new address. Before each send, run `cos chief-address` and send to the address it prints. If it fails without reporting the chief offline, send to `CHIEF`. If it reports the chief offline, or the send fails or is `queued` with `last seen …` or `the session is offline`, send it with `notify: true` to your user instead, the one exception to talking only to the chief. Do it before you go idle.
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
 

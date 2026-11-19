@@ -257,6 +257,12 @@ print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"]
         self.sessions(("sid-1", "me/cos-x", "offline"))
         self.assertIn("offline", self.cli("chief-address").stderr)
 
+    def test_stale_session_falls_back_to_the_recorded_address(self):
+        subprocess.run([sys.executable, str(ROOT / "cos/bin/chiefaddr.py"), "record", "me/cos-x-2"],
+                       env=dict(self.env, CLAUDE_CODE_SESSION_ID="sid-old"), check=True, stdin=subprocess.DEVNULL)
+        self.sessions(("sid-new", "me/cos-x-2", "busy"))
+        self.assertEqual(self.cli("chief-address").stdout, "me/cos-x-2\n")
+
     def test_no_record_is_reported(self):
         result = self.cli("chief-address")
         self.assertEqual(result.returncode, 1)

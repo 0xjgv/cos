@@ -95,8 +95,9 @@ def lookup(_args):
     if sessions is None:
         print("cos chief-address: reason-network who failed", file=sys.stderr)
         return 1
-    live = [s for s in sessions if s.get("status") != "offline" and
-            (s.get("is_me") if session else s.get("address") == address)]
+    live = [s for s in sessions if s.get("status") != "offline"]
+    # The session, else the address: cos start's environment may hold no or an older session id.
+    live = [s for s in live if s.get("is_me")] or [s for s in live if address and s.get("address") == address]
     if not live:
         who = address or f"session {session}"
         print(f"cos chief-address: the chief {who} is offline (recorded {rec.get('recorded_at')})",
