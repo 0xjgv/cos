@@ -203,6 +203,7 @@ class Cycle:
         self.inbox, self.live = [], []
         self.addresses = {}
         self.chief_read = None
+        self.unread = set()  # tasks whose PR read failed this cycle
 
     def was(self, key):
         v = self.sent.get(key)
@@ -309,7 +310,7 @@ class Cycle:
         self.board = board = read_board()
         if board is None:
             return None
-        self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--json")
+        self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--as", "heartbeat", "--json")
         if self.inbox is None:
             return None
         self.live = live_workers()
@@ -358,6 +359,8 @@ class Cycle:
         updated = prstate.epoch(s.get("updated_at") or "")
         if s.get("cycle") != snap["cycle"] or updated is None:
             s = {}  # its read failed this cycle
+            if pr:
+                self.unread.add(task)
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
             if solo:  # no worktree or worker to clean: end the watch
@@ -492,20 +495,25 @@ class Cycle:
                 self.alerts.add(f"no-worker:{task}")
         sha = s["sha"][:7]
         if s["ready"]:
-            if after != "-" or self.was(f"{pr}:ready") == sha:
+            if after != "-":
                 pass
-            elif self.notify(f"{task}: #{s['number']} {s['title']} {pr} is ready to merge "
-                             f"(review {s['review']}, checks green)"):
+            elif self.was(f"{pr}:ready") != sha and not self.notify(
+                    f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, checks green)"):
+                self.alerts.add(f"pr-ready:{task}")
+            else:
                 self.mark(f"{pr}:ready", sha)
                 self.save()
-                # The chief hears it too: on the task, and over Reason when it is live.
-                run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")
+                # The chief hears it too, each marked apart so a failure retries next cycle:
+                # on the task, and over Reason when a chief is live.
+                if self.was(f"{pr}:ready-said") != sha and run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")[0]:
+                    self.mark(f"{pr}:ready-said", sha)
+                    self.save()
                 chief = self.chief()[1]
-                if chief:
-                    run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
-                                               f"{task} #{s['number']} {pr} @ {sha}")
-            else:
-                self.alerts.add(f"pr-ready:{task}")
+                if chief and self.was(f"{pr}:ready-told") != sha and run(
+                        REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
+                                               f"{task} #{s['number']} {pr} @ {sha}")[0]:
+                    self.mark(f"{pr}:ready-told", sha)
+                    self.save()
         elif time.time() - updated >= STALLED_S and not flags and self.was(f"{pr}:stalled") != sha:
             if self.notify(f"PR {pr} has had no GitHub activity for {STALLED_S // 60} minutes: "
                            f"checks {s['checks']['rollup']}, review {s['review']}"):
@@ -561,16 +569,22 @@ def chief_address():
         return False, None
 
 
-def deliver(cycle, found, tasks):
+def deliver(cycle, found):
     """Alerts become messages, not exits. Each alert new since it last cleared gets one
     inbox item for the chief (ledger ask --to driver) and one doorbell line: to the live
     chief over Reason, else a pop-up for the human. An alert that clears answers its item.
     heartbeat-sent.json keeps alert:<a> (its item; - when none is due, ? when the ask
     failed and is retried), rang:<a> (bell sent) and count:<a> (its occurrence, which
-    keys the ask) apart, so a failed bell retries without a second item. Prints every
-    alert's line when one is new."""
+    keys the ask) apart, so a failed bell retries without a second item. The occurrence
+    and ? are saved before the ask, so a crash between them retries the same keyed ask.
+    Items go on no task (ledger ask -): an item on a task would count as the task's own
+    event and hide a silent lead. An alert on a task whose PR read failed this cycle is
+    kept, not cleared: nothing was observed. Delivery is at least once: a crash after
+    a send and before its mark repeats that send. Prints every alert's line when one is new."""
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
+        if a.split(":", 1)[1] in cycle.unread:
+            continue
         n = cycle.was(f"alert:{a}")
         if n.isdigit():
             ok, out, err = run("ledger", "answer", n, "cleared", "--as", "heartbeat")
@@ -591,11 +605,13 @@ def deliver(cycle, found, tasks):
         if a not in held:
             new.append(a)
             cycle.mark(f"count:{a}", int(cycle.was(f"count:{a}") or 0) + 1)
+            cycle.mark(f"alert:{a}", "?")  # ? (re)tries the ask, under this occurrence's key
+            cycle.save()
         occurrence = cycle.was(f"count:{a}")
-        task = a.split(":", 1)[1]
-        n = cycle.ask(task if task in tasks else "-", f"{a}: {HINTS.get(a.split(':')[0], '')}", "driver",
-                      f"alert:{a}#{occurrence}")
-        cycle.mark(f"alert:{a}", n if n is not None else "?")  # ? retries the ask next cycle
+        n = cycle.ask("-", f"{a}: {HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
+        if n is not None:
+            cycle.mark(f"alert:{a}", n)
+            cycle.save()
     ring = sorted(a for a in found if not cycle.was(f"rang:{a}") and cycle.was(f"alert:{a}"))
     live, chief = cycle.chief()
     if ring:
@@ -606,10 +622,11 @@ def deliver(cycle, found, tasks):
         if (chief and run(REASON, "send", chief, line)[0]) or cycle.notify(to_human):
             for a in ring:
                 cycle.mark(f"rang:{a}", 1)
+            cycle.save()
     if not live:
         # No chief reads the mailbox: an item left for one (a lead's QUESTION:, DONE:,
         # FAILED:) pops up for the human once it has waited $COS_HUMAN_WAIT_MIN.
-        items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--json") or []
+        items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--as", "heartbeat", "--json") or []
         for i in items:
             try:
                 due = i.get("status") == "open" and i.get("to") == "driver" and i.get("from") != "heartbeat" \
@@ -618,6 +635,7 @@ def deliver(cycle, found, tasks):
                 continue
             if due and cycle.notify(f"no chief is live: #{i.get('n')} from {i.get('from')} waits: {str(i.get('text'))[:300]}"):
                 cycle.mark(f"driver-wait:#{i.get('n')}", 1)
+                cycle.save()
     cycle.save()
     if new:
         print(alert_line(found), flush=True)
@@ -641,7 +659,7 @@ def loop(once, handled):
         try:
             found = cycle.check()
             if found is not None:
-                deliver(cycle, found, {t["id"] for t in cycle.board["tasks"]})
+                deliver(cycle, found)
         except Exception:  # a bug or odd data skips the cycle, as a failed read does
             traceback.print_exc()
         # cos heartbeat --ensure reads this as alive, even when the cycle's reads failed.
@@ -679,13 +697,18 @@ def show_board(ledger, live_read, env=None):
         print("cos-heartbeat: Rex read failed", file=sys.stderr)
         return 1
     # A lead is live only on a pane of the conversation its task records as owner.
-    owners = {(r[0].get("lead") or r[0]["id"], owner_hash((r[0].get("fields") or {}).get("owner"))) for r in rows}
-    names = {w["name"] for w in live if (w["name"], w["owner"]) in owners}
-    # A solo task (cos watch) is live while its conversation's Reason session is.
-    names |= {r[0].get("lead") or r[0]["id"] for r in rows if (r[0].get("fields") or {}).get("kind") == "solo"
-              and owner_hash((r[0].get("fields") or {}).get("owner"))
-              and isinstance(conversation_address(r[0]["fields"]["owner"]), str)}
-    names = sorted(names)
+    pairs = {(w["name"], w["owner"]) for w in live}
+    ids = []
+    for r in rows:
+        t, f = r[0], r[0].get("fields") or {}
+        if f.get("kind") == "solo":
+            # A solo task (cos watch) is live while its conversation's Reason session is.
+            up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
+        else:
+            up = (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs
+        if up:
+            ids.append(t["id"])
+    names = ids
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(names), rows))
     return 0
 

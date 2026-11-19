@@ -332,6 +332,7 @@ def pr_link(s):
 
 
 def board(snapshot, sent, live, rows):
+    # live: the ids of the open tasks whose worker is live, space-separated.
     """The board: the snapshot's age, then each open task in its group, then
     since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
@@ -344,7 +345,7 @@ def board(snapshot, sent, live, rows):
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
-        gone = f" {lead} " not in live
+        gone = f" {t['id']} " not in live
         worker = "gone (no rex pane)" if gone else "live (rex pane)"
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")

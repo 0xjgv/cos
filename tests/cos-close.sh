@@ -181,10 +181,15 @@ task review 'del(.fields.owner)'
 refuses "no owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 task review '.fields.owner = "chief-1"'
 refuses "bad owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
+task review '.fields.owner = "claude-code:bad id"'
+refuses "owner id with a space" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 # Another conversation's live worker with the lead's name is not ours to close.
 task review
 echo "lead-a $(hash claude-code:other)" >"$tmp/panes"
 refuses "other owner's pane" "cos-close: a: a live worker lead-a belongs to another conversation ($(hash claude-code:other)), not claude-code:chief-1"
+# Two live panes of the owner with the lead's name: ambiguous, nothing closed.
+printf 'lead-a %s\nlead-a %s\n' "$(hash claude-code:chief-1)" "$(hash claude-code:chief-1)" >"$tmp/panes"
+refuses "two panes of the owner" "cos-close: a: claude-code:chief-1 has more than one live worker named lead-a"
 touch "$tmp/status-down"
 refuses "status down" "cos-close: a: rex-agents status --all failed"
 rm "$tmp/status-down"

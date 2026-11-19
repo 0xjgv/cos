@@ -994,14 +994,14 @@ workers a b c
 mv "$tmp/workers.json" "$tmp/workers.json.1"
 cp "$tmp/gone" "$tmp/workers.json.2"
 mv "$tmp/gone" "$tmp/workers.json"
-"$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" &
+"$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" 2>"$tmp/loop-err" &
 pid=$!
 for _ in {1..300}; do [[ -s $tmp/out ]] && break; sleep 0.1; done  # up to 30 s on a loaded machine
 sleep 0.5
 kill -0 "$pid" 2>/dev/null || fail "loop: exited on an alert"
 kill "$pid"; wait "$pid" 2>/dev/null || true
 got=$(cat "$tmp/out")
-[[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got'"
+[[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got', stderr $(cat "$tmp/loop-err"), workers $(ls "$tmp"/workers.json*)"
 [[ ! -e $tmp/workers.json.1 ]] || fail "loop: fired before the alert cleared and came back"
 no_worker_hint="resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why"
 [[ $(cat "$tmp/asked") == "ask c no-worker:c: $no_worker_hint --to driver --as heartbeat --json" ]] ||

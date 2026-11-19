@@ -5,8 +5,8 @@
 --all, for every ledger under $COS_STATE with an open task or inbox item), the way cos start
 and rex-agents launch are idempotent: under $LEDGER_DIR/ensure.lock it exits 0
 with the owner when the lease is held and the loop touched heartbeat.beat
-within 3 intervals; replaces a wedged owner (TERM, then KILL, its supervisor
-and worker group); and otherwise starts one detached (its own session, output
+within 3 intervals; replaces a wedged owner (TERM, then KILL, every heartbeat
+process holding the lease file open, by lsof); and otherwise starts one detached (its own session, output
 to heartbeat.log). The flock lease alone decides who acts, so never two.
 """
 
@@ -45,13 +45,28 @@ def wait_until(check, seconds):
 
 
 def heartbeat_pid(pid):
-    """Whether pid is still a heartbeat process, not a reused pid."""
+    """Whether pid is a heartbeat process (supervisor, Bash entry or heartbeat.py)."""
     try:
         command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
                                  text=True, timeout=5).stdout
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return "cos-heartbeat" in command
+    return "cos-heartbeat" in command or "heartbeat.py" in command
+
+
+def holders(lock, owner):
+    """The heartbeat processes that hold this ledger's lease open: whoever lsof finds on
+    the lock file, so a reused or dead recorded pid, or another ledger's heartbeat, is
+    never signalled, and an orphaned member of the group still is. Without lsof, the
+    recorded supervisor and worker."""
+    try:
+        done = subprocess.run(["lsof", "-t", str(lock)], capture_output=True, text=True, timeout=10)
+        found = [int(p) for p in done.stdout.split()] if done.returncode in (0, 1) else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        found = None
+    if found is None:
+        found = [p for p in (owner.get("pid"), owner.get("worker")) if isinstance(p, int)]
+    return [p for p in found if p != os.getpid() and heartbeat_pid(p)]
 
 
 def ensure_one(worker, ledger):
@@ -74,11 +89,12 @@ def ensure_one(worker, ledger):
                 return 0
             print(f"{name}: wedged, no cycle for {int(age)}s; stopping pid {owner.get('pid')}")
             free = lambda: not lease_status(ledger / "heartbeat.lock")[0]
+            lock = ledger / "heartbeat.lock"
             for signum in (signal.SIGTERM, signal.SIGKILL):
-                for pid, group in ((owner.get("worker"), True), (owner.get("pid"), False)):
-                    if isinstance(pid, int) and heartbeat_pid(pid):
+                for pid in holders(lock, owner):
+                    for sig in (signum, signal.SIGCONT):  # a stopped process acts on TERM once continued
                         try:
-                            os.killpg(pid, signum) if group else os.kill(pid, signum)
+                            os.kill(pid, sig)
                         except (ProcessLookupError, PermissionError):
                             pass
                 if wait_until(free, 5):

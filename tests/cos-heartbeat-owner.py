@@ -178,6 +178,29 @@ class EnsureTests(unittest.TestCase):
         self.assertFalse(self.alive(old["worker"]))
         self.assertEqual((self.ledger / "starts").read_text(), "started\nstarted\n")
 
+    def test_an_orphaned_stopped_heartbeat_holding_the_lease_is_replaced(self):
+        # The worker's heartbeat.py outlives its Bash parent and supervisor, stopped, still
+        # holding the lease; the recorded pids are dead. Ensure finds it by the lock file.
+        child = self.root / "heartbeat.py"
+        child.write_text('echo $$ >"$LEDGER_DIR/child"; while :; do sleep 0.1; done\n')
+        self.worker.write_text(f'bash "{child}" &\nwait\n')
+        first = self.run_lock("--ensure")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue(wait_for_file(self.ledger / "child"))
+        orphan = int((self.ledger / "child").read_text())
+        old = self.owner()
+        os.kill(old["worker"], signal.SIGKILL)
+        os.kill(old["pid"], signal.SIGKILL)
+        os.kill(orphan, signal.SIGSTOP)
+        time.sleep(0.3)
+        self.assertTrue(self.owner()["running"])  # the orphan holds the lease
+        time.sleep(3.2)
+        self.worker.write_text(FAKE)
+        second = self.run_lock("--ensure")
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("started, pid", second.stdout)
+        self.assertFalse(self.alive(orphan))
+
     def test_concurrent_ensures_start_one(self):
         self.ledger.mkdir()
         (self.ledger / "healthy").touch()
