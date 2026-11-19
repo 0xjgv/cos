@@ -202,6 +202,7 @@ class Cycle:
         self.alerts = set()
         self.inbox, self.live = [], []
         self.addresses = {}
+        self.chief_read = None
 
     def was(self, key):
         v = self.sent.get(key)
@@ -243,6 +244,12 @@ class Cycle:
         if not me:
             return False
         return run(REASON, "send", "--notify", me, f"{Path(LEDGER).name or 'cos'} {text}")[0]
+
+    def chief(self):
+        """chief_address(), read at most once a cycle."""
+        if self.chief_read is None:
+            self.chief_read = chief_address()
+        return self.chief_read
 
     def address(self, conv):
         """conversation_address, read once a cycle per conversation."""
@@ -487,6 +494,12 @@ class Cycle:
                              f"(review {s['review']}, checks green)"):
                 self.mark(f"{pr}:ready", sha)
                 self.save()
+                # The chief hears it too: on the task, and over Reason when it is live.
+                run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")
+                chief = self.chief()[1]
+                if chief:
+                    run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
+                                               f"{task} #{s['number']} {pr} @ {sha}")
             else:
                 self.alerts.add(f"pr-ready:{task}")
         elif time.time() - updated >= STALLED_S and not flags and self.was(f"{pr}:stalled") != sha:
@@ -580,7 +593,7 @@ def deliver(cycle, found, tasks):
                       f"alert:{a}#{occurrence}")
         cycle.mark(f"alert:{a}", n if n is not None else "?")  # ? retries the ask next cycle
     ring = sorted(a for a in found if not cycle.was(f"rang:{a}") and cycle.was(f"alert:{a}"))
-    live, chief = chief_address()
+    live, chief = cycle.chief()
     if ring:
         items = " ".join(f"#{cycle.was(f'alert:{a}')}" for a in ring if cycle.was(f"alert:{a}").isdigit())
         line = f"cos-heartbeat {Path(LEDGER).name}: {alert_line(ring)}" + (f" (ledger inbox {items})" if items else "")
