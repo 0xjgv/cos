@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # cos close — close a chief of staff's lead whose PR has ended.
-# Usage: cos close <task>   (the old name cos-close works too)
+# Usage: cos close <task>
 #
-# Reads the open task from `ledger board --json` (fields pr, branch, worktree)
+# Reads the open task (not done or dropped) from `ledger show --json` (fields pr, branch, worktree)
 # and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
 # owner's gh account when one is logged in, says the PR is MERGED or CLOSED and
 # `git -C <worktree> status --porcelain` prints nothing.
@@ -14,9 +14,11 @@
 set -u
 
 die() { echo "cos-close: $*" >&2; exit 1; }
-[[ $# -eq 1 ]] || die "usage: cos-close <task>"
+[[ $# -eq 1 ]] || die "usage: cos close <task>"
 id=$1
-t=$(ledger board --json 2>/dev/null | jq -ec --arg t "$id" '.tasks[] | select(.id == $t)') ||
+# ledger show reads an all-digit ref as an inbox item, so the id must match.
+t=$(ledger show --json "$id" 2>/dev/null) &&
+  jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
   die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 lead=$(field '.lead // .id') state=$(field .state)

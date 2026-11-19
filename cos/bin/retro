@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cos retro — one JSON line per chief-of-staff task that closed, for cos distill.
-# Usage: cos retro [--since <ISO-8601 UTC time>]   (the old name retro works too)
+# Usage: cos retro [--since <ISO-8601 UTC time>]
 #
 # Reads every ledger's events.jsonl under ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}
 # and prints each task whose last state is done or dropped, closed at or after
@@ -18,9 +18,10 @@ since=""
 case "${1:-}" in
   --since) since=${2:?retro: --since needs a time} ;;
   "") ;;
-  *) echo "usage: retro [--since <time>]" >&2; exit 2 ;;
+  *) echo "usage: cos retro [--since <time>]" >&2; exit 2 ;;
 esac
 state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
+here=$(dirname "$(realpath "$0")")
 
 tasks() {
   jq -sc --arg ledger "$1" --arg since "$since" '
@@ -40,19 +41,17 @@ tasks() {
      pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 
-# pr_counts <record>: the record with its gh counts, null where gh fails. A
-# repo whose owner is a logged-in gh account is read with that account's
-# token, since the active account may not see its private repos.
+# pr_counts <record>: the record with its gh counts, null where gh fails. gh
+# runs through cos-gh, as the repo owner's account when it is logged in.
 pr_counts() {
-  local rec=$1 pr view comments=null token="" repo="" owner num
+  local rec=$1 pr view comments=null repo="" num
   pr=$(jq -r '.pr // ""' <<<"$rec")
-  if [[ $pr =~ github\.com/(([^/]+)/[^/]+)/pull/([0-9]+) ]]; then
-    repo=${BASH_REMATCH[1]} owner=${BASH_REMATCH[2]} num=${BASH_REMATCH[3]}
-    token=$(gh auth token --user "$owner" 2>/dev/null) || token=${GH_TOKEN:-}
+  if [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]]; then
+    repo=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]}
   fi
   if [[ -n $repo ]] &&
-    view=$(GH_TOKEN=$token gh pr view "$pr" --json createdAt,commits,reviews 2>/dev/null); then
-    comments=$(GH_TOKEN=$token gh api "repos/$repo/pulls/$num/comments" \
+    view=$("$here/cos-gh" "$pr" pr view "$pr" --json createdAt,commits,reviews 2>/dev/null); then
+    comments=$("$here/cos-gh" "$pr" api "repos/$repo/pulls/$num/comments" \
       --paginate --jq length 2>/dev/null | jq -s 'add // null' 2>/dev/null) || comments=null
   else
     view=null

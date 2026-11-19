@@ -11,12 +11,6 @@ dependencies = []
 
 [project.scripts]
 cos = "cos.cli:main"
-cos-heartbeat = "cos.cli:cos_heartbeat"
-cos-close = "cos.cli:cos_close"
-cos-start = "cos.cli:cos_start"
-cos-evidence = "cos.cli:cos_evidence"
-retro = "cos.cli:retro"
-distill = "cos.cli:distill"
 
 [tool.setuptools]
 packages = ["cos"]

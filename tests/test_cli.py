@@ -1,7 +1,6 @@
-"""Covers the cos command: the dispatcher and the old names reaching the same
-packaged scripts with the same args and output, `cos prompt`, `cos pr` from one
-GraphQL call, `cos doctor` on a healthy and a broken machine, and
-`cos install-launchd`."""
+"""Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
+as the only installed command, `cos prompt`, `cos pr` from one GraphQL call,
+`cos doctor` on a healthy and a broken machine, and `cos install-launchd`."""
 
 import fcntl
 import json
@@ -11,6 +10,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -18,8 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
 
-ALIASES = {"cos-heartbeat": "heartbeat", "cos-close": "close", "cos-start": "start",
-           "cos-evidence": "evidence", "retro": "retro", "distill": "distill"}
+OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro", "distill")
 
 
 def stub(folder, name, body):
@@ -36,12 +35,6 @@ def cos(args, argv0="cos", env=None, cwd=None):
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=cwd)
 
 
-def alias(name, args, env=None):
-    code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.argv = [{name!r}, *{args!r}]; "
-            f"from cos import cli; cli.{name.replace('-', '_')}()")
-    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
-
-
 class DispatchTests(unittest.TestCase):
     def execs(self, call):
         with mock.patch.object(cli.os, "execv", side_effect=SystemExit) as execv, \
@@ -50,28 +43,21 @@ class DispatchTests(unittest.TestCase):
                 call()
             return execv.call_args.args, os.environ["COS_INVOKED_AS"]
 
-    def test_subcommands_and_old_names_exec_the_same_packaged_script(self):
-        for old, sub in ALIASES.items():
-            script = str(cli.PKG / "bin" / old)
-            (path, argv), invoked = self.execs(lambda: cli.main([sub, "a b", "--x"]))
-            self.assertEqual((path, argv, invoked), (cli.PKG / "bin" / old, [script, "a b", "--x"], f"cos {sub}"))
-            with mock.patch.object(sys, "argv", [old, "a b", "--x"]):
-                (path, argv), invoked = self.execs(getattr(cli, old.replace("-", "_")))
-            self.assertEqual((path, argv, invoked), (cli.PKG / "bin" / old, [script, "a b", "--x"], old))
+    def test_subcommands_exec_the_packaged_script(self):
+        for sub, script in cli.SCRIPTS.items():
+            path = cli.PKG / "bin" / script
+            (got, argv), invoked = self.execs(lambda: cli.main([sub, "a b", "--x"]))
+            self.assertEqual((got, argv, invoked), (path, [str(path), "a b", "--x"], f"cos {sub}"))
+
+    def test_cos_is_the_only_installed_command(self):
+        scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+        self.assertEqual(scripts, {"cos": "cos.cli:main"})
+        for old in OLD_NAMES:
+            self.assertFalse(hasattr(cli, old.replace("-", "_")), old)
 
     def test_board_is_heartbeat_board(self):
         (path, argv), invoked = self.execs(lambda: cli.main(["board"]))
         self.assertEqual((path, argv[1:], invoked), (cli.PKG / "bin" / "cos-heartbeat", ["--board"], "cos board"))
-
-    def test_old_names_print_what_the_subcommands_print(self):
-        with tempfile.TemporaryDirectory() as folder:
-            env = dict(os.environ, COS_STATE=folder)
-            for old, args in [("cos-evidence", []), ("cos-close", []), ("cos-start", ["--help"]),
-                              ("retro", ["--bogus"]), ("retro", [])]:
-                new = cos([ALIASES[old], *args], env=env)
-                got = alias(old, args, env=env)
-                self.assertEqual((got.returncode, got.stdout, got.stderr), (new.returncode, new.stdout, new.stderr))
-            self.assertIn("usage: cos-evidence <task>", alias("cos-evidence", [], env=env).stderr)
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
@@ -175,9 +161,8 @@ class DoctorTests(unittest.TestCase):
         self.tool, self.bin = self.dir / "tool", self.dir / "bin"
         self.tool.mkdir()
         self.bin.mkdir()
-        for name in ("cos", *ALIASES):
-            stub(self.tool, name, "exit 0")
-            (self.bin / name).symlink_to(self.tool / name)
+        stub(self.tool, "cos", "exit 0")
+        (self.bin / "cos").symlink_to(self.tool / "cos")
         stub(self.bin, "ledger", 'echo 0.4.0')
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
@@ -218,7 +203,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stdout)
         for want in (f"cos {__version__}", "ledger 0.4.0", "s1r 0.3.0",
                      "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)", "heartbeat cos-b: 0",
-                     "gh accounts: alice, bob", "rex: ", "reason-network: ", f"cos-heartbeat: {self.bin}/cos-heartbeat"):
+                     "gh accounts: alice, bob", "rex: ", "reason-network: ", f"cos: {self.bin}/cos"):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
@@ -229,21 +214,24 @@ class DoctorTests(unittest.TestCase):
                            "   22    21 bash /u/.utils/bin/cos-heartbeat --owned\n"
                            "   23    22 bash /u/.utils/bin/cos-heartbeat --owned\n"
                            "   24     1 bash /u/.local/bin/cos-start a\n"
-                           "   25     1 vim distill\n"
-                           f"   26     1 python3 {self.tool}/retro\n")
+                           "   25     1 vim distill\n")
+        stub(self.bin, "cos-close", "exit 0")  # left by an old install
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
+        self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
         for pid in (21, 22, 24):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
-        for pid in (23, 25, 26):  # a subshell of 22, an editor, this install's alias before its exec
+        for pid in (23, 25):  # a subshell of 22, an editor
             self.assertNotIn(f"warning: pid {pid}", got.stdout)
 
     def test_problems_fail(self):
         self.ps.write_text("   31     1 bash /u/.local/bin/cos-heartbeat\n"
                            "   32    31 bash /u/.local/bin/cos-heartbeat\n")
-        (self.bin / "cos-close").unlink()
-        stub(self.bin, "cos-close", "exit 0")  # not the installed one
+        other = self.dir / "other"
+        other.mkdir()
+        stub(other, "cos", "exit 0")  # first on PATH, not the installed one
+        self.env["PATH"] = f"{other}:{self.env['PATH']}"
         (self.bin / "rex").unlink()
         (self.bin / "ledger").unlink()
         (self.home / ".reason/bin/reason-network").unlink()
@@ -253,7 +241,8 @@ class DoctorTests(unittest.TestCase):
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
         self.assertEqual(len(problems), 6, got.stdout)
         for want in ("ledger: not installed", "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
-                     "rex: not on PATH", "reason-network: missing", f"cos-close: {self.bin}/cos-close, not the installed cos"):
+                     "rex: not on PATH", "reason-network: missing",
+                     f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
 
     def test_reads_only(self):

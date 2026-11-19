@@ -14,13 +14,14 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve $tmp/board.json and $tmp/pr-state, and log every action to
+# Stubs serve the task in $tmp/task.json (`ledger show --json`) and $tmp/pr-state, and log every action to
 # $tmp/log. cleanup-down and wt-down make those actions fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 case "$1" in
-  board) cat "$STUB/board.json" ;;
+  show) cat "$STUB/task.json" 2>/dev/null ||
+    { echo '{"error": "unknown_task"}'; exit 1; } ;;
   set) shift; echo "ledger set $*" >>"$STUB/log" ;;
   *) exit 2 ;;
 esac
@@ -57,11 +58,11 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$repo" worktree add -q -b feat-a "$wt"
 
-# task <state> [extra jq on the task]: the board with task a on feat-a.
+# task <state> [extra jq on the task]: task a on feat-a.
 task() {
-  jq -n --arg s "$1" --arg wt "$wt" "{tasks: [{id: \"a\", state: \$s, lead: \"lead-a\",
-    fields: {branch: \"feat-a\", worktree: \$wt, pr: \"https://github.com/o/r/pull/1\"}} | ${2:-.}]}" \
-    >"$tmp/board.json"
+  jq -n --arg s "$1" --arg wt "$wt" "{id: \"a\", state: \$s, lead: \"lead-a\",
+    fields: {branch: \"feat-a\", worktree: \$wt, pr: \"https://github.com/o/r/pull/1\"}} | ${2:-.}" \
+    >"$tmp/task.json"
 }
 
 # refuses <label> <stderr>: exit 1, exactly that stderr line, nothing run.
@@ -96,9 +97,14 @@ rm "$wt/notes.txt"
 task review 'del(.fields.worktree)'
 refuses "no worktree field" "cos-close: a: needs fields pr, branch and worktree"
 task done
-jq '.tasks = []' "$tmp/board.json" >"$tmp/b" && mv "$tmp/b" "$tmp/board.json"
-refuses "no open task" "cos-close: a: no open task"
-[[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos-close <task>" ]] || fail "usage"
+refuses "done task" "cos-close: a: no open task"
+task dropped
+refuses "dropped task" "cos-close: a: no open task"
+task review '.id = "7"'
+refuses "another record" "cos-close: a: no open task"
+rm "$tmp/task.json"
+refuses "unknown task" "cos-close: a: no open task"
+[[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"
 
 task review
 touch "$tmp/cleanup-down"
