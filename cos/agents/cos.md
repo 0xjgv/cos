@@ -12,7 +12,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
   - `silent:<lead>`: the chase failed or the lead ignored it for three cycles. Reach it with `list_team`.
   - `stalled:<lead>`: telling me its PR waits on review failed. Request the missing review and tell me.
   - `rerequest:<lead>`: re-requesting a reviewer on its PR failed. Run `cos pr <lead>` and request the review yourself.
-  - `close-failed:<lead>`: `cos close` refused. Run `cos close <lead>` to see why and fix it, but a dirty worktree is mine to decide.
+  - `close-failed:<lead>`: `cos close` refused. Run `cos close <lead>` to see why and fix it, but a dirty worktree is mine to decide. A task with no `owner` field predates it: if you launched that lead, `ledger set <lead> owner=claude-code:$CLAUDE_CODE_SESSION_ID`; else find the launching chief's conversation, never guess.
   - `pr-ready:<lead>`: telling me its PR is ready failed. Tell me yourself in one line.
   - `human-wait:#<n>`: needs nothing from you unless it is the only alert; then the reminder failed, so remind me.
   - `dependency:<lead>`: inspect its `wait_for` field. The dependency is missing, dropped or cyclic, the waiting task is not blocked, or the lead has not cleared its completed wait three cycles after delivery. Repair the dependency or choose a new owner; do not send another wake before checking the ledger.

@@ -187,9 +187,28 @@ heartbeat (no-op), reads `cos board` + `ledger inbox`.
   no idle exit. A heartbeat a chief ensured runs until killed, so a new lead is
   always watched; an ensure step in `cos start` would also spawn a real daemon
   in every `cos start` test.
+  Cost, approved: one idle process per ledger ever used, reading the ledger
+  every 5 minutes with no GitHub call while nothing is open. No idle exit also
+  means no shutdown race with a concurrent ensure.
+- `cos close` fails closed: no valid `owner=` field, another conversation's
+  live worker with the lead's name, or a pane still open after cleanup stops
+  it before the worktree goes. Tasks from before the field get it by hand
+  (`ledger set <lead> owner=claude-code:<launching chief's id>`); no automatic
+  backfill.
+- `cos watch` keys a PR by its canonical URL (one open task per PR in `solo`),
+  refuses another conversation's watch without `--take`, and `cos unwatch`
+  drops it.
 - The launchd job is installed only by `cos install-launchd --heartbeat`; its
   plist records the installing shell's PATH (launchd's lacks `rex`).
 - The heartbeat reads live workers with `rex-agents status --all`.
+
+## Follow-ups
+
+- Replace the long-running loop and its watchdog with a launchd-scheduled,
+  bounded cycle (`cos heartbeat --once` per ledger under the lease), so no
+  process needs supervising. Not now (chief, 2026-11-19).
+- `rex-agents resume/cleanup --owner <hash>` in place of setting the owner's
+  conversation id on the subprocess.
 
 ## Skipped
 
