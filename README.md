@@ -31,7 +31,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
-| `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
+| `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step, the terms as the lead's appended system prompt (`x.terms.md` beside brief `x.md`, or the end of the brief when rex-agents lacks `--append-system-prompt-file`); `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos retro` | One JSON line per closed task, for `cos distill` |
@@ -216,7 +216,7 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 |---|---|
 | `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `prompt`, `doctor`, `install-launchd` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board |
-| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (terms appended to each lead's brief), `distill.md` |
+| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill launchd job template |
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |

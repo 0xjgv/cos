@@ -7,7 +7,8 @@
 # nothing; refusing a started task with no worker; COS_LEAD_CONFIG; and
 # --recover: refusals, the brief it writes, a failed launch rerun once, and a
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
-# --recover.
+# --recover; the terms in a file passed as --append-system-prompt-file, and at
+# the end of the brief when rex-agents lacks that flag or the brief holds them.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -19,7 +20,8 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # Stubs log every call that changes something to $tmp/log. ledger keeps one
 # file per task under $tmp/tasks, and ledger-down makes show fail; rex-agents lists the names in $tmp/workers,
-# and launch-down makes its launch fail; resume reopens a worker only while $tmp/resumable exists. A task
+# and launch-down makes its launch fail; launch --help lists --append-system-prompt-file
+# unless $tmp/old-rex exists; resume reopens a worker only while $tmp/resumable exists. A task
 # kept as <id>.json is shown whole, and set and say update it.
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'
@@ -56,6 +58,11 @@ cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 if [ "$1" = status ]; then
   jq -Rn '{workers: [inputs | {name: .}]}' "$STUB/workers"; exit
+fi
+if [ "$1 $2" = "launch --help" ]; then
+  echo "  --task-file PATH"
+  [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"
+  exit
 fi
 echo "rex-agents $*" >>"$STUB/log"
 if [ "$1" = resume ]; then
@@ -160,14 +167,14 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha
-rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
+rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 [[ $(worktrees) == 2 && $(cat "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
-[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief a.md") == 1 ]] ||
-  fail "rerun: terms appended $(grep -c 'Reason address' "$tmp/brief a.md") times"
-grep -q CHIEF "$tmp/brief a.md" && fail "rerun: CHIEF left in the brief"
-head -1 "$tmp/brief a.md" | grep -qxF 'Do the thing.' || fail "rerun: brief lost its text"
+# The terms file holds the terms with the chief's address, once; the brief only the task.
+cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
+  fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
+cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
@@ -183,18 +190,21 @@ rm -f "$tmp/log"
 dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
+[[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
 out=$(start b --session cos-x) || fail "start b: exited $?"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
 but the start ran
 $out"
+grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env" <<<"$dry" ||
+  fail "dry run: no system prompt file in $dry"
 [[ $(grep -c '^' <<<"$dry") == 5 ]] || fail "dry run: want 5 commands, got $dry"
 grep -qF -- "--new-session cos-x --name b " "$tmp/log" || fail "--session: $(cat "$tmp/log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
 # --code-mode records mode=codemode, launches with the Code Mode variable and
-# appends the code-mode terms once, through a failed launch and its rerun.
+# adds the code-mode terms to the terms file once, through a failed launch and its rerun.
 unset COS_LEAD_CONFIG
 addendum="$tmp/addendum.md"
 sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
@@ -203,7 +213,7 @@ codemode_heading=$(head -n 1 "$addendum")
 ends_with_addendum() {
   [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
 }
-grep -qxF -- "$codemode_heading" "$tmp/brief a.md" "$tmp/brief b.md" && fail "default start appended the code-mode terms"
+grep -qxF -- "$codemode_heading" "$tmp/brief a.terms.md" "$tmp/brief b.terms.md" && fail "default start appended the code-mode terms"
 grep -q 'mode=' "$tmp/log" && fail "default start set a mode: $(cat "$tmp/log")"
 grep -q CLAUDE_CODE_EXPERIMENTAL_CODE_MODE "$tmp/log" && fail "default start set Code Mode"
 printf 'Try code mode.\n' >"$tmp/brief c.md"
@@ -220,10 +230,36 @@ rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
 grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
-[[ $(grep -c -- "--env LEDGER_AS=c --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
-ends_with_addendum "$tmp/brief c.md" || fail "code mode: brief $(cat "$tmp/brief c.md")"
-[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.md") == 1 ]] || fail "code mode: lead terms not once"
+ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
+cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
+
+# Without the flag in rex-agents, the terms go at the end of the brief, once
+# through a rerun, and the launch passes no system prompt file.
+touch "$tmp/old-rex" "$tmp/launch-down"
+printf 'Old rex.\n' >"$tmp/brief d.md"
+rm -f "$tmp/log"
+err=$(start d --code-mode 2>&1 >/dev/null) && fail "old rex launch down: exited 0"
+[[ $(head -1 <<<"$err") == "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" ]] ||
+  fail "old rex: stderr $err"
+rm "$tmp/launch-down"
+start d --code-mode >/dev/null 2>&1 || fail "old rex rerun: exited $?"
+grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex: passed the flag: $(cat "$tmp/log")"
+[[ ! -e "$tmp/brief d.terms.md" ]] || fail "old rex: wrote a terms file"
+head -1 "$tmp/brief d.md" | grep -qxF 'Old rex.' || fail "old rex: brief lost its text"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
+ends_with_addendum "$tmp/brief d.md" || fail "old rex: brief $(cat "$tmp/brief d.md")"
+# A rerun after rex-agents gains the flag keeps the terms in the brief: no terms file, no flag.
+rm "$tmp/old-rex"
+: >"$tmp/workers"
+echo todo >"$tmp/tasks/d"
+rm -f "$tmp/log"
+start d --code-mode >/dev/null || fail "old brief rerun: exited $?"
+grep -q -- --append-system-prompt-file "$tmp/log" && fail "old brief rerun: passed the flag: $(cat "$tmp/log")"
+[[ ! -e "$tmp/brief d.terms.md" && $(grep -c '^## Terms' "$tmp/brief d.md") == 1 ]] ||
+  fail "old brief rerun: terms moved or doubled"
 
 # --recover: task r lost its conversation. Its worktree has a pushed commit, an
 # unpushed one and an uncommitted file; its brief carries an older chief's terms.
@@ -243,7 +279,8 @@ jq -n --arg b "$rbrief" --arg w "$rwt" '{id: "r", state: "review", fields: {brie
   branch: "feat-r", pr: "https://github.com/o/r/pull/7", done: "PR green, 0 threads"}, history: [
   {kind: "say", seq: 3, at: "T1", actor: "r", text: "lesson: x was wrong -> y; f.py:3"},
   {kind: "set", seq: 4, at: "T2", actor: "r", fields: {state: "review"}},
-  {kind: "say", seq: 5, at: "T3", actor: "driver", text: "decision: keep z\nnot w"}]}' >"$tmp/tasks/r.json"
+  {kind: "say", seq: 5, at: "T3", actor: "driver", text: "decision: keep z\nnot w"},
+  {kind: "say", seq: 6, at: "T4", actor: "r", text: "quoting: You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `x`"}]}' >"$tmp/tasks/r.json"
 cp "$tmp/tasks/r.json" "$tmp/r.before"
 recover() { "$root/bin/cos-start" --recover r "$@"; }
 new1="$rbrief.recover-1.md"
@@ -297,8 +334,9 @@ for want in 'Ship r.' 'PR green, 0 threads' "$(git -C "$rwt" rev-parse HEAD)" \
 $(cat "$new1")"
 done
 grep -q 'me/old-chief' "$new1" && fail "recover brief kept the old terms"
-grep -B1 '^## Terms' "$new1" | head -1 | grep -qx '' || fail "recover brief: no blank line before the terms"
-[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$new1") == 1 ]] || fail "recover brief: terms not appended once"
+terms1="$rbrief.recover-1.terms.md"
+grep -q '^## Terms' "$new1" && fail "recover brief holds the terms"
+cmp -s "$terms1" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") || fail "recover terms file: $(cat "$terms1")"
 [[ $(sed -n '/^- Unpushed/,/^- Uncommitted/p' "$new1" | grep -c '^[0-9a-f]\{7,\} ') == 1 ]] ||
   fail "recover brief: want one unpushed commit in $(cat "$new1")"
 
@@ -306,9 +344,10 @@ rm "$tmp/launch-down" "$tmp/log"
 out=$(recover) || fail "recover rerun: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: recovered r in $rwt from $new1" ]] || fail "recover rerun: got '$out'"
 [[ ! -e $rbrief.recover-2.md ]] || fail "recover rerun: wrote a second brief"
-[[ $(grep -c '^## Terms' "$new1") == 1 ]] || fail "recover rerun: terms appended $(grep -c '^## Terms' "$new1") times"
+[[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
+grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
@@ -327,8 +366,19 @@ refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
 new3="$rbrief.recover-3.md"
-grep -qF -- "--task-file $new3 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
   fail "code mode recover: launch $(cat "$tmp/log")"
-[[ $(grep -c '^## Terms' "$new3") == 1 ]] || fail "code mode recover: terms not once"
-ends_with_addendum "$new3" || fail "code mode recover: brief $(cat "$new3")"
+[[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
+ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"
+grep -q '^## Terms' "$new3" && fail "code mode recover: brief holds the terms"
+# Without the flag in rex-agents, recovery appends both terms to the brief once,
+# though a ledger line quotes them.
+touch "$tmp/old-rex"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null 2>&1 || fail "old rex recover: exited $?"
+new4="$rbrief.recover-4.md"
+grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
+[[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
+ends_with_addendum "$new4" || fail "old rex recover: brief $(cat "$new4")"
 echo "cos-start: ok"
