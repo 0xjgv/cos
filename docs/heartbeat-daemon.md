@@ -1,6 +1,6 @@
 # Heartbeat daemon: design
 
-Status: approved by the chief (D1-D5), with the build notes under "As built". Base origin/main @ 027cc33.
+Status: approved by the chief (D1-D5). The proposal below is kept as written; where it differs from the code (ensure from `cos start`, idle exit, the no-owner fallback), "As built" is what shipped. Base origin/main @ 027cc33.
 
 ## Today, and what breaks
 
@@ -107,8 +107,8 @@ A new chief's first step: `cos board`, then `ledger inbox`.
 the task (`ledger set <lead> owner=claude-code:<id>`). The heartbeat runs
 `rex-agents resume` and `cos close` for that task with
 `CLAUDE_CODE_SESSION_ID=<id>` (and `CODEX_THREAD_ID` cleared), so it acts as the
-worker's owner even after that chief is gone. Tasks without the field fall back
-to the heartbeat's own environment (today's behaviour). The clean alternative is
+worker's owner even after that chief is gone. (Proposed: tasks without the field
+fall back to the heartbeat's own environment. As built: they fail closed.) The clean alternative is
 a `rex-agents resume/cleanup --owner <hash>` flag in rex-agents; it is another
 repo and lead, so I propose the env route now with a `shortcut:` comment, and a
 follow-up for the flag. **Decision needed (D2).**

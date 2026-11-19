@@ -43,7 +43,9 @@
 #                           changes on an older head, with every thread they opened
 #                           resolved and no request pending, is re-requested in one
 #                           GitHub call, once per (sha, reviewer); cos board lists it
-#   a PR ready              tells the human once per head sha to merge it on GitHub;
+#   a PR ready              tells the human once per head sha to merge it on GitHub,
+#                           then records `ready: #<n> @ <sha7>` on the task and tells
+#                           the live chief;
 #                           a task whose after field names an open task waits for it
 #   a PR stalled            open, not ready, nothing for the lead to fix, no GitHub
 #                           activity for $COS_STALLED_MIN minutes (120): tells the human

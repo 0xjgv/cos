@@ -1,14 +1,14 @@
 ## Terms
 
-You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `CHIEF`. It is the only one you talk to: send every message to `CHIEF` with the reason-network `send_message` tool, never to the user. Open the first line with one of:
+You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
 
 - `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you.
-- `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR or a routine push needs only the ledger unless the brief names a waiting consumer.
+- `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
 Before each send, leave the same message in the ledger, so a chief that starts after this one closes still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
 
-Read each send's result. `accepted by the delivery adapter` or `delivered into the session` means `CHIEF` has it; `queued: it sees it at its next tool call` or `queued: delivered within seconds once the session is idle` means a live session gets it shortly. Any other `queued`, such as `last seen …` or `the session is offline`, or an error, means `CHIEF` is offline and the message will not arrive. Then run `list_team`, find the chief's live session on `CHIEF`'s machine, named like `CHIEF` with a `-<n>` suffix, resend there, and use that address from then on. Resend before you go idle. If none is live, resend with `notify: true` to your user, the one exception to talking only to `CHIEF`.
+A restarted chief has a new address. Before each send, run `cos chief-address` and send to the address it prints. If it fails without reporting the chief offline, send to `CHIEF`. If it reports the chief offline, or the send fails or is `queued` with `last seen …` or `the session is offline`, send it with `notify: true` to your user instead, the one exception to talking only to the chief. Do it before you go idle.
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
 

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bin import prstate
+from .bin import chiefaddr, prstate
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 
@@ -31,6 +31,7 @@ USAGE = """usage: cos <command> [args]
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
+  chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
   watch <PR url> [--take]              have the heartbeat watch this session's PR (no chief needed)
   unwatch <PR url>                     stop watching it
   start <lead> ...                     start a lead; --recover <lead> relaunches one
@@ -64,6 +65,13 @@ def prompt(args):
         text = text.replace("CHIEF", args[2])
     sys.stdout.write(text)
     return 0
+
+
+def chief_address(args):
+    if args:
+        print("usage: cos chief-address", file=sys.stderr)
+        return 2
+    return chiefaddr.lookup(args)
 
 
 def pr(args):
@@ -344,7 +352,8 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch,
+                "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):

@@ -41,6 +41,7 @@ case "$1" in
     [ -e "$STUB/answer-taken" ] && { echo "ledger: #$2 is answered: done by chief" >&2; exit 1; }
     exit 0 ;;
   set) echo "$*" >>"$STUB/set" ;;
+  say) echo "$*" >>"$STUB/said" ;;
   *) exit 2 ;;
 esac
 SH
@@ -1139,4 +1140,42 @@ for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 beats "chief holds the lease, no address" "ops: no-worker:a"
 kill "$holder"; wait "$holder" 2>/dev/null || true
 notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10"
+# A ready PR the human was told about is recorded for the chief too: a ledger
+# say on its task, and a doorbell line when a chief is live (cos chief-address:
+# its chief.lock held with the record's token, its session live on Reason).
+healthy
+{ task a active 5 1; } | board
+pr 1 OPEN review=APPROVED
+rm -f "$tmp/said"
+beats "ready, no chief" ""
+[[ $(cat "$tmp/said") == "say a ready: #1 @ 1111111" ]] || fail "ready: said '$(cat "$tmp/said" 2>/dev/null)'"
+notified "ready, no chief: the human only" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+rm -f "$tmp/said" "$LEDGER_DIR/heartbeat-sent.json"
+echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
+  >"$LEDGER_DIR/chief-address.json"
+python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk"}, f); f.flush()
+print("held", flush=True); time.sleep(30)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+holder=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+beats "ready, chief live" ""
+kill "$holder"; wait "$holder" 2>/dev/null || true
+rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
+[[ $(cat "$tmp/said") == "say a ready: #1 @ 1111111" ]] || fail "ready, chief: said '$(cat "$tmp/said" 2>/dev/null)'"
+notified "ready, chief live: the human and the chief" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)
+me/cos-x cos-heartbeat cos-x: ready to merge, told the human: a #1 https://github.com/o/r/pull/1 @ 1111111"
+# A PR held by after= whose hold clears and that merges before a ready notice
+# is closed and listed on the board as merged, though no notice went out.
+healthy
+{ task a active 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
+pr 2 OPEN review=APPROVED
+beats "held" ""
+notified "held: no notice" ""
+{ task a done 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
+pr 2 MERGED review=APPROVED
+beats "hold cleared and merged in one cycle" ""
+closed "hold cleared and merged in one cycle" "b"
+jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next" && mv "$tmp/board.next" "$tmp/board.json"
+got=$("$root/bin/cos-heartbeat" --board) || fail "board after an unseen merge: exited $?"
+[[ $got == *"  b [#2 PR 2](https://github.com/o/r/pull/2) merged"* ]] || fail "board after an unseen merge: '$got'"
 echo "cos-heartbeat: ok"
