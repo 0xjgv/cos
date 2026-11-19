@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- `cos board --all` prints every chief's board on this machine: one `== <chief> (<ledger dir>)` section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), each read from its `pr-state.json` with no GitHub call and no write. A ledger with no open task prints `no open tasks`; one with no snapshot (heartbeat older than 0.2.0, or not running) prints one line pointing to `--live`. `cos board --all --live` refreshes every ledger's snapshot first. Plain `cos board` is unchanged.
+
 ## 0.2.0
 
 One poller. The heartbeat computes each PR's state; leads sleep until their PR needs them; the chief reads a snapshot.

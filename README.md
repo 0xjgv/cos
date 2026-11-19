@@ -29,6 +29,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
+| `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
 | `cos start <lead> …` | Starts a lead: task, worktree, brief terms and launch in one rerunnable step; `--recover` relaunches a lead whose conversation is lost; `--code-mode` pilots Claude Code's Code Mode on one lead (`mode=codemode` on the task, kept by `--recover`, split out by `cos retro`) |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
@@ -73,6 +74,15 @@ with the head's age), leads working (woken and not pushed since, CI running,
 no PR yet) and quiet (waiting on a dependency, worker gone, read failed), then
 since last look: PRs that merged or closed and reviewers it re-requested in
 the last 24 hours. `cos board --live` refreshes the snapshot first.
+
+**Every chief.** `cos board --all` prints one section per ledger, a directory
+with `events.jsonl`, in the parent of `$LEDGER_DIR` (else
+`${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`): a `== <chief> (<ledger
+dir>)` line, then that ledger's board, or `no ledgers under <dir>` when it
+finds none. A ledger with no open task prints `no open tasks`. A ledger with
+no `pr-state.json` (its heartbeat is older than 0.2.0 or not running) prints
+one line saying so; the rest still print. It reads snapshots only. `cos board
+--all --live` refreshes every ledger's snapshot first.
 
 `pr-state.json` (other tools may read it; `schema` changes only on an
 incompatible change):

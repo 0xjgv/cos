@@ -29,6 +29,7 @@ USAGE = """usage: cos <command> [args]
   chief [<claude args>]                 launch the only chief for this ledger
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
+  board --all [--live]                 print every chief's board: one section per ledger beside this one
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
   start <lead> ...                     start a lead; --recover <lead> relaunches one
   close <task>                         close a lead whose PR merged or closed

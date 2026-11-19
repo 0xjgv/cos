@@ -5,7 +5,7 @@
 ## Commands
 
 - `make test`: every test below.
-- `bash tests/cos-heartbeat.sh`: routine heartbeat actions, WAKE packets once per (sha, flags, threads), reviewer re-requests once per (sha, reviewer), dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, and the `--board` groups read from the snapshot with no `gh` call.
+- `bash tests/cos-heartbeat.sh`: routine heartbeat actions, WAKE packets once per (sha, flags, threads), reviewer re-requests once per (sha, reviewer), dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, the `--board` groups read from the snapshot with no `gh` call, and `--board --all` (a section per ledger, one line for a ledger with no snapshot or no open task, no `gh` call or write; `--live` refreshes every ledger).
 - `bash tests/cos-start.sh`: `cos start` refusals before any change, `--dry-run` matching a real start, a failed launch rerun to one task, worktree and worker, `COS_LEAD_CONFIG`, the cos version as the task's sha, and `--code-mode` (mode field, launch variable, code-mode terms once, kept by `--recover`, refused with it).
 - `bash tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree, missing fields) and the close order, never `-f` or a bare cleanup.
 - `bash tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head and refuses a stale SHA, a failing criterion, a missing file, malformed JSON, a schema gap and another PR.
