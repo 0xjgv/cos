@@ -37,14 +37,9 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
-| `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that every cos command on PATH is this install. Exits 1 on a problem; warns about processes started under an old name |
+| `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` on PATH is this install. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the weekend `cos distill` launchd job |
 | `cos version` | Prints the version |
-
-The old names `cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`
-and `distill` are installed too and take the same args with the same output,
-for one release: running chiefs re-arm their heartbeats by them. Use the
-subcommands in anything new.
 
 Exit Claude or close only its Rex pane to release chief ownership. The heartbeat
 started by that chief stops, and the next chief on the same ledger can start its

@@ -129,7 +129,7 @@ for bad in list rm done prune; do
 done
 refuses "not a repo" "cos-start: not a git repo: $tmp/home" a --repo "$tmp/home" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
 usage=$("$root/bin/cos-start" --help) || fail "--help: exited $?"
-[[ $usage == "usage: cos-start <lead> --repo "* ]] || fail "--help: got '$usage'"
+[[ $usage == "usage: cos start <lead> --repo "* ]] || fail "--help: got '$usage'"
 [[ $("$root/bin/cos-start" -h) == "$usage" ]] || fail "-h: not the usage"
 status=0
 got=$("$root/bin/cos-start" 2>&1) || status=$?

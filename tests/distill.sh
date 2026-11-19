@@ -34,7 +34,8 @@ exit "$(cat "$STUB/claude-status" 2>/dev/null || echo 0)"
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/bash
-[ "$1 $2" = "auth token" ] && { echo tok-0xjgv; exit 0; }
+[ "$1 $2 $3 $4" = "auth token --user 0xjgv" ] && { echo tok-0xjgv; exit 0; }
+[ "$1" = auth ] && exit 1
 [ "$1 $2" = "pr list" ] && { cat "$STUB/open-pr" 2>/dev/null; exit 0; }
 [ "$1 $2" = "pr create" ] || exit 1
 echo "gh $* (in $PWD as $GH_TOKEN)" >>"$STUB/gh.log"
@@ -46,12 +47,15 @@ export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home" C
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git_q() { git -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 
-# $HOME/.claude is a clone of a bare origin; branch <name> <lines> commits a
-# file of that many lines on a branch off origin/main.
+# $HOME/.claude is a clone of a bare origin; its origin URL names the GitHub
+# owner 0xjgv, whose token gh gets, and pushes go to the bare repo. branch
+# <name> <lines> commits a file of that many lines on a branch off origin/main.
 git init -q --bare -b main "$tmp/origin.git"
 git_q clone "$tmp/origin.git" "$HOME/.claude"
 git_q -C "$HOME/.claude" commit --allow-empty -m init
 git_q -C "$HOME/.claude" push origin main
+git -C "$HOME/.claude" remote set-url origin git@github.com:0xjgv/.claude.git
+git -C "$HOME/.claude" remote set-url --push origin "$tmp/origin.git"
 git init -q -b main "$COS_SRC"
 branch() {
   git_q -C "$HOME/.claude" switch -c "$1" origin/main

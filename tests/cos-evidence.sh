@@ -14,11 +14,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve $tmp/board.json and the PR head in $tmp/head (absent: gh fails).
+# Stubs serve the task in $tmp/task.json (`ledger show --json`) and the PR head in $tmp/head (absent: gh fails).
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
-[ "$1" = board ] && cat "$STUB/board.json"
+[ "$1 $2" = "show --json" ] && jq -e --arg t "$3" 'select(.id == $t)' "$STUB/task.json" 2>/dev/null && exit
+echo '{"error": "unknown_task"}'; exit 1
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
@@ -35,11 +36,11 @@ ev="$wt/.cos/evidence.json"
 mkdir -p "$wt/.cos"
 echo "$sha" >"$tmp/head"
 
-# task [evidence path] [ledger pr]: the board with task a, its PR and worktree.
+# task [evidence path] [ledger pr] [state]: task a, its PR and worktree.
 task() {
   jq -n --arg wt "$wt" --arg ev "${1-.cos/evidence.json}" --arg pr "${2:-$pr}" \
-    '{tasks: [{id: "a", fields: ({pr: $pr, worktree: $wt} + if $ev == "" then {} else {evidence: $ev} end)}]}' \
-    >"$tmp/board.json"
+    --arg s "${3:-review}" '{id: "a", state: $s, fields: ({pr: $pr, worktree: $wt} + if $ev == "" then {} else {evidence: $ev} end)}' \
+    >"$tmp/task.json"
 }
 # evidence [jq filter]: write a valid file with two passing criteria, then apply the filter.
 evidence() {
@@ -117,7 +118,9 @@ echo "$sha" >"$tmp/head"
 
 task ""
 refuses "no evidence field" "cos-evidence: a: needs fields pr, worktree and evidence"
-jq '.tasks = []' "$tmp/board.json" >"$tmp/b" && mv "$tmp/b" "$tmp/board.json"
-refuses "no open task" "cos-evidence: a: no open task"
-[[ $("$root/bin/cos-evidence" 2>&1 || true) == "cos-evidence: usage: cos-evidence <task>" ]] || fail "usage"
+task "" "" done
+refuses "done task" "cos-evidence: a: no open task"
+rm "$tmp/task.json"
+refuses "unknown task" "cos-evidence: a: no open task"
+[[ $("$root/bin/cos-evidence" 2>&1 || true) == "cos-evidence: usage: cos evidence <task>" ]] || fail "usage"
 echo "cos-evidence: ok"

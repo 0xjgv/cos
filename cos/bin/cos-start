@@ -3,7 +3,6 @@
 # Usage: cos start <lead> --repo <dir> --branch <branch> --title <title>
 #                  --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
 #        cos start --recover <lead> [--session <name>] [--dry-run]
-# The old name cos-start takes the same args, for one release.
 #
 # Adds task <lead> to $LEDGER_DIR (`ledger new`, state todo), creates or reuses
 # the worktree with `wt-impl <branch>` from <repo>, sets the task's repo,
@@ -36,13 +35,13 @@
 set -u
 
 argv=("$@")
-# The rerun hint names the command as it was typed (`cos start` or the old
-# `cos-start`), not the package path, which moves when uv reinstalls the tool.
+# The rerun hint names the command as it was typed (`cos start`), not the
+# package path, which moves when uv reinstalls the tool.
 self=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra self <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos-start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
-       cos-start --recover <lead> [--session <name>] [--dry-run]"
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
+       cos start --recover <lead> [--session <name>] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 # q <words>: the words quoted for the shell, space-separated.
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -184,7 +183,7 @@ if (( recover )); then
     new=$first.recover-$n.md
   fi
 
-  resume=(rex-agents resume --name "$lead" --task 'cos-start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
@@ -231,7 +230,7 @@ if (( recover )); then
 
 ## Recovery
 
-Your earlier conversation on this task is lost. \`cos-start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
+Your earlier conversation on this task is lost. \`cos start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
 
 ## Done
 
