@@ -1110,6 +1110,22 @@ workers
 beats "solo codex, gone" ""
 [[ $(cat "$tmp/notified") == *"Reopen it with: cd /w && codex resume thread-9;"* ]] || fail "solo codex: '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
+# A watch taken over (cos watch --take) by a session that is gone too: the new
+# owner gets its own wake and resume line, not the old owner's suppression.
+solo s 1 claude-code:conv-new | board
+rm -f "$tmp/asked" "$tmp/notified"
+beats "solo, taken over while gone: the new owner's resume" ""
+[[ $(tail -1 "$tmp/asked") == *" --to fix --as heartbeat --json" ]] || fail "solo takeover gone: asked '$(cat "$tmp/asked" 2>/dev/null)'"
+[[ $(cat "$tmp/notified") == *"claude --resume conv-new;"* ]] || fail "solo takeover gone: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+rm -f "$tmp/notified"
+# A directory with spaces is quoted, so the resume line runs as pasted.
+healthy
+solo s 1 claude-code:conv-gone | jq -c '.fields.cwd = "/w x"' | board
+workers
+pr 1 OPEN failed=test
+beats "solo, cwd with spaces" ""
+[[ $(cat "$tmp/notified") == *"Reopen it with: cd '/w x' && claude --resume conv-gone;"* ]] || fail "solo cwd quoted: '$(cat "$tmp/notified")'"
+rm -f "$tmp/notified"
 healthy
 solo s 1 claude-code:conv-s | board
 pr 1 MERGED

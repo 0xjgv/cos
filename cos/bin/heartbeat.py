@@ -15,6 +15,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import re
 import signal
 import subprocess
@@ -140,7 +141,7 @@ def resume_hint(t):
     f = t.get("fields") or {}
     kind, conv = OWNER.fullmatch(f.get("owner") or "").groups()
     resume = f"codex resume {conv}" if kind == "codex" else f"claude --resume {conv}"
-    return f"cd {f.get('cwd') or '~'} && {resume}"
+    return f"cd {shlex.quote(f['cwd']) if f.get('cwd') else '~'} && {resume}"
 
 
 def open_rows(board):
@@ -209,6 +210,12 @@ class Cycle:
     def was(self, key):
         v = self.sent.get(key)
         return "" if v is None or v is False else str(v)
+
+    def resumed(self, task, owner):
+        """Whether owner was already resumed or given its resume line for task. The mark
+        names the owner ("1" is one from before owners were recorded), so a new owner,
+        such as a session that took a watch over, gets its own."""
+        return self.was(f"resume:{task}") in ("1", owner) and bool(owner)
 
     def mark(self, key, value):
         if self.sent.get(key) != str(value):
@@ -411,7 +418,7 @@ class Cycle:
             n = self.ask(task, text, lead, f"wake:{task}:{digest(wake_id if s else 'resume')}")
             return n is not None and self.notify(
                 f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
-                f"it reads #{n} with: LEDGER_DIR={Path(LEDGER).resolve()} ledger inbox --as {lead}")
+                f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
         if wait_status == "waiting":
             for key in (f"wait:{task}", f"resume:{task}"):
                 if self.was(key):
@@ -425,7 +432,7 @@ class Cycle:
             pass  # the release waits until the lead can be reached
         elif wait_status == "ready":
             if gone:
-                if self.was(f"resume:{task}"):
+                if self.resumed(task, owner):
                     self.alerts.add(f"no-worker:{task}")
                     return False
             else:
@@ -446,7 +453,7 @@ class Cycle:
             self.mark(f"wait:{task}", wait_for)
             self.mark(f"wait-chase:{task}", 1)
             if gone:
-                self.mark(f"resume:{task}", 1)
+                self.mark(f"resume:{task}", owner)
             # The release already asks the lead to check the PR; do not wake it
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
@@ -459,10 +466,10 @@ class Cycle:
         # A bare wake_key is a mark from before recipients were recorded: the same wake.
         due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
         if gone and tstate in ("active", "review", "blocked"):
-            if self.was(f"resume:{task}"):
+            if self.resumed(task, owner):
                 self.alerts.add(f"no-worker:{task}")
             elif resume(self.packet(task, s) if due else RESUME_TEXT):
-                self.mark(f"resume:{task}", 1)
+                self.mark(f"resume:{task}", owner)
                 if due:
                     self.woke(pr, wake_id)
                 self.save()
