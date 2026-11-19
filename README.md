@@ -116,7 +116,7 @@ incompatible change):
 | `.ready` | Approved or no review required, checks green, mergeable, no open threads |
 | `.next` | `close`, `lead fixing`, `CI running`, `human merges` or `waiting on review` |
 | `.rerequest` | Logins the heartbeat should re-request now |
-| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`: what a wake was sent for |
+| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts: what a wake was sent for |
 | `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |
 
 Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`

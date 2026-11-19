@@ -497,6 +497,16 @@ failed: test https://github.com/o/r/actions/runs/9/job/2
 do: merge main in and resolve the conflicts; fix the failed checks; push once, then end your turn." ]] ||
   fail "conflict and red: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
+# Same head, still conflicting, but the base moved: the lead merged the old base
+# and the new one conflicts again, so it is woken again; the same base is not.
+pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
+beats "same conflict, same base: no wake" ""
+sent "same conflict, same base: no wake" ""
+pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test base=8c09e47ffff
+beats "conflict again after the base moved: wake" ""
+[[ $(sed -n '1,2p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
+conflict: feat conflicts with main @ 8c09e47" ]] || fail "base moved, conflict: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
 pr 2 OPEN sha=3333333cccc
 beats "green, waiting on review: no wake" ""
 sent "green, waiting on review: no wake" ""

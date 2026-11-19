@@ -311,8 +311,10 @@ def packet(s):
 
 def wake_key(s):
     """What a lead was woken for: the head, the flags, the open threads and the newest
-    reviewer comment in each. A change re-wakes."""
-    return f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
+    reviewer comment in each, and with a conflict the base's head: a base that moved
+    and conflicts again after the lead merged it re-wakes. A change re-wakes."""
+    key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
+    return key + (f"/{s['base_sha']}" if "conflict" in s["flags"] else "")
 
 
 def woken(s, sent, url):
