@@ -1,0 +1,23 @@
+# Changelog
+
+## 0.2.0
+
+One poller. The heartbeat computes each PR's state; leads sleep until their PR needs them; the chief reads a snapshot.
+
+For chiefs:
+- `cos board` reads `$LEDGER_DIR/pr-state.json`, the snapshot the heartbeat writes each cycle, with no GitHub call. Its first line is the snapshot's age. Tasks are grouped: needs the human, leads working, quiet, then since last look (merged, closed, reviewers re-requested in 24h). `cos board --live` reads GitHub first.
+- `pr-state.json` carries `"schema": 1`; its fields are documented in the README for tools that read it.
+- `cos pr <lead|number|PR url>` prints one PR's live state from one GraphQL call.
+- Status is `cos board`. Never message a lead for status.
+- The heartbeat wakes a lead with a `WAKE <flags> · PR #<n> @ <sha7>` message that carries the work (failed checks with job URLs and log tails, the base for a conflict, open threads, a `do:` line) when the flags conflict, ci-failed, changes-requested or review-threads change to something non-empty: once per (sha, flags, open threads, newest reviewer comment in each). A reviewer's answer in an open thread wakes the lead; its own reply does not; a PR conversation comment does not. It no longer waits for a PR to sit quiet two hours before sending a lead its events. A gone lead is resumed with the packet.
+- The heartbeat re-requests a reviewer whose latest review commented or requested changes on an older head once every thread they opened is resolved: once per (sha, reviewer). New alert `rerequest:<lead>` when that call fails.
+- `changes-requested` counts only a review on the current head; after a push the reviewer is re-requested instead.
+
+For leads:
+- Do not poll your PR: no pr-watch loop. Act on `WAKE` messages; run `cos pr "$LEDGER_AS"` when you need the state.
+- Do not re-request reviewers; the heartbeat does.
+- Reply to the chief only with `DONE:`, `FAILED:` or `QUESTION:`.
+
+Old names and args keep working: `cos-heartbeat --board` is `cos board`.
+
+Upgrading: on its first cycle the heartbeat wakes every lead whose PR has open flags, since no wake is recorded yet. Leads started before 0.2.0 still run their pr-watch loop; send each one: "cos 0.2.0: stop your pr-watch watcher; the heartbeat now wakes you with WAKE messages; run `cos prompt lead` and follow its Your PR section."

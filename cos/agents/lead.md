@@ -26,7 +26,7 @@ For browser screenshots and recordings, use `agent-browser` and load its skill b
 - **Holding a push.** If you pause a pushed PR to investigate, `ledger say "$LEDGER_AS" "holding push: <why>"` within 15 minutes. Past an hour, send `FAILED:` or `QUESTION:`.
 - **Test failures.** Run tests with `-rf` and save the output to a file. A failure that also happens on `origin/main` is not yours: name its test id and log path in your next message and do not fix it in your PR.
 
-When the heartbeat reports a dependency done, read your current `wait_for` and that task's evidence. If you still wait on that task and its result satisfies the dependency on your revision, run `ledger set "$LEDGER_AS" state=active wait_for=` in one call, then resume work and your watcher. Do not clear a newer wait in response to an old message. If the result does not unblock you, record why and ask `CHIEF` for the remaining decision.
+When the heartbeat reports a dependency done, read your current `wait_for` and that task's evidence. If you still wait on that task and its result satisfies the dependency on your revision, run `ledger set "$LEDGER_AS" state=active wait_for=` in one call, then resume work. Do not clear a newer wait in response to an old message. If the result does not unblock you, record why and ask `CHIEF` for the remaining decision.
 
 ## Verification and review scope
 
@@ -63,24 +63,29 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
 
 Give one entry per done criterion in the brief, in its order. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
 
-## Watching the PR
+## Your PR
 
-Never merge the PR. Watch it yourself with the pr-watch skill from the moment it opens until it merges or closes, with these changes:
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos heartbeat` reads every PR and wakes you with a message when yours needs work. When you have nothing to do, end your turn.
 
-- **Launch:** run the watcher in a loop, so a quiet PR never wakes you:
+A wake is one message, with the work in it:
 
-  ```
-  while out=$(<pr-watch-dir>/scripts/watch.sh <owner/repo> <number> "<handled-line>"); [ "$out" = idle ]; do :; done; echo "$out"
-  ```
+```
+WAKE <flags> · PR #<n> @ <sha7>
+conflict: <branch> conflicts with <base> @ <base sha7>
+failed: <check name> <job URL>
+  <last lines of the failed job's log>
+review: CHANGES_REQUESTED
+thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their newest reply>
+do: <what to do>; push once, then end your turn.
+```
 
-- **Ready to merge:** relaunch the watcher with that line as `<handled-line>` and send nothing. The heartbeat tells the human.
-- **Stop or notify:** where the skill says to stop and tell the user, or to send a `PushNotification`, send `FAILED:` to `CHIEF` instead.
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread or a reviewer's answer in an open thread wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+
+Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
 
 On each wake:
 
-1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, stop your watcher and set `state=blocked wait_for=<fix task>` (from review, move through active).
+1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, set `state=blocked wait_for=<fix task>` (from review, move through active).
 2. Push once; each push draws a bot review.
-3. Reply to and resolve the threads.
-4. Unless waiting on another task, relaunch the watcher with the line as `<handled-line>`, then end your turn.
-
-A message from `CHIEF` that opens `PR <url> at <sha>:` is the heartbeat's safety net: the PR sat two hours with those events open. Handle the events the same way, check that your watcher is running, and do not answer the message.
+3. Reply to and resolve the threads. Do not re-request reviewers: once you push and every thread a reviewer opened is resolved, the heartbeat re-requests them.
+4. End your turn. Send nothing to `CHIEF` for a routine fix; message it only with `DONE:`, `FAILED:` or `QUESTION:`.

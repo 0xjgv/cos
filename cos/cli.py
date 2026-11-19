@@ -6,6 +6,7 @@ cos-close, cos-start, cos-evidence, retro, distill) are kept as aliases with
 identical args and output, because running chiefs re-arm by them.
 """
 
+import json
 import os
 import platform
 import re
@@ -15,6 +16,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .bin import prstate
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 
@@ -26,7 +28,8 @@ LAUNCHD_LABEL = "com.0xjgv.distill"
 USAGE = """usage: cos <command> [args]
   chief [<claude args>]                 launch the only chief for this ledger
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
-  board                                print the board once (cos heartbeat --board)
+  board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
+  pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
   start <lead> ...                     start a lead; --recover <lead> relaunches one
   close <task>                         close a lead whose PR merged or closed
   evidence <task>                      check a lead's evidence file against its PR head
@@ -67,6 +70,41 @@ def prompt(args):
     if len(args) == 3:
         text = text.replace("CHIEF", args[2])
     sys.stdout.write(text)
+    return 0
+
+
+def pr(args):
+    if len(args) != 1:
+        print("usage: cos pr <lead|number|PR url>", file=sys.stderr)
+        return 2
+    target, task, url = args[0], None, ""
+    if prstate.URL.search(target):
+        url = target
+    ledger_dir = os.environ.get("LEDGER_DIR")
+    if ledger_dir:
+        try:
+            done = subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True, timeout=20)
+            tasks = json.loads(done.stdout)["tasks"] if done.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            tasks = []
+        pr_of = lambda t: (t.get("fields") or {}).get("pr") or ""
+        found = [t for t in tasks if (url and pr_of(t) == url) or (not url and (
+            target in (t.get("id"), t.get("lead")) or (target.isdigit() and pr_of(t).endswith(f"/pull/{target}"))))]
+        if len(found) > 1 and not url:
+            print(f"cos pr: {target} matches {', '.join(t['id'] for t in found)}; pass the PR URL", file=sys.stderr)
+            return 2
+        if found:
+            task, url = found[0], url or pr_of(found[0])
+    if not url:
+        where = f"no task {target} with a PR in {ledger_dir}" if ledger_dir else "LEDGER_DIR is not set"
+        print(f"cos pr: {where}; pass the PR URL", file=sys.stderr)
+        return 2
+    s = prstate.state(url)
+    if s is None:
+        print(f"cos pr: gh read of {url} failed", file=sys.stderr)
+        return 1
+    sent = prstate.load(Path(ledger_dir) / "heartbeat-sent.json") if ledger_dir else {}
+    print(prstate.show(s, task, sent, url))
     return 0
 
 
@@ -201,7 +239,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "pr": pr, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):
