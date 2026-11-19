@@ -817,7 +817,7 @@ workers a b c
 pr 1 OPEN failed=test; pr 2 OPEN review=APPROVED; pr 3 OPEN quiet=121
 rm -f "$tmp/graphql-calls" "$tmp/who-calls" "$tmp/sent-seen"
 beats "one cycle, several sends" ""
-[[ $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f query="* ]] ||
+[[ $(grep -c . "$tmp/graphql-calls") == 1 && $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f query="* ]] ||
   fail "one cycle: graphql calls '$(cat "$tmp/graphql-calls")'"
 [[ $(grep -c . "$tmp/notified") -ge 4 && $(cat "$tmp/who-calls") == who ]] ||
   fail "one cycle: who read $(grep -c . "$tmp/who-calls") times for sends '$(cat "$tmp/notified")'"
