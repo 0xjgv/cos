@@ -15,6 +15,9 @@
 # compaction. When the installed rex-agents lacks that flag, or the brief
 # already holds the terms (an earlier cos appended them), the terms go at the
 # end of the brief instead. The lead sets itself active.
+# The task's owner field records the launching conversation (claude-code:<id>
+# or codex:<id>), so the heartbeat can resume and close the lead after this
+# chief is gone.
 # --code-mode pilots Claude Code's Code Mode on this lead: it sets the task's
 # mode=codemode, adds the code-mode terms (`cos prompt lead-codemode`) after
 # the lead terms, and launches with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
@@ -125,12 +128,25 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-workers=$(rex-agents status 2>/dev/null | jq -er '.workers | map(.name)' 2>/dev/null) ||
-  die "rex-agents status failed"
-if jq -e --arg n "$lead" 'index($n)' <<<"$workers" >/dev/null; then
+# The conversation that owns the lead's rex-agents worker, for the heartbeat.
+owner=""
+if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
+elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
+fi
+# Every conversation's workers: a lead an earlier chief launched is still live, and
+# rex-agents refuses a second pane with its name. It is this task's worker only when
+# its owner is the task's (else this conversation's, for a new task).
+workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
+  die "rex-agents status --all failed"
+if [[ $workers != "[]" ]]; then
   (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation"
-  echo "cos-start: $lead already has a live worker"
-  exit 0
+  ours=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
+  ours=${ours:-$owner}
+  if [[ -n $ours ]] && jq -e --arg h "$(printf '%s' "$ours" | shasum -a 256 | cut -c 1-16)" 'index($h)' <<<"$workers" >/dev/null; then
+    echo "cos-start: $lead already has a live worker"
+    exit 0
+  fi
+  die "a live worker named $lead belongs to another conversation: choose another lead name"
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: rex-agents resume --name $lead"
@@ -231,7 +247,15 @@ if (( recover )); then
     new=$first.recover-$n.md
   fi
 
-  resume=(rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  # The worker belongs to the conversation that launched it (the task's owner),
+  # which may be another chief's: resume as that conversation.
+  # shortcut: sets its id variable; use rex-agents resume --owner once it exists.
+  as_owner=()
+  prev=$(field owner)
+  if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
+  elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
+  fi
+  resume=(${as_owner[@]+"${as_owner[@]}"} rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
@@ -301,7 +325,7 @@ ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
   # The brief is set before it is written, so a rerun finds it and writes it again.
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -329,6 +353,7 @@ else
 fi
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")
 [[ -z $mode ]] || fields+=("mode=$mode")
+[[ -z $owner ]] || fields+=("owner=$owner")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_step "$wt" "$brief"

@@ -10,6 +10,8 @@
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
 # the end of the brief when rex-agents lacks that flag or the brief holds them.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
@@ -56,8 +58,11 @@ echo "$wt"
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+# status --all lists $STUB/workers, "<name> [<owner hash>]" lines; launch and
+# resume add one owned by the calling conversation.
+me=$(printf '%s' "claude-code:${CLAUDE_CODE_SESSION_ID:-}" | shasum -a 256 | cut -c 1-16)
 if [ "$1" = status ]; then
-  jq -Rn '{workers: [inputs | {name: .}]}' "$STUB/workers"; exit
+  jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: (.[1] // "")}]}' "$STUB/workers"; exit
 fi
 if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
@@ -66,11 +71,12 @@ if [ "$1 $2" = "launch --help" ]; then
 fi
 echo "rex-agents $*" >>"$STUB/log"
 if [ "$1" = resume ]; then
+  echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
   [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $3 at /x/$3.json; yours: none" >&2; exit 1; }
-  echo "$3" >>"$STUB/workers"; exit 0
+  echo "$3 $me" >>"$STUB/workers"; exit 0
 fi
 [ -e "$STUB/launch-down" ] && { echo "rex-agents: error: Rex is down" >&2; exit 1; }
-while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2" >>"$STUB/workers"; shift; done
+while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2 $me" >>"$STUB/workers"; shift; done
 echo '{"name": "x"}'
 SH
 # gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
@@ -95,7 +101,9 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CODE_SESSION_ID COS_CHIEF_TOKEN
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CODEX_THREAD_ID COS_CHIEF_TOKEN
+# The task's owner field records the conversation that launched the lead.
+export CLAUDE_CODE_SESSION_ID=chief-conv
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -170,23 +178,26 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha
+ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv
 rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
-[[ $(worktrees) == 2 && $(cat "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
+[[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
 # The terms file holds the terms with the chief's address, once; the brief only the task.
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
-# The start records the chief's address for `cos chief-address`.
-[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '[null,"me/cos-chief-home"]' ]] ||
+# The start records the chief's address, and its session, for `cos chief-address`.
+[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '["chief-conv","me/cos-chief-home"]' ]] ||
   fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
 [[ $(start a) == "cos-start: a already has a live worker" ]] || fail "live worker: wrong output"
 [[ ! -e $tmp/log ]] || fail "live worker: ran $(cat "$tmp/log")"
+# Another conversation's live worker with that name is not this lead: refused.
+echo "a $(printf '%s' claude-code:other-chief | shasum -a 256 | cut -c 1-16)" >"$tmp/workers"
+refuses "another conversation's worker" "cos-start: a live worker named a belongs to another conversation: choose another lead name" a "${ok_args[@]}"
 : >"$tmp/workers"
 echo active >"$tmp/tasks/a"
 refuses "no worker" "cos-start: task a is active with no live worker: rex-agents resume --name a" a "${ok_args[@]}"
@@ -194,7 +205,7 @@ refuses "no worker" "cos-start: task a is active with no live worker: rex-agents
 # --dry-run prints exactly what a fresh start runs, and runs nothing.
 export COS_LEAD_CONFIG="$tmp/work config"
 rm -f "$tmp/log"
-dry=$(start b --session cos-x --dry-run) || fail "dry run: exited $?"
+dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
@@ -237,7 +248,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -310,6 +321,16 @@ out=$(recover) || fail "recover resumable: exited $?"
   fail "recover resumable: ran $(cat "$tmp/log")"
 rm "$tmp/resumable"
 : >"$tmp/workers"
+# The worker belongs to the conversation the task records as its owner, maybe an
+# earlier chief's: --recover resumes as that conversation, not as this one.
+jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
+touch "$tmp/resumable"
+rm -f "$tmp/resumed-as"
+recover >/dev/null || fail "recover as owner: exited $?"
+[[ $(cat "$tmp/resumed-as") == "resume as old-chief" ]] || fail "recover as owner: '$(cat "$tmp/resumed-as")'"
+rm "$tmp/resumable"
+: >"$tmp/workers"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
 
 rm -f "$tmp/log"
 dry=$(recover --dry-run) || fail "recover dry run: exited $?"

@@ -3,7 +3,7 @@
   heartbeat.py [--once] [<handled-line>]   the loop (run by cos-heartbeat under its lease)
   heartbeat.py --board [--all] [--live]    the board
 
-One cycle reads the ledger board and inbox, the Rex worker panes, every open PR
+One cycle reads the ledger board and inbox, the live workers (`rex-agents status --all`), every open PR
 (prstate.states: one GraphQL call per repo owner), `reason-network who` at most
 once, and heartbeat-sent.json once. It saves heartbeat-sent.json atomically right
 after each send or resume that marks it (a SIGKILL must not repeat a WAKE or a
@@ -11,6 +11,8 @@ pop-up), and once at the end for the marks of pure checks. Runs under the system
 python3 (3.9); stdlib only.
 """
 
+import fcntl
+import hashlib
 import json
 import os
 import re
@@ -22,6 +24,7 @@ import traceback
 from pathlib import Path
 
 import prstate
+from leases import lease_status, write_owner
 
 HERE = Path(__file__).resolve().parent
 LEDGER = os.environ.get("LEDGER_DIR") or "."
@@ -39,7 +42,6 @@ RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Ch
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
               'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
-NOT_FOUND = re.compile(r'session target "[^"]+" not found')
 
 
 def run(*command, env=None):
@@ -75,28 +77,58 @@ def since(iso):
 
 
 def live_workers(env=None):
-    """{name} of every rex-agents worker pane, labeled rex-agents:<driver>:<name>[:group],
-    in every Rex session; a session that closes mid-read is skipped, as rex-agents does.
-    None when a Rex read fails.
-    shortcut: any driver's pane with the lead's name counts, so two chiefs' leads sharing
-    a name read as one; scope by driver if lead names ever collide."""
-    sessions = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                         "rex", "--autostart=false", "ls", "--json", env=env)
-    if sessions is None:
+    """[{name, owner}] of every live rex-agents worker in every Rex session, whichever
+    conversation launched it (`rex-agents status --all`); None when the read fails."""
+    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("workers"), list),
+                     "rex-agents", "status", "--all", env=env)
+    if data is None:
         return None
-    names = set()
-    for s in sessions["sessions"]:
-        ok, out, err = run("rex", "--autostart=false", "block", "ls", "-s", str(s.get("session_id")), "--json", env=env)
-        if not ok:
-            if NOT_FOUND.search(out + err):
-                continue
-            return None
-        try:
-            labels = [b.get("label") or "" for b in json.loads(out)["blocks"]]
-            names.update((label.split(":") + [""] * 3)[2] for label in labels if label.startswith("rex-agents:"))
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return None
-    return names
+    return [{"name": str(w.get("name")), "owner": str(w.get("owner"))} for w in data["workers"] if isinstance(w, dict)]
+
+
+OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
+
+
+def owner_hash(owner):
+    """rex-agents' owner of the workers a conversation launched: sha256 of "<kind>:<id>",
+    16 hex digits; None when owner is not a conversation."""
+    return hashlib.sha256(owner.encode()).hexdigest()[:16] if OWNER.fullmatch(owner or "") else None
+
+
+def as_conversation(owner, base=None):
+    """An environment in which rex-agents and reason-network see conversation owner.
+    shortcut: sets the conversation's id variable for one subprocess; use
+    rex-agents --owner once rex-agents has it."""
+    kind, conv = OWNER.fullmatch(owner).groups()
+    env = {k: v for k, v in (os.environ if base is None else base).items()
+           if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE")}
+    env["CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"] = conv
+    return env
+
+
+def worker_conversation(owner, name):
+    """The conversation of owner's rex-agents worker name ("<kind>:<id>"), else None.
+    shortcut: reads rex-agents' worker record; switch when rex-agents status prints it."""
+    path = (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json")
+    try:
+        rec = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(rec, dict):
+        return None
+    conv = f"{'codex' if rec.get('kind') == 'codex' else 'claude-code'}:{rec.get('id')}"
+    return conv if OWNER.fullmatch(conv) else None
+
+
+_KEYS = []
+
+
+def ask_keys():
+    """Whether this ledger's ask takes --key (create-or-return one open item per key)."""
+    if not _KEYS:
+        _KEYS.append("--key" in run("ledger", "ask", "--help")[1])
+    return _KEYS[0]
 
 
 def open_rows(board):
@@ -127,6 +159,22 @@ def open_rows(board):
     return rows
 
 
+READ_FAILED = object()
+
+
+def conversation_address(conv):
+    """The live Reason address of conversation conv ("<kind>:<id>"), None when it has
+    none, READ_FAILED when who failed. Reason marks a conversation's own session is_me
+    when only its id is set."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
+                    REASON, "who", "--json", env=as_conversation(conv, env))
+    if who is None:
+        return READ_FAILED
+    live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
+    return latest(live).get("address") if live else None
+
+
 def latest(sessions):
     """The session with the greatest since, the last of equals (jq max_by)."""
     return max(reversed(sessions), key=lambda s: s.get("since") or 0) if sessions else None
@@ -141,7 +189,10 @@ class Cycle:
         self.changed = False
         self.who = None
         self.alerts = set()
-        self.inbox, self.live = [], set()
+        self.inbox, self.live = [], []
+        self.addresses = {}
+        self.chief_read = None
+        self.unread = set()  # tasks whose PR read failed this cycle
 
     def was(self, key):
         v = self.sent.get(key)
@@ -178,20 +229,49 @@ class Cycle:
 
     def notify(self, text):
         """Pop text up on the human's screen, after the ledger's name."""
-        me = next((s.get("address") for s in self.sessions() or [] if s.get("is_me")), None)
+        # .person, not the is_me session: a detached heartbeat runs in no agent session.
+        me = self.sessions() is not None and self.who.get("person")
         if not me:
             return False
-        return run(REASON, "send", "--notify", me.split("/")[0], f"{Path(LEDGER).name or 'cos'} {text}")[0]
+        return run(REASON, "send", "--notify", me, f"{Path(LEDGER).name or 'cos'} {text}")[0]
 
-    def to_lead(self, lead, text):
-        """Send text to the lead's live session on this machine, named <lead>, else
-        <lead>-<n> (Reason renames a reopened session)."""
-        sessions = self.sessions() or []
-        here = next((s.get("machine") for s in sessions if s.get("is_me")), None)
-        live = [s for s in sessions if here and s.get("machine") == here and s.get("status") != "offline"]
-        to = latest([s for s in live if s.get("name") == lead]) or \
-            latest([s for s in live if re.fullmatch(re.escape(lead) + r"-[0-9]+", str(s.get("name")))])
-        return bool(to and to.get("address")) and run(REASON, "send", to["address"], text)[0]
+    def chief(self):
+        """chief_address(), read at most once a cycle."""
+        if self.chief_read is None:
+            self.chief_read = chief_address()
+        return self.chief_read
+
+    def address(self, conv):
+        """conversation_address, read once a cycle per conversation."""
+        if conv not in self.addresses:
+            self.addresses[conv] = conversation_address(conv)
+        return self.addresses[conv]
+
+    def to_lead(self, t, text):
+        """Send text to the lead's worker's own conversation, resolved to its live Reason session."""
+        conv = t.get("conv")
+        to = conv and self.address(conv)
+        return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
+
+    def ask(self, task, text, to, key):
+        """Open one inbox item for `to` per key, on task; its number, else None. With an
+        older ledger (no ask --key) heartbeat-sent.json keeps the key's item instead."""
+        key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
+        command = ["ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json"]
+        if ask_keys():
+            command += ["--key", key]
+        elif self.was(f"ask:{key}"):
+            return int(self.was(f"ask:{key}"))
+        ok, out, err = run(*command)
+        try:
+            item = json.loads(out) if ok else {}
+            n = int(item.get("n") or item.get("seq"))
+        except (ValueError, TypeError, AttributeError):
+            print(f"cos-heartbeat: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
+            return None
+        self.mark(f"ask:{key}", n)
+        self.save()
+        return n
 
     def remind(self, n):
         """Pop inbox item n up on the human's screen."""
@@ -214,20 +294,21 @@ class Cycle:
         else:
             self.alerts.add(f"rerequest:{task}")
 
-    def check(self):
-        """The cycle's alerts; None when a ledger, Rex or snapshot write failed."""
-        board = read_board()
+    def check(self, board=None, read=None, live=None):
+        """The cycle's alerts; None when a ledger, Rex or snapshot write failed. --once --all
+        passes the board, the PR states and the workers it read once for every ledger."""
+        self.board = board = board or read_board()
         if board is None:
             return None
-        self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--json")
+        self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--as", "heartbeat", "--json")
         if self.inbox is None:
             return None
-        self.live = live_workers()
+        self.live = live if live is not None else live_workers()
         if self.live is None:
             return None
         snap_path = Path(LEDGER) / "pr-state.json"
         try:
-            snap = prstate.refresh(snap_path, board)
+            snap = prstate.refresh(snap_path, board, read)
         except OSError as exc:
             print(f"cos-heartbeat: cannot write {snap_path}: {exc}", file=sys.stderr)
             return None
@@ -262,11 +343,14 @@ class Cycle:
         """Act on one open task, adding its alerts. True when its dependency release went out."""
         task, lead, tstate = t["id"], t.get("lead") or t["id"], t.get("state")
         silent = tstate == "active" and since(t.get("updated")) >= SILENT_S
-        pr = (t.get("fields") or {}).get("pr") or ""
+        f = t.get("fields") or {}
+        pr, owner = f.get("pr") or "", f.get("owner") or ""
         s = (snap["prs"].get(task) or {}) if pr else {}
         updated = prstate.epoch(s.get("updated_at") or "")
         if s.get("cycle") != snap["cycle"] or updated is None:
             s = {}  # its read failed this cycle
+            if pr:
+                self.unread.add(task)
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
             ok, out, _ = run("cos", "close", task)
@@ -275,7 +359,31 @@ class Cycle:
             else:
                 self.alerts.add(f"close-failed:{task}")
             return False
-        gone = lead not in self.live
+        # Liveness and the recipient come from the task's recorded owner, never the
+        # name alone: unmatched or ambiguous leaves the work pending with an alert.
+        # blind: nothing tells whether the lead is live or where it is, so this cycle
+        # neither resumes, chases nor wakes it; the PR's other work goes on.
+        h, blind, gone = owner_hash(owner), False, False
+        if h is None:
+            self.alerts.add(f"owner:{task}")
+            blind = True
+        else:
+            rows = [w for w in self.live if w["name"] == lead]
+            mine = [w for w in rows if w["owner"] == h]
+            if len(mine) > 1 or (rows and not mine):
+                self.alerts.add(f"owner:{task}")
+                blind = True
+            else:
+                gone = not mine
+                t["conv"] = worker_conversation(owner, lead) if mine else None
+
+        # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
+        # relaunched by another chief) gets the outstanding work once.
+        wake_id = f"{s.get('wake_key')}@{owner}"
+
+        def resume(text):
+            """Reopen a gone lead with text, as the conversation that launched it."""
+            return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
         if wait_status == "waiting":
             for key in (f"wait:{task}", f"resume:{task}"):
                 if self.was(key):
@@ -285,7 +393,9 @@ class Cycle:
             self.alerts.add(f"dependency:{task}")
             return False
         flags = "+".join(s.get("flags") or [])
-        if wait_status == "ready":
+        if wait_status == "ready" and blind:
+            pass  # the release waits until the lead can be reached
+        elif wait_status == "ready":
             if gone:
                 if self.was(f"resume:{task}"):
                     self.alerts.add(f"no-worker:{task}")
@@ -302,8 +412,7 @@ class Cycle:
             wake = (f"cos-heartbeat: dependency {wait_for} is done. Recheck your current wait and its evidence. "
                     f'If still waiting on {wait_for}, run ledger set "$LEDGER_AS" state=active wait_for=, '
                     'then check your worktree and your PR (cos pr "$LEDGER_AS").')
-            if not (run("rex-agents", "resume", "--name", lead, "--task", wake)[0] if gone
-                    else self.to_lead(lead, wake)):
+            if not (resume(wake) if gone else self.to_lead(t, wake)):
                 self.alerts.add(f"no-worker:{task}")
                 return False
             self.mark(f"wait:{task}", wait_for)
@@ -313,35 +422,36 @@ class Cycle:
             # The release already asks the lead to check the PR; do not wake it
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
-                self.woke(pr, s["wake_key"])
+                self.woke(pr, wake_id)
             self.save()
             return True
-        if self.was(f"wait:{task}"):
+        if self.was(f"wait:{task}") and wait_status != "ready":
             self.mark(f"wait:{task}", "")
         # A wake is due when the PR has work for its lead it was not woken for.
-        due = state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") != s["wake_key"]
+        # A bare wake_key is a mark from before recipients were recorded: the same wake.
+        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
         if gone and tstate in ("active", "review", "blocked"):
             if self.was(f"resume:{task}"):
                 self.alerts.add(f"no-worker:{task}")
-            elif run("rex-agents", "resume", "--name", lead, "--task", self.packet(task, s) if due else RESUME_TEXT)[0]:
+            elif resume(self.packet(task, s) if due else RESUME_TEXT):
                 self.mark(f"resume:{task}", 1)
                 if due:
-                    self.woke(pr, s["wake_key"])
+                    self.woke(pr, wake_id)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
             due = False
-        elif not gone and self.was(f"resume:{task}"):
+        elif not gone and not blind and self.was(f"resume:{task}"):
             self.mark(f"resume:{task}", "")
         # chase:<task> counts the cycles since the chase, which counts as 1.
         chased = self.was(f"chase:{task}")
         if not silent:
             if chased:
                 self.mark(f"chase:{task}", "")
-        elif gone:
+        elif gone or blind:
             pass
         elif not chased:
-            if self.to_lead(lead, CHASE_TEXT):
+            if self.to_lead(t, CHASE_TEXT):
                 self.mark(f"chase:{task}", 1)
                 self.save()
             else:
@@ -355,21 +465,37 @@ class Cycle:
         if s["rerequest"]:
             self.rerequest(task, pr, s)
         if due and not gone:
-            if self.to_lead(lead, self.packet(task, s)):
-                self.woke(pr, s["wake_key"])
+            if self.to_lead(t, self.packet(task, s)):
+                self.woke(pr, wake_id)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
         sha = s["sha"][:7]
         if s["ready"]:
-            if after != "-" or self.was(f"{pr}:ready") == sha:
+            if after != "-":
                 pass
-            elif self.notify(f"{task}: #{s['number']} {s['title']} {pr} is ready to merge "
-                             f"(review {s['review']}, checks green)"):
+            elif self.was(f"{pr}:ready") != sha and not self.notify(
+                    f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, checks green)"):
+                self.alerts.add(f"pr-ready:{task}")
+            else:
+                if self.was(f"{pr}:ready") != sha:
+                    # The chief hears it too: due marks, so a failure retries next cycle
+                    # (a notice from before these marks owes nothing).
+                    self.mark(f"{pr}:ready-said", f"due {sha}")
+                    self.mark(f"{pr}:ready-told", f"due {sha}")
                 self.mark(f"{pr}:ready", sha)
                 self.save()
-            else:
-                self.alerts.add(f"pr-ready:{task}")
+                # On the task, and over Reason when a chief is live.
+                if self.was(f"{pr}:ready-said") == f"due {sha}" and \
+                        run("ledger", "say", task, f"ready: #{s['number']} @ {sha}")[0]:
+                    self.mark(f"{pr}:ready-said", sha)
+                    self.save()
+                chief = self.chief()[1]
+                if chief and self.was(f"{pr}:ready-told") == f"due {sha}" and run(
+                        REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
+                                               f"{task} #{s['number']} {pr} @ {sha}")[0]:
+                    self.mark(f"{pr}:ready-told", sha)
+                    self.save()
         elif time.time() - updated >= STALLED_S and not flags and self.was(f"{pr}:stalled") != sha:
             if self.notify(f"PR {pr} has had no GitHub activity for {STALLED_S // 60} minutes: "
                            f"checks {s['checks']['rollup']}, review {s['review']}"):
@@ -390,35 +516,205 @@ class Cycle:
                     'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
 
 
+HINTS = {
+    "no-worker": "resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why",
+    "silent": "the chase failed or was ignored three cycles: reach it with list_team",
+    "stalled": "telling the human its PR waits on review failed: request the review",
+    "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
+    "close-failed": "cos close refused: run it to see why",
+    "pr-ready": "telling the human its PR is ready failed: tell them",
+    "human-wait": "the reminder to the human failed: remind them",
+    "dependency": "its wait_for is missing, dropped, cyclic or uncleared: repair it",
+    "bad-data": "a field it reads is malformed: ledger show it and fix the field",
+    "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
+}
+
+
+# Alerts read from a task's PR: kept while its read fails, since nothing was observed.
+PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed")
+
+
+def alert_line(alerts):
+    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:"))]
+    ops = [a for a in sorted(alerts) if a not in decision]
+    return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
+                    + ([f"ops: {' '.join(ops)}"] if ops else []))
+
+
+def chief_address():
+    """(live, address): the live chief's Reason address (cos chief-address); without
+    one, whether a chief still holds the ledger's chief.lock (live, address unknown)."""
+    lookup = HERE / "chiefaddr.py"
+    if lookup.exists():
+        ok, out, _ = run(sys.executable, str(lookup), "lookup")
+        if ok and out.strip():
+            return True, out.strip()
+    try:
+        return lease_status(Path(LEDGER) / "chief.lock")[0], None
+    except OSError:
+        return False, None
+
+
+def deliver(cycle, found):
+    """Alerts become messages, not exits. Each alert new since it last cleared gets one
+    inbox item for the chief (ledger ask --to driver) and one doorbell line: to the live
+    chief over Reason, else a pop-up for the human. An alert that clears answers its item.
+    heartbeat-sent.json keeps alert:<a> (its item; - when none is due, ? when the ask
+    failed and is retried), rang:<a> (bell sent) and count:<a> (its occurrence, which
+    keys the ask) apart, so a failed bell retries without a second item. The occurrence
+    and ? are saved before the ask, so a crash between them retries the same keyed ask.
+    Items go on no task (ledger ask -): an item on a task would count as the task's own
+    event and hide a silent lead. An alert read from a task's PR (PR_ALERTS) whose read
+    failed this cycle is kept, not cleared: nothing was observed. Delivery is at least once: a crash after
+    a send and before its mark repeats that send. Prints every alert's line when one is new."""
+    held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
+    for a in sorted(held - found):
+        if a.split(":", 1)[0] in PR_ALERTS and a.split(":", 1)[1] in cycle.unread:
+            continue
+        n = cycle.was(f"alert:{a}")
+        if n.isdigit():
+            ok, out, err = run("ledger", "answer", n, "cleared", "--as", "heartbeat")
+            # Someone answered it first (the chief, once it acted): it is closed all the same.
+            if not ok and not re.search(r"is (answered|closed)|[Uu]nknown", out + err):
+                continue  # retried next cycle
+        for key in (f"alert:{a}", f"rang:{a}"):
+            cycle.sent.pop(key, None)
+        cycle.changed = True
+    new = []
+    for a in sorted(found):
+        if a in held and cycle.was(f"alert:{a}") != "?":
+            continue
+        if a.startswith("human-wait:#") and a[12:].isdigit() and cycle.remind(int(a[12:])):
+            cycle.mark(f"alert:{a}", "-")  # the human was reminded: nothing for the chief
+            cycle.mark(f"rang:{a}", 1)
+            continue
+        if a not in held:
+            new.append(a)
+            cycle.mark(f"count:{a}", int(cycle.was(f"count:{a}") or 0) + 1)
+            cycle.mark(f"alert:{a}", "?")  # ? (re)tries the ask, under this occurrence's key
+            cycle.save()
+        occurrence = cycle.was(f"count:{a}")
+        n = cycle.ask("-", f"{a}: {HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
+        if n is not None:
+            cycle.mark(f"alert:{a}", n)
+            cycle.save()
+    ring = sorted(a for a in found if not cycle.was(f"rang:{a}") and cycle.was(f"alert:{a}"))
+    live, chief = cycle.chief()
+    if ring:
+        items = " ".join(f"#{cycle.was(f'alert:{a}')}" for a in ring if cycle.was(f"alert:{a}").isdigit())
+        line = f"cos-heartbeat {Path(LEDGER).name}: {alert_line(ring)}" + (f" (ledger inbox {items})" if items else "")
+        to_human = f"{'the chief has no Reason address' if live else 'no chief is live'}: {alert_line(ring)}" + \
+            (f"; ledger inbox {items}" if items else "")
+        if (chief and run(REASON, "send", chief, line)[0]) or cycle.notify(to_human):
+            for a in ring:
+                cycle.mark(f"rang:{a}", 1)
+            cycle.save()
+    if not live:
+        # No chief reads the mailbox: an item left for one (a lead's QUESTION:, DONE:,
+        # FAILED:) pops up for the human once it has waited $COS_HUMAN_WAIT_MIN.
+        items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--as", "heartbeat", "--json") or []
+        for i in items:
+            try:
+                due = i.get("status") == "open" and i.get("to") == "driver" and i.get("from") != "heartbeat" \
+                    and since(i.get("at")) >= WAIT_S and not cycle.was(f"driver-wait:#{i.get('n')}")
+            except ValueError:
+                continue
+            if due and cycle.notify(f"no chief is live: #{i.get('n')} from {i.get('from')} waits: {str(i.get('text'))[:300]}"):
+                cycle.mark(f"driver-wait:#{i.get('n')}", 1)
+                cycle.save()
+    cycle.save()
+    if new:
+        print(alert_line(found), flush=True)
+
+
+def run_cycle(cycle, *args):
+    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does."""
+    try:
+        found = cycle.check(*args)
+        if found is not None:
+            deliver(cycle, found)
+    except Exception:
+        traceback.print_exc()
+
+
+def ledgers():
+    """Every ledger (a directory with events.jsonl) beside $LEDGER_DIR, else under
+    ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}, as `cos board --all` walks them."""
+    root = os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+    if os.environ.get("LEDGER_DIR"):
+        root = os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
+        if Path(root).is_dir() else []
+    return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
+
+
+def use_ledger(ledger):
+    """Point this process (the cycle and every command it runs) at ledger."""
+    global LEDGER
+    LEDGER = ledger
+    os.environ["LEDGER_DIR"] = ledger
+
+
+def once_all():
+    """One cycle over every ledger with an open task or an open inbox item: the boards and
+    workers read once, every open PR in one GraphQL call per repo owner, then each
+    ledger's cycle under its own lease (heartbeat.lock), taken without waiting, so an
+    overlapping run or a running `cos heartbeat` skips that ledger instead of acting
+    twice. Stateless between runs but for each ledger's heartbeat-sent.json."""
+    root, found = ledgers()
+    boards = {}
+    for ledger in found:
+        board = read_board(dict(os.environ, LEDGER_DIR=ledger))
+        if board is None:
+            print(f"cos-heartbeat: {ledger}: ledger read failed; skipped", file=sys.stderr)
+            continue
+        if open_rows(board) or any((board.get("inbox") or {}).values()):
+            boards[ledger] = board
+    if not boards:
+        return 0
+    live = live_workers()
+    if live is None:
+        print("cos-heartbeat: rex-agents status --all failed; every ledger skipped", file=sys.stderr)
+        return 1
+    urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
+            if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+    read = prstate.states(urls)
+    for ledger in boards:
+        try:
+            with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"cos-heartbeat: {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
+                    continue
+                write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
+                                    "started_at": prstate.now_iso()})
+                use_ledger(ledger)
+                print(f"== {Path(ledger).name}", flush=True)
+                # The board again, under the lease: another heartbeat may have acted since
+                # the first read. PRs it now lists that were not read then read here.
+                run_cycle(Cycle(), None, read, live)
+        except OSError as exc:  # one bad ledger skips only itself
+            print(f"cos-heartbeat: {ledger}: {exc}; skipped", file=sys.stderr)
+    return 0
+
+
 def loop(once, handled):
-    """Run cycles until an alert outside the handled line; print it and return."""
+    """Run cycles; --once runs one. Alerts are delivered (deliver), never an exit.
+    A handled line from an older chief's re-arm counts its alerts as delivered."""
     interval = float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 300)
-    handled = set(handled.split())
     # SIGTERM (the lease owner's stop) unwinds, so the cycle saves what it sent.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    first = True
     while True:
         cycle = Cycle()
-        try:
-            found = cycle.check()
-        except Exception:  # a bug or odd data skips the cycle, as a failed read does
-            traceback.print_exc()
-            found = None
-        if found is not None:
-            kept, new = set(), False
-            for alert in sorted(found):
-                if alert in handled:
-                    kept.add(alert)
-                elif alert.startswith("human-wait:#") and alert[12:].isdigit() and cycle.remind(int(alert[12:])):
-                    kept.add(alert)
-                else:
-                    new = True
-            if new:
-                decision = [a for a in sorted(found) if a.startswith(("pr-ready:", "human-wait:"))]
-                ops = [a for a in sorted(found) if a not in decision]
-                print(" ".join(([f"decision: {' '.join(decision)}"] if decision else [])
-                               + ([f"ops: {' '.join(ops)}"] if ops else [])))
-                return 0
-            handled = kept
+        if first and handled.split():
+            for a in handled.split():
+                if not a.endswith(":"):  # skip the decision: and ops: labels
+                    cycle.mark(f"alert:{a}", cycle.was(f"alert:{a}") or "-")
+                    cycle.mark(f"rang:{a}", 1)
+        first = False
+        run_cycle(cycle)
         if once:
             return 0
         time.sleep(interval)
@@ -451,23 +747,23 @@ def show_board(ledger, live_read, env=None):
     if live is None:
         print("cos-heartbeat: Rex read failed", file=sys.stderr)
         return 1
-    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(sorted(live)), rows))
+    # A lead is live only on a pane of the conversation its task records as owner.
+    pairs = {(w["name"], w["owner"]) for w in live}
+    ids = []
+    for r in rows:
+        t, f = r[0], r[0].get("fields") or {}
+        if (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs:
+            ids.append(t["id"])
+    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows))
     return 0
 
 
 def show_all(live_read):
-    """show_board for each ledger (a directory with events.jsonl) beside this one; 1 when any failed."""
-    root = os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
-    if os.environ.get("LEDGER_DIR"):
-        root = os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
-    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
-        if Path(root).is_dir() else []
+    """show_board for each ledger beside this one (ledgers()); 1 when any failed."""
+    root, found = ledgers()
     status, sep = 0, ""
-    for d in dirs:
-        if not (d / "events.jsonl").exists():
-            continue
-        ledger = f"{root}/{d.name}"
-        print(f"{sep}== {d.name} ({ledger})")
+    for ledger in found:
+        print(f"{sep}== {Path(ledger).name} ({ledger})")
         sep = "\n"
         status |= show_board(ledger, live_read, dict(os.environ, LEDGER_DIR=ledger))
     if not sep:
@@ -480,6 +776,13 @@ def main(argv):
         if "--all" in argv:
             return show_all("--live" in argv)
         return show_board(LEDGER, "--live" in argv)
+    if sorted(argv) == ["--all", "--once"]:
+        return once_all()
+    unknown = [a for a in argv if a.startswith("--") and a != "--once"]
+    if unknown:
+        print(f"cos heartbeat: unknown option {unknown[0]}; usage: cos heartbeat [--once] [<handled-line>] "
+              "| --once --all | --owner | --board [--all] [--live]", file=sys.stderr)
+        return 2
     once = argv[:1] == ["--once"]
     if once:
         argv = argv[1:]

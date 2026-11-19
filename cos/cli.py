@@ -23,9 +23,11 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
+HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
 USAGE = """usage: cos <command> [args]
   chief [<claude args>]                 launch the only chief for this ledger
   heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
+  heartbeat --once --all               one cycle over every ledger with open work (launchd runs it)
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
@@ -37,7 +39,7 @@ USAGE = """usage: cos <command> [args]
   distill [--dry-run]                  turn the week's retros into draft PRs
   prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
   doctor                               check this machine's cos setup (read-only)
-  install-launchd                      install the weekend distill launchd job
+  install-launchd                      install the launchd jobs: the heartbeat every 5 minutes, distill weekly
   version                              print the cos version"""
 
 
@@ -159,14 +161,16 @@ def doctor(args):
                  f"({chief.get('session')}, {chief.get('block')})")
         detail = f" (pid {owner.get('pid')}, started as {owner.get('invoked_as', 'cos-heartbeat')})" if running else ""
         line(f"heartbeat {ledger_dir.name}: {int(running)}{detail}")
-        if running and owner.get("invoked_as", "cos-heartbeat") != "cos heartbeat":
+        if running and owner.get("invoked_as", "cos-heartbeat") not in ("cos heartbeat", "cos heartbeat --once --all"):
             print(f"warning: heartbeat {ledger_dir.name} was started as {owner.get('invoked_as', 'cos-heartbeat')}; "
                   "re-arm it as `cos heartbeat`")
 
     procs = _processes()
     beats = {pid: argv for pid, _, argv in procs
              if len(argv) > 1 and Path(argv[0]).name in ("bash", "sh") and Path(argv[1]).name == "cos-heartbeat"
-             and "--board" not in argv and "--owner" not in argv}
+             and "--board" not in argv and "--owner" not in argv
+             # launchd's --once --all takes each ledger's lease itself.
+             and not {"--once", "--all"} <= set(argv)}
     parents = {pid: ppid for pid, ppid, _ in procs}
     for pid, argv in beats.items():
         # A heartbeat's subshells show the same command; count only the top one.
@@ -183,6 +187,11 @@ def doctor(args):
     gh = _output("gh", "auth", "status") or ""
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
+    if platform.system() == "Darwin":
+        # Every ledger's heartbeat is launchd's job: without it nothing watches the leads.
+        loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{HEARTBEAT_LABEL}") is not None
+        line(f"launchd {HEARTBEAT_LABEL}: loaded" if loaded else
+             f"launchd {HEARTBEAT_LABEL}: not loaded; run `cos install-launchd`", problem=not loaded)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -211,17 +220,25 @@ def install_launchd(args):
         return 1
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
-    agent = home / "Library/LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
-    (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
-    agent.parent.mkdir(parents=True, exist_ok=True)
-    template = (PKG / "launchd" / f"{LAUNCHD_LABEL}.plist").read_text()
-    agent.write_text(template.replace("__HOME__", str(home)).replace("__COS__", str(cos)))
     domain = f"gui/{os.getuid()}"
-    subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
-    if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
-        print(f"cos install-launchd: launchctl bootstrap {domain} {agent} failed", file=sys.stderr)
-        return 1
-    print(f"Loaded {agent} (cos distill: Saturday and Sunday 10:00)")
+    # The heartbeat job gets this shell's PATH and REX_SERVER: launchd's own PATH finds
+    # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
+    values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": os.environ.get("PATH", ""),
+              "__REX_SERVER__": os.environ.get("REX_SERVER", "")}
+    (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
+    for label, what in ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
+                        (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5 minutes")):
+        agent = home / "Library/LaunchAgents" / f"{label}.plist"
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        text = (PKG / "launchd" / f"{label}.plist").read_text()
+        for key, value in values.items():
+            text = text.replace(key, value)
+        agent.write_text(text)
+        subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
+        if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
+            print(f"cos install-launchd: launchctl bootstrap {domain} {agent} failed", file=sys.stderr)
+            return 1
+        print(f"Loaded {agent} ({what})")
     return 0
 
 

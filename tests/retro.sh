@@ -5,6 +5,8 @@
 # closed before --since; PR counts from gh, null PR counts when gh fails, and
 # a nonzero exit when a ledger cannot be read.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/retro-test.XXXXXX")

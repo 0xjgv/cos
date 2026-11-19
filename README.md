@@ -29,6 +29,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
+| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped). launchd runs it every 5 minutes |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
@@ -39,18 +40,22 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos, ledger and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` on PATH is this install. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
-| `cos install-launchd` | Installs the weekend `cos distill` launchd job |
+| `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5 minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
 | `cos version` | Prints the version |
 
-Exit Claude or close only its Rex pane to release chief ownership. The heartbeat
-started by that chief stops, and the next chief on the same ledger can start its
-own heartbeat. Lead panes, worktrees and ledger entries survive. Closing a whole
-Rex session closes the worker panes it contains.
+Exit Claude or close only its Rex pane to release chief ownership. The
+heartbeat belongs to the ledger, not the chief: launchd runs `cos heartbeat
+--once --all` every 5 minutes whether or not a chief is live, and a chief waits
+on `ledger inbox --wait` instead of running one. Lead panes, worktrees and
+ledger entries survive. Closing a whole Rex session closes the worker panes
+it contains.
 
-When upgrading from an older launcher, end any heartbeat and chief for that
-ledger in their own panes before starting a managed chief. An existing heartbeat
-blocks the launch and its owner is printed. Older chiefs without a running
-heartbeat are outside the managed lock.
+`cos start` records the launching conversation on the task (`owner=claude-code:<id>`
+or `codex:<id>`). rex-agents lets only that conversation resume or close the
+lead's worker, so `cos close` and the heartbeat act as it, even after that chief
+is gone. A task with no owner field (started before it) is never resumed, woken
+or closed by name: `cos close` refuses it and the heartbeat raises `owner:<task>`
+until the chief sets it.
 
 ## Heartbeat
 
@@ -109,7 +114,7 @@ incompatible change):
 | `.ready` | Approved or no review required, checks green, mergeable, no open threads |
 | `.next` | `close`, `lead fixing`, `CI running`, `human merges` or `waiting on review` |
 | `.rerequest` | Logins the heartbeat should re-request now |
-| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`: what a wake was sent for |
+| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts: what a wake was sent for |
 | `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |
 
 Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
@@ -148,11 +153,29 @@ It also resumes a lead whose worker is gone, chases a silent one, tells you
 when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 worktree, task; it refuses an open PR or a dirty worktree). It tells you once
-per push that a PR is ready for you to merge on GitHub (a task with
-`after=<task>` waits for that task to finish), and wakes the chief only when
-one of those fails or an ask waits on you and the reminder fails. A worker is
-live while its rex-agents pane is open in any Rex session, whichever chief
-launched it, so the board reads the same from any shell. PRs of a repo whose
+per push that a PR is ready for you to merge on GitHub (and records it on the
+task, `ready: #<n> @ <sha7>`, and tells the live chief) (a task with
+`after=<task>` waits for that task to finish), and tells the chief only when
+one of those fails or an ask waits on you and the reminder fails. A lead is
+live while a rex-agents pane of the conversation its task records as `owner`
+is open in any Rex session (`rex-agents status --all`), so the board reads the
+same from any shell; its messages go to that worker's own conversation, which
+Reason resolves to its live session. A task with no owner, or whose lead's name
+is on another conversation's pane, gets an `owner:<task>` alert instead of a
+resume or a wake.
+
+**Alerts are messages.** The heartbeat never exits on an alert. Each alert new
+since it last cleared gets one `ledger inbox` item for the chief (`ledger ask -
+--to driver`, on no task, keyed by alert and occurrence when the ledger has
+`ask --key`) and one doorbell line: to the live chief over Reason (`cos
+chief-address`), else a pop-up for you. An alert that clears answers its item
+`cleared`. With no chief live, an item a lead left for the chief (leads `ledger
+ask - "<lead>: <message>" --to driver` before each `QUESTION:`, `DONE:` or
+`FAILED:`) pops up for you after `COS_HUMAN_WAIT_MIN`. A chief that starts later
+reads them with `ledger inbox`. Reason is the doorbell; the ledger is the
+mailbox.
+
+PRs of a repo whose
 owner is a logged-in gh account are read with that account's token
 (`cos/bin/cos-gh`).
 
@@ -171,9 +194,12 @@ Detailed logs stay in evidence files, and messages carry decisions and changes.
 Only one heartbeat may act on a ledger at a time.
 `LEDGER_DIR=<ledger> cos heartbeat --owner` reports the lock status, supervisor
 PID, session and start time. A second heartbeat fails before sending anything;
-a different ledger is independent. The lease uses Python 3's file locking and
+a different ledger is independent.
+
+`cos heartbeat --once --all` takes each ledger's lease for its one cycle, without waiting:
+a ledger whose lease is held is skipped that run. The lease uses Python 3's file locking and
 survives a supervisor crash while its worker still runs. `--board` remains
-available during a watch.
+available while a heartbeat runs.
 
 For a shared failure, record its evidence and fix owner once in the ledger.
 Affected leads compare their failing logs, reuse the diagnosis and keep doing
@@ -217,10 +243,11 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command and the old-name entry points; `pr`, `prompt`, `doctor`, `install-launchd` |
-| `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease; `chiefaddr.py` records and resolves the chief's address |
+| `cos/cli.py` | The `cos` command; `pr`, `chief-address`, `prompt`, `doctor`, `install-launchd` |
+| `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
-| `cos/launchd/` | The distill launchd job template |
+| `cos/launchd/` | The distill and heartbeat launchd job templates |
+| `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
 | `tests/` | Bash tests per tool and `test_cli.py` for the command |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish, for when cos has a GitHub remote |

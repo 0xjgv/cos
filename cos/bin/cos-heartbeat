@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# cos heartbeat — wake the chief of staff only when its board needs it.
-# Usage: cos heartbeat [--once] [<handled-line>] | cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
+# cos heartbeat — watch a ledger's leads and PRs; tell the chief only what needs it.
+# Usage: cos heartbeat [--once] [<handled-line>] | cos heartbeat --once --all | cos heartbeat --owner
+#        cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
 #
 # Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
-# `ledger inbox --for human --json`, the rex-agents worker panes in every Rex
-# session, and every open task's pr field (prstate.py: one GraphQL call per repo
-# owner, as that owner's gh account when one is logged in, 20 PRs per call), and
-# `reason-network who` at most once. It writes those PR states to
+# `ledger inbox --for human --json`, the live rex-agents workers in every Rex
+# session (`rex-agents status --all`), and every open task's pr field (prstate.py: one GraphQL call per repo
+# owner, as that owner's gh account when one is logged in, 20 PRs per call),
+# `reason-network who` at most once for pop-ups and once per lead it sends to. It writes those PR states to
 # $LEDGER_DIR/pr-state.json, the snapshot cos board reads. Leads do not poll
 # their PRs: this script is the one poller and wakes a lead when its PR needs it.
 #
 # Routine work it does itself, telling the human through a Reason pop-up
 # (`send --notify`) where they need to know:
 #   a PR merged or closed   `cos close <task>` closes the lead, its worktree and task
-#   a lead's worker gone    `rex-agents resume` reopens it once (active, review, blocked)
+#   a lead's worker gone    `rex-agents resume` reopens it once (active, review, blocked),
+#                           run as the conversation in the task's owner field
+#
+# A lead is live only on a pane of the conversation its task records as owner
+# (owner=claude-code:<id> or codex:<id>, set by cos start). Its messages go to its
+# worker's own conversation, which Reason resolves to its live session. A task
+# with no owner, or whose lead's name is on another conversation's pane, or on
+# two of its owner's, gets owner:<id> and is neither resumed, chased nor woken;
+# its PR's other work (re-requests, ready, stalled) goes on.
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR
@@ -30,7 +39,9 @@
 #                           changes on an older head, with every thread they opened
 #                           resolved and no request pending, is re-requested in one
 #                           GitHub call, once per (sha, reviewer); cos board lists it
-#   a PR ready              tells the human once per head sha to merge it on GitHub;
+#   a PR ready              tells the human once per head sha to merge it on GitHub,
+#                           then records `ready: #<n> @ <sha7>` on the task and tells
+#                           the live chief;
 #                           a task whose after field names an open task waits for it
 #   a PR stalled            open, not ready, nothing for the lead to fix, no GitHub
 #                           activity for $COS_STALLED_MIN minutes (120): tells the human
@@ -40,11 +51,18 @@
 #                           $COS_HUMAN_WAIT_MIN minutes (60)
 # $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done; a cycle reads it
 # once, saves it atomically right after each send or resume, and once at the end
-# for what its checks changed. While nothing
-# needs the chief it prints nothing. Otherwise it prints one line, every alert
-# on the board sorted and space-separated in two groups, `decision: ...` for
-# what needs the chief's judgment and `ops: ...` for routine work that failed,
-# and exits:
+# for what its checks changed.
+#
+# Alerts are messages, never an exit: each alert new since it last cleared gets
+# one inbox item for the chief (`ledger ask - --to driver`, on no task, keyed
+# by alert and occurrence with `--key` when the ledger has it) and one doorbell line: to
+# the live chief over Reason (cos chief-address), else a pop-up for the human
+# (saying whether a chief holds chief.lock with no address, or none is live).
+# An alert that clears answers its item, or finds it answered already. A failed ask or bell retries next cycle,
+# apart. With no chief live, an item a lead left for the chief pops up for the
+# human once it has waited $COS_HUMAN_WAIT_MIN. A cycle with a new alert prints
+# one line, every alert sorted and space-separated in two groups, `decision: ...`
+# for what needs the chief's judgment and `ops: ...` for routine work that failed:
 # decision:
 #   pr-ready:<id>          telling the human the PR is ready to merge failed (approved
 #                          or no review required, checks green, mergeable, no open threads)
@@ -61,11 +79,22 @@
 #   bad-data:<id>          the task (or inbox item #<n>) has data the cycle cannot read,
 #                          such as a malformed timestamp; it is skipped, the rest act.
 #                          The error goes to stderr
-# <handled-line> is the line from the previous run: its alerts stay quiet while
-# they persist, and the script fires only on an alert outside it. An alert that
-# clears leaves the handled set, so it fires again if it comes back.
+#   owner:<id>             no owner field, or its lead's name is on another
+#                          conversation's pane or on two of its owner's
+# <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
-# goes to stderr), skips the cycle; a failed gh read skips its PRs. Both retry next cycle. --once runs one cycle and exits.
+# goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
+# their tasks' alerts as they were. Both retry next cycle. --once runs one cycle
+# and exits. What was sent and delivered persists in heartbeat-sent.json, so
+# separate --once runs never repeat an ask, a bell or a pop-up. Delivery is at
+# least once: a crash between a send and its mark repeats that send.
+#
+# --once --all runs one cycle over every ledger with an open task or an open
+# inbox item (the ledgers --board --all walks): the boards and workers read
+# once, every open PR in one GraphQL call per repo owner, then each ledger's
+# cycle under its lease, taken without waiting, so an overlapping run or a
+# running `cos heartbeat` skips that ledger. launchd runs it every 5 minutes
+# (`cos install-launchd`); no heartbeat needs a chief.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the
 # snapshot's age, then one line per open task in its group (needs the human,
@@ -82,17 +111,19 @@
 # or no pr-state.json. A failed ledger read prints its error and the rest still
 # print; it then exits 1.
 #
-# A worker is live while its rex-agents pane is open in any Rex session,
-# whichever chief launched it: `rex-agents status` lists only the caller's own
-# workers, so a restarted chief or a plain shell would read every lead gone.
+# Workers are read with `rex-agents status --all`, since plain `rex-agents
+# status` lists only the caller's own workers, so a restarted chief or launchd
+# would read every lead gone; the board, too, counts a lead live only on its
+# owner's pane.
 #
 # This script holds the lease (cos-heartbeat-owner.py) and keeps the argv; the
-# cycle and the board run in heartbeat.py beside it.
+# cycle and the board run in heartbeat.py beside it, which takes each ledger's
+# lease itself for --once --all.
 set -u
 here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 if [[ ${1-} == --owned ]]; then
   shift
-elif [[ ${1-} != --board ]]; then
+elif [[ ${1-} != --board && " $* " != " --once --all " && " $* " != " --all --once " ]]; then
   exec python3 "$here/cos-heartbeat-owner.py" "$here/cos-heartbeat" "$@"
 fi
 # Not exec: cos doctor finds a running heartbeat by this bash process.

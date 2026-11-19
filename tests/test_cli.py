@@ -1,12 +1,13 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 as the only installed command, `cos prompt`, `cos pr` from one GraphQL call,
-`cos doctor` on a healthy and a broken machine, and `cos install-launchd`."""
+`cos doctor` on a healthy and a broken machine, and `cos install-launchd` (the distill and heartbeat jobs)."""
 
 import fcntl
 import json
 import os
 from pathlib import Path
 import platform
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+    os.environ.pop(_key, None)
 
 OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro", "distill")
 
@@ -166,6 +170,8 @@ class DoctorTests(unittest.TestCase):
         stub(self.bin, "ledger", 'echo 0.4.0')
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
+        # launchctl print finds the heartbeat job unless unloaded exists.
+        stub(self.bin, "launchctl", f'[ -e "{self.dir}/unloaded" ] && exit 113; echo loaded')
         stub(self.bin, "gh", 'echo "  ✓ Logged in to github.com account alice (keyring)"\n'
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
         self.ps = self.dir / "ps.txt"
@@ -194,16 +200,21 @@ class DoctorTests(unittest.TestCase):
 
     def test_healthy(self):
         self.lease("cos-a", {"pid": 11, "invoked_as": "cos heartbeat"})
+        # launchd's run holds cos-b's lease for its cycle, with no supervisor.
+        self.lease("cos-b", {"pid": 15, "invoked_as": "cos heartbeat --once --all"})
         pkg = cli.PKG / "bin"
         self.ps.write_text(f"   11     1 python3 {pkg}/cos-heartbeat-owner.py {pkg}/cos-heartbeat\n"
                            f"   12    11 bash {pkg}/cos-heartbeat --owned\n"
                            f"   13    12 bash {pkg}/cos-heartbeat --owned\n"
-                           f"   14     1 bash {pkg}/cos-heartbeat --board\n")
+                           f"   14     1 bash {pkg}/cos-heartbeat --board\n"
+                           f"   15     1 bash {pkg}/cos-heartbeat --once --all\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         for want in (f"cos {__version__}", "ledger 0.4.0", "s1r 0.3.0",
-                     "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)", "heartbeat cos-b: 0",
-                     "gh accounts: alice, bob", "rex: ", "reason-network: ", f"cos: {self.bin}/cos"):
+                     "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)",
+                     "heartbeat cos-b: 1 (pid 15, started as cos heartbeat --once --all)",
+                     "gh accounts: alice, bob", "launchd com.0xjgv.cos-heartbeat: loaded", "rex: ",
+                     "reason-network: ", f"cos: {self.bin}/cos"):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
@@ -236,11 +247,13 @@ class DoctorTests(unittest.TestCase):
         (self.bin / "ledger").unlink()
         (self.home / ".reason/bin/reason-network").unlink()
         stub(self.bin, "gh", "exit 1")
+        (self.dir / "unloaded").touch()
         got = self.doctor()
         self.assertEqual(got.returncode, 1)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
-        self.assertEqual(len(problems), 6, got.stdout)
+        self.assertEqual(len(problems), 7, got.stdout)
         for want in ("ledger: not installed", "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
+                     "launchd com.0xjgv.cos-heartbeat: not loaded; run `cos install-launchd`",
                      "rex: not on PATH", "reason-network: missing",
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
@@ -258,21 +271,33 @@ class LaunchdTests(unittest.TestCase):
             root = Path(folder)
             (root / "bin").mkdir()
             stub(root / "bin", "launchctl", f'echo "$*" >>"{root}/launchctl.log"')
-            env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin")
+            env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
+                       REX_SERVER="unix:///rex/server.sock")
             got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
             self.assertEqual(got.returncode, 0, got.stderr)
-            agent = root / "home/Library/LaunchAgents/com.0xjgv.distill.plist"
-            text = agent.read_text()
+            agents = root / "home/Library/LaunchAgents"
+            distill, beat = agents / "com.0xjgv.distill.plist", agents / "com.0xjgv.cos-heartbeat.plist"
+            text = distill.read_text()
             self.assertIn(f"<string>exec '{root}/tools/cos' distill</string>", text)
             self.assertIn(f"<string>{root}/home/.local/state/cos/distill/launchd.log</string>", text)
-            self.assertNotIn("__", text)
-            self.assertNotIn("/Users/juan", text)
-            self.assertEqual(subprocess.run(["plutil", "-lint", str(agent)], capture_output=True).returncode, 0)
+            # The heartbeat: one cycle over every ledger every 5 minutes, with the installing
+            # shell's PATH and REX_SERVER, so it finds rex and its tools where that shell does.
+            beat_text = beat.read_text()
+            self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>heartbeat</string>\n"
+                          "    <string>--once</string>\n    <string>--all</string>", beat_text)
+            self.assertIn("<key>StartInterval</key>\n  <integer>300</integer>", beat_text)
+            self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", beat_text)
+            self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", beat_text)
+            for agent, body in ((distill, text), (beat, beat_text)):
+                self.assertNotIn("__", body)
+                self.assertNotIn("/Users/juan", body)
+                self.assertEqual(subprocess.run(["plutil", "-lint", str(agent)], capture_output=True).returncode, 0)
             self.assertTrue((root / "home/.local/state/cos/distill").is_dir())
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
-                             f"bootout gui/{uid} {agent}\nbootstrap gui/{uid} {agent}\n")
-
+                             f"bootout gui/{uid} {distill}\nbootstrap gui/{uid} {distill}\n"
+                             f"bootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n")
+            self.assertEqual(cos(["install-launchd", "--bogus"], env=env).returncode, 2)
 
 if __name__ == "__main__":
     unittest.main()

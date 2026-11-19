@@ -7,6 +7,9 @@ import sys
 import tempfile
 import time
 import unittest
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+    os.environ.pop(_key, None)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +21,7 @@ class ChiefTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="cos chief ")
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        self.addCleanup(self.kill_heartbeats)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
@@ -49,6 +53,14 @@ if "--watch" in sys.argv:
 print("ready", flush=True)
 sys.stdin.readline()
 """)
+
+    def kill_heartbeats(self):
+        """Every heartbeat left running under the temp dir: they outlive their chiefs."""
+        for lock in self.root.rglob("heartbeat.lock"):
+            try:
+                os.kill(json.loads(lock.read_text())["pid"], signal.SIGTERM)
+            except (ValueError, KeyError, TypeError, ProcessLookupError, PermissionError):
+                pass
 
     def script(self, name, source):
         path = self.bin / name
@@ -113,7 +125,7 @@ sys.stdin.readline()
         result = subprocess.run([*CLI, "chief", "--report", "--resume", "a b"],
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 0, result.stderr)
-        args, ledger, actor = json.loads(result.stdout)
+        args, ledger, actor = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args[:7], ["--model", "opus", "--name", "cos-myrepo", "--report", "--resume", "a b"])
         self.assertIn("# Chief of staff", args[args.index("--append-system-prompt") + 1])
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
@@ -134,63 +146,35 @@ sys.stdin.readline()
         restart = self.cli("chief")
         self.assertEqual(restart.returncode, 0, restart.stderr)
 
-    def test_graceful_quit_and_crash_leave_other_ledger_running(self):
-        other_env = dict(self.env, LEDGER_DIR=str(self.root / "other"), REX_BLOCK="block:second")
-        other = self.start("chief", "--hold", "--watch", env=other_env)
-        self.heartbeat_started(other_env)
+    def test_a_heartbeat_outlives_its_chief_and_never_blocks_one(self):
+        # A heartbeat started from a chief's pane (or by launchd) belongs to the ledger:
+        # the chief's quit or crash leaves it running, and a new chief starts beside it.
         for crash in (False, True):
             with self.subTest(crash=crash):
                 first = self.start("chief", "--hold", "--watch")
                 self.heartbeat_started()
+                beat = self.heartbeat_owner()["pid"]
                 if crash:
                     first.kill()
                     first.communicate(timeout=5)
                 else:
                     first.communicate("\n", timeout=5)
                     self.assertEqual(first.returncode, 0)
-                self.wait_for(lambda: not self.heartbeat_owner()["running"])
-                self.assertTrue(self.heartbeat_owner(other_env)["running"])
-                self.assertIsNone(other.poll())
+                (self.root / "ledger" / "ready").unlink()
+                time.sleep(0.5)
+                self.assertEqual(self.heartbeat_owner()["pid"], beat)
                 restarted = self.cli("chief")
                 self.assertEqual(restarted.returncode, 0, restarted.stderr)
-        other.communicate("\n", timeout=5)
-        self.wait_for(lambda: not self.heartbeat_owner(other_env)["running"])
-
-    def test_existing_unmanaged_heartbeat_is_left_running(self):
-        legacy = self.start("heartbeat")
-        self.heartbeat_started()
-        result = self.cli("chief")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("heartbeat", result.stderr)
-        self.assertIsNone(legacy.poll())
-        self.assertTrue(self.heartbeat_owner()["running"])
-        legacy.terminate()
-        legacy.communicate(timeout=5)
-        self.wait_for(lambda: not self.heartbeat_owner()["running"])
-
-    def test_managed_heartbeat_handles_pane_hangup(self):
-        first = self.start("chief", "--hold", "--watch")
-        self.heartbeat_started()
-        os.kill(self.heartbeat_owner()["pid"], signal.SIGHUP)
-        first.communicate("\n", timeout=5)
-        self.wait_for(lambda: not self.heartbeat_owner()["running"])
-        restarted = self.cli("chief")
-        self.assertEqual(restarted.returncode, 0, restarted.stderr)
-
-    def test_managed_ledger_refuses_heartbeat_from_another_pane(self):
-        first = self.start("chief", "--hold")
-        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
-        self.assertIsNone(first.poll(), first.stderr.read() if first.poll() is not None else "")
-        result = self.cli("heartbeat", "--once", env=dict(self.env, REX_BLOCK="block:second"))
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("chief", result.stderr)
-        self.assertFalse(self.heartbeat_owner()["running"])
+                self.assertEqual(self.heartbeat_owner()["pid"], beat)
+                os.kill(beat, signal.SIGTERM)  # its supervisor forwards it to the worker's group
+                self.wait_for(lambda: not self.heartbeat_owner()["running"])
 
 
 class ChiefAddressTests(unittest.TestCase):
     """The chief's SessionStart hook records its session; cos chief-address resolves it live."""
 
     script, cli, start, stop = ChiefTests.script, ChiefTests.cli, ChiefTests.start, ChiefTests.stop
+    kill_heartbeats = ChiefTests.kill_heartbeats
 
     def setUp(self):
         ChiefTests.setUp(self)
@@ -212,6 +196,7 @@ print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"]
         # each `hook <sid>` line (resume, compaction, /clear), and exits on an empty line.
         self.script("claude", f"""#!{sys.executable}
 import json, os, subprocess, sys
+
 settings = json.loads(sys.argv[sys.argv.index("--settings") + 1])
 hook = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
 fire = lambda sid: subprocess.run(hook, shell=True, check=True, text=True, input=json.dumps({{"session_id": sid}}))

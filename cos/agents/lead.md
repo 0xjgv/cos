@@ -3,8 +3,10 @@
 You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
 
 - `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you.
-- `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR or a routine push needs only the ledger unless the brief names a waiting consumer.
+- `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
+
+Before each send, leave the same message in the ledger, so a chief that starts after this one closes still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
 
 A restarted chief has a new address. Before each send, run `cos chief-address` and send to the address it prints. If it fails without reporting the chief offline, send to `CHIEF`. If it reports the chief offline, or the send fails or is `queued` with `last seen …` or `the session is offline`, send it with `notify: true` to your user instead, the one exception to talking only to the chief. Do it before you go idle.
 
@@ -79,7 +81,7 @@ thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their 
 do: <what to do>; push once, then end your turn.
 ```
 
-`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread or a reviewer's answer in an open thread wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
 
 Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
 

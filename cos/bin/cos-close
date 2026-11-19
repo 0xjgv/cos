@@ -6,7 +6,12 @@
 # and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
 # owner's gh account when one is logged in, says the PR is MERGED or CLOSED and
 # `git -C <worktree> status --porcelain` prints nothing.
-# Then it runs `rex-agents cleanup --name <lead>`, `wt-impl rm <branch>` from the
+# It also refuses a task with no valid owner field (claude-code:<id> or
+# codex:<id>, the conversation that launched the lead, set by cos start) and a
+# live worker named <lead> launched by another conversation, or more than one
+# of the owner's
+# (`rex-agents status --all`). Then it runs `rex-agents cleanup --name <lead>`
+# as that owner, which may be gone, checks that no worker named <lead> is left, `wt-impl rm <branch>` from the
 # repo root (never -f), and `ledger set <task> state=done` for a merge or
 # `state=dropped` for a close, and prints one line. Any failed step stops it
 # with one stderr line. A worktree already gone is skipped, so a close that
@@ -22,8 +27,34 @@ t=$(ledger show --json "$id" 2>/dev/null) &&
   die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 lead=$(field '.lead // .id') state=$(field .state)
-pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree)
+pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree) owner=$(field .fields.owner)
+# rex-agents closes only the panes of the conversation that launched them.
+# shortcut: acts as that conversation through its id variable; switch to
+# `rex-agents cleanup --owner` once rex-agents has it.
+as_owner=()
+# The same shape the heartbeat accepts: <kind>:<id>, the id with no space or colon.
+if [[ $owner =~ ^claude-code:[^[:space:]:]+$ ]]; then
+  as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${owner#claude-code:}")
+elif [[ $owner =~ ^codex:[^[:space:]:]+$ ]]; then
+  as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${owner#codex:}")
+fi
 [[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
+[[ -n ${as_owner[*]-} ]] ||
+  die "$id: no owner field; record the conversation that launched $lead: ledger set $id owner=claude-code:<id>"
+# The rex-agents owner of a worker: sha256 of "<kind>:<id>", 16 hex digits.
+hash=$(printf '%s' "$owner" | shasum -a 256 | cut -c 1-16)
+# workers: the owners of every live worker named <lead>, one per line.
+workers() {
+  local all
+  all=$(rex-agents status --all 2>/dev/null </dev/null) || return 1
+  jq -r --arg n "$lead" '.workers | if type == "array" then .[] | select(.name == $n) | .owner
+      else error("no workers list") end' <<<"$all" 2>/dev/null
+}
+found=$(workers) || die "$id: rex-agents status --all failed"
+others=$(grep -vxF "$hash" <<<"$found")
+[[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
+# Two panes of the owner with one name: which is the lead's is unknown, so close neither.
+[[ $(grep -cxF "$hash" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
 
 pr_state=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
   die "$id: gh pr view $pr failed"
@@ -39,7 +70,9 @@ if [[ -d $wt ]]; then
     die "$id: no repo for $wt"
 fi
 
-rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
+"${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
+left=$(workers) || die "$id: rex-agents status --all failed after cleanup"
+[[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
 if [[ -d $wt ]]; then
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi

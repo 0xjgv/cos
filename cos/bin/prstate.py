@@ -224,12 +224,13 @@ def load(path):
         return {}
 
 
-def refresh(snapshot, board):
+def refresh(snapshot, board, read=None):
     """Read every open task's PR into the snapshot; return the snapshot written.
 
     Entries read now carry the snapshot's cycle; a caller reads from the snapshot returned,
     so a concurrent cos board --live cannot swap the file under it.
 
+    read: PR states already read (states() over several ledgers' PRs), else read here.
     A failed read keeps the task's last entry, marked read_failed, under its old cycle.
     Entries of ended tasks stay a week, so the board can show what merged or closed.
     """
@@ -239,10 +240,12 @@ def refresh(snapshot, board):
     prs = {}
     tasks = [t for t in board.get("tasks") or []
              if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-    read = states([t["fields"]["pr"] for t in tasks])
+    urls = [t["fields"]["pr"] for t in tasks]
+    read = dict(read or {})
+    read.update(states([u for u in urls if u not in read]) if any(u not in read for u in urls) else {})
     for t in tasks:
         tid, url = t.get("id"), t["fields"]["pr"]
-        s = read[url]
+        s = read.get(url)
         if s is None:
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
@@ -311,8 +314,10 @@ def packet(s):
 
 def wake_key(s):
     """What a lead was woken for: the head, the flags, the open threads and the newest
-    reviewer comment in each. A change re-wakes."""
-    return f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
+    reviewer comment in each, and with a conflict the base's head: a base that moved
+    and conflicts again after the lead merged it re-wakes. A change re-wakes."""
+    key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
+    return key + (f"/{s['base_sha']}" if "conflict" in s["flags"] else "")
 
 
 def woken(s, sent, url):
@@ -330,6 +335,7 @@ def pr_link(s):
 
 
 def board(snapshot, sent, live, rows):
+    # live: the ids of the open tasks whose worker is live, space-separated.
     """The board: the snapshot's age, then each open task in its group, then
     since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
@@ -342,7 +348,7 @@ def board(snapshot, sent, live, rows):
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
-        gone = f" {lead} " not in live
+        gone = f" {t['id']} " not in live
         worker = "gone (no rex pane)" if gone else "live (rex pane)"
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")

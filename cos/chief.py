@@ -10,7 +10,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .bin.leases import lease_status, read_owner, write_owner
+from .bin.leases import read_owner, write_owner
 
 
 def _location(owner):
@@ -36,11 +36,6 @@ def launch(args):
             except BlockingIOError:
                 print(f"cos chief: {ledger} already has a chief in {_location(read_owner(lease))}",
                       file=sys.stderr)
-                return 1
-            running, heartbeat = lease_status(ledger / "heartbeat.lock")
-            if running:
-                print(f"cos chief: {ledger} still has a heartbeat in {_location(heartbeat)}; "
-                      "let it stop or end it in its owner pane, then retry", file=sys.stderr)
                 return 1
             write_owner(lease, {"pid": os.getpid(), "session": os.environ.get("REX_SESSION"),
                                 "block": os.environ.get("REX_BLOCK"), "token": token})

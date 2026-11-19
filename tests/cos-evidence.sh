@@ -6,6 +6,8 @@
 # evidence field and a failed gh call. gh runs as the PR owner's account.
 # Paths contain spaces.
 set -euo pipefail
+# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
+unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-evidence-test.XXXXXX")
