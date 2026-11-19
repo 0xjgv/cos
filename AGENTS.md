@@ -5,7 +5,7 @@
 ## Commands
 
 - `make test`: every test below.
-- `bash tests/cos-heartbeat.sh`: routine heartbeat actions, WAKE packets once per (sha, flags, threads), reviewer re-requests once per (sha, reviewer), dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, the `--board` groups read from the snapshot with no `gh` call, and `--board --all` (a section per ledger, one line for a ledger with no snapshot or no open task, no `gh` call or write; `--live` refreshes every ledger).
+- `bash tests/cos-heartbeat.sh`: routine heartbeat actions, WAKE packets once per (sha, flags, threads), reviewer re-requests once per (sha, reviewer), dependency waits and release/retry behavior, invalid dependency alerts, silence while healthy or when reads fail, the handled-line skip, the `--board` groups read from the snapshot with no `gh` call, and `--board --all` (a section per ledger, one line for a ledger with no snapshot or no open task, no `gh` call or write; `--live` refreshes every ledger), and one cycle's call counts (one GraphQL call for one owner's PRs, one `who`, `heartbeat-sent.json` saved after each send), and a task with bad data skipped with a `bad-data:` alert while the rest act.
 - `bash tests/cos-start.sh`: `cos start` refusals before any change, `--dry-run` matching a real start, a failed launch rerun to one task, worktree and worker, `COS_LEAD_CONFIG`, the cos version as the task's sha, the chief's address recorded, and `--code-mode` (mode field, launch variable, code-mode terms once, kept by `--recover`, refused with it).
 - `bash tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree, missing fields) and the close order, never `-f` or a bare cleanup.
 - `bash tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head and refuses a stale SHA, a failing criterion, a missing file, malformed JSON, a schema gap and another PR.
@@ -20,6 +20,6 @@
 
 - Keep the old names (`cos-heartbeat`, `cos-close`, `cos-start`, `cos-evidence`, `retro`, `distill`) working with identical args and output until a release removes them on purpose; running chiefs re-arm by them. Write new docs and prompts with the subcommands.
 - Never run a heartbeat in loop mode against a real ledger under `~/.local/state/cos/`: it resumes, wakes, chases, re-requests reviewers and closes real leads. `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` rewrites only the snapshot).
-- One poller: `cos heartbeat` reads PRs (`cos/bin/prstate.py`), writes `$LEDGER_DIR/pr-state.json` and wakes leads with `WAKE` packets. Leads and the chief never poll; keep it that way.
+- One poller: `cos heartbeat` (`cos/bin/cos-heartbeat` holds the lease, `cos/bin/heartbeat.py` runs the cycle) reads PRs (`cos/bin/prstate.py`), writes `$LEDGER_DIR/pr-state.json` and wakes leads with `WAKE` packets. Leads and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`). New behavior gets a case that fails without it.
 - Bump `__version__` in `cos/__init__.py` for each release; `cos start` records it as the task's `sha`.

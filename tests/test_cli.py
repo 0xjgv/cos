@@ -128,7 +128,7 @@ class PrTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
-        (self.tmp / "pr.json").write_text(json.dumps({"data": {"repository": {"pullRequest": self.PR}}}))
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": self.PR}}}))
         task = {"id": "cor-1838", "lead": "cor-1838", "state": "review",
                 "fields": {"pr": self.PR["url"], "sha": "03ffe30", "after": "cor-1837"}}
         (self.tmp / "board.json").write_text(json.dumps({"tasks": [task]}))
@@ -155,7 +155,7 @@ class PrTests(unittest.TestCase):
         # One gh call per run besides the token lookup; the query's own lines follow its first.
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
-        self.assertEqual([c.split(" -f ")[0] for c in calls], ["api graphql -F owner=o -F name=r -F number=2838"] * 3)
+        self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
 
     def test_unknown_target_and_failed_read(self):
         got = cos(["pr", "nope"], env=self.env)
