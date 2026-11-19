@@ -263,6 +263,13 @@ print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"]
         self.sessions(("sid-new", "me/cos-x-2", "busy"))
         self.assertEqual(self.cli("chief-address").stdout, "me/cos-x-2\n")
 
+    def test_new_session_keeps_the_address_to_fall_back_to(self):
+        self.chief_start("sid-1")
+        self.sessions(("sid-1", "me/cos-x", "busy"))
+        self.assertEqual(self.cli("chief-address").stdout, "me/cos-x\n")
+        self.chief_start("sid-2")  # /clear: a new session id Reason may not resolve yet
+        self.assertEqual(self.cli("chief-address").stdout, "me/cos-x\n")
+
     def test_no_record_is_reported(self):
         result = self.cli("chief-address")
         self.assertEqual(result.returncode, 1)

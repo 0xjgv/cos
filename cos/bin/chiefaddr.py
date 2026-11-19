@@ -54,10 +54,10 @@ def record(args):
         print("cos chief-address: no session id and no address to record", file=sys.stderr)
         return 1
     if not address:
-        # A resume or compaction keeps the session: keep the address an offline report names.
+        # Keep the last address: an offline report names it, and lookup falls back to it
+        # when Reason does not resolve a new session id (after /clear).
         try:
-            old = json.loads(path.read_text())
-            address = old.get("address") if old.get("session_id") == session else None
+            address = json.loads(path.read_text()).get("address")
         except (OSError, ValueError, AttributeError):
             pass
     _write(path, {"session_id": session, "address": address,
