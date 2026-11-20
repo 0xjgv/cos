@@ -359,6 +359,55 @@ rm "$tmp/notified"
 touch "$tmp/close-down"
 beats "close refused" "ops: close-failed:a close-failed:b"
 notified "close refused" ""
+# The chief hears an ended PR too: one inbox item, on no task, keyed by the PR,
+# opened before the close. A failed ask holds the close to the next cycle; a
+# refused close never opens a second item.
+healthy
+pr 2 MERGED; pr 1 CLOSED
+beats "ended: the chief's item" ""
+log asked "ended: the chief's item" "ask - ended:a: https://github.com/o/r/pull/1 closed; the heartbeat closes its lead. Record its lessons, start what waited on it, then answer this item. --to driver --as heartbeat --json --key https://github.com/o/r/pull/1:ended
+ask - ended:b: https://github.com/o/r/pull/2 merged; the heartbeat closes its lead. Record its lessons, start what waited on it, then answer this item. --to driver --as heartbeat --json --key https://github.com/o/r/pull/2:ended"
+closed "ended: the chief's item" "a
+b"
+healthy
+pr 2 MERGED
+touch "$tmp/ask-down"
+beats "ended, ask fails: not closed" ""
+closed "ended, ask fails: not closed" ""
+rm "$tmp/ask-down"
+beats "ended, ask back: asked and closed" ""
+[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "ended, ask back: asked '$(cat "$tmp/asked")'"
+closed "ended, ask back: asked and closed" "b"
+healthy
+pr 2 MERGED
+touch "$tmp/close-down"
+beats "ended, close refused" "ops: close-failed:b"
+beats "ended, close refused again" ""
+[[ $(grep -c 'pull/2:ended$' "$tmp/asked") == 1 ]] || fail "ended, close refused: asked '$(cat "$tmp/asked")'"
+rm "$tmp/close-down"
+# With a chief live (cos chief-address: its chief.lock held with the record's
+# token), the item also rings it over Reason; a failed ring holds the close and
+# retries without a second item.
+healthy
+pr 2 MERGED
+echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
+  >"$LEDGER_DIR/chief-address.json"
+python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk"}, f); f.flush()
+print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+holder=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+touch "$tmp/send-down"
+beats "ended, ring fails: not closed" ""
+closed "ended, ring fails: not closed" ""
+rm "$tmp/send-down"
+beats "ended, ring back: rung and closed" ""
+kill "$holder"; wait "$holder" 2>/dev/null || true
+rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
+[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "ended, ring back: asked '$(cat "$tmp/asked")'"
+closed "ended, ring back: rung and closed" "b"
+notified "ended, ring back: rung and closed" "me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
+--notify me cos-x closed b: stub"
 
 # An open PR that is not ready, has nothing for its lead and has had no GitHub
 # activity for COS_STALLED_MIN: the human is told once it waits on review. The
@@ -1009,6 +1058,9 @@ workers a b c
 mv "$tmp/workers.json" "$tmp/workers.json.1"
 cp "$tmp/gone" "$tmp/workers.json.2"
 mv "$tmp/gone" "$tmp/workers.json"
+# Empty it first: the background redirect truncates only after the fork, so the
+# wait below could read an earlier case's output and kill the loop too soon.
+: >"$tmp/out"
 "$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" 2>"$tmp/loop-err" &
 pid=$!
 for _ in {1..300}; do [[ -s $tmp/out ]] && break; sleep 0.1; done  # up to 30 s on a loaded machine
