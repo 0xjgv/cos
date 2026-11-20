@@ -41,6 +41,7 @@ SILENT_S = minutes("COS_SILENT_MIN", 90)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 HUNG_S = minutes("COS_HUNG_MIN", 30)
+PANE_READ_S = 10  # a pane read that hangs longer must not hold the cycle and its lease
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 
@@ -55,18 +56,19 @@ CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} min
               'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
 
 
-def run(*command, env=None):
-    """(ok, stdout, stderr) of a command run with no stdin."""
+def run(*command, env=None, timeout=None):
+    """(ok, stdout, stderr) of a command run with no stdin; not ok when it outlives timeout seconds."""
     try:
-        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
-    except OSError as exc:
+        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return False, "", str(exc)
     return done.returncode == 0, done.stdout, done.stderr
 
 
-def read_json(check, *command, env=None):
+def read_json(check, *command, env=None, timeout=None):
     """The command's JSON output when it succeeds and check holds on it, else None."""
-    ok, out, _ = run(*command, env=env)
+    ok, out, _ = run(*command, env=env, timeout=timeout)
     try:
         data = json.loads(out) if ok else None
     except ValueError:
@@ -103,9 +105,13 @@ def pane_records(w, env=None):
     shortcut: calls rex directly; switch when rex-agents status prints the state."""
     if not (w.get("session") and w.get("block")):
         return None
-    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("records"), list),
+    # A reply off Rex's schema (every record an object with a state and a stamp) or a
+    # read that hangs past PANE_READ_S observes nothing, like a failed read.
+    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("records"), list) and all(
+                         isinstance(r, dict) and isinstance(r.get("state"), str)
+                         and prstate.epoch(r.get("updated_at")) is not None for r in d["records"]),
                      "rex", "--autostart=false", "block", "call", "-s", w["session"], "-b", w["block"],
-                     "program_status", env=env)
+                     "program_status", env=env, timeout=PANE_READ_S)
     return None if data is None else data["records"]
 
 
@@ -118,18 +124,13 @@ def classify(records):
     """The lead's activity state from its pane's records. waiting_input while its root is
     blocked on a prompt, whatever the kind: tested first, so a prompt never turns hung.
     A working root is hung when no record, root or child, changed for COS_HUNG_MIN.
-    unknown (no root, a state not known, a working root with no stamp that parses)
-    keeps today's behavior."""
+    unknown (no root, a state not known) keeps today's behavior. records are as
+    pane_records checked them: objects, each with a state and a stamp that parses."""
     state = root(records).get("state")
-    if not isinstance(state, str):
-        return "unknown"
     if state == "blocked":
         return "waiting_input"
     if state == "working":
-        stamps = [prstate.epoch(r.get("updated_at")) for r in records if isinstance(r, dict)]
-        newest = max((at for at in stamps if at is not None), default=None)
-        if newest is None:
-            return "unknown"
+        newest = max(prstate.epoch(r["updated_at"]) for r in records)
         return "hung" if time.time() - newest >= HUNG_S else "working"
     return {"done": "idle", "idle": "idle", "error": "error"}.get(state, "unknown")
 
@@ -919,7 +920,7 @@ def show_board(ledger, live_read, env=None):
         print("cos-heartbeat: Rex read failed", file=sys.stderr)
         return 1
     # A lead is live only on a pane of the conversation its task records as owner.
-    ids, activity = [], {}
+    ids, activity, reads = [], {}, {}
     for r in rows:
         t, f = r[0], r[0].get("fields") or {}
         if f.get("kind") == "solo":
@@ -929,7 +930,9 @@ def show_board(ledger, live_read, env=None):
             mine = [w for w in live if (w["name"], w["owner"]) == (t.get("lead") or t["id"], owner_hash(f.get("owner")))]
             up = bool(mine)
             # Its pane is read as act() reads it: only when one pane is the lead's.
-            records = pane_records(mine[0], env) if len(mine) == 1 else None
+            if len(mine) == 1 and mine[0]["block"] not in reads:  # one read per pane, as in a cycle
+                reads[mine[0]["block"]] = pane_records(mine[0], env)
+            records = reads.get(mine[0]["block"]) if len(mine) == 1 else None
             if records is not None:
                 activity[t["id"]] = (classify(records), root(records).get("msg"))
         if up:

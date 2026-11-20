@@ -391,9 +391,10 @@ def inbox_line(inbox):
 
 
 def one_line(text):
-    """Pane text as one board field: whitespace runs become one space, control
-    characters are dropped, and it is cut to 200 characters."""
-    return " ".join("".join(c for c in str(text or "") if c.isprintable() or c.isspace()).split())[:200]
+    """Pane text as one board field: terminal escape sequences (CSI) and other control
+    characters are dropped, whitespace runs become one space, and it is cut to 200."""
+    text = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", str(text or ""))
+    return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
 def board(snapshot, sent, live, rows, inbox=None, activity=None):

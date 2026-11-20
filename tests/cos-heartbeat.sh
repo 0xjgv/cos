@@ -166,13 +166,17 @@ esac
 SH
 # rex block call program_status serves $tmp/status-<block>.json (the state the
 # pane's agent reported), else no record, and logs the block to $tmp/rex-calls;
-# status-down makes it fail.
+# status-down makes it fail; status-slow makes it hang for 30 s first.
 cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
-[ "$1" = --autostart=false ] && shift
+[ "$1" = --autostart=false ] || exit 2
+shift
 [ "$1 $2 $3 $5 $7" = "block call -s -b program_status" ] || exit 2
+# The pane must be a listed worker's block, in that worker's session (s1).
+[ "$4" = s1 ] && jq -e --arg b "$6" 'any(.workers[]; .block == $b)' "$STUB/workers.json" >/dev/null || exit 2
 echo "$6" >>"$STUB/rex-calls"
 [ -e "$STUB/status-down" ] && exit 1
+[ -e "$STUB/status-slow" ] && sleep 30
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'
 SH
 # `cos close` logs the task to $tmp/closed; close-down makes it refuse.
@@ -295,7 +299,7 @@ healthy() {
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
-  rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/rex-calls"
+  rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
@@ -572,6 +576,29 @@ bells "held: failed pane read keeps hung:a" ""
 rm "$tmp/status-down"
 beats "held: failed pane read keeps hung:a, read back" ""
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "held: failed pane read keeps hung:a, read back: asked '$(cat "$tmp/asked")'"
+# A reply that is not Rex's record shape (a record that is not an object, a record
+# with no state or no stamp that parses) observes nothing either: the alert stands.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: malformed reply keeps waiting:a, raised" "decision: waiting:a"
+echo '{"records": [null]}' >"$tmp/status-p-a.json"
+beats "held: malformed reply keeps waiting:a" ""
+log answered "held: malformed reply keeps waiting:a" ""
+healthy
+pane a working 31
+beats "held: no stamp keeps hung:a, raised" "ops: hung:a"
+echo '{"records": [{"state": "working"}]}' >"$tmp/status-p-a.json"
+beats "held: no stamp keeps hung:a" ""
+log answered "held: no stamp keeps hung:a" ""
+# A read that hangs is cut off and observes nothing: the cycle goes on, the alert stands.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: hung read keeps waiting:a, raised" "decision: waiting:a"
+echo '{"records": []}' >"$tmp/status-p-a.json"
+touch "$tmp/status-slow"
+beats "held: hung read keeps waiting:a" ""
+log answered "held: hung read keeps waiting:a" ""
+rm "$tmp/status-slow"
 # A read that succeeds observes the pane, even with no root record (the prompt is
 # gone): the held alert clears.
 healthy
@@ -1118,7 +1145,7 @@ xs=$(printf 'x%.0s' {1..300})
 healthy
 pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m')$xs"
 board_is "board, prompt is one line" "$healthy_board
-  c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now [31m${xs:0:183}"
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now ${xs:0:187}"
 healthy
 pane c blocked 0
 board_is "board, empty msg" "$healthy_board
@@ -1135,6 +1162,13 @@ board_is "board, failed pane read" "$healthy_board
 leads working:
   c feat-c blocked no PR worker=live (rex pane) next: lead working"
 rm "$tmp/status-down"
+# Two open tasks with one lead share its pane: one board reads it once.
+healthy
+{ task a active 5 1; task a2 active 5 | jq -c '.lead = "a"'; } | board
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+"$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board, shared pane: exited $?"
+log rex-calls "board, shared pane read once" "p-a"
+rm -f "$tmp"/status-*.json
 
 # --board --all prints a section per ledger (a directory with events.jsonl)
 # beside $LEDGER_DIR, else under $XDG_STATE_HOME/cos: its name, then its board
