@@ -1,3 +1,4 @@
+import calendar
 import json
 import os
 import subprocess
@@ -157,6 +158,38 @@ class Ledger(unittest.TestCase):
         self.run_l("set", "x", "state=dropped")
         self.assertEqual(self.json("inbox", "--all"), [])
         self.assertIn("is dropped", self.run_l("ask", "x", "late?", ok=False).stderr)
+
+    def test_remind_lists_open_reminders_on_the_task(self):
+        self.run_l("new", "x", "X")
+        self.run_l("new", "y", "Y")
+        before = time.time()
+        e = self.json("remind", "x", "--in", "90m", "check the deploy", who="ana")
+        self.assertEqual((e["kind"], e["task"], e["text"], e["actor"]), ("remind", "x", "check the deploy", "ana"))
+        self.assertAlmostEqual(calendar.timegm(time.strptime(e["due"], "%Y-%m-%dT%H:%M:%SZ")),
+                               before + 90 * 60, delta=5)
+        self.run_l("remind", "x", "--in", "2h", "second")
+        rows = {t["id"]: t for t in self.json("board")["tasks"]}
+        self.assertEqual([(r["n"], r["text"]) for r in rows["x"]["reminders"]], [(e["seq"], "check the deploy"),
+                                                                                (e["seq"] + 1, "second")])
+        self.assertEqual(set(rows["x"]["reminders"][0]), {"n", "due", "text"})
+        self.assertEqual(rows["y"]["reminders"], [])
+        self.assertIn("remind", self.run_l("show", "x").stdout)
+        # ending the task drops them, and it takes no more
+        self.run_l("set", "x", "state=dropped")
+        self.assertEqual(self.json("board", "--all")["tasks"][0]["reminders"], [])
+        self.assertIn("is dropped", self.run_l("remind", "x", "--in", "5m", "late", ok=False).stderr)
+
+    def test_remind_refuses_bad_input(self):
+        self.run_l("new", "x", "X")
+        for argv, want in ((("nope", "--in", "5m", "t"), "Unknown task"), (("x", "--in", "5", "t"), "bad_in"),
+                           (("x", "--in", "0m", "t"), "bad_in"), (("x", "--in", "5d", "t"), "bad_in"),
+                           (("x", "--in=-5m", "t"), "bad_in"), (("x", "--in", "99999h", "t"), "bad_in"),
+                           (("x", "--in", "5m", "  "), "empty_text")):
+            r = self.run_l("remind", *argv, "--json", ok=False)
+            self.assertEqual(r.returncode, 1, argv)
+            self.assertIn(want, r.stderr)
+        self.assertIn("required", self.run_l("remind", "x", "t", ok=False).stderr)
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
     def test_wait_flags_are_gone(self):
         self.run_l("new", "x", "X")

@@ -15,6 +15,7 @@ from . import model
 from .store import Store, Corrupt
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+IN = re.compile(r"^([1-9][0-9]{0,4})([mh])$")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 
 
@@ -129,6 +130,22 @@ def cmd_set(store, a):
 def cmd_say(store, a):
     e = write(store, a.actor, lambda s: task_of(s, a.task) and {"kind": "say", "task": a.task, "text": a.text})
     return e, f"#{e['seq']} on {a.task}"
+
+
+def cmd_remind(store, a):
+    m = IN.match(a.delay)
+    need(m, "bad_in", f"Bad --in: {a.delay!r}. Use <N>m or <N>h, N from 1 to 99999.")
+    secs = int(m[1]) * (60 if m[2] == "m" else 3600)
+    need(secs <= 366 * 86400, "bad_in", f"Bad --in: {a.delay!r}. A reminder is due within a year.")
+    need(a.text.strip(), "empty_text", "Reminder text is empty.")
+    due = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs))
+
+    def build(s):
+        t = task_of(s, a.task)
+        need(t["state"] not in model.ENDED, "task_ended", f"Task {a.task} is {t['state']}.")
+        return {"kind": "remind", "task": a.task, "due": due, "text": a.text}
+    e = write(store, a.actor, build)
+    return e, f"#{e['seq']} remind {a.task} at {due}"
 
 
 def cmd_ask(store, a):
@@ -310,7 +327,8 @@ def render_event(e):
             "say": lambda: e.get("text"),
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
-            "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}"}.get(k)
+            "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
+            "remind": lambda: f"remind {e.get('due')}: {e.get('text')}"}.get(k)
     text = body() if body and e.get("v") == 3 else f"{k} " + (e.get("text") or e.get("question") or e.get("why") or e.get("name") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
@@ -364,6 +382,8 @@ def parser():
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
+    add("remind", cmd_remind, "tell the task's lead something later: the heartbeat sends it once it is due",
+        A("task"), A("--in", dest="delay", required=True, metavar="<N>m|<N>h"), A("text"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))

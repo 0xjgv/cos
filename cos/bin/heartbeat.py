@@ -289,6 +289,11 @@ class Cycle:
         text = next((i.get("text") for i in self.inbox if i.get("n") == n), None)
         return text not in (None, False) and self.notify(f"#{n} waits on you: {text}")
 
+    def due_reminders(self, t):
+        """[(n, text)] of the task's reminders (ledger remind) that are due and not yet sent."""
+        return [(r["n"], r["text"]) for r in t.get("reminders") or []
+                if since(r["due"]) >= 0 and not self.was(f"remind:#{r['n']}")]
+
     def rerequest(self, task, pr, s):
         """Re-request the reviewers not yet re-requested for this sha, in one GitHub call."""
         m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
@@ -456,16 +461,33 @@ class Cycle:
         # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
         wake_id = f"{s.get('wake_key')}@{owner}"
 
+        reminders = self.due_reminders(t)
+
         def resume(text):
-            """Reopen a gone lead with text, as the conversation that launched it. A solo
-            session cannot be reopened: its text waits in the ledger and the human gets the
-            line that reopens it."""
+            """Reopen a gone lead with text and its due reminders, as the conversation that
+            launched it. A solo session cannot be reopened: its text waits in the ledger and
+            the human gets the line that reopens it."""
+            if reminders:
+                text += "\nReminders you set, now due:\n" + "\n".join(f"#{n}: {r}" for n, r in reminders)
             if not solo:
-                return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
-            n = self.ask(task, text, lead, f"wake:{task}:{digest(wake_id if s else 'resume')}")
-            return n is not None and self.notify(
-                f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
-                f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
+                ok = run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
+            else:
+                key = digest((wake_id if s else "resume") + "".join(f"#{n}" for n, _ in reminders))
+                n = self.ask(task, text, lead, f"wake:{task}:{key}")
+                ok = n is not None and self.notify(
+                    f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
+                    f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
+            if ok:
+                for n, _ in reminders:
+                    self.mark(f"remind:#{n}", 1)
+            return ok
+        if reminders and not gone and not blind:
+            for n, text in reminders:
+                if self.to_lead(t, f"cos-heartbeat: reminder #{n}: {text}"):
+                    self.mark(f"remind:#{n}", 1)
+                    self.save()
+                else:
+                    self.alerts.add(f"no-worker:{task}")
         if wait_status == "waiting":
             if self.was(f"resume:{task}"):
                 self.mark(f"resume:{task}", "")
@@ -508,6 +530,8 @@ class Cycle:
         due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
+                if solo and reminders:  # its resume line went out before these came due
+                    resume("cos-heartbeat: reminders you set came due while your session was closed.")
                 self.alerts.add(f"no-worker:{task}")
             elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
