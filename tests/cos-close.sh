@@ -2,7 +2,7 @@
 # Covers: cos-close refusing an open PR, a dirty worktree, an unknown task and
 # missing fields with one stderr line and no action; closing a merged PR as done
 # and a closed one as dropped (cleanup by name, wt-impl rm from the repo root,
-# never -f); a blocked task stepping through active; a worktree already gone;
+# never -f); a blocked task closed straight to done; a worktree already gone;
 # stopping before the ledger when cleanup or wt-impl fails; reading the PR
 # with its owner's gh token when that account is logged in; and cleanup run as
 # the task's owner conversation, whichever conversation runs cos close;
@@ -150,7 +150,6 @@ echo MERGED >"$tmp/pr-state"
 task blocked
 closes "blocked, merged" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
-ledger set a state=active
 ledger set a state=done"
 # Background processes the lead left in its worktree outlive its pane: close
 # stops them (KILL for one that ignores TERM) before removing the worktree, and

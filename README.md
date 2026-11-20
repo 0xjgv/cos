@@ -113,7 +113,7 @@ reinstall cos.
 
 - Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock. `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist. A chief's ledger is `LEDGER_DIR=${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`. Nothing checks them.
-- States: `todo → active → review → done`, plus `blocked` and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
+- States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
 - Inbox: `ask` opens an item for a name (`driver` by default, `human` for you); `answer` closes it, and the answer shows once in the asker's inbox. Ending a task closes its items.
 
 ```sh
@@ -312,7 +312,6 @@ Affected leads compare their failing logs, reuse the diagnosis and keep doing
 independent work. When a lead has nothing left until that fix lands, park it:
 
 ```sh
-ledger set <lead> state=active  # if currently in review
 ledger set <lead> state=blocked wait_for=<fix-task>
 ```
 

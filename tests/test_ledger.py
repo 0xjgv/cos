@@ -63,6 +63,14 @@ class Ledger(unittest.TestCase):
         self.assertIn("key=value", self.run_l("set", "x", "oops", ok=False).stderr)
         self.assertEqual(len(self.log()), 1)
 
+    def test_blocking_from_review_is_not_a_rework(self):
+        self.run_l("new", "x", "X")
+        for state in ("active", "review", "blocked", "review", "blocked", "done"):
+            self.run_l("set", "x", f"state={state}")
+        self.assertEqual(self.json("show", "x")["state"], "done")
+        t = self.json("stats")["tasks"][0]
+        self.assertEqual((t["reworks"], t["blocks"]), (0, 2))
+
     def test_wait_for_must_name_another_live_task(self):
         self.run_l("new", "a", "A")
         self.run_l("new", "b", "B")
