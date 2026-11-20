@@ -1,9 +1,12 @@
 #!/bin/sh
 # Install or update cos from a checksummed release: `make install` installs the
-# release just built in dist/; once cos has a GitHub remote, this script is also
-# a release asset fetched from https://github.com/0xjgv/cos/releases.
+# release just built in dist/; `cos update` runs the copy bundled in the installed
+# wheel; it is also a release asset of https://github.com/0xjgv/cos/releases.
 # COS_VERSION        release version, e.g. v0.1.0 (default: latest)
 # COS_DOWNLOAD_BASE  release base URL, or a directory holding the assets (`make install`)
+# A release URL is tried with anonymous curl, then with a logged-in `gh` (the repo is
+# private). From a URL, a release whose version is already installed is not downloaded
+# again; a local directory is always installed (a rebuilt wheel may keep its version).
 # COS_HOME           where release wheels are kept (default: $HOME/.local/share/cos)
 # COS_BIN_DIR        where uv puts the commands (default: `uv tool dir --bin`, usually $HOME/.local/bin)
 # Installs `cos` and `ledger`, replacing whatever held those names in the bin dir;
@@ -40,10 +43,16 @@ case $base in
 *) if [ -n "$version" ]; then release=$base/download/v$version; else release=$base/latest/download; fi ;;
 esac
 
+# fetch <file> <dest>: local directory, anonymous curl, then the GitHub CLI.
 fetch() {
     case $release in
     /*) cp "$release/$1" "$2" 2>/dev/null && return 0 ;;
-    *) curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0 ;;
+    *)
+        curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0
+        if [ "$base" = "https://github.com/$REPO/releases" ] && command -v gh >/dev/null 2>&1; then
+            gh release download ${version:+"v$version"} -R "$REPO" -p "$1" -O "$2" --clobber >/dev/null 2>&1 && return 0
+        fi
+        die "download failed: $release/$1 (the repo is private: log gh in to an account that can read $REPO)" ;;
     esac
     die "download failed: $release/$1"
 }
@@ -55,18 +64,32 @@ trap 'exit 1' HUP INT TERM
 fetch checksums.txt "$tmp/checksums.txt"
 wheel=$(awk -v v="$version" '{sub(/^\*/, "", $2)} $2 ~ /^cos-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl$/ && (v == "" || $2 == "cos-" v "-py3-none-any.whl") {f = $2; n++} END {if (n == 1) print f}' "$tmp/checksums.txt")
 [ -n "$wheel" ] || die "expected one cos wheel in $release/checksums.txt"
+wheel_version=${wheel#cos-}
+wheel_version=${wheel_version%-py3-none-any.whl}
+
+bin_dir=$(uv tool dir --bin)
+# at_version <cmd>: true when <cmd> in the bin dir reports the release's version.
+at_version() { [ "$("$bin_dir/$1" version 2>/dev/null)" = "$wheel_version" ]; }
+case $release in
+/*) ;;
+*) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+       echo "$bin_dir/cos is already up to date: $wheel_version"
+       exit 0
+   fi
+   # Fetch the wheel from the release checksums.txt came from, even if a newer one appears meanwhile.
+   version=$wheel_version
+   release=$base/download/v$version ;;
+esac
+
 expected=$(awk -v name="$wheel" '{sub(/^\*/, "", $2)} $2 == name {print $1}' "$tmp/checksums.txt")
 fetch "$wheel" "$tmp/$wheel"
 [ "$(sha256 "$tmp/$wheel")" = "$expected" ] || die "checksum mismatch for $wheel"
-wheel_version=${wheel#cos-}
-wheel_version=${wheel_version%-py3-none-any.whl}
 
 # uv records the wheel's path, so keep it at a stable location.
 home=${COS_HOME:-$HOME/.local/share/cos}
 mkdir -p "$home/releases"
 cp "$tmp/$wheel" "$home/releases/$wheel"
 
-bin_dir=$(uv tool dir --bin)
 # --force replaces what held the names and reinstalls a rebuilt wheel of the same version.
 install_wheel() {
     uv tool install --quiet --force --python '>=3.11' "$home/releases/$wheel" || die "uv tool install failed for $wheel"

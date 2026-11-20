@@ -10,6 +10,31 @@ a live dotfiles checkout, like `s1r`.
 
 ## Install
 
+cos is a private repo, so anonymous downloads fail. With [uv](https://docs.astral.sh/uv/)
+and a `gh` logged in to an account that can read 0xjgv/cos, install the latest release:
+
+```sh
+gh release download -R 0xjgv/cos -p install.sh -O - | sh
+```
+
+The installer fetches `checksums.txt` and `cos-<version>-py3-none-any.whl` with
+anonymous `curl`, then with `gh release download`, checks the wheel's SHA-256, keeps
+it under `~/.local/share/cos/releases` (`COS_HOME`) and installs it with
+`uv tool install` into `uv tool dir --bin` (`COS_BIN_DIR`), usually `~/.local/bin`.
+Pin a release with `COS_VERSION`:
+
+```sh
+gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
+```
+
+Once installed, `cos update` runs the installer bundled with the installed version
+for the latest release, and `cos update vX.Y.Z` installs that release. Either does
+nothing when that version is already installed. An install into other
+directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on
+`cos update`. To uninstall, run
+`uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
+Releases are not signed: the checksums come from the same release as the wheel.
+
 Build and install from this checkout:
 
 ```sh
@@ -303,12 +328,12 @@ merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd` |
+| `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
 | `cos/bin/` | The tools, Bash scripts run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
 | `tests/` | Bash tests per tool, `test_cli.py` for the command and `test_ledger.py` for ledger |
-| `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums |
-| `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish, for when cos has a GitHub remote |
+| `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums; `cos/install.sh` links the installer into the wheel for `cos update` |
+| `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |
