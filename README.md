@@ -119,6 +119,7 @@ reinstall cos.
 ```sh
 ledger new login "Fix login" --lead ana             # driver
 ledger set login state=active branch=fix-login      # any field; key= clears it
+ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
 ledger ask login "Postgres or SQLite?" --wait       # blocks until answered (100s default)
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
@@ -317,13 +318,14 @@ ledger set <lead> state=blocked wait_for=<fix-task>
 ```
 
 `cos heartbeat` suppresses resumes, chases and PR notices for that task while its
-dependency is open. Once the dependency is `done`, it wakes or resumes the lead.
-The lead verifies the result and clears its own wait with
-`ledger set <lead> state=active wait_for=`. The heartbeat never overwrites the
-owner's newer state. Failed deliveries retry; a delivered wake stays quiet even
-if the lead records progress before clearing the wait. Missing, dropped or
-cyclic dependencies, or a wait still uncleared three cycles after delivery,
-produce `dependency:<lead>` for the chief.
+dependency is open. Once the dependency is `done`, it runs
+`ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=`,
+then wakes or resumes the lead. `--if key=value` (repeatable; key is `state`,
+`lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse
+with `condition_failed` unless every condition holds when it takes the lock, so a
+wait the lead changed first is never overwritten and nothing is sent. A failed
+delivery parks the lead again and retries. Missing, dropped or cyclic
+dependencies produce `dependency:<lead>` for the chief.
 The `--board` output names the wait. `after=<task>` still only orders merge
 notices; it does not park a lead. A task without a PR must be marked done by
 its owner after verifying the result.

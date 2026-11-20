@@ -76,6 +76,27 @@ class Ledger(unittest.TestCase):
         t = self.json("show", "x")
         self.assertEqual((t["lead"], t["fields"]), (None, {}))
 
+    def test_set_if_checks_conditions_before_writing(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("set", "x", "state=active", "wait_for=y")
+        self.run_l("set", "x", "state=blocked")
+        before = len(self.log())
+        # Every condition holds: state, lead, title and a field. An empty value means unset.
+        self.run_l("set", "x", "--if", "wait_for=y", "--if", "state=blocked", "--if", "lead=ana",
+                   "--if", "title=X", "--if", "pr=", "state=active", "wait_for=")
+        t = self.json("show", "x")
+        self.assertEqual((t["state"], t["fields"]), ("active", {}))
+        self.assertEqual(len(self.log()), before + 1)
+        # One that fails refuses with condition_failed and writes nothing, even when others hold.
+        for cond in ("wait_for=y", "state=blocked", "lead=bob", "title=Y"):
+            r = self.run_l("set", "x", "--if", "state=active", "--if", cond, "pr=1", ok=False)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("nothing set", r.stderr)
+        self.assertEqual(json.loads(self.run_l("set", "x", "--if", "wait_for=y", "pr=1", "--json", ok=False).stderr)["error"],
+                         "condition_failed")
+        self.assertEqual((len(self.log()), self.json("show", "x")["fields"]), (before + 1, {}))
+        self.assertIn("key=value", self.run_l("set", "x", "--if", "oops", "pr=1", ok=False).stderr)
+
     def test_inbox_routes_and_answers(self):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("ask", "x", "which db?", who="ana")

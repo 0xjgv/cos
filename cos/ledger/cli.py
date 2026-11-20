@@ -86,6 +86,10 @@ def parse_pairs(pairs):
     return out
 
 
+def value_of(t, key):
+    return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
+
+
 def mark_seen(store, actor, items):
     """Record that actor has read the answers to its own asks among items."""
     ns = [i["n"] for i in items if i["status"] == "answered" and i["from"] == actor and not i["seen"]]
@@ -108,12 +112,15 @@ def cmd_new(store, a):
 
 
 def cmd_set(store, a):
-    fields = dict(parse_pairs(a.pairs))
+    fields, conds = dict(parse_pairs(a.pairs)), parse_pairs(a.cond)
     if fields.get("lead"):
         need(NAME.match(fields["lead"]), "bad_name", f"Bad lead name: {fields['lead']}")
 
     def build(s):
         t = task_of(s, a.task)
+        for k, v in conds:  # empty value: unset
+            need((value_of(t, k) or "") == v, "condition_failed",
+                 f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
             new, old = fields["state"], t["state"]
             need(new in model.STATES, "bad_state", f"States: {', '.join(model.STATES)}.")
@@ -360,7 +367,10 @@ def parser():
         return names, kw
     wait = (A("--wait", action="store_true"), A("--timeout", type=int, default=100, help="seconds (default 100)"))
     add("new", cmd_new, "add a task", A("task"), A("title"), A("--lead"))
-    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"))
+    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
+        A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
+          help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
+               "put it before the pairs"))
     add("say", cmd_say, "post a message on a task", A("task"), A("text"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
