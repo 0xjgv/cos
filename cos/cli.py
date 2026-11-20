@@ -221,7 +221,7 @@ def unwatch(args):
 
 def update(args):
     """Run the installer bundled with this version; COS_VERSION pins the release."""
-    if len(args) > 1 or (args and not re.fullmatch(r"v?\d+\.\d+\.\d+", args[0])):
+    if len(args) > 1 or (args and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
         print("usage: cos update [vX.Y.Z]", file=sys.stderr)
         return 2
     env = dict(os.environ)

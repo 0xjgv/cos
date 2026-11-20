@@ -49,10 +49,10 @@ fetch() {
     /*) cp "$release/$1" "$2" 2>/dev/null && return 0 ;;
     *)
         curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0
-        if command -v gh >/dev/null 2>&1; then
+        if [ "$base" = "https://github.com/$REPO/releases" ] && command -v gh >/dev/null 2>&1; then
             gh release download ${version:+"v$version"} -R "$REPO" -p "$1" -O "$2" --clobber >/dev/null 2>&1 && return 0
         fi
-        ;;
+        die "download failed: $release/$1 (the repo is private: log gh in to an account that can read $REPO)" ;;
     esac
     die "download failed: $release/$1"
 }
@@ -68,14 +68,17 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
-# installed <cmd>: true when <cmd> in the bin dir reports the release's version.
-installed() { [ "$("$bin_dir/$1" version 2>/dev/null)" = "$wheel_version" ]; }
+# at_version <cmd>: true when <cmd> in the bin dir reports the release's version.
+at_version() { [ "$("$bin_dir/$1" version 2>/dev/null)" = "$wheel_version" ]; }
 case $release in
 /*) ;;
-*) if installed cos && installed ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+*) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
        echo "$bin_dir/cos is already up to date: $wheel_version"
        exit 0
-   fi ;;
+   fi
+   # Fetch the wheel from the release checksums.txt came from, even if a newer one appears meanwhile.
+   version=$wheel_version
+   release=$base/download/v$version ;;
 esac
 
 expected=$(awk -v name="$wheel" '{sub(/^\*/, "", $2)} $2 == name {print $1}' "$tmp/checksums.txt")

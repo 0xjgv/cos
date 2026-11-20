@@ -89,14 +89,14 @@ class InstallTests(unittest.TestCase):
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
         wheel = f"cos-{__version__}-py3-none-any.whl"
-        self.env["COS_VERSION"] = f"v{__version__}"
         self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
         self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
         calls = self.log.read_text().splitlines()
         self.assertEqual([c.split()[0] for c in calls], ["curl", "gh", "curl", "gh"])
-        self.assertIn(f"gh release download v{__version__} -R 0xjgv/cos -p {wheel} -O ", calls[3])
+        self.assertTrue(calls[1].startswith("gh release download -R 0xjgv/cos -p checksums.txt -O "), calls)
+        # The wheel comes from the release the latest checksums.txt named.
+        self.assertTrue(calls[3].startswith(f"gh release download v{__version__} -R 0xjgv/cos -p {wheel} -O "), calls)
         # Installed already: the bundled installer reads checksums.txt and stops before the wheel.
-        del self.env["COS_VERSION"]
         for args in ([], [f"v{__version__}"]):
             self.log.write_text("")
             out = self.install(str(self.bin / "cos"), "update", *args)

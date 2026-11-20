@@ -29,7 +29,9 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 
 Once installed, `cos update` runs the installer bundled with the installed version
 for the latest release, and `cos update vX.Y.Z` installs that release. Either does
-nothing when that version is already installed. To uninstall, run
+nothing when that version is already installed. An install into other
+directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on
+`cos update`. To uninstall, run
 `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
 Releases are not signed: the checksums come from the same release as the wheel.
 
