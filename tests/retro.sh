@@ -89,6 +89,14 @@ five='.wakes | map({at, via, sha, flags, failed})'
 printf '42\nnot json\n{"v":1,"kind":"wa' >>"$ledger/wakes.jsonl"
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: a torn line is skipped: exited $?"
 [[ $(jq -cS "$five" <<<"$out") == "$(jq -cS . <<<"$want")" ]] || fail "wakes: a torn line is skipped: $out"
+# A whole-looking record at the end with no newline is a torn write the heartbeat's
+# next append cuts: retro does not report it.
+{ printf '%s\n' "$w1" "$w9" "$w2"
+  printf '%s' '{"v":1,"kind":"outcome","wake":"a00000000001","at":"2026-11-10T10:30:00Z","after_s":1200,"state":"OPEN","sha":"1111111111111111111111111111111111111111","pushed":false,"cleared":[],"still":["ci-failed"]}'
+} >"$ledger/wakes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+[[ $(jq -c '.wakes[0].after_s' <<<"$out") == null ]] || fail "wakes: a record with no newline is skipped: $out"
+{ printf '%s\n' "$w1" "$w9" "$w2"; printf '42\nnot json\n{"v":1,"kind":"wa'; } >"$ledger/wakes.jsonl"
 # A `lesson:` note attaches to the latest wake of its task delivered at or before
 # it (w1 at 10:10, w2 at 11:00); the 09:40 lesson predates both. Other notes never
 # attach. The record's lessons still list every lesson.

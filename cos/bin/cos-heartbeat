@@ -63,8 +63,9 @@
 # also appends one fsynced line to $LEDGER_DIR/wakes.jsonl (task, recipient,
 # delivery path, head sha, flags, failed checks, open threads), then one outcome
 # line when a later read or the next wake shows what followed. cos retro reads
-# it; the heartbeat reads it only to prune it, never to decide a wake, and a
-# failed write is one stderr line. At the end of a cycle the file is rewritten
+# it; the heartbeat reads it to prune it and, before writing an outcome, to find
+# one a crashed cycle already wrote, never to decide a wake; a failed write is one
+# stderr line. At the end of a cycle the file is rewritten
 # (a temp file, then a rename) to its lines of the last 90 days, at most the
 # newest 20,000; an idle ledger, which runs no cycle, keeps its old lines.
 #

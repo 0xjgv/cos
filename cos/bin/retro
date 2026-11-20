@@ -12,7 +12,7 @@
 # wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
 # first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
 # and lessons, each lesson written at or after it and before the next wake;
-# a line that does not parse is skipped; an unreadable wakes.jsonl gives no wakes and
+# a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
 # one stderr line), pr, mode (codemode for a
 # `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
 # pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
@@ -45,7 +45,8 @@ tasks() {
     def complete: .v == 1 and .kind == "outcome" and all(.wake, .at, .state, .sha; type == "string")
       and (.after_s | type) == "number" and (.pushed | type) == "boolean" and all(.cleared, .still; type == "array")
       and ((has("next") | not) or (.next | type) == "string");
-    [$wakes | split("\n")[] | fromjson? | objects] as $lines |
+    # Only newline-terminated records: a fragment at the end is a torn write the next append cuts.
+    [$wakes | split("\n") | .[:-1][] | fromjson? | objects] as $lines |
     # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
     (reduce ($lines[] | select(complete)) as $o ({}; .[$o.wake] //= $o)) as $out |
     ($lines | map(select(.kind == "wake")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |

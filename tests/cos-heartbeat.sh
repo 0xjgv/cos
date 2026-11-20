@@ -1144,19 +1144,26 @@ wakes "wake log: PR read failed, no outcome" 'length == 1'
 pr 2 OPEN sha=2222222bbbb
 beats "wake log: PR read again" ""
 wakes "wake log: PR read failed, no outcome" 'length == 2 and .[1].kind == "outcome" and .[1].pushed == true'
-# A merge read in the wake's own second still writes the outcome: the wake starts
-# on a second's edge so both cycles fit in it.
+# A merge read in the wake's own second still writes the outcome. Both cycles run on
+# one frozen clock (a sitecustomize on PYTHONPATH sets time.time), so after_s is 0.
+mkdir -p "$tmp/clock"
+cat >"$tmp/clock/sitecustomize.py" <<'PY'
+import os
+import time
+if os.environ.get("COS_TEST_NOW"):
+    time.time = lambda now=float(os.environ["COS_TEST_NOW"]): now
+PY
+now=$(python3 -c 'import time; print(int(time.time()) + 0.9)')
 healthy
 pr 2 OPEN failed=test
-python3 -c 'import time; time.sleep(1 - time.time() % 1)'
-beats "wake log: merge, the wake" ""
+PYTHONPATH=$tmp/clock COS_TEST_NOW=$now beats "wake log: merge, the wake" ""
 rm "$tmp/notified"
 pr 2 MERGED
-beats "wake log: merged" ""
+PYTHONPATH=$tmp/clock COS_TEST_NOW=$now beats "wake log: merged" ""
 closed "wake log: outcome on merge, the task closes" "b"
 rm -f "$tmp/notified"
 wakes "wake log: outcome on merge" 'length == 2 and (.[1] | .kind == "outcome" and .state == "MERGED"
-  and .pushed == false and .cleared == ["ci-failed"] and .still == [])'
+  and .after_s == 0 and .pushed == false and .cleared == ["ci-failed"] and .still == [])'
 # Flags that change and remain: the old wake's outcome, then the new wake, in one cycle.
 healthy
 pr 2 OPEN failed=test
