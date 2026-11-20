@@ -43,6 +43,9 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads")
 LOG_LINES = 15  # log tail lines per packet, across all failed checks
 MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
 SINCE_S = 24 * 3600
+# A head with no checks counts as green once it has had none this long: long enough for
+# CI to register after a push, so a repo with no CI still reaches ready.
+NO_CHECKS_S = 120
 ENDED_KEPT_S = 7 * 24 * 3600
 SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incompatible change
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
@@ -63,7 +66,7 @@ def derive(pr):
     """The state of one GraphQL pullRequest node: what cos needs, flags and next action."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
-    rollup = commit.get("statusCheckRollup") or {"state": "SUCCESS"}
+    rollup = commit.get("statusCheckRollup") or {}
     passed, failed, pending = 0, [], []
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
         name = c.get("name") or c.get("context") or "?"
@@ -74,7 +77,8 @@ def derive(pr):
             pending.append(name)
         else:
             passed += 1
-    ci = rollup.get("state") or "SUCCESS"
+    # No rollup: no check has registered on the head yet, which is not green (refresh decides when it counts).
+    ci = (rollup.get("state") or "SUCCESS") if rollup else "NONE"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})
     threads = []
@@ -129,20 +133,28 @@ def derive(pr):
           "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
     s["flags"] = [f for f in FLAGS if on[f]]
-    s["ready"] = (review in ("APPROVED", None) and ci == "SUCCESS" and s["mergeable"] == "MERGEABLE"
-                  and not threads)
+    settle(s, ci == "SUCCESS")
+    s["wake_key"] = wake_key(s)
+    return s
+
+
+def settle(s, green):
+    """Set ready and next from a state, given whether its checks count as green."""
+    ci = s["checks"]["rollup"]
+    s["ready"] = (s["review"] in ("APPROVED", "NONE") and green and s["mergeable"] == "MERGEABLE"
+                  and not s["threads"])
     if s["state"] in ("MERGED", "CLOSED"):
         s["next"] = "close"
     elif s["flags"]:
         s["next"] = "lead fixing"
     elif ci in ("PENDING", "EXPECTED"):
         s["next"] = "CI running"
+    elif ci == "NONE" and not green:
+        s["next"] = "no checks yet"
     elif s["ready"]:
         s["next"] = "human merges"
     else:
         s["next"] = "waiting on review"
-    s["wake_key"] = wake_key(s)
-    return s
 
 
 def first_line(text):
@@ -249,7 +261,12 @@ def refresh(snapshot, board, read=None):
         if s is None:
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
-            prs[tid] = dict(s, task=tid, lead=t.get("lead") or tid, task_url=url, cycle=cycle, checked_at=checked)
+            prs[tid] = s = dict(s, task=tid, lead=t.get("lead") or tid, task_url=url, cycle=cycle, checked_at=checked)
+            if s["checks"]["rollup"] == "NONE":
+                prev = old.get(tid) or {}
+                s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or checked
+                if time.time() - (epoch(s["no_checks_since"]) or time.time()) >= NO_CHECKS_S:
+                    settle(s, True)
     for tid, entry in old.items():
         at = epoch(entry.get("checked_at") or "")
         if tid not in prs and at and time.time() - at < ENDED_KEPT_S:

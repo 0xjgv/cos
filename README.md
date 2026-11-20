@@ -190,11 +190,12 @@ incompatible change):
 | `.mergeable`, `.merge_state`, `.review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `.requested` | Logins and team slugs with a pending review request |
 | `.threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
-| `.checks` | `rollup` (GitHub's state), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
+| `.checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
+| `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
 | `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, in that order |
-| `.ready` | Approved or no review required, checks green, mergeable, no open threads |
-| `.next` | `close`, `lead fixing`, `CI running`, `human merges` or `waiting on review` |
+| `.ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |
+| `.next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `human merges` or `waiting on review` |
 | `.rerequest` | Logins the heartbeat should re-request now |
 | `.wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts: what a wake was sent for |
 | `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |

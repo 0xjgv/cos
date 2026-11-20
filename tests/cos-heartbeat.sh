@@ -184,7 +184,7 @@ for n in a b c other; do
   echo "{\"kind\": \"claude\", \"id\": \"conv-$n\"}" >"$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/$n.json"
 done
 # pr <number> <state> [key=value...]: the PR's GraphQL answer. Keys: sha,
-# base (the base branch's sha), mergeable, review, ci (the check rollup),
+# base (the base branch's sha), mergeable, review, ci (the check rollup; none: no checks),
 # failed (a failed check, Actions job <number>), threads (unresolved count,
 # t0..t<n-1> on a.py opened by <by>), quiet (minutes since its last GitHub
 # activity), pushed (minutes since the head commit), reply (the login that
@@ -218,11 +218,11 @@ pr() {
             + if $o.reply then [{id: "r\(.)-\($o.reply)", author: {login: $o.reply}, body: "answer"}] else [] end)}}]
           + [{id: "done", isResolved: true}])},
         commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
-          statusCheckRollup: {
+          statusCheckRollup: (if $o.ci == "none" then null else {
           state: ($o.ci // if $o.failed then "FAILURE" else "SUCCESS" end),
           contexts: {nodes: ([{name: "lint", conclusion: "SUCCESS"}]
             + if $o.failed then [{name: $o.failed, conclusion: "FAILURE",
-                detailsUrl: "https://github.com/o/r/actions/runs/9/job/\($n)"}] else [] end)}}}}]}}}}}' \
+                detailsUrl: "https://github.com/o/r/actions/runs/9/job/\($n)"}] else [] end)}} end)}}]}}}}}' \
     --arg n "$n" --args "$@" >"$tmp/pr-$n"
 }
 # item <n> <status> <minutes open>
@@ -432,6 +432,22 @@ notified "ready, told once per sha" ""
 pr 1 OPEN review=null sha=2222222bbbb
 beats "no review required, green, mergeable, new push" ""
 notified "no review required, green, mergeable, new push" "$ready (review NONE, checks green)"
+# No checks on the head yet (a fresh push before CI registers) is not green:
+# ready only once the head has had no checks for two minutes (NO_CHECKS_S).
+pr 1 OPEN review=APPROVED sha=4444444dddd ci=none
+beats "approved, no checks yet: not ready" ""
+notified "approved, no checks yet: not ready" ""
+beats "no checks, under a minute: still not ready" ""
+notified "no checks, under a minute: still not ready" ""
+age_no_checks() { jq --arg at "$(ago 3)" '.prs.a.no_checks_since = $at' "$LEDGER_DIR/pr-state.json" >"$tmp/snap" &&
+  mv "$tmp/snap" "$LEDGER_DIR/pr-state.json"; }
+age_no_checks
+pr 1 OPEN review=APPROVED sha=5555555eeee ci=none
+beats "no checks on a new push: the wait starts over" ""
+notified "no checks on a new push: the wait starts over" ""
+age_no_checks
+beats "no checks for 3 minutes: ready" ""
+notified "no checks for 3 minutes: ready" "$ready (review APPROVED, no checks)"
 pr 1 OPEN review=APPROVED sha=3333333cccc
 touch "$tmp/send-down"
 beats "telling the human fails" "decision: pr-ready:a"
