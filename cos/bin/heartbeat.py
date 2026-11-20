@@ -363,7 +363,14 @@ class Cycle:
                 self.unread.add(task)
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
-            if solo:  # no worktree or worker to clean: end the watch
+            if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
+                addr = self.address(owner) if owner else None
+                if addr is READ_FAILED:
+                    return False  # unknown whether it is live: keep the watch, tell it next cycle
+                if addr and not run(REASON, "send", addr, f"cos-heartbeat: {pr} {state.lower()}; its watch is closed. "
+                                  "Carry on with what waited on it, if anything.")[0]:
+                    self.alerts.add(f"no-worker:{task}")
+                    return False
                 to = "done" if state == "MERGED" else "dropped"
                 ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
             else:

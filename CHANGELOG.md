@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A `cos watch` session now hears when its PR merges or closes: the heartbeat sends it `cos-heartbeat: <PR url> merged|closed; its watch is closed.` before ending the watch. A gone session gets nothing (you still get the pop-up); a failed Reason read keeps the watch open for the next cycle.
+
 ## 0.4.0
 
 - ledger ships inside cos. Its code moved to `cos/ledger` with its history (merged from ledger 0.6.0, `bfaf1b0`), and its tests run in `make test`. The cos wheel installs two commands, `cos` and `ledger`, so the two can no longer drift. Stores, `events.jsonl`, `LEDGER_DIR` and `LEDGER_AS` are unchanged; nothing is migrated.

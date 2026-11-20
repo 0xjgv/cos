@@ -151,8 +151,9 @@ solo task (no `worktree` field):
 - gone → no auto-reopen in v1: pop up the human once with the resume line
   (`cd <cwd> && claude --resume <conv>`). Reopening it in a new Rex pane is
   possible but adds pane placement code; I would skip it now. **Decision (D4).**
-- PR merged/closed → `ledger set state=done|dropped` and a pop-up (no worktree
-  or worker to clean, so not `cos close`);
+- PR merged/closed → a line to the session if live, then `ledger set
+  state=done|dropped` and a pop-up (no worktree or worker to clean, so not
+  `cos close`);
 - every alert goes to the human, since no chief is ever live on `solo`.
 
 ## Q6. Multiple chiefs
