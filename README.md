@@ -163,7 +163,8 @@ with `checked_at`. `LEDGER_DIR=<ledger> cos board` reads it with no GitHub
 call, so it is as old as the heartbeat's last cycle (5 minutes while it runs;
 older if it stopped); its first line prints the age. It groups each open task
 under needs the human (ready to merge, held by `after=`, or waiting on review
-with the head's age), leads working (woken and not pushed since, CI running,
+with the head's age, or a lead waiting on a prompt, its row ending
+`prompt: <text>`), leads working (woken and not pushed since, CI running,
 no PR yet) and quiet (waiting on a dependency, worker gone, read failed), then
 since last look: PRs that merged or closed and reviewers it re-requested in
 the last 24 hours. `cos board --live` refreshes the snapshot first.
@@ -241,7 +242,8 @@ opened is resolved, and no request is pending for them by name, the heartbeat re
 call, once per (sha, reviewer). Leads never re-request. A failure is
 `rerequest:<lead>` for the chief.
 
-It also resumes a lead whose worker is gone, chases a silent one, tells you
+It also resumes a lead whose worker is gone, chases a silent one (unless its
+pane reports it working, waiting on a prompt or hung), tells you
 when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 processes left running in its worktree, worktree, task; it refuses an open PR
@@ -259,6 +261,15 @@ resume or a wake. When two or more leads it would resume, over half of them,
 leave `rex-agents status --all` in one cycle, it resumes none: each gets a
 `vanished:<task>` alert until Rex lists them again. A read from the wrong Rex
 server succeeds with no workers, and resuming every lead would duplicate them.
+
+**Lead activity.** Each cycle reads every live lead's pane state from Rex
+(`rex block call ... program_status`: the record the agent reports with OSC
+7501), once per pane, and stores nothing. A pane blocked on any prompt raises
+`waiting:<task>` (under `decision:`) on the first cycle that reads it; a pane
+reporting `working` with no record changed for `COS_HUNG_MIN` minutes (30)
+raises `hung:<task>`. Neither is chased. A failed pane read keeps a raised
+alert; a state it cannot read is chased as before. `cos board` shows the state
+as `worker=<state>` and a waiting lead's prompt on its row.
 
 **Alerts are messages.** The heartbeat never exits on an alert. Each alert new
 since it last cleared gets one `ledger inbox` item for the chief (`ledger ask -
