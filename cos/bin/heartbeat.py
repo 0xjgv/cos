@@ -698,7 +698,7 @@ def once_all():
     for ledger in found:
         board = read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
-            print(f"cos-heartbeat: {ledger}: ledger read failed; skipped", file=sys.stderr)
+            print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: ledger read failed; skipped", file=sys.stderr)
             continue
         if open_rows(board) or any((board.get("inbox") or {}).values()):
             boards[ledger] = board
@@ -706,7 +706,7 @@ def once_all():
         return 0
     live = live_workers()
     if live is None:
-        print("cos-heartbeat: rex-agents status --all failed; every ledger skipped", file=sys.stderr)
+        print(f"cos-heartbeat: {prstate.now_iso()} rex-agents status --all failed; every ledger skipped", file=sys.stderr)
         return 1
     urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
@@ -717,17 +717,17 @@ def once_all():
                 try:
                     fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
-                    print(f"cos-heartbeat: {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
+                    print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: another heartbeat holds it; skipped", file=sys.stderr)
                     continue
                 write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
                                     "started_at": prstate.now_iso()})
                 use_ledger(ledger)
-                print(f"== {Path(ledger).name}", flush=True)
+                print(f"== {Path(ledger).name} {prstate.now_iso()}", flush=True)  # launchd's log has no times of its own
                 # The board again, under the lease: another heartbeat may have acted since
                 # the first read. PRs it now lists that were not read then read here.
                 run_cycle(Cycle(), None, read, live)
         except OSError as exc:  # one bad ledger skips only itself
-            print(f"cos-heartbeat: {ledger}: {exc}; skipped", file=sys.stderr)
+            print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
     return 0
 
 

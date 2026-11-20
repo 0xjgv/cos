@@ -1240,6 +1240,9 @@ got=$( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all 2
   fail "once --all: snapshots $(ls "$all"/*/pr-state.json)"
 # w has no open task but an open inbox item: it gets its cycle too.
 [[ $got == *"== w"* && $got == *"== x"* && $got == *"== y"* && $got != *"== z"* ]] || fail "once --all: ledgers '$got'"
+# The launchd log has no timestamps of its own: each ledger's header carries the cycle's UTC time.
+iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+grep -qE "^== x $iso\$" <<<"$got" || fail "once --all: header has no time '$got'"
 notified "once --all: each ledger acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)
 --notify me y b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
 # A second run repeats nothing: what each ledger sent persists in its own heartbeat-sent.json.
@@ -1253,7 +1256,7 @@ holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 ( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>"$tmp/err" ) || fail "once --all, held: exited $?"
 kill "$holder"; wait "$holder" 2>/dev/null || true
-grep -qF "$all/y: another heartbeat holds it; skipped" "$tmp/err" || fail "once --all, held: stderr '$(cat "$tmp/err")'"
+grep -qE "^cos-heartbeat: $iso $all/y: another heartbeat holds it; skipped\$" "$tmp/err" || fail "once --all, held: stderr '$(cat "$tmp/err")'"
 notified "once --all, held: only x acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
 # With no chief live, a lead's message left for the chief pops up for the human
 # once it has waited COS_HUMAN_WAIT_MIN; the heartbeat's own items do not.
