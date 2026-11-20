@@ -1133,7 +1133,29 @@ rm -f "$tmp/set"
 beats "solo, merged" ""
 closed "solo, merged: no cos close" ""
 [[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged: set '$(cat "$tmp/set" 2>/dev/null)'"
-notified "solo, merged" "--notify me cos-x closed s: https://github.com/o/r/pull/1 MERGED, state=done"
+notified "solo, merged" "me/fix cos-heartbeat: https://github.com/o/r/pull/1 merged; its watch is closed. Carry on with what waited on it, if anything.
+--notify me cos-x closed s: https://github.com/o/r/pull/1 MERGED, state=done"
+# Closed unmerged with its session gone: nothing to send to, the human hears.
+healthy
+solo s 1 claude-code:conv-gone | board
+pr 1 CLOSED
+rm -f "$tmp/set"
+beats "solo, closed, gone" ""
+[[ $(cat "$tmp/set") == "set s state=dropped" ]] || fail "solo closed gone: set '$(cat "$tmp/set" 2>/dev/null)'"
+notified "solo, closed, gone: only the human" "--notify me cos-x closed s: https://github.com/o/r/pull/1 CLOSED, state=dropped"
+# A failed Reason read leaves the watch open, so the session hears next cycle.
+healthy
+solo s 1 claude-code:conv-s | board
+pr 1 MERGED
+rm -f "$tmp/set"
+touch "$tmp/conv-who-down"
+beats "solo, merged, Reason read fails" ""
+rm "$tmp/conv-who-down"
+[[ ! -e $tmp/set && ! -e $tmp/notified ]] || fail "solo merged read fails: set '$(cat "$tmp/set" 2>/dev/null)', notified '$(cat "$tmp/notified" 2>/dev/null)'"
+beats "solo, merged, Reason back" ""
+[[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged read back: set '$(cat "$tmp/set" 2>/dev/null)'"
+[[ $(head -1 "$tmp/notified") == "me/fix cos-heartbeat: https://github.com/o/r/pull/1 merged;"* ]] || fail "solo merged read back: notified '$(cat "$tmp/notified")'"
+rm -f "$tmp/notified"
 # A failed Reason read for a solo task's conversation is not "gone".
 healthy
 solo s 1 claude-code:conv-s | board
