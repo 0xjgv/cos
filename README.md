@@ -211,9 +211,11 @@ Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
 Each delivered wake that changes a PR's `<pr url>:wake` mark also appends one
 fsynced JSON line to `$LEDGER_DIR/wakes.jsonl`, and `<pr url>:wake-open` names
 it and its delivery time (`<id> <epoch>`) until its outcome line is written: at the
-first good read whose head, flags or PR state differ from the wake's, or when the
-next wake for the PR replaces it. Only the heartbeat writes the file, and it never
-reads it to decide a wake. A failed write is one stderr line; the wake stands, and
+first good read, started after the wake's second, whose head, flags or PR state
+differ from the wake's, or when the next wake for the PR replaces it. Only the
+heartbeat writes the file, and it never reads it to decide a wake; before an
+outcome it checks the file for one, so a wake gets one outcome even when a cycle
+dies before saving its marks. A failed write is one stderr line; the wake stands, and
 an outcome is retried each cycle until the next wake replaces it. The bound: after any cycle that runs for a ledger, its `wakes.jsonl` holds
 no line older than 90 days and at most 20,000 lines, the oldest dropped first by
 an atomic rewrite. A ledger with no open task or inbox item runs no cycle, so it

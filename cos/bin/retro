@@ -10,9 +10,10 @@
 # blocked (transitions into blocked), asks, lessons (each `lesson:` say, prefix
 # stripped), wakes (each wake the heartbeat delivered for the task, in order, from
 # wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
-# outcome line after_s, pushed, cleared, still and state, null with no outcome,
+# first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
 # and lessons, each lesson written at or after it and before the next wake;
-# a line that does not parse is skipped), pr, mode (codemode for a
+# a line that does not parse is skipped; an unreadable wakes.jsonl gives no wakes and
+# one stderr line), pr, mode (codemode for a
 # `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
 # pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
 # read. Read-only.
@@ -32,10 +33,17 @@ here=$(dirname "$(realpath "$0")")
 tasks() {
   local wakes
   wakes="$(dirname "$2")/wakes.jsonl"
-  [[ -f $wakes ]] || wakes=/dev/null
+  if [[ ! -e $wakes ]]; then
+    wakes=/dev/null
+  elif [[ ! -f $wakes || ! -r $wakes ]]; then
+    # Only the wake history is lost; an unreadable events.jsonl still fails retro.
+    echo "retro: $wakes: cannot read; its wakes are skipped" >&2
+    wakes=/dev/null
+  fi
   jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" '
     [$wakes | split("\n")[] | fromjson? | objects] as $lines |
-    ($lines | map(select(.kind == "outcome")) | INDEX(.wake | tostring)) as $out |
+    # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
+    (reduce ($lines[] | select(.kind == "outcome" and (.after_s | type) == "number")) as $o ({}; .[$o.wake | tostring] //= $o)) as $out |
     ($lines | map(select(.kind == "wake")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
     map(select(.task != null)) | group_by(.task)[] |
     (map(select(.kind == "set")) | map(.fields) | add // {}) as $f |

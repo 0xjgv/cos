@@ -132,6 +132,30 @@ printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000000","at":"2026-11-10T10
 was=$out
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: an outcome with no wake is skipped: exited $?"
 [[ $out == "$was" ]] || fail "wakes: an outcome with no wake is skipped: $out"
+# A second outcome for one wake (a heartbeat that died before saving its mark) is
+# ignored: the first is what the wake led to.
+printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000001","at":"2026-11-10T10:25:00Z","after_s":900,"state":"OPEN","sha":"4444444444444444444444444444444444444444","pushed":true,"cleared":["ci-failed"],"still":[]}' >>"$ledger/wakes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+[[ $out == "$was" ]] || fail "wakes: the first outcome of a wake counts: $out"
+# An outcome line that parses but lacks its fields does not count as the first.
+{ printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000001"}'; cat "$ledger/wakes.jsonl"; } >"$tmp/wakes.next"
+mv "$tmp/wakes.next" "$ledger/wakes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+[[ $out == "$was" ]] || fail "wakes: the first complete outcome counts: $out"
+# A wake log that cannot be read costs that ledger its wakes, with a line on stderr;
+# retro goes on to the next ledger and exits 0.
+mkdir -p "$COS_STATE/cos-w"
+cat >"$COS_STATE/cos-w/events.jsonl" <<'JSONL'
+{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"new","lead":"w","task":"w","title":"W"}
+{"actor":"driver","at":"2026-11-10T09:00:00Z","kind":"set","task":"w","fields":{"state":"done"}}
+JSONL
+cp "$ledger/wakes.jsonl" "$COS_STATE/cos-w/wakes.jsonl"
+chmod 000 "$COS_STATE/cos-w/wakes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z 2>"$tmp/err") || fail "wakes: an unreadable log: exited $?"
+[[ $(jq -r '"\(.task) \(.wakes | length)"' <<<"$out" | paste -sd, -) == "w 0,a 3" ]] ||
+  fail "wakes: an unreadable log, later ledgers still print: $out"
+grep -q "cos-w/wakes.jsonl" "$tmp/err" || fail "wakes: an unreadable log names it on stderr: '$(cat "$tmp/err")'"
+rm -rf "$COS_STATE/cos-w"
 rm "$ledger/wakes.jsonl"
 
 # gh failing leaves the PR counts null and the record intact.

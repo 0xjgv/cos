@@ -97,7 +97,8 @@ SH
 # With $tmp/token-<owner>, gh auth token --user <owner> prints it and that
 # owner's PRs read only with it as GH_TOKEN. A POST is logged to $tmp/posted;
 # post-down makes it fail. gh-down makes every call fail and
-# logs it to $tmp/gh-called.
+# logs it to $tmp/gh-called. With $tmp/gh-hold, the next graphql call takes it,
+# reads its PRs, then waits until $tmp/gh-held is gone before it answers.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ -e "$STUB/gh-down" ] && { echo "$*" >>"$STUB/gh-called"; exit 1; }
@@ -117,6 +118,9 @@ for a; do
       else data=$(jq -nc --arg i "$i" --argjson d "$data" '$d + {($i): null}'); status=1; fi ;;
   esac
 done
+if mv "$STUB/gh-hold" "$STUB/gh-held" 2>/dev/null; then
+  while [ -e "$STUB/gh-held" ]; do sleep 0.1; done
+fi
 printf '{"data": %s}\n' "$data"
 exit $status
 SH
@@ -699,7 +703,9 @@ open_mark() {
     fail "$1: marks '$(cat "$LEDGER_DIR/heartbeat-sent.json")'"
 }
 # back_wake <pr url> <seconds>: the PR's open wake was delivered seconds earlier
-# (its woken-at mark and the time in its wake-open mark).
+# (its woken-at mark and the time in its wake-open mark). A read that starts in the
+# wake's own second writes no outcome (it may predate the wake), so a beat that
+# should write one follows it.
 back_wake() {
   jq --arg w "$1:woken-at" --arg o "$1:wake-open" --argjson d "$2" '.[$w] |= (tonumber - $d | tostring)
     | .[$o] |= (split(" ") | "\(.[0]) \(.[1] | tonumber - $d)")' \
@@ -784,6 +790,55 @@ wakes "wake log: outcome when the flag clears" 'length == 2 and .[0].kind == "wa
 open_mark "wake log: outcome when the flag clears" ""
 beats "wake log: one outcome per wake" ""
 wakes "wake log: one outcome per wake" 'length == 2'
+# A crash after the outcome's append, before its mark's save: the next cycle finds
+# the outcome on disk, writes no second one and clears the mark.
+healthy
+pr 2 OPEN failed=test
+beats "wake log: crash after the outcome, the wake" ""
+rm "$tmp/notified"
+back_wake "$u" 1200
+cp "$LEDGER_DIR/heartbeat-sent.json" "$tmp/sent.before"
+pr 2 OPEN sha=2222222bbbb
+beats "wake log: crash after the outcome, the outcome" ""
+mv "$tmp/sent.before" "$LEDGER_DIR/heartbeat-sent.json"
+back_wake "$u" 300
+pr 2 OPEN sha=3333333cccc
+beats "wake log: crash after the outcome, the next read" ""
+wakes "wake log: crash after the outcome, one outcome" 'length == 2 and (.[1] | .kind == "outcome"
+  and .sha == "2222222bbbb" and .after_s >= 1200 and .after_s < 1260)'
+open_mark "wake log: crash after the outcome, mark cleared" ""
+# Two --once --all runs overlap: A reads the PR green, then waits before taking the
+# ledger's lease; B reads it red and wakes the lead. A's read started before that
+# wake, so A writes no outcome from it; the next run's fresh read does.
+healthy
+race=$tmp/race
+mkdir -p "$race/y"
+: >"$race/y/events.jsonl"
+{ task b review 5 2; } | jq -s '{tasks: ., inbox: {}}' >"$race/y/board.json"
+pr 2 OPEN
+touch "$tmp/gh-hold"
+( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >"$tmp/race-a" 2>&1 ) &
+racer=$!
+for _ in {1..300}; do [[ -e $tmp/gh-held ]] && break; sleep 0.1; done
+[[ -e $tmp/gh-held ]] || fail "wake log: overlapping runs: A read nothing: $(cat "$tmp/race-a")"
+pr 2 OPEN sha=2222222bbbb failed=test
+( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) ||
+  fail "wake log: overlapping runs, B: exited $?"
+rm "$tmp/gh-held"
+wait "$racer" || fail "wake log: overlapping runs, A: exited $?: $(cat "$tmp/race-a")"
+[[ $(grep -c '^me/b-2 WAKE ci-failed' "$tmp/notified") == 1 ]] || fail "wake log: overlapping runs: sent '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+LEDGER_DIR=$race/y wakes "wake log: overlapping runs, no outcome from the stale read" 'length == 1
+  and (.[0] | .kind == "wake" and .sha == "2222222bbbb")'
+LEDGER_DIR=$race/y open_mark "wake log: overlapping runs, the wake stays open" "$(jq -r .id "$race/y/wakes.jsonl")"
+LEDGER_DIR=$race/y back_wake "$u" 600
+pr 2 OPEN sha=3333333cccc
+( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) ||
+  fail "wake log: overlapping runs, a fresh read: exited $?"
+LEDGER_DIR=$race/y wakes "wake log: overlapping runs, a fresh read writes the outcome" 'length == 2 and .[1].wake == .[0].id
+  and (.[1] | .kind == "outcome" and .sha == "3333333cccc" and .pushed and .cleared == ["ci-failed"]
+  and .after_s >= 600 and .after_s < 660)'
+rm -rf "$race" "$tmp/race-a"
 # A cycle whose read of the PR failed observed nothing.
 healthy
 pr 2 OPEN failed=test
@@ -793,6 +848,7 @@ rm "$tmp/pr-2"
 beats "wake log: PR read failed" ""
 wakes "wake log: PR read failed, no outcome" 'length == 1'
 pr 2 OPEN sha=2222222bbbb
+back_wake "$u" 60
 beats "wake log: PR read again" ""
 wakes "wake log: PR read failed, no outcome" 'length == 2 and .[1].kind == "outcome" and .[1].pushed == true'
 healthy
@@ -800,6 +856,7 @@ pr 2 OPEN failed=test
 beats "wake log: merge, the wake" ""
 rm "$tmp/notified"
 pr 2 MERGED
+back_wake "$u" 60
 beats "wake log: merged" ""
 closed "wake log: outcome on merge, the task closes" "b"
 rm -f "$tmp/notified"
@@ -811,6 +868,7 @@ pr 2 OPEN failed=test
 beats "wake log: flag set changes, the wake" ""
 rm "$tmp/notified"
 pr 2 OPEN failed=test threads=1
+back_wake "$u" 60
 beats "wake log: a thread opens" ""
 rm "$tmp/notified"
 wakes "wake log: flag set changes: outcome, then a new wake" 'length == 3 and .[1].wake == .[0].id and (.[1] |
@@ -856,6 +914,12 @@ pr 2 OPEN failed=test
 beats "wake log: one wake past the cap" ""
 rm "$tmp/notified"
 wakes "wake log: capped at 20,000 lines" 'length == 20000 and .[0].id == "seed-3" and (.[-1] | .kind == "wake" and .task == "b")'
+# A cycle that died between an append and its prune: the next cycle prunes even
+# when it appends nothing.
+healthy
+jq -nc --arg at "$(ago 60)" 'range(1; 20002) | {v: 1, kind: "wake", id: "seed-\(.)", at: $at}' >"$LEDGER_DIR/wakes.jsonl"
+beats "wake log: over the cap, a quiet cycle" ""
+wakes "wake log: over the cap, a quiet cycle prunes" 'length == 20000 and .[0].id == "seed-2" and .[-1].id == "seed-20001"'
 # A PR conversation comment or a review body from someone but the PR's author
 # wakes the lead once, until the lead answers (a comment of its own) or pushes.
 # A bot's conversation comment (coverage, CI) never wakes; a bot's review does.
