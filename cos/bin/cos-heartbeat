@@ -28,7 +28,10 @@
 # the line that reopens it (claude --resume or codex resume). Its PR ending sets
 # the task done or dropped.
 #   a lead silent           one chase over Reason when active with no ledger event for
-#                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
+#                           $COS_SILENT_MIN minutes (90), unless its pane (Rex's
+#                           program_status) reports it working, waiting on a prompt or
+#                           hung: working with no record changed for $COS_HUNG_MIN
+#                           minutes (30); its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR
 #                           notices until that task is done; then sets the lead active and
 #                           clears wait_for (ledger set --if, only if it still waits on
@@ -79,11 +82,15 @@
 #   pr-ready:<id>          telling the human the PR is ready to merge failed (approved
 #                          or no review required, checks green, mergeable, no open threads)
 #   human-wait:#<n>        the reminder for inbox item n failed
+#   waiting:<id>           the lead's pane waits on a prompt (Rex's program_status
+#                          root record is blocked, any kind); it is not chased meanwhile
 # ops:
 #   close-failed:<id>      cos close refused; run it to see why
 #   no-worker:<id>         resume failed, or the lead is still gone the cycle after it;
 #                          or a wake or chase found no live session to reach
 #   silent:<id>            the chase failed, or the lead is still silent 3 cycles later
+#   hung:<id>              the lead's pane has reported working with no record changed
+#                          for $COS_HUNG_MIN minutes (30); it is not chased meanwhile
 #   stalled:<id>           telling the human about a stalled PR failed
 #   rerequest:<id>         re-requesting a reviewer on the task's PR failed
 #   dependency:<id>        wait_for is missing, dropped, cyclic or used outside blocked
@@ -110,9 +117,12 @@
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the
 # snapshot's age, then one line per open task in its group (needs the human,
 # leads working, quiet): lead, branch, state, PR as [#n title](url), ci,
-# review, unresolved threads, worker live or gone with its source, and the next
-# action (a ready PR held by its after field names the task it waits on), then
-# the PRs that merged or closed in the last 24h. --board --live refreshes the
+# review, unresolved threads, worker (the lead's pane state from Rex's
+# program_status: working, idle, waiting_input, hung or error; live when it cannot
+# be read; gone with no pane), and the next action (a ready PR held by its after
+# field names the task it waits on). A lead waiting on a prompt sits under needs
+# the human, its row ending "prompt: <text>" on one line; the prompt is printed
+# here and nowhere else. Then the PRs that merged or closed in the last 24h. --board --live refreshes the
 # snapshot first. It sends and marks nothing, and exits 1 when the ledger or
 # Rex read fails.
 #
