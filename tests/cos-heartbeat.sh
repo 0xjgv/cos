@@ -1567,6 +1567,24 @@ jq -e 'has("remind:#9")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "r
 workers a b c other
 beats "reminder for a gone lead, once" ""
 sent "reminder for a gone lead, once" ""
+# A solo session already given its resume line: a reminder that comes due later is
+# left in its inbox, and the human hears, instead of waiting for the session to return.
+healthy
+solo s 1 claude-code:conv-gone | board
+workers
+pr 1 OPEN
+beats "solo gone, resumed" ""
+rm -f "$tmp/asked" "$tmp/notified"
+solo s 1 claude-code:conv-gone | jq -c --arg d "$(due -1)" '.reminders = [{n: 11, due: $d, text: "rerun the e2e"}]' | board
+beats "solo gone, reminder due after the resume" "ops: no-worker:s"
+[[ $(cat "$tmp/asked" 2>/dev/null) == *"#11: rerun the e2e"*"--to fix --as heartbeat --json --key wake:s:"* ]] ||
+  fail "solo reminder after resume: asked '$(cat "$tmp/asked" 2>/dev/null)'"
+[[ $(cat "$tmp/notified" 2>/dev/null) == *"Reopen it with: cd /w && claude --resume conv-gone;"* ]] ||
+  fail "solo reminder after resume: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+jq -e 'has("remind:#11")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "solo reminder after resume: not marked"
+rm -f "$tmp/asked" "$tmp/notified"
+beats "solo gone, reminder once" ""
+[[ ! -s $tmp/asked ]] || fail "solo reminder once: asked '$(cat "$tmp/asked")'"
 # An unknown option is a usage error, not a handled line for a loop that never ends.
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?

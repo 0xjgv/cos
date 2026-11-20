@@ -530,6 +530,8 @@ class Cycle:
         due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
+                if solo and reminders:  # its resume line went out before these came due
+                    resume("cos-heartbeat: reminders you set came due while your session was closed.")
                 self.alerts.add(f"no-worker:{task}")
             elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
