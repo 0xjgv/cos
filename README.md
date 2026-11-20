@@ -253,7 +253,10 @@ is open in any Rex session (`rex-agents status --all`), so the board reads the
 same from any shell; its messages go to that worker's own conversation, which
 Reason resolves to its live session. A task with no owner, or whose lead's name
 is on another conversation's pane, gets an `owner:<task>` alert instead of a
-resume or a wake.
+resume or a wake. When two or more leads it would resume, over half of them,
+leave `rex-agents status --all` in one cycle, it resumes none: each gets a
+`vanished:<task>` alert until Rex lists them again. A read from the wrong Rex
+server succeeds with no workers, and resuming every lead would duplicate them.
 
 **Alerts are messages.** The heartbeat never exits on an alert. Each alert new
 since it last cleared gets one `ledger inbox` item for the chief (`ledger ask -

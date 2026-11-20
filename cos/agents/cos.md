@@ -17,6 +17,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
   - `human-wait:#<n>`: needs nothing from you unless it is the only alert; then the reminder failed, so remind me.
   - `dependency:<lead>`: inspect its `wait_for` field. The dependency is missing, dropped or cyclic, the waiting task is not blocked, or the lead has not cleared its completed wait three cycles after delivery. Repair the dependency or choose a new owner; do not send another wake before checking the ledger.
   - `owner:<lead>`: the task has no `owner` field, or its lead's name is on another conversation's pane (or on two of yours), so the heartbeat neither resumes nor wakes it. Set the owner as for `close-failed`, or find whose pane that is with `rex-agents status --all`.
+  - `vanished:<lead>`: two or more leads, over half of those the heartbeat would resume, left `rex-agents status --all` in one cycle, so it resumed none of them. That is one bad Rex read, such as rex-agents pointed at another Rex server (`REX_SERVER`), which succeeds with no workers. Run `rex-agents status --all` yourself; the alert clears once the leads show again. If they really ended, resume each with `rex-agents resume --name <lead> --task "<what changed>"`.
   - `bad-data:<lead>` (or `bad-data:#<n>` for an inbox item): the heartbeat skips it each cycle because a field it reads, such as a timestamp, is malformed; its stderr names the error. Run `ledger show <lead>`, fix the field, and tell me if you cannot.
 
 ## What needs me

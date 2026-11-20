@@ -7,6 +7,7 @@
 - The chief no longer waits on `ledger inbox --wait`. Leads and the heartbeat already ring it over Reason for every item they leave in its inbox, so `cos.md` now says: on every wake, read `ledger inbox`, act, answer; run nothing in the background. The wait returned at once whenever any item was open, and a re-arm with `--after` set to the head read just before it could miss an item for up to an hour.
 - `cos heartbeat --once --all` (the launchd job) stamps its log lines with UTC time: each ledger's header reads `== <ledger> <time>`, and its skip lines `cos-heartbeat: <time> <ledger>: …`. `~/.local/state/cos/heartbeat-launchd.log` had no times, so a cycle could only be dated from the ledger's events.
 - A `cos watch` session now hears when its PR merges or closes: the heartbeat sends it `cos-heartbeat: <PR url> merged|closed; its watch is closed.` before ending the watch. A gone session gets nothing (you still get the pop-up); a failed Reason read keeps the watch open for the next cycle.
+- The heartbeat no longer resumes every lead when one Rex read loses them. When two or more of the leads it would resume are gone, and they are over half of them, it resumes none and raises `vanished:<task>` for each; the next consistent read acts as before. `rex-agents status --all` against another Rex server succeeds with no workers, and every lead read as gone was resumed at once.
 
 ## 0.4.0
 

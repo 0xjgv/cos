@@ -1048,6 +1048,31 @@ echo '{"error": "Rex unavailable"}' >"$tmp/workers.json"
 beats "Rex without worker panes stays silent" ""
 rm "$tmp/workers.json"
 beats "failed Rex read stays silent" ""
+# A Rex read that succeeds with no workers (rex-agents on another Rex server) is
+# not every lead ending at once: when two or more of the leads it would resume
+# are gone and they are over half of them, none is resumed and each gets a
+# vanished:<task> alert. A PR that ended is still closed. Once Rex lists the
+# leads again the alerts clear, and a lead gone alone is resumed.
+healthy
+workers
+beats "every lead vanished at once: none resumed" "ops: vanished:a vanished:b vanished:c"
+resumed "every lead vanished at once: none resumed" ""
+bells "every lead vanished at once: one bell" "--notify me cos-x no chief is live: ops: vanished:a vanished:b vanished:c; ledger inbox #10 #11 #12"
+beats "still vanished: not delivered again" ""
+resumed "still vanished: not resumed" ""
+workers a b
+beats "listed again, one gone: resumed" ""
+resumed "listed again, one gone: resumed" "c"
+log answered "listed again: alerts cleared" "answer 10 cleared --as heartbeat
+answer 11 cleared --as heartbeat
+answer 12 cleared --as heartbeat"
+healthy
+pr 1 MERGED
+workers
+beats "vanished beside an ended PR: the PR closes" "ops: vanished:b vanished:c"
+closed "vanished beside an ended PR: the PR closes" "a"
+resumed "vanished beside an ended PR: none resumed" ""
+rm -f "$tmp/notified"
 healthy
 rm "$tmp/board.json"
 beats "failed ledger stays silent" ""
@@ -1073,6 +1098,7 @@ workers a b c
 mv "$tmp/workers.json" "$tmp/workers.json.1"
 cp "$tmp/gone" "$tmp/workers.json.2"
 mv "$tmp/gone" "$tmp/workers.json"
+rm -f "$tmp/out"  # the --board output left in it would end the wait below before the loop truncates it
 "$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" 2>"$tmp/loop-err" &
 pid=$!
 for _ in {1..300}; do [[ -s $tmp/out ]] && break; sleep 0.1; done  # up to 30 s on a loaded machine
