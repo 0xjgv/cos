@@ -105,10 +105,12 @@ def pane_records(w, env=None):
     shortcut: calls rex directly; switch when rex-agents status prints the state."""
     if not (w.get("session") and w.get("block")):
         return None
-    # A reply off Rex's schema (every record an object with a state and a stamp) or a
+    # A reply off Rex's schema (every record an object with a state, a stamp and, when
+    # it has one, an id that is text: the id decides root from child) or a
     # read that hangs past PANE_READ_S observes nothing, like a failed read.
     data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("records"), list) and all(
                          isinstance(r, dict) and isinstance(r.get("state"), str)
+                         and isinstance(r.get("id", ""), str)
                          and prstate.epoch(r.get("updated_at")) is not None for r in d["records"]),
                      "rex", "--autostart=false", "block", "call", "-s", w["session"], "-b", w["block"],
                      "program_status", env=env, timeout=PANE_READ_S)
@@ -122,8 +124,11 @@ def root(records):
 
 def classify(records):
     """The lead's activity state from its pane's records. waiting_input while its root is
-    blocked on a prompt, whatever the kind: tested first, so a prompt never turns hung.
-    A working root is hung when no record, root or child, changed for COS_HUNG_MIN.
+    blocked on a prompt, whatever the kind. A working root is hung when it has had no Rex
+    status update for COS_HUNG_MIN: the newest report, root or child, arrived that long
+    ago (a record's updated_at is when its last report arrived). A record's stamp does not track progress, so hung is no sign
+    of trouble: it raises no alert, the lead is chased like an idle one, and the board
+    shows it.
     unknown (no root, a state not known) keeps today's behavior. records are as
     pane_records checked them: objects, each with a state and a stamp that parses."""
     state = root(records).get("state")
@@ -507,12 +512,8 @@ class Cycle:
                 records = self.records(mine[0]) if mine else None
                 observed = records is not None
                 activity = classify(records) if observed else "unknown"
-        if activity == "waiting_input":
-            self.alerts.add(f"waiting:{task}")
-        elif activity == "hung":
-            self.alerts.add(f"hung:{task}")
-        elif not (solo or gone or observed):  # a blind lead or a failed pane read observed nothing: keep what is held
-            self.alerts.update(a for a in (f"waiting:{task}", f"hung:{task}") if self.was(f"alert:{a}"))
+        if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
+            self.alerts.add(f"waiting:{task}")  # a blind lead or a failed pane read observed nothing: keep it
 
         # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
         # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
@@ -607,7 +608,7 @@ class Cycle:
                 self.mark(f"chase:{task}", "")
         elif gone or blind:
             pass
-        elif activity in ("working", "waiting_input", "hung"):
+        elif activity in ("working", "waiting_input"):
             pass  # a lead at work or on a prompt is not silent: no chase, no silent:, the count holds
         elif not chased:
             if self.to_lead(t, CHASE_TEXT):
@@ -685,7 +686,6 @@ HINTS = {
     "pr-ready": "telling the human its PR is ready failed: tell them",
     "human-wait": "the reminder to the human failed: remind them",
     "waiting": "its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt",
-    "hung": f"working with no reported change for {HUNG_S // 60} minutes (COS_HUNG_MIN): look at its pane before you interrupt it",
     "dependency": "its wait_for is missing, dropped or cyclic: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
@@ -934,7 +934,9 @@ def show_board(ledger, live_read, env=None):
                 reads[mine[0]["block"]] = pane_records(mine[0], env)
             records = reads.get(mine[0]["block"]) if len(mine) == 1 else None
             if records is not None:
-                activity[t["id"]] = (classify(records), root(records).get("msg"))
+                state = classify(records)
+                activity[t["id"]] = (f"working (no Rex status update for {HUNG_S // 60}+ min)" if state == "hung" else state,
+                                     root(records).get("msg"))
         if up:
             ids.append(t["id"])
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows,

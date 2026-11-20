@@ -243,7 +243,8 @@ call, once per (sha, reviewer). Leads never re-request. A failure is
 `rerequest:<lead>` for the chief.
 
 It also resumes a lead whose worker is gone, chases a silent one (unless its
-pane reports it working, waiting on a prompt or hung), tells you
+pane reports it waiting on a prompt, or working with a report in the last
+`COS_HUNG_MIN` minutes, 30), tells you
 when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 processes left running in its worktree, worktree, task; it refuses an open PR
@@ -265,11 +266,14 @@ server succeeds with no workers, and resuming every lead would duplicate them.
 **Lead activity.** Each cycle reads every live lead's pane state from Rex
 (`rex block call ... program_status`: the record the agent reports with OSC
 7501), once per pane, and stores nothing. A pane blocked on any prompt raises
-`waiting:<task>` (under `decision:`) on the first cycle that reads it; a pane
-reporting `working` with no record changed for `COS_HUNG_MIN` minutes (30)
-raises `hung:<task>`. Neither is chased. A failed pane read keeps a raised
-alert; a state it cannot read is chased as before. `cos board` shows the state
-as `worker=<state>` and a waiting lead's prompt on its row.
+`waiting:<task>` (under `decision:`) on the first cycle that reads it, and is
+not chased; a failed pane read keeps the alert. A working pane is not chased
+either, unless it has had no Rex status update for `COS_HUNG_MIN` minutes (30):
+its newest report, root or child, arrived that long ago. A record's `updated_at`
+is when its last report arrived; a record's stamp does not track progress, so a
+quiet record is no sign of trouble: such a lead gets the ordinary chase, with no
+alert of its own. A state it cannot read is chased as before. `cos board` shows
+the state as `worker=<state>` and a waiting lead's prompt on its row.
 
 **Alerts are messages.** The heartbeat never exits on an alert. Each alert new
 since it last cleared gets one `ledger inbox` item for the chief (`ledger ask -
