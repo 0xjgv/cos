@@ -107,6 +107,7 @@ class Ledger(unittest.TestCase):
 
     def test_set_if_checks_conditions_before_writing(self):
         self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("new", "y", "Y")
         self.run_l("set", "x", "state=active", "wait_for=y")
         self.run_l("set", "x", "state=blocked")
         before = len(self.log())
