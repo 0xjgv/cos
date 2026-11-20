@@ -29,9 +29,9 @@
 # the task done or dropped.
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90), unless its pane (Rex's
-#                           program_status) reports it working, waiting on a prompt or
-#                           hung: working with no record changed for $COS_HUNG_MIN
-#                           minutes (30); its `ledger say` clears it
+#                           program_status) reports it waiting on a prompt, or working
+#                           with a report (root or child) in the last $COS_HUNG_MIN minutes (30);
+#                           its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR
 #                           notices until that task is done; then sets the lead active and
 #                           clears wait_for (ledger set --if, only if it still waits on
@@ -89,8 +89,6 @@
 #   no-worker:<id>         resume failed, or the lead is still gone the cycle after it;
 #                          or a wake or chase found no live session to reach
 #   silent:<id>            the chase failed, or the lead is still silent 3 cycles later
-#   hung:<id>              the lead's pane has reported working with no record changed
-#                          for $COS_HUNG_MIN minutes (30); it is not chased meanwhile
 #   stalled:<id>           telling the human about a stalled PR failed
 #   rerequest:<id>         re-requesting a reviewer on the task's PR failed
 #   dependency:<id>        wait_for is missing, dropped, cyclic or used outside blocked
@@ -118,7 +116,8 @@
 # snapshot's age, then one line per open task in its group (needs the human,
 # leads working, quiet): lead, branch, state, PR as [#n title](url), ci,
 # review, unresolved threads, worker (the lead's pane state from Rex's
-# program_status: working, idle, waiting_input, hung or error; live when it cannot
+# program_status: working, "working (no Rex status update for 30+ min)", idle,
+# waiting_input or error; live when it cannot
 # be read; gone with no pane), and the next action (a ready PR held by its after
 # field names the task it waits on). A lead waiting on a prompt sits under needs
 # the human, its row ending "prompt: <text>" on one line; the prompt is printed

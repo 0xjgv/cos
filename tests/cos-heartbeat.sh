@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Covers: what cos-heartbeat handles without waking the chief and the alert it
 # raises when that fails (resuming a gone lead, chasing a silent one unless its
-# pane reports it working, waiting or hung, alerting waiting:/hung: from the
+# pane reports it working or waiting on a prompt, alerting waiting: from the
 # pane's Rex program_status and showing it on the board, closing a
 # task whose PR ended, waking a lead with a WAKE work packet when its PR's
 # actionable flags change, once per (sha, flags, threads), telling the human a
@@ -460,45 +460,38 @@ pane a working 1
 beats "working: silent 91 minutes, not chased" ""
 sent "working: silent 91 minutes, not chased" ""
 [[ $(chase_mark) == "" ]] || fail "working: silent 91 minutes, not chased: chase:a '$(chase_mark)'"
-# A working pane with no record changed for COS_HUNG_MIN raises hung:<lead> under
-# ops:, and is not chased.
-hung_hint="working with no reported change for 30 minutes (COS_HUNG_MIN): look at its pane before you interrupt it"
+# A working pane with no report (root or child) for COS_HUNG_MIN is chased as before:
+# a record's stamp does not track progress, so a lead that quiet gets the ordinary
+# nudge, with no alert of its own.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 31
-beats "hung: no change for COS_HUNG_MIN" "ops: hung:a"
-log asked "hung: no change for COS_HUNG_MIN" "ask - hung:a: $hung_hint --to driver --as heartbeat --json --key alert:hung:a#1"
-sent "hung: no change for COS_HUNG_MIN" ""
+beats "working past COS_HUNG_MIN: chased as before" ""
+sent "working past COS_HUNG_MIN: chased as before" "$chase"
 # The clock is the newest record, root or child: a subagent still reporting is work.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 40 "" "" "" 2
-beats "hung: stale root, fresh child" ""
-sent "hung: stale root, fresh child" ""
+beats "working: stale root, fresh child, not chased" ""
+sent "working: stale root, fresh child, not chased" ""
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 31
-COS_HUNG_MIN=60 beats "hung: under COS_HUNG_MIN" ""
-sent "hung: under COS_HUNG_MIN" ""
+COS_HUNG_MIN=60 beats "working: under COS_HUNG_MIN, not chased" ""
+sent "working: under COS_HUNG_MIN, not chased" ""
 # Rex trims trailing zeros from a stamp's fraction (12:29:11.28277+01:00): it still reads.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 jq -nc '{records: [{state: "working", app: "claude-code",
-  updated_at: (now - 31 * 60 + 3600 | strftime("%Y-%m-%dT%H:%M:%S.28277+01:00"))}]}' >"$tmp/status-p-a.json"
-beats "hung: trimmed fraction" "ops: hung:a"
-# Only a working pane turns hung: a prompt left for hours still waits on the human.
+  updated_at: (now - 60 + 3600 | strftime("%Y-%m-%dT%H:%M:%S.28277+01:00"))}]}' >"$tmp/status-p-a.json"
+beats "working: trimmed fraction, not chased" ""
+sent "working: trimmed fraction, not chased" ""
+# A prompt left for hours still waits on the human, and is never chased.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a blocked 120 permission "approve Bash: touch probe2.txt"
-beats "hung: a prompt never turns hung" "decision: waiting:a"
-# Once the pane reports a change, hung:<lead> clears: its item is answered.
-healthy
-{ task a active 91 1; task b review 50 2; } | board
-pane a working 31
-beats "hung: the turn moved, raised" "ops: hung:a"
-pane a working 0
-beats "hung: the turn moved" ""
-log answered "hung: the turn moved" "answer 10 cleared --as heartbeat"
+beats "waiting: a long prompt still waits" "decision: waiting:a"
+sent "waiting: a long prompt still waits" ""
 # A pane that finished its turn, sits idle or errored is chased as today.
 for st in done idle error; do
   healthy
@@ -572,20 +565,9 @@ log answered "held: blind cycle keeps waiting:a" ""
 workers a b c other
 beats "held: blind cycle keeps waiting:a, found again" ""
 log answered "held: blind cycle keeps waiting:a, found again" "answer 11 cleared --as heartbeat"
-# The same holds a hung:<lead>.
-healthy
-pane a working 31
-beats "held: failed pane read keeps hung:a, raised" "ops: hung:a"
-bells "held: failed pane read keeps hung:a, raised" "--notify me cos-x no chief is live: ops: hung:a; ledger inbox #10"
-touch "$tmp/status-down"
-beats "held: failed pane read keeps hung:a" ""
-log answered "held: failed pane read keeps hung:a" ""
-bells "held: failed pane read keeps hung:a" ""
-rm "$tmp/status-down"
-beats "held: failed pane read keeps hung:a, read back" ""
-[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "held: failed pane read keeps hung:a, read back: asked '$(cat "$tmp/asked")'"
-# A reply that is not Rex's record shape (a record that is not an object, a record
-# with no state or no stamp that parses) observes nothing either: the alert stands.
+# A reply that is not Rex's record shape (a record that is not an object, or has no
+# state, no stamp that parses or an id that is not text) observes nothing either:
+# the alert stands.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: malformed reply keeps waiting:a, raised" "decision: waiting:a"
@@ -593,11 +575,17 @@ echo '{"records": [null]}' >"$tmp/status-p-a.json"
 beats "held: malformed reply keeps waiting:a" ""
 log answered "held: malformed reply keeps waiting:a" ""
 healthy
-pane a working 31
-beats "held: no stamp keeps hung:a, raised" "ops: hung:a"
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: no stamp keeps waiting:a, raised" "decision: waiting:a"
 echo '{"records": [{"state": "working"}]}' >"$tmp/status-p-a.json"
-beats "held: no stamp keeps hung:a" ""
-log answered "held: no stamp keeps hung:a" ""
+beats "held: no stamp keeps waiting:a" ""
+log answered "held: no stamp keeps waiting:a" ""
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: id not text keeps waiting:a, raised" "decision: waiting:a"
+jq -nc --arg at "$(ago 0)" '{records: [{id: 1, state: "blocked", updated_at: $at}]}' >"$tmp/status-p-a.json"
+beats "held: id not text keeps waiting:a" ""
+log answered "held: id not text keeps waiting:a" ""
 # A read that hangs is cut off and observes nothing: the cycle goes on, the alert stands.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
@@ -1432,19 +1420,26 @@ board_is "board, activity" "needs the human:
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: approve Bash: touch probe2.txt
   g feat-g review [#6 PR 6]($url/6) ci=SUCCESS review=NONE threads=0 worker=waiting_input next: human merges prompt: approve Bash: touch probe2.txt
 leads working:
-  h feat-h active no PR worker=hung next: lead working
+  h feat-h active no PR worker=working (no Rex status update for 30+ min) next: lead working
   i feat-i active no PR worker=error next: lead working
   j feat-j active no PR worker=live (rex pane) next: lead working"
-# Pane text is one line on the board: whitespace runs become one space, control
-# characters are dropped, and it is cut to 200 characters.
+# Pane text is one line on the board: terminal escape sequences (CSI, 7- and 8-bit,
+# colon parameters included; OSC ended by BEL or ESC \) and other control
+# characters are dropped, whitespace runs become one space, and it is cut to 200.
 healthy_board="needs the human:
   a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
   b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
 xs=$(printf 'x%.0s' {1..300})
 healthy
-pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m')$xs"
+pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m\033[38:2::255:0:0m\302\2331;31m\033]0;title\007\033]2;t2\033\\')$xs"
 board_is "board, prompt is one line" "$healthy_board
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now ${xs:0:187}"
+# An OSC in 8-bit form (U+009D ... U+009C) goes too, and one with no terminator
+# runs to the end of the text.
+healthy
+pane c blocked 0 permission "$(printf 'dev\302\2350;title\302\234\033]0;unterminated')"
+board_is "board, unterminated OSC" "$healthy_board
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: dev"
 healthy
 pane c blocked 0
 board_is "board, empty msg" "$healthy_board
