@@ -239,8 +239,11 @@ def now_iso():
 
 
 def epoch(iso):
+    """Seconds since the epoch of an ISO timestamp; None when it is not one. The fraction
+    is padded or cut to 6 digits first: Rex trims its trailing zeros, which 3.9 rejects."""
     try:
-        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+        iso = re.sub(r"(:\d\d)\.(\d+)", lambda m: f"{m[1]}.{(m[2] + '00000')[:6]}", iso.replace("Z", "+00:00"))
+        return datetime.fromisoformat(iso).timestamp()
     except (AttributeError, ValueError):
         return None
 
@@ -387,8 +390,15 @@ def inbox_line(inbox):
     return "inbox: " + (", ".join(f"{k} {v}" for k, v in counts) or "empty")
 
 
-def board(snapshot, sent, live, rows, inbox=None):
+def one_line(text):
+    """Pane text as one board field: whitespace runs become one space, control
+    characters are dropped, and it is cut to 200 characters."""
+    return " ".join("".join(c for c in str(text or "") if c.isprintable() or c.isspace()).split())[:200]
+
+
+def board(snapshot, sent, live, rows, inbox=None, activity=None):
     # live: the ids of the open tasks whose worker is live, space-separated.
+    # activity: {task id: (state, prompt)} for each live lead whose pane was read.
     """The board: the snapshot's age, the inbox line, then each open task in its group, then
     since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
@@ -403,7 +413,8 @@ def board(snapshot, sent, live, rows, inbox=None):
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
         gone = f" {t['id']} " not in live
-        worker = "gone (no rex pane)" if gone else "live (rex pane)"
+        state, prompt = (activity or {}).get(t["id"], ("unknown", ""))
+        worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else state
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")
         url = fields.get("pr") or ""
@@ -412,7 +423,7 @@ def board(snapshot, sent, live, rows, inbox=None):
         if not url:
             if not nxt and not gone:
                 group = "leads working"
-            nxt = nxt or ("resume" if gone else "lead working")
+            nxt = nxt or ("resume" if gone else "human answers" if state == "waiting_input" else "lead working")
             line = f"{head} no PR worker={worker} next: {nxt}"
         elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:
             nxt = nxt or ("resume" if gone else "-")
@@ -440,6 +451,9 @@ def board(snapshot, sent, live, rows, inbox=None):
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
             line = (f"{head} {pr_link(s)} ci={s['checks']['rollup']} review={s['review']} "
                     f"threads={len(s['threads'])} worker={worker} next: {nxt}")
+        if state == "waiting_input" and not gone:
+            group = "needs the human"
+            line += f" prompt: {one_line(prompt) or '-'}"
         groups[group].append(line)
     open_ids = {r[0]["id"] for r in rows}
     recent = [f"  {s.get('lead') or tid} {pr_link(s)} {s['state'].lower()}" for tid, s in sorted(prs.items())
