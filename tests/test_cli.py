@@ -1,5 +1,5 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
-as the only installed command, `cos prompt`, `cos pr` from one GraphQL call,
+and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos pr` from one GraphQL call,
 `cos doctor` on a healthy and a broken machine, and `cos install-launchd` (the distill and heartbeat jobs)."""
 
 import fcntl
@@ -53,11 +53,19 @@ class DispatchTests(unittest.TestCase):
             (got, argv), invoked = self.execs(lambda: cli.main([sub, "a b", "--x"]))
             self.assertEqual((got, argv, invoked), (path, [str(path), "a b", "--x"], f"cos {sub}"))
 
-    def test_cos_is_the_only_installed_command(self):
+    def test_cos_and_ledger_are_the_installed_commands(self):
         scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
-        self.assertEqual(scripts, {"cos": "cos.cli:main"})
+        self.assertEqual(scripts, {"cos": "cos.cli:main", "ledger": "cos.ledger.cli:main"})
         for old in OLD_NAMES:
             self.assertFalse(hasattr(cli, old.replace("-", "_")), old)
+
+    def test_ledger_runs_the_ledger_cli(self):
+        self.assertEqual(cos(["ledger", "version"]).stdout, __version__ + "\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, LEDGER_DIR=str(Path(tmp) / "store"))
+            self.assertEqual(cos(["ledger", "new", "t", "T"], env=env).returncode, 0)
+            board = json.loads(cos(["ledger", "board", "--json"], env=env).stdout)
+            self.assertEqual([t["id"] for t in board["tasks"]], ["t"])
 
     def test_board_is_heartbeat_board(self):
         (path, argv), invoked = self.execs(lambda: cli.main(["board"]))
@@ -167,7 +175,8 @@ class DoctorTests(unittest.TestCase):
         self.bin.mkdir()
         stub(self.tool, "cos", "exit 0")
         (self.bin / "cos").symlink_to(self.tool / "cos")
-        stub(self.bin, "ledger", 'echo 0.4.0')
+        stub(self.tool, "ledger", "exit 0")  # the wheel installs ledger beside cos
+        (self.bin / "ledger").symlink_to(self.tool / "ledger")
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
         # launchctl print finds the heartbeat job unless unloaded exists.
@@ -210,7 +219,7 @@ class DoctorTests(unittest.TestCase):
                            f"   15     1 bash {pkg}/cos-heartbeat --once --all\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
-        for want in (f"cos {__version__}", "ledger 0.4.0", "s1r 0.3.0",
+        for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0",
                      "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)",
                      "heartbeat cos-b: 1 (pid 15, started as cos heartbeat --once --all)",
                      "gh accounts: alice, bob", "launchd com.0xjgv.cos-heartbeat: loaded", "rex: ",
@@ -252,7 +261,8 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 1)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
         self.assertEqual(len(problems), 7, got.stdout)
-        for want in ("ledger: not installed", "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
+        for want in (f"ledger: not on PATH, not this install's {os.path.realpath(self.tool / 'ledger')}",
+                     "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
                      "launchd com.0xjgv.cos-heartbeat: not loaded; run `cos install-launchd`",
                      "rex: not on PATH", "reason-network: missing",
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):

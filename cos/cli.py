@@ -17,6 +17,7 @@ from . import __version__
 from .bin import chiefaddr, prstate
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
+from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
@@ -42,6 +43,7 @@ USAGE = """usage: cos <command> [args]
   prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
   doctor                               check this machine's cos setup (read-only)
   install-launchd                      install the launchd jobs: the heartbeat every 5 minutes, distill weekly
+  ledger <verb> [args]                 run ledger: the same command as `ledger <verb>`
   version                              print the cos version"""
 
 
@@ -247,9 +249,18 @@ def doctor(args):
         if problem:
             problems.append(text)
 
+    def on_path(name, want, other):
+        """`name` on PATH is want, the file this install put there."""
+        found = shutil.which(name)
+        if found and os.path.realpath(found) == want:
+            line(f"{name}: {found}")
+        else:
+            line(f"{name}: {found or 'not on PATH'}, {other} {want}", problem=True)
+
+    installed = os.path.realpath(sys.argv[0])
     line(f"cos {__version__} ({PKG})")
-    ledger = _output("ledger", "version")
-    line(f"ledger {ledger}" if ledger else "ledger: not installed", problem=not ledger)
+    # The ledger on PATH is the one this install put beside cos.
+    on_path("ledger", os.path.join(os.path.dirname(installed), "ledger"), "not this install's")
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
@@ -309,11 +320,7 @@ def doctor(args):
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
 
     # The cos this doctor runs from is the installed one.
-    found, want = shutil.which("cos"), os.path.realpath(sys.argv[0])
-    if found and os.path.realpath(found) == want:
-        line(f"cos: {found}")
-    else:
-        line(f"cos: {found or 'not on PATH'}, not the installed cos {want}", problem=True)
+    on_path("cos", installed, "not the installed cos")
     # An old install left its commands beside cos.
     for sub, name in SCRIPTS.items():
         if (old := Path(sys.argv[0]).parent / name).exists():
@@ -362,7 +369,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd}
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):

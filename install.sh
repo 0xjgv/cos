@@ -6,9 +6,10 @@
 # COS_DOWNLOAD_BASE  release base URL, or a directory holding the assets (`make install`)
 # COS_HOME           where release wheels are kept (default: $HOME/.local/share/cos)
 # COS_BIN_DIR        where uv puts the commands (default: `uv tool dir --bin`, usually $HOME/.local/bin)
-# Installs `cos`, replacing whatever held that name in the bin dir; a reinstall
-# over an older cos removes its old commands (cos-heartbeat, cos-close, cos-start,
-# cos-evidence, retro, distill). uv installs the wheel as a tool and downloads
+# Installs `cos` and `ledger`, replacing whatever held those names in the bin dir;
+# a reinstall over an older cos removes its old commands (cos-heartbeat, cos-close,
+# cos-start, cos-evidence, retro, distill). ledger ships with cos: a standalone
+# `ledger` uv tool is uninstalled. uv installs the wheel as a tool and downloads
 # Python 3.11+ when none is present.
 set -eu
 
@@ -66,11 +67,23 @@ mkdir -p "$home/releases"
 cp "$tmp/$wheel" "$home/releases/$wheel"
 
 bin_dir=$(uv tool dir --bin)
-# --force replaces what held the name and reinstalls a rebuilt wheel of the same version.
-uv tool install --quiet --force --python '>=3.11' "$home/releases/$wheel" || die "uv tool install failed for $wheel"
-installed=$("$bin_dir/cos" version) || die "installed cos does not run"
-[ "$installed" = "$wheel_version" ] || die "installed cos reported $installed"
-echo "Installed $bin_dir/cos: $installed"
+# --force replaces what held the names and reinstalls a rebuilt wheel of the same version.
+install_wheel() {
+    uv tool install --quiet --force --python '>=3.11' "$home/releases/$wheel" || die "uv tool install failed for $wheel"
+}
+install_wheel
+# A standalone ledger tool's receipt still claims $bin_dir/ledger after --force takes it:
+# uninstalling that tool later would delete cos's link. Remove it now (which also deletes
+# the link), then install again to put the link back.
+if [ -d "$(uv tool dir)/ledger" ]; then
+    uv tool uninstall --quiet ledger || die "could not remove the old ledger tool"
+    install_wheel
+fi
+for cmd in cos ledger; do
+    installed=$("$bin_dir/$cmd" version) || die "installed $cmd does not run"
+    [ "$installed" = "$wheel_version" ] || die "installed $cmd reported $installed"
+done
+echo "Installed $bin_dir/cos and $bin_dir/ledger: $wheel_version"
 case :$PATH: in
 *":$bin_dir:"*) ;;
 *) echo "Add $bin_dir to PATH: export PATH=\"$bin_dir:\$PATH\"" ;;

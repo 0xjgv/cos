@@ -11,9 +11,10 @@ dependencies = []
 
 [project.scripts]
 cos = "cos.cli:main"
+ledger = "cos.ledger.cli:main"
 
 [tool.setuptools]
-packages = ["cos"]
+packages = ["cos", "cos.ledger"]
 
 [tool.setuptools.package-data]
 cos = ["bin/*", "agents/*.md", "launchd/*.plist"]
