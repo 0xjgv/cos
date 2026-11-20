@@ -204,6 +204,7 @@ class Cycle:
         self.addresses = {}
         self.chief_read = None
         self.unread = set()  # tasks whose PR read failed this cycle
+        self.vanished = set()  # leads gone together this cycle: read blind, not resumed
 
     def was(self, key):
         v = self.sent.get(key)
@@ -328,9 +329,11 @@ class Cycle:
                     self.alerts.add(f"human-wait:#{i.get('n')}")
             except ValueError as exc:
                 self.bad(f"#{i.get('n')}", exc)
+        rows = open_rows(board)
+        self.vanished = self.gone_together(rows, snap)
         released = []
         try:
-            for t, after, wait_for, wait_status in open_rows(board):
+            for t, after, wait_for, wait_status in rows:
                 # Bad data in one task (a timestamp, a snapshot entry) skips only that task.
                 try:
                     if self.act(t, after, wait_for, wait_status, snap):
@@ -344,6 +347,33 @@ class Cycle:
             # The release would repeat each cycle unmarked: tell the chief.
             self.alerts.update(f"dependency:{task}" for task in released)
         return self.alerts
+
+    def panes(self, t, h):
+        """(the live panes named as t's lead, those of them launched by owner hash h)."""
+        rows = [w for w in self.live if w["name"] == (t.get("lead") or t["id"])]
+        return rows, [w for w in rows if w["owner"] == h]
+
+    def gone_together(self, rows, snap):
+        """The gone leads this cycle would resume, when they are two or more and over half of
+        the leads it would resume if gone; else none. That many leaving at once is one bad
+        Rex read (rex-agents on another Rex server succeeds with no workers), not each its
+        own exit, so act() reads them blind (cf. Agent Orchestrator's mass-death breaker)."""
+        seen = {}
+        for t, _, _, wait_status in rows:
+            try:
+                task, f = t.get("id"), t.get("fields") or {}
+                h, s = owner_hash(f.get("owner") or ""), snap["prs"].get(task) or {}
+                if (h is None or f.get("kind") == "solo" or t.get("state") not in ("active", "review", "blocked")
+                        or wait_status in ("waiting", "invalid") or self.resumed(task, f["owner"])
+                        or (f.get("pr") and s.get("cycle") == snap["cycle"] and s.get("state") in ("MERGED", "CLOSED"))):
+                    continue  # not resumed: no owner, a watch, idle, waiting, resumed already, or its PR ended
+                named, mine = self.panes(t, h)
+                if len(mine) <= 1 and not (named and not mine):  # else an owner: alert
+                    seen[task] = not mine
+            except Exception:
+                continue  # act() reports its bad data
+        gone = {task for task, g in seen.items() if g}
+        return gone if len(gone) >= 2 and 2 * len(gone) > len(seen) else set()
 
     def bad(self, what, exc):
         print(f"cos-heartbeat: {what}: skipped, bad data: {exc!r}", file=sys.stderr)
@@ -411,10 +441,12 @@ class Cycle:
             to = self.address(owner)
             blind, gone = to is READ_FAILED, to is None
         else:
-            rows = [w for w in self.live if w["name"] == lead]
-            mine = [w for w in rows if w["owner"] == h]
+            rows, mine = self.panes(t, h)
             if len(mine) > 1 or (rows and not mine):
                 self.alerts.add(f"owner:{task}")
+                blind = True
+            elif task in self.vanished:
+                self.alerts.add(f"vanished:{task}")
                 blind = True
             else:
                 gone = not mine
@@ -578,6 +610,8 @@ HINTS = {
     "dependency": "its wait_for is missing, dropped, cyclic or uncleared: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
+    "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
+                "and Rex; if they ended, rex-agents resume --name <lead>",
 }
 
 

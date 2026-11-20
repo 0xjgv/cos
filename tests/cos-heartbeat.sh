@@ -192,7 +192,9 @@ done
 # latest reviews, sha 0000000old by default; all but COMMENTED are also the
 # latest opinionated ones), approved (users whose latest opinionated review is
 # APPROVED), requested (pending reviewers, comma-separated; team:<slug> for a
-# team). Defaults: an open, mergeable, green PR titled
+# team), comments and rbodies (PR conversation comments and review bodies,
+# login:minutes ago:id, comma-separated; [bot] logins are bots; an id starting
+# "empty" has no body). Defaults: an open, mergeable, green PR titled
 # "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
 # committed 3 hours ago.
 pr() {
@@ -217,6 +219,15 @@ pr() {
           replies: {nodes: ([{id: "c\(.)", author: {login: ($o.by // "rev")}, body: "fix \(.)\nmore"}]
             + if $o.reply then [{id: "r\(.)-\($o.reply)", author: {login: $o.reply}, body: "answer"}] else [] end)}}]
           + [{id: "done", isResolved: true}])},
+        comments: {nodes: [($o.comments // "" | split(",")[] | select(. != "") | split(":")
+          | {id: .[2], author: {__typename: (if .[0] | endswith("[bot]") then "Bot" else "User" end), login: .[0]},
+             body: "note \(.[2])\nmore", url: "https://github.com/o/r/pull/\($n)#issuecomment-\(.[2])",
+             createdAt: (now - (.[1] | tonumber) * 60 | todate)})]},
+        reviews: {nodes: [($o.rbodies // "" | split(",")[] | select(. != "") | split(":")
+          | {id: .[2], author: {__typename: (if .[0] | endswith("[bot]") then "Bot" else "User" end), login: .[0]},
+             state: "COMMENTED", body: (if .[2] | startswith("empty") then "" else "summary \(.[2])\nmore" end),
+             url: "https://github.com/o/r/pull/\($n)#pullrequestreview-\(.[2])",
+             submittedAt: (now - (.[1] | tonumber) * 60 | todate)})]},
         commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
           statusCheckRollup: (if $o.ci == "none" then null else {
           state: ($o.ci // if $o.failed then "FAILURE" else "SUCCESS" end),
@@ -645,6 +656,59 @@ workers f
 pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
 
+# A PR conversation comment or a review body from someone but the PR's author
+# wakes the lead once, until the lead answers (a comment of its own) or pushes.
+# A bot's conversation comment (coverage, CI) never wakes; a bot's review does.
+healthy
+pr 2 OPEN comments=bob:10:c1
+beats "a comment on the PR: wake" ""
+sent "a comment on the PR: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: bob: note c1 https://github.com/o/r/pull/2#issuecomment-c1
+do: answer each PR comment on the PR; push once, then end your turn."
+beats "the same comment again: no second wake" ""
+sent "the same comment again: no second wake" ""
+pr 2 OPEN comments=bob:10:c1,carol:5:c2
+beats "a newer comment: wake" ""
+sent "a newer comment: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: carol: note c2 https://github.com/o/r/pull/2#issuecomment-c2
+do: answer each PR comment on the PR; push once, then end your turn."
+pr 2 OPEN comments=bob:10:c1,carol:5:c2,me:2:c3
+beats "the lead answers: no wake" ""
+sent "the lead answers: no wake" ""
+healthy
+pr 2 OPEN comments=bob:10:c1 pushed=5
+beats "the lead pushed after the comment: no wake" ""
+sent "the lead pushed after the comment: no wake" ""
+pr 2 OPEN comments=codecov[bot]:10:c1
+beats "a bot's comment: no wake" ""
+sent "a bot's comment: no wake" ""
+pr 2 OPEN comments=bob:10:c1,codecov[bot]:5:c2
+beats "a bot's comment after a person's: the person's wakes" ""
+sent "a bot's comment after a person's: the person's wakes" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: bob: note c1 https://github.com/o/r/pull/2#issuecomment-c1
+do: answer each PR comment on the PR; push once, then end your turn."
+healthy
+pr 2 OPEN rbodies=alice:10:r1
+beats "a review body: wake" ""
+sent "a review body: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+review: alice: summary r1 https://github.com/o/r/pull/2#pullrequestreview-r1
+do: answer each PR comment on the PR; push once, then end your turn."
+healthy
+pr 2 OPEN rbodies=alice:10:empty1
+beats "a review with no body: no wake" ""
+sent "a review with no body: no wake" ""
+pr 2 OPEN rbodies=bot[bot]:10:r1
+beats "a bot's review body: wake" ""
+grep -q "^review: bot\[bot\]: summary r1" "$tmp/notified" || fail "a bot's review body: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+healthy
+pr 2 OPEN failed=test comments=bob:10:c1
+beats "a comment with red checks: one combined wake" ""
+[[ $(sed -n '1p;$p' "$tmp/notified") == "me/b-2 WAKE ci-failed+pr-comments · PR #2 @ 1111111
+do: fix the failed checks; answer each PR comment on the PR; push once, then end your turn." ]] ||
+  fail "comment and red: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+
 # A reviewer whose latest review commented or requested changes on an older
 # head is re-requested once per (sha, reviewer) when every thread they opened
 # is resolved and no request is pending for them.
@@ -1033,6 +1097,31 @@ echo '{"error": "Rex unavailable"}' >"$tmp/workers.json"
 beats "Rex without worker panes stays silent" ""
 rm "$tmp/workers.json"
 beats "failed Rex read stays silent" ""
+# A Rex read that succeeds with no workers (rex-agents on another Rex server) is
+# not every lead ending at once: when two or more of the leads it would resume
+# are gone and they are over half of them, none is resumed and each gets a
+# vanished:<task> alert. A PR that ended is still closed. Once Rex lists the
+# leads again the alerts clear, and a lead gone alone is resumed.
+healthy
+workers
+beats "every lead vanished at once: none resumed" "ops: vanished:a vanished:b vanished:c"
+resumed "every lead vanished at once: none resumed" ""
+bells "every lead vanished at once: one bell" "--notify me cos-x no chief is live: ops: vanished:a vanished:b vanished:c; ledger inbox #10 #11 #12"
+beats "still vanished: not delivered again" ""
+resumed "still vanished: not resumed" ""
+workers a b
+beats "listed again, one gone: resumed" ""
+resumed "listed again, one gone: resumed" "c"
+log answered "listed again: alerts cleared" "answer 10 cleared --as heartbeat
+answer 11 cleared --as heartbeat
+answer 12 cleared --as heartbeat"
+healthy
+pr 1 MERGED
+workers
+beats "vanished beside an ended PR: the PR closes" "ops: vanished:b vanished:c"
+closed "vanished beside an ended PR: the PR closes" "a"
+resumed "vanished beside an ended PR: none resumed" ""
+rm -f "$tmp/notified"
 healthy
 rm "$tmp/board.json"
 beats "failed ledger stays silent" ""
@@ -1058,9 +1147,7 @@ workers a b c
 mv "$tmp/workers.json" "$tmp/workers.json.1"
 cp "$tmp/gone" "$tmp/workers.json.2"
 mv "$tmp/gone" "$tmp/workers.json"
-# Empty it first: the background redirect truncates only after the fork, so the
-# wait below could read an earlier case's output and kill the loop too soon.
-: >"$tmp/out"
+rm -f "$tmp/out"  # the --board output left in it would end the wait below before the loop truncates it
 "$root/bin/cos-heartbeat" "ops: no-worker:c" >"$tmp/out" 2>"$tmp/loop-err" &
 pid=$!
 for _ in {1..300}; do [[ -s $tmp/out ]] && break; sleep 0.1; done  # up to 30 s on a loaded machine

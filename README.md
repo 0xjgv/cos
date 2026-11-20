@@ -194,11 +194,12 @@ incompatible change):
 | `.checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
 | `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
-| `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, in that order |
+| `.comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment is left out |
+| `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
 | `.ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |
 | `.next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `human merges` or `waiting on review` |
 | `.rerequest` | Logins the heartbeat should re-request now |
-| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts: what a wake was sent for |
+| `.wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `.comments`: what a wake was sent for |
 | `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |
 
 Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
@@ -206,7 +207,11 @@ Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is
 CONFLICTING), `ci-failed`, `changes-requested` (a review requested changes on
-the current head) and `review-threads` (unresolved threads). When they are
+the current head), `review-threads` (unresolved threads) and `pr-comments` (a
+PR conversation comment or a review body from someone but the PR's author that
+the lead has not answered: it came after the head commit and after the
+author's own newest comment; a bot's conversation comment, such as a coverage
+report, never counts, a bot's review body does). When they are
 non-empty and differ from the last wake for that head SHA, flags and set of open
 threads, the heartbeat sends the lead's live Reason session one message, the
 work packet:
@@ -221,8 +226,9 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 ```
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a
-reviewer's answer in an open thread wakes again; the lead's own reply and a PR
-conversation comment do not. Green checks, running checks, a pending review and a base that
+reviewer's answer in an open thread, or a new PR comment or review body wakes
+again; the lead's own reply does not, and a push or the lead's own PR comment
+ends a `pr-comments` flag. Green checks, running checks, a pending review and a base that
 moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
@@ -236,7 +242,8 @@ call, once per (sha, reviewer). Leads never re-request. A failure is
 It also resumes a lead whose worker is gone, chases a silent one, tells you
 when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
-worktree, task; it refuses an open PR or a dirty worktree). It tells you once
+processes left running in its worktree, worktree, task; it refuses an open PR
+or a dirty worktree). It tells you once
 per push that a PR is ready for you to merge on GitHub (and records it on the
 task, `ready: #<n> @ <sha7>`, and tells the live chief) (a task with
 `after=<task>` waits for that task to finish), and tells the chief only when
@@ -246,7 +253,10 @@ is open in any Rex session (`rex-agents status --all`), so the board reads the
 same from any shell; its messages go to that worker's own conversation, which
 Reason resolves to its live session. A task with no owner, or whose lead's name
 is on another conversation's pane, gets an `owner:<task>` alert instead of a
-resume or a wake.
+resume or a wake. When two or more leads it would resume, over half of them,
+leave `rex-agents status --all` in one cycle, it resumes none: each gets a
+`vanished:<task>` alert until Rex lists them again. A read from the wrong Rex
+server succeeds with no workers, and resuming every lead would duplicate them.
 
 **Alerts are messages.** The heartbeat never exits on an alert. Each alert new
 since it last cleared gets one `ledger inbox` item for the chief (`ledger ask -
