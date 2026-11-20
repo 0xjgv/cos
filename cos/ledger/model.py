@@ -5,8 +5,8 @@ STATES = ("todo", "active", "blocked", "review", "done", "dropped")
 FLOW = {
     "todo": {"active", "dropped"},
     "active": {"blocked", "review", "done", "dropped"},
-    "blocked": {"active", "dropped"},
-    "review": {"active", "done", "dropped"},
+    "blocked": {"active", "review", "done", "dropped"},
+    "review": {"active", "blocked", "done", "dropped"},
     "done": {"active"},
     "dropped": {"todo"},
 }

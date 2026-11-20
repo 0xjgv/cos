@@ -67,16 +67,6 @@ def item_of(s, n):
     return s.items[n]
 
 
-def wait_for(store, done, timeout):
-    """Poll until done(state) is truthy or timeout seconds pass. Returns the last state."""
-    end = time.monotonic() + timeout
-    while True:
-        s = load(store)[0]
-        if done(s) or time.monotonic() >= end:
-            return s
-        time.sleep(2)
-
-
 def parse_pairs(pairs):
     """[(key, value)] in order; repeats kept."""
     out = []
@@ -85,6 +75,10 @@ def parse_pairs(pairs):
         need(eq and NAME.match(key), "bad_field", f"Expected key=value, got: {pair}")
         out.append((key, value))
     return out
+
+
+def value_of(t, key):
+    return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
 
 
 def mark_seen(store, actor, items):
@@ -109,17 +103,25 @@ def cmd_new(store, a):
 
 
 def cmd_set(store, a):
-    fields = dict(parse_pairs(a.pairs))
+    fields, conds = dict(parse_pairs(a.pairs)), parse_pairs(a.cond)
     if fields.get("lead"):
         need(NAME.match(fields["lead"]), "bad_name", f"Bad lead name: {fields['lead']}")
 
     def build(s):
         t = task_of(s, a.task)
+        for k, v in conds:  # empty value: unset
+            need((value_of(t, k) or "") == v, "condition_failed",
+                 f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
             new, old = fields["state"], t["state"]
             need(new in model.STATES, "bad_state", f"States: {', '.join(model.STATES)}.")
             need(new == old or new in model.FLOW[old], "bad_transition",
                  f"{a.task} is {old}; it can move to: {', '.join(sorted(model.FLOW[old]))}.")
+        dep = fields.get("wait_for")
+        if dep:
+            need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
+            need(dep in s.tasks, "bad_wait_for", f"Unknown task: {dep}. wait_for names an existing task.")
+            need(s.tasks[dep]["state"] != "dropped", "bad_wait_for", f"{dep} is dropped; it will never finish.")
         return {"kind": "set", "task": a.task, "fields": fields}
     e = write(store, a.actor, build)
     return e, f"{a.task}: " + " ".join(f"{k}={v}" for k, v in fields.items())
@@ -169,11 +171,7 @@ def cmd_ask(store, a):
         e = {**load(store)[1][found[0] - 1], "existing": True}
     elif a.key:
         e = {**e, "existing": False}
-    if not a.wait:
-        return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
-    item = wait_for(store, lambda s: s.items[e["seq"]]["status"] != "open", a.timeout).items[e["seq"]]
-    mark_seen(store, a.actor, [item])
-    return {**item, **({"existing": e["existing"]} if a.key else {})}, render_item(item)
+    return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
 def cmd_answer(store, a):
@@ -187,8 +185,7 @@ def cmd_answer(store, a):
 
 def cmd_inbox(store, a):
     name = None if a.all else (a.name or a.actor)
-    s = wait_for(store, lambda s: any(i["n"] > a.after or i["status"] != "open" for i in s.inbox(name)),
-                 a.timeout if a.wait else 0)
+    s = load(store)[0]
     items = s.inbox(name)
     if name == a.actor:
         mark_seen(store, a.actor, items)
@@ -376,19 +373,20 @@ def parser():
 
     def A(*names, **kw):
         return names, kw
-    wait = (A("--wait", action="store_true"), A("--timeout", type=int, default=100, help="seconds (default 100)"))
     add("new", cmd_new, "add a task", A("task"), A("title"), A("--lead"))
-    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"))
+    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
+        A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
+          help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
+               "put it before the pairs"))
     add("say", cmd_say, "post a message on a task", A("task"), A("text"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
-        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"), *wait)
+        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
     add("remind", cmd_remind, "tell the task's lead something later: the heartbeat sends it once it is due",
         A("task"), A("--in", dest="delay", required=True, metavar="<N>m|<N>h"), A("text"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
-        A("--all", action="store_true"), *wait,
-        A("--after", type=int, default=0, help="with --wait: wake only for items numbered above SEQ, or answers"))
+        A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))
     add("show", cmd_show, "a task's history, or one item (#n)", A("ref"))
     add("stats", cmd_stats, "cycle time, time in state, reworks, blocks, and answer waits from the log",

@@ -64,6 +64,35 @@ class Ledger(unittest.TestCase):
         self.assertIn("key=value", self.run_l("set", "x", "oops", ok=False).stderr)
         self.assertEqual(len(self.log()), 1)
 
+    def test_blocking_from_review_is_not_a_rework(self):
+        self.run_l("new", "x", "X")
+        for state in ("active", "review", "blocked", "review", "blocked", "done"):
+            self.run_l("set", "x", f"state={state}")
+        self.assertEqual(self.json("show", "x")["state"], "done")
+        t = self.json("stats")["tasks"][0]
+        self.assertEqual((t["reworks"], t["blocks"]), (0, 2))
+
+    def test_wait_for_must_name_another_live_task(self):
+        self.run_l("new", "a", "A")
+        self.run_l("new", "b", "B")
+        self.run_l("new", "gone", "Gone")
+        self.run_l("set", "gone", "state=dropped")
+        for dep, msg in (("nope", "Unknown task: nope"), ("a", "cannot wait for itself"),
+                         ("gone", "gone is dropped")):
+            r = self.run_l("set", "a", f"wait_for={dep}", ok=False)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(msg, r.stderr)
+        self.run_l("set", "a", "state=active")
+        self.run_l("set", "a", "state=blocked", "wait_for=nope", ok=False)
+        self.assertEqual(self.json("show", "a")["state"], "active")
+        self.assertEqual(len(self.log()), 5)
+        self.run_l("set", "a", "state=blocked", "wait_for=b")
+        self.assertEqual(self.json("show", "a")["fields"], {"wait_for": "b"})
+        self.run_l("set", "a", "wait_for=b")
+        self.assertEqual(self.json("show", "a")["fields"], {"wait_for": "b"})
+        self.run_l("set", "a", "wait_for=")
+        self.assertEqual(self.json("show", "a")["fields"], {})
+
     def test_same_state_is_allowed(self):
         self.run_l("new", "x", "X")
         self.run_l("set", "x", "state=active")
@@ -76,6 +105,28 @@ class Ledger(unittest.TestCase):
         self.run_l("set", "x", "pr=")
         t = self.json("show", "x")
         self.assertEqual((t["lead"], t["fields"]), (None, {}))
+
+    def test_set_if_checks_conditions_before_writing(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("new", "y", "Y")
+        self.run_l("set", "x", "state=active", "wait_for=y")
+        self.run_l("set", "x", "state=blocked")
+        before = len(self.log())
+        # Every condition holds: state, lead, title and a field. An empty value means unset.
+        self.run_l("set", "x", "--if", "wait_for=y", "--if", "state=blocked", "--if", "lead=ana",
+                   "--if", "title=X", "--if", "pr=", "state=active", "wait_for=")
+        t = self.json("show", "x")
+        self.assertEqual((t["state"], t["fields"]), ("active", {}))
+        self.assertEqual(len(self.log()), before + 1)
+        # One that fails refuses with condition_failed and writes nothing, even when others hold.
+        for cond in ("wait_for=y", "state=blocked", "lead=bob", "title=Y"):
+            r = self.run_l("set", "x", "--if", "state=active", "--if", cond, "pr=1", ok=False)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("nothing set", r.stderr)
+        self.assertEqual(json.loads(self.run_l("set", "x", "--if", "wait_for=y", "pr=1", "--json", ok=False).stderr)["error"],
+                         "condition_failed")
+        self.assertEqual((len(self.log()), self.json("show", "x")["fields"]), (before + 1, {}))
+        self.assertIn("key=value", self.run_l("set", "x", "--if", "oops", "pr=1", ok=False).stderr)
 
     def test_inbox_routes_and_answers(self):
         self.run_l("new", "x", "X", "--lead", "ana")
@@ -96,7 +147,7 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X")
         self.run_l("ask", "x", "merge?", "--to", "human")
         self.run_l("answer", "2", "yes", who="human")
-        r = self.run_l("inbox", "--wait", "--timeout", "0")
+        r = self.run_l("inbox")
         self.assertIn("answered by human: yes", r.stdout)
         self.assertEqual(self.json("inbox"), [])
         self.assertEqual(self.json("inbox", "--all"), [])
@@ -140,46 +191,14 @@ class Ledger(unittest.TestCase):
         self.assertIn("required", self.run_l("remind", "x", "t", ok=False).stderr)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
-    def test_ask_wait_returns_answer(self):
+    def test_wait_flags_are_gone(self):
         self.run_l("new", "x", "X")
-        env = dict(self.env, LEDGER_AS="ana")
-        p = subprocess.Popen([*LEDGER, "ask", "x", "go?", "--wait", "--json"],
-                             cwd=self.repo, env=env, stdout=subprocess.PIPE, text=True)
-        for _ in range(50):
-            if len(self.log()) == 2:
-                break
-            subprocess.run(["sleep", "0.1"])
-        self.run_l("answer", "2", "yes")
-        out, _ = p.communicate(timeout=10)
-        self.assertEqual(json.loads(out)["answer"], "yes")
-
-    def test_inbox_wait_times_out(self):
-        r = self.run_l("inbox", "--wait", "--timeout", "0")
-        self.assertIn("inbox empty", r.stdout)
-
-    def test_inbox_wait_after(self):
-        self.run_l("new", "x", "X")
-        self.run_l("ask", "x", "old?")
-        start = time.monotonic()
-        r = self.run_l("inbox", "--wait", "--after", "2", "--timeout", "1")
-        self.assertGreaterEqual(time.monotonic() - start, 1)
-        self.assertIn("#2 [x] driver → driver", r.stdout)
-        self.assertTrue(r.stdout.endswith("head: 2\n"))
-        p = subprocess.Popen([*LEDGER, "inbox", "--wait", "--after", "2", "--json"],
-                             cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True)
-        time.sleep(1)
-        self.run_l("ask", "x", "new?", who="ana")
-        out, _ = p.communicate(timeout=10)
-        self.assertEqual([i["text"] for i in json.loads(out)], ["old?", "new?"])
-
-    def test_inbox_wait_after_returns_answers(self):
-        self.run_l("new", "x", "X")
-        self.run_l("ask", "x", "merge?", "--to", "human")
-        self.run_l("answer", "2", "yes", who="human")
-        start = time.monotonic()
-        r = self.run_l("inbox", "--wait", "--after", "99", "--timeout", "30")
-        self.assertLess(time.monotonic() - start, 10)
-        self.assertIn("answered by human: yes", r.stdout)
+        for argv in (("ask", "x", "go?", "--wait"), ("inbox", "--wait"), ("inbox", "--after", "1"),
+                     ("ask", "x", "go?", "--timeout", "1")):
+            r = self.run_l(*argv, ok=False)
+            self.assertEqual(r.returncode, 2, argv)
+            self.assertIn("unrecognized arguments", r.stderr)
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
     def test_head(self):
         self.assertEqual(self.run_l("inbox").stdout, "inbox empty for driver\nhead: 0\n")
@@ -331,8 +350,6 @@ class Ledger(unittest.TestCase):
         self.assertIn("(key hb:x:1)", self.run_l("show", "x").stdout)
         self.assertEqual([e["kind"] for e in self.log()], ["new", "ask", "new"])
         self.assertEqual(self.json("show", "#2")["key"], "hb:x:1")
-        waited = self.json("ask", "x", "alert", "--key", "hb:x:1", "--wait", "--timeout", "0")
-        self.assertEqual((waited["n"], waited["key"], waited["existing"]), (2, "hb:x:1", True))
         self.assertIn("    key hb:x:1", self.run_l("show", "2").stdout)
         self.run_l("answer", "2", "seen")
         self.assertEqual(self.json("ask", "x", "alert", "--key", "hb:x:1")["seq"], 5)
