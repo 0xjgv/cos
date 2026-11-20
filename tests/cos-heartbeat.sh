@@ -41,7 +41,30 @@ case "$1" in
   answer) echo "$*" >>"$STUB/answered"
     [ -e "$STUB/answer-taken" ] && { echo "ledger: #$2 is answered: done by chief" >&2; exit 1; }
     exit 0 ;;
-  set) echo "$*" >>"$STUB/set" ;;
+  set)
+    # set <task> [--if key=value]... key=value...: as the real ledger does, refuse unless every
+    # condition holds, else apply the pairs to board.json. on-set.jq edits the board first, as the
+    # lead would between the heartbeat's read and its set; set-down makes the call fail.
+    echo "$*" >>"$STUB/set"
+    [ -e "$STUB/set-down" ] && exit 1
+    [ -e "$STUB/on-set.jq" ] && { jq -f "$STUB/on-set.jq" "$f" >"$f.next"; mv "$f.next" "$f"; }
+    shift; t=$1; shift; edit=.; cond=true
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --as) shift ;;
+        --if) k=${2%%=*}; v=$(jq -nc --arg v "${2#*=}" '$v'); shift
+          cond="$cond and ((if \"$k\" == \"state\" or \"$k\" == \"lead\" then .[\"$k\"] else .fields[\"$k\"] end) // \"\") == $v" ;;
+        *=*) k=${1%%=*}; v=$(jq -nc --arg v "${1#*=}" '$v')
+          case $k in
+            state|lead) edit="$edit | .$k = $v" ;;
+            *) edit="$edit | if $v == \"\" then del(.fields[\"$k\"]) else .fields[\"$k\"] = $v end" ;;
+          esac ;;
+      esac
+      shift
+    done
+    jq -e --arg t "$t" ".tasks[] | select(.id == \$t) | $cond" "$f" >/dev/null || exit 1
+    jq --arg t "$t" ".tasks |= map(if .id == \$t then ($edit) | .updated = (now | todate) else . end)" "$f" >"$f.next"
+    mv "$f.next" "$f" ;;
   say) [ -e "$STUB/say-down" ] && exit 1; echo "$*" >>"$STUB/said" ;;
   *) exit 2 ;;
 esac
@@ -259,7 +282,7 @@ healthy() {
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
-  rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
+  rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -942,32 +965,41 @@ board_is "board, waiting" "needs the human:
 quiet:
   a feat-a blocked [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: waiting on b"
 
-# Completion wakes once, without changing the owner's state. Progress notes
-# do not cause redelivery; a missing acknowledgement eventually reaches chief.
-release='me/a cos-heartbeat: dependency b is done. Recheck your current wait and its evidence. If still waiting on b, run ledger set "$LEDGER_AS" state=active wait_for=, then check your worktree and your PR (cos pr "$LEDGER_AS").'
+# A released wait is cleared by the heartbeat, under the ledger's condition
+# (still blocked on that dependency), then the lead hears it once. A failed send
+# parks the lead again, so the release retries.
+release='me/a cos-heartbeat: dependency b is done; cos-heartbeat set you active and cleared wait_for. Verify its result; if it does not unblock you, set state=blocked wait_for=b again.'
 waiting
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
+rm -f "$tmp/set"
 touch "$tmp/send-down"
 beats "release: failed delivery retries" "ops: no-worker:a"
 sent "release: failed delivery" ""
-rm "$tmp/send-down"
+[[ $(cat "$tmp/set") == "set a --if wait_for=b --if state=blocked state=active wait_for= --as heartbeat
+set a --if state=active --if wait_for= state=blocked wait_for=b --as heartbeat" ]] || fail "release: failed delivery set calls '$(cat "$tmp/set")'"
+jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "b"' "$tmp/board.json" >/dev/null || fail "failed delivery left the lead released"
+rm -f "$tmp/set" "$tmp/send-down"
 beats "release: delivered once" ""
 sent "release: delivered" "$release"
-# The awakened lead may record a note before clearing its wait.
-jq '.tasks[0].updated = (now | todate)' "$tmp/board.json" >"$tmp/board.next"
-mv "$tmp/board.next" "$tmp/board.json"
-beats "release: do not redeliver" ""
+jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$tmp/board.json" >/dev/null || fail "release did not set the lead active and clear wait_for"
+[[ $(cat "$tmp/set") == "set a --if wait_for=b --if state=blocked state=active wait_for= --as heartbeat" ]] || fail "release: set calls '$(cat "$tmp/set")'"
+rm -f "$tmp/set"
+# The lead is active now: no redelivery, no chase, no alert, however many cycles pass.
+for i in 1 2 3 4; do beats "release: quiet cycle $i" ""; done
 sent "release: do not redeliver" ""
-beats "release: second acknowledgement wait" ""
-beats "release: missing acknowledgement" "ops: dependency:a"
-sent "release: no repeated wake while waiting for acknowledgement" ""
-jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "b"' "$tmp/board.json" >/dev/null || fail "heartbeat changed owners state"
-# The owner verifies the result and clears its own wait.
-jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
+[[ ! -e $tmp/set ]] || fail "release: set again '$(cat "$tmp/set")'"
+
+# A failed set (ledger down) sends nothing; the release retries when it works.
+waiting
+jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
-beats "release: next cycle stays quiet" ""
-sent "release: no duplicate stall message" ""
+touch "$tmp/set-down"
+beats "release: set fails" ""
+sent "release: set fails" ""
+rm "$tmp/set-down"
+beats "release: set works again" ""
+sent "release: set works again" "$release"
 
 # Empty-string acknowledgements must keep the PR column in both consumers.
 healthy
@@ -988,7 +1020,7 @@ jq -e '.tasks[0].state == "blocked"' "$tmp/board.json" >/dev/null || fail "faile
 rm "$tmp/resume-down"
 beats "release: resume succeeds" ""
 resumed "release: resumed once" "a"
-jq -e '.tasks[0].state == "blocked"' "$tmp/board.json" >/dev/null || fail "resume changed owners state"
+jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$tmp/board.json" >/dev/null || fail "resume left the lead blocked"
 beats "release: still gone is an error, not another resume" "ops: no-worker:a"
 resumed "release: no duplicate resume" ""
 
@@ -1013,14 +1045,21 @@ pr 1 MERGED
 beats "waiting: merged PR still closes" ""
 closed "waiting: merged PR still closes" "a"
 
-# Delivery may wake the owner before the heartbeat returns. A new dependency
-# recorded by that owner must survive the old dependency's release.
-waiting
-jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
-mv "$tmp/board.next" "$tmp/board.json"
-printf '%s\n' '.tasks[0].fields.wait_for = "new-fix"' >"$tmp/on-send.jq"
-beats "release: owner records a new wait" ""
-jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the owners new wait"
+# The lead may record a new dependency between the heartbeat's read of the
+# board and its set. The condition fails: the new wait stands and nothing is
+# sent, to a live lead or a gone one.
+for lead in live gone; do
+  waiting
+  [[ $lead == gone ]] && workers b
+  jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
+  mv "$tmp/board.next" "$tmp/board.json"
+  printf '%s\n' '.tasks[0].fields.wait_for = "new-fix"' >"$tmp/on-set.jq"
+  beats "release: $lead lead records a new wait" ""
+  rm "$tmp/on-set.jq"
+  jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the $lead leads new wait"
+  sent "release: $lead lead's new wait sends nothing" ""
+  resumed "release: $lead lead's new wait resumes nothing" ""
+done
 
 # One cycle reads every open PR of one owner in one GraphQL call, reads
 # `reason-network who` once for its pop-ups and once per lead it sends to, and saves
@@ -1343,7 +1382,8 @@ holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 beats "chief holds the lease, no address" "ops: no-worker:a"
 kill "$holder"; wait "$holder" 2>/dev/null || true
-notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10"
+notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10
+--notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: DONE: x"
 # A ready PR the human was told about is recorded for the chief too: a ledger
 # say on its task, and a doorbell line when a chief is live (cos chief-address:
 # its chief.lock held with the record's token, its session live on Reason).
@@ -1432,6 +1472,35 @@ beats "lead's ask waits, no chief" ""
 bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
 beats "popped up once" ""
 bells "popped up once" ""
+# With a chief live, the same item is a Reason line to the chief, once, marked
+# driver-wait like the pop-up; the human hears nothing. A live chief with no
+# address (it holds chief.lock only) gets the human's pop-up instead.
+hold_chief() {  # hold_chief [address]: chief.lock held as a live chief's, in the background
+  rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
+  [[ -z ${1-} ]] || echo '{"session_id": "chief-1", "token": "tk", "address": "'"$1"'", "recorded_at": "2026-01-01T00:00:00Z"}' \
+    >"$LEDGER_DIR/chief-address.json"
+  python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk"}, f); f.flush()
+print("held", flush=True); time.sleep(30)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+  holder=$!
+  for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+}
+release_chief() { kill "$holder"; wait "$holder" 2>/dev/null || true; rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"; }
+healthy
+{ item 3 open 10; jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver",
+  text: "lead-x: QUESTION: which base?", at: $at, status: "open"}';
+  jq -nc --arg at "$(ago 61)" '{n: 6, task: "a", from: "heartbeat", to: "driver", text: "no-worker:a", at: $at, status: "open"}'; } | inbox
+rm -f "$LEDGER_DIR/heartbeat-sent.json"
+hold_chief me/cos-x
+beats "lead's ask waits, chief live" ""
+beats "lead's ask waits, chief live, again" ""
+release_chief
+notified "lead's ask waits, chief live: one line to the chief" "me/cos-x cos-heartbeat $(basename "$LEDGER_DIR"): #5 from lead-x has waited 61m in your inbox: lead-x: QUESTION: which base?"
+rm -f "$LEDGER_DIR/heartbeat-sent.json"
+hold_chief
+beats "lead's ask waits, chief live, no address" ""
+release_chief
+notified "lead's ask waits, chief live, no address: the human" "--notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: QUESTION: which base?"
 # A ready notice's ledger say that fails is retried next cycle, once; the human
 # is not told twice.
 healthy
@@ -1476,6 +1545,55 @@ jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else
   "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 beats "old bare wake mark: not woken again" ""
 notified "old bare wake mark: not woken again" ""
+# A due reminder (ledger remind) goes once to its task's live lead, marked remind:#<n>; one
+# not yet due waits. A gone lead's due reminder rides its resume text. A failed send leaves
+# the mark off, alerts, and retries.
+due() { jq -nr "now + $1 * 60 | todate"; }
+healthy
+{ task a active 5 1 | jq -c --arg d "$(due -1)" --arg e "$(due 60)" \
+    '.reminders = [{n: 7, due: $d, text: "check the deploy"}, {n: 8, due: $e, text: "later"}]'
+  task b review 50 2; } | board
+touch "$tmp/send-down"
+beats "reminder due, send fails" "ops: no-worker:a"
+jq -e 'has("remind:#7") | not' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "reminder: marked a failed send"
+rm "$tmp/send-down"
+rm -f "$tmp/notified"
+beats "reminder due: sent" ""
+sent "reminder due: sent" "me/a cos-heartbeat: reminder #7: check the deploy"
+jq -e 'has("remind:#7") and (has("remind:#8") | not)' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null ||
+  fail "reminder: marks $(cat "$LEDGER_DIR/heartbeat-sent.json")"
+beats "reminder sent once" ""
+sent "reminder sent once" ""
+healthy
+{ task a active 5 1; task b review 50 2 | jq -c --arg d "$(due -1)" \
+    '.reminders = [{n: 9, due: $d, text: "look at the PR"}]'; } | board
+workers a c other
+beats "reminder for a gone lead" ""
+[[ $(cat "$tmp/resume-task") == "Your pane ended"*"#9: look at the PR" ]] ||
+  fail "reminder, gone lead: resume task '$(cat "$tmp/resume-task")'"
+rm -f "$tmp/resume-task" "$tmp/resumed"
+jq -e 'has("remind:#9")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "reminder, gone lead: not marked"
+workers a b c other
+beats "reminder for a gone lead, once" ""
+sent "reminder for a gone lead, once" ""
+# A solo session already given its resume line: a reminder that comes due later is
+# left in its inbox, and the human hears, instead of waiting for the session to return.
+healthy
+solo s 1 claude-code:conv-gone | board
+workers
+pr 1 OPEN
+beats "solo gone, resumed" ""
+rm -f "$tmp/asked" "$tmp/notified"
+solo s 1 claude-code:conv-gone | jq -c --arg d "$(due -1)" '.reminders = [{n: 11, due: $d, text: "rerun the e2e"}]' | board
+beats "solo gone, reminder due after the resume" "ops: no-worker:s"
+[[ $(cat "$tmp/asked" 2>/dev/null) == *"#11: rerun the e2e"*"--to fix --as heartbeat --json --key wake:s:"* ]] ||
+  fail "solo reminder after resume: asked '$(cat "$tmp/asked" 2>/dev/null)'"
+[[ $(cat "$tmp/notified" 2>/dev/null) == *"Reopen it with: cd /w && claude --resume conv-gone;"* ]] ||
+  fail "solo reminder after resume: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+jq -e 'has("remind:#11")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "solo reminder after resume: not marked"
+rm -f "$tmp/asked" "$tmp/notified"
+beats "solo gone, reminder once" ""
+[[ ! -s $tmp/asked ]] || fail "solo reminder once: asked '$(cat "$tmp/asked")'"
 # An unknown option is a usage error, not a handled line for a loop that never ends.
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?

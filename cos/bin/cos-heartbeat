@@ -30,8 +30,9 @@
 #   a lead silent           one chase over Reason when active with no ledger event for
 #                           $COS_SILENT_MIN minutes (90); its `ledger say` clears it
 #   a task waiting          blocked + wait_for=<task> suppresses resume, chase and PR
-#                           notices until that task is done; then wakes the lead once
-#                           so the owner can verify the result and clear its own wait
+#                           notices until that task is done; then sets the lead active and
+#                           clears wait_for (ledger set --if, only if it still waits on
+#                           that task) and wakes the lead once to verify the result
 #   a PR needs its lead     the PR's actionable flags (conflict, ci-failed,
 #                           changes-requested, review-threads) are non-empty and differ
 #                           from the last wake for its head sha: sends the lead's live
@@ -78,8 +79,7 @@
 #   silent:<id>            the chase failed, or the lead is still silent 3 cycles later
 #   stalled:<id>           telling the human about a stalled PR failed
 #   rerequest:<id>         re-requesting a reviewer on the task's PR failed
-#   dependency:<id>        wait_for is missing, dropped, cyclic, used outside blocked,
-#                          or still uncleared three cycles after the wake was delivered
+#   dependency:<id>        wait_for is missing, dropped, cyclic or used outside blocked
 #   bad-data:<id>          the task (or inbox item #<n>) has data the cycle cannot read,
 #                          such as a malformed timestamp; it is skipped, the rest act.
 #                          The error goes to stderr

@@ -113,18 +113,20 @@ reinstall cos.
 
 - Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock. `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist. A chief's ledger is `LEDGER_DIR=${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`. Nothing checks them.
-- States: `todo → active → review → done`, plus `blocked` and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
+- States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
 - Inbox: `ask` opens an item for a name (`driver` by default, `human` for you); `answer` closes it, and the answer shows once in the asker's inbox. Ending a task closes its items.
 
 ```sh
 ledger new login "Fix login" --lead ana             # driver
 ledger set login state=active branch=fix-login      # any field; key= clears it
+ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
-ledger ask login "Postgres or SQLite?" --wait       # blocks until answered (100s default)
+ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
+ledger remind login --in 30m "check the deploy"     # the heartbeat tells the lead once it is due
 ledger answer 4 "merge"                             # --as human
-ledger inbox [--for human | --all] [--wait [--after SEQ]]  # ends with "head: SEQ"; --after waits past it
+ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4
 ledger stats [--where sha=abc123 ...]               # cycle time, time in state, reworks, blocks, answer waits
@@ -136,7 +138,7 @@ Tag a note that should outlive the task by starting it with `decision:`, `lesson
 
 `ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one). The open item must have the same task and recipient, else `ask` refuses with `key_conflict`. Once that item is answered or closed, the key opens a new item, so put recurrence in the key (a SHA, a date). Keys are opaque: 1-128 of `A-Z a-z 0-9 . _ : / @ # + = -`, starting with a letter or digit. `show #n` and `--json` include the key.
 
-Re-arm a wait without a gap: pass the last `head:` (or `board --json`'s `"head"`) as `--after`; old open items no longer wake you, new ones and unseen answers do.
+`remind TASK --in <N>m|<N>h TEXT` is how a lead checks back later without polling or sleeping. It appends a `remind` event (`due` is that long from now, UTC) and `board --json` lists the task's reminders as `reminders: [{n, due, text}]` (`n` is the event's seq; a sent one stays listed until the task ends, the heartbeat's `remind:#n` mark says it went out). Each heartbeat cycle sends every due reminder once to the task's live lead (`cos-heartbeat: reminder #n: <text>`), marking `remind:#n` in `heartbeat-sent.json`; a gone lead's due reminder rides its resume text. A reminder is dropped when its task ends; an ended task takes none. `remind` refuses an unknown task, a `--in` that is not `<N>m` or `<N>h` (N 1 to 99999, at most a year), and empty text. The heartbeat runs every 5 minutes, so a reminder arrives up to one cycle late.
 
 Add `--json` to any command for machine output. Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carry over; proofs are dropped.
 
@@ -312,18 +314,18 @@ Affected leads compare their failing logs, reuse the diagnosis and keep doing
 independent work. When a lead has nothing left until that fix lands, park it:
 
 ```sh
-ledger set <lead> state=active  # if currently in review
 ledger set <lead> state=blocked wait_for=<fix-task>
 ```
 
 `cos heartbeat` suppresses resumes, chases and PR notices for that task while its
-dependency is open. Once the dependency is `done`, it wakes or resumes the lead.
-The lead verifies the result and clears its own wait with
-`ledger set <lead> state=active wait_for=`. The heartbeat never overwrites the
-owner's newer state. Failed deliveries retry; a delivered wake stays quiet even
-if the lead records progress before clearing the wait. Missing, dropped or
-cyclic dependencies, or a wait still uncleared three cycles after delivery,
-produce `dependency:<lead>` for the chief.
+dependency is open. Once the dependency is `done`, it runs
+`ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=`,
+then wakes or resumes the lead. `--if key=value` (repeatable; key is `state`,
+`lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse
+with `condition_failed` unless every condition holds when it takes the lock, so a
+wait the lead changed first is never overwritten and nothing is sent. A failed
+delivery parks the lead again and retries. Missing, dropped or cyclic
+dependencies produce `dependency:<lead>` for the chief.
 The `--board` output names the wait. `after=<task>` still only orders merge
 notices; it does not park a lead. A task without a PR must be marked done by
 its owner after verifying the result.
