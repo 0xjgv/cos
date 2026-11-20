@@ -14,7 +14,9 @@
 # task and the terms file as --append-system-prompt-file, so the terms survive
 # compaction. When the installed rex-agents lacks that flag, or the brief
 # already holds the terms (an earlier cos appended them), the terms go at the
-# end of the brief instead. The lead sets itself active.
+# end of the brief instead. After the terms go the 5 newest `lesson:` notes
+# on the task's repo from every ledger beside $LEDGER_DIR (not the task's
+# own), each cut to 300 characters. The lead sets itself active.
 # The task's owner field records the launching conversation (claude-code:<id>
 # or codex:<id>), so the heartbeat can resume and close the lead after this
 # chief is gone.
@@ -25,7 +27,7 @@
 # Each command prints before it runs; --dry-run prints them and runs none.
 #
 # Inputs are checked before any change. Rerunning continues: an existing task,
-# worktree or terms file is reused, the terms are never added twice, and a
+# worktree or terms file is reused (its lessons too), the terms are never added twice, and a
 # live worker ends the run. A task past todo with no live worker is refused:
 # `rex-agents resume` it instead. A failed step prints the step, its error,
 # the command and the rerun line, posts `start failed: <step>: <error>` on the
@@ -195,10 +197,38 @@ fail() {
   ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
+# lessons_for <repo>: sets $lessons to a section with the 5 newest `lesson:`
+# notes on tasks whose repo field is <repo>, from every ledger beside
+# $LEDGER_DIR, this lead's own task left out; "" when there are none. A bad
+# event line is skipped; a failed read warns and adds none.
+# shortcut: reads events.jsonl as cos retro does; use ledger recall once it filters by repo across ledgers.
+lessons_for() {
+  local f files=()
+  lessons=""
+  [[ -n $1 ]] || return 0
+  for f in "$(dirname "$LEDGER_DIR")"/*/events.jsonl; do [[ -f $f ]] && files+=("$f"); done
+  (( ${#files[@]} )) || return 0
+  lessons=$(jq -nRr --arg repo "$1" --arg lead "$lead" '
+    [inputs | fromjson? | select(.task != null and .task != $lead) | .ledger = input_filename]
+    | group_by([.ledger, .task])
+    | map(select([.[] | select(.kind == "set") | .fields.repo // empty] | last == $repo)
+      | .[] | select(.kind == "say" and (.text // "" | startswith("lesson:"))))
+    | sort_by(.at) | .[-5:][]
+    | .text |= (ltrimstr("lesson:") | ltrimstr(" ") | gsub("\n"; " ") | if length > 300 then .[:299] + "…" else . end)
+    | "- \(.at[:10]) \(.task): \(.text)"' "${files[@]}") ||
+    { echo "cos-start: cannot read lessons from $(dirname "$LEDGER_DIR"): none added" >&2; lessons=""; return 0; }
+  [[ -z $lessons ]] || lessons="
+## Lessons on this repo
+
+The newest \`lesson:\` notes leads recorded on earlier tasks in \`$1\`, oldest first. Each is one lead's correction and may be stale: check it against the code before you rely on it.
+
+$lessons"
+}
 # terms_steps <brief>: adds the lead terms, and with --code-mode the code-mode
 # terms, to <brief without .md>.terms.md, or to the brief when rex-agents lacks
 # --append-system-prompt-file or the brief already holds them. Sets $terms_file
-# to the terms file, or "" for the brief. Terms already in place are kept; a
+# to the terms file, or "" for the brief. $lessons goes after the lead terms,
+# only when they are added. Terms already in place are kept; a
 # recovery brief was just written without them, though its ledger lines may
 # quote them, so it always gets them.
 terms_steps() {
@@ -209,6 +239,7 @@ terms_steps() {
   fi
   (( recover )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
+  (( had )) || [[ -z $lessons ]] || step lessons "printf '%s\n' $(q "$lessons") >> $(q "$dest")"
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
 }
@@ -269,6 +300,7 @@ if (( recover )); then
   fi
   check_sysprompt
   check_terms_file "$new"
+  lessons_for "$(field repo)"
 
   # listing <label> <lines>: "<label>: none." or the lines fenced under it.
   listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }
@@ -355,6 +387,7 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_
 [[ -z $mode ]] || fields+=("mode=$mode")
 [[ -z $owner ]] || fields+=("owner=$owner")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
+lessons_for "$repo"
 terms_steps "$brief"
 launch_step "$wt" "$brief"
 (( dry )) || echo "cos-start: started $lead in $wt"

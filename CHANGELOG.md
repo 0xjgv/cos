@@ -5,6 +5,7 @@
 - The chief no longer waits on `ledger inbox --wait`. Leads and the heartbeat already ring it over Reason for every item they leave in its inbox, so `cos.md` now says: on every wake, read `ledger inbox`, act, answer; run nothing in the background. The wait returned at once whenever any item was open, and a re-arm with `--after` set to the head read just before it could miss an item for up to an hour.
 - `cos heartbeat --once --all` (the launchd job) stamps its log lines with UTC time: each ledger's header reads `== <ledger> <time>`, and its skip lines `cos-heartbeat: <time> <ledger>: …`. `~/.local/state/cos/heartbeat-launchd.log` had no times, so a cycle could only be dated from the ledger's events.
 - A `cos watch` session now hears when its PR merges or closes: the heartbeat sends it `cos-heartbeat: <PR url> merged|closed; its watch is closed.` before ending the watch. A gone session gets nothing (you still get the pop-up); a failed Reason read keeps the watch open for the next cycle.
+- `cos start` and `cos start --recover` add a `## Lessons on this repo` section after the lead's terms: the 5 newest `lesson:` notes on tasks with the same `repo` field, from every ledger beside `$LEDGER_DIR`, the lead's own task left out, each cut to 300 characters (about 400 tokens at most). Lessons reached only the weekly `cos distill`; nothing showed them to the next lead on the same repo. A rerun keeps the terms file, so the section is not added twice or refreshed.
 
 ## 0.4.0
 

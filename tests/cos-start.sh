@@ -8,7 +8,8 @@
 # --recover: refusals, the brief it writes, a failed launch rerun once, and a
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
-# the end of the brief when rex-agents lacks that flag or the brief holds them.
+# the end of the brief when rex-agents lacks that flag or the brief holds them;
+# the newest lessons on the repo after the terms, kept on a rerun.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -423,4 +424,62 @@ new4="$rbrief.recover-4.md"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
 [[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
 ends_with_addendum "$new4" || fail "old rex recover: brief $(cat "$new4")"
+
+# A start appends the 5 newest `lesson:` notes on its repo, from every ledger
+# beside this one, to the terms; never its own task's, another repo's, or untagged ones.
+rm -f "$tmp/old-rex"
+: >"$tmp/workers"
+mkdir -p "$tmp/state/other"
+# ev <ledger> <task> <day> <kind> <text or repo>: one event line in that ledger.
+ev() {
+  if [[ $4 == set ]]; then jq -nc --arg t "$2" --arg at "2026-11-$3T00:00:00Z" --arg r "$5" '{v: 3, kind: "set", task: $t, at: $at, fields: {repo: $r}}'
+  else jq -nc --arg t "$2" --arg at "2026-11-$3T00:00:00Z" --arg x "$5" '{v: 3, kind: "say", task: $t, at: $at, actor: $t, text: $x}'
+  fi >>"$tmp/state/$1/events.jsonl"
+}
+long=$(printf 'y%.0s' {1..400})
+ev cos-chief old 01 set "$repo"
+for d in 01 02 03 04; do ev cos-chief old "$d" say "lesson: lesson $d"; done
+ev cos-chief old 07 say "progress, not a lesson"
+ev cos-chief e 09 set "$repo"
+ev cos-chief e 09 say "lesson: own task"
+ev cos-chief x 08 set "$repo"
+ev cos-chief x 08 set "$tmp/elsewhere"
+ev cos-chief x 08 say "lesson: another repo"
+printf 'not json\n' >>"$tmp/state/cos-chief/events.jsonl"
+ev other o 05 set "$repo"
+ev other o 05 say "lesson: lesson 05"
+ev other o 06 say "lesson: $long"
+want_lessons="
+## Lessons on this repo
+
+The newest \`lesson:\` notes leads recorded on earlier tasks in \`$repo\`, oldest first. Each is one lead's correction and may be stale: check it against the code before you rely on it.
+
+- 2026-11-02 old: lesson 02
+- 2026-11-03 old: lesson 03
+- 2026-11-04 old: lesson 04
+- 2026-11-05 o: lesson 05
+- 2026-11-06 o: ${long:0:299}…"
+printf 'Learn.\n' >"$tmp/brief e.md"
+dry=$(start e --dry-run) || fail "lessons dry run: exited $?"
+touch "$tmp/launch-down"
+out=$(start e 2>/dev/null) && fail "lessons launch down: exited 0"
+[[ $out == "$dry" ]] || fail "lessons dry run printed
+$dry
+but the start ran
+$out"
+rm "$tmp/launch-down"
+cmp -s "$tmp/brief e.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; printf '%s\n' "$want_lessons") ||
+  fail "lessons: terms end with
+$(tail -n 10 "$tmp/brief e.terms.md")"
+# The rerun keeps the terms, lessons included, as the first run wrote them.
+ev other o 10 say "lesson: after the first run"
+cp "$tmp/brief e.terms.md" "$tmp/e.terms.before"
+start e >/dev/null || fail "lessons rerun: exited $?"
+cmp -s "$tmp/brief e.terms.md" "$tmp/e.terms.before" || fail "lessons rerun: changed the terms"
+cmp -s "$tmp/brief e.md" <(printf 'Learn.\n') || fail "lessons: changed the brief"
+# --recover adds the lessons on the task's repo too, the one added since included.
+jq --arg r "$repo" '.fields.repo = $r' "$tmp/tasks/r.json" >"$tmp/r.repo" && mv "$tmp/r.repo" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+recover >/dev/null || fail "lessons recover: exited $?"
+grep -qxF -- '- 2026-11-10 o: after the first run' "$rbrief.recover-5.terms.md" || fail "lessons recover: $(cat "$rbrief.recover-5.terms.md")"
 echo "cos-start: ok"
