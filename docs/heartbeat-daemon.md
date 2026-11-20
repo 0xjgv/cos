@@ -16,8 +16,9 @@ Shipped in PR #9 instead of D1/D2's supervisor and Q5:
   heartbeat-sent.json, so runs never repeat an ask, bell or pop-up. Nothing is
   left running to supervise. `cos install-launchd` installs the job with the
   installing shell's PATH and REX_SERVER.
-- The chief waits with `ledger inbox --wait` in the background instead of running
-  and re-arming a heartbeat; alerts are keyed `ledger ask - --to driver --key`.
+- The chief is woken over Reason and reads `ledger inbox` on each wake instead of
+  running and re-arming a heartbeat (`ledger inbox --wait` is gone); alerts are
+  keyed `ledger ask - --to driver --key`.
 - Solo sessions (`cos watch`, `unwatch`, `--take`) came back in 0.3.1 on the
   launchd job: `cos watch` writes the `solo` ledger and starts no heartbeat.
 - Kept: the owner field and owner+name matching, fail-closed `cos close`,

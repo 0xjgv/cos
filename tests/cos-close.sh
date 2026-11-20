@@ -2,12 +2,13 @@
 # Covers: cos-close refusing an open PR, a dirty worktree, an unknown task and
 # missing fields with one stderr line and no action; closing a merged PR as done
 # and a closed one as dropped (cleanup by name, wt-impl rm from the repo root,
-# never -f); a blocked task stepping through active; a worktree already gone;
+# never -f); a blocked task closed straight to done; a worktree already gone;
 # stopping before the ledger when cleanup or wt-impl fails; reading the PR
 # with its owner's gh token when that account is logged in; and cleanup run as
 # the task's owner conversation, whichever conversation runs cos close;
 # refusing a task with no owner or whose lead name is another conversation's
-# live worker; and keeping the worktree while the worker is still open.
+# live worker; keeping the worktree while the worker is still open; and
+# stopping the processes left running in the worktree, and only those.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -15,7 +16,8 @@ unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-close-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+pids=()  # background processes a failed run must not leave behind
+trap 'kill -KILL "${pids[@]-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -148,8 +150,26 @@ echo MERGED >"$tmp/pr-state"
 task blocked
 closes "blocked, merged" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
-ledger set a state=active
 ledger set a state=done"
+# Background processes the lead left in its worktree outlive its pane: close
+# stops them (KILL for one that ignores TERM) before removing the worktree, and
+# spares a process outside it and the shell that runs close from inside it.
+task review
+mkdir -p "$wt/sub"
+(cd "$wt/sub" && exec sleep 300) & inside=$!
+(cd "$wt" && trap '' TERM && exec sleep 300) & stubborn=$!
+(cd "$tmp" && exec sleep 300) & outside=$!
+pids+=("$inside" "$stubborn" "$outside")
+disown -a  # no "Terminated" job notices in the output
+alive() { local s; s=$(ps -o stat= -p "$1") && [[ $s != Z* ]]; }
+caller=$(cd "$wt/sub" && closes "processes" "closed a: $pr MERGED, state=done, stopped processes: 2" "rex-agents cleanup --name lead-a
+wt-impl rm feat-a in $repo
+ledger set a state=done" && echo survived)
+[[ $caller == survived ]] || fail "processes: killed the shell running close"
+! alive "$inside" || fail "processes: $inside in the worktree still runs"
+! alive "$stubborn" || fail "processes: $stubborn ignoring TERM still runs"
+alive "$outside" || fail "processes: $outside outside the worktree was killed"
+kill "$outside"
 # A private repo only its owner's logged-in account reads: no login refuses,
 # a login closes.
 touch "$tmp/owner-only"

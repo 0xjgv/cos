@@ -25,6 +25,8 @@ FRAGMENT = """fragment pr on PullRequest{
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
+  comments(last:5){nodes{id author{__typename login} body url createdAt}}
+  reviews(last:5){nodes{id author{__typename login} body url submittedAt}}
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
@@ -34,12 +36,11 @@ FRAGMENT = """fragment pr on PullRequest{
 CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
-FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads")
+FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
 # shortcut: the query reads 50 reviews and review requests, 100 threads, the last 5
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
-# shortcut: a wake watches checks, conflicts, the review decision and review threads;
-# a PR conversation comment or a review body without a thread wakes no one. Add
-# the PR's latest comment to wake_key if leads miss those.
+# shortcut: the query reads the last 5 PR conversation comments and review bodies; a
+# person's comment older than all of them is not seen. Raise the counts if that bites.
 LOG_LINES = 15  # log tail lines per packet, across all failed checks
 MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
 SINCE_S = 24 * 3600
@@ -132,10 +133,34 @@ def derive(pr):
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
+    s["comments"] = unanswered(pr, author, commit.get("committedDate"))
+    on["pr-comments"] = bool(s["comments"])
     s["flags"] = [f for f in FLAGS if on[f]]
     settle(s, ci == "SUCCESS")
     s["wake_key"] = wake_key(s)
     return s
+
+
+def unanswered(pr, author, pushed):
+    """The newest conversation comment and the newest review body, each from someone but
+    the PR's author, that the lead has not answered: newer than the head commit and than
+    the author's own newest comment or review body. A bot's conversation comment (coverage,
+    CI status, posted on every push) is not one; a bot's review body is, as its threads are."""
+    seen = []  # (time, kind, who is the author, note)
+    for kind, field, at in (("comment", "comments", "createdAt"), ("review", "reviews", "submittedAt")):
+        for c in (pr.get(field) or {}).get("nodes") or []:
+            who = c.get("author") or {}
+            when = epoch(c.get(at)) if c.get("id") and who.get("login") and (c.get("body") or "").strip() else None
+            if when is not None:
+                seen.append((when, kind, who["login"] == author, {
+                    "kind": kind, "id": c["id"], "author": who["login"], "body": first_line(c["body"]),
+                    "url": c.get("url") or "", "bot": who.get("__typename") == "Bot"}))
+    cutoff = max([epoch(pushed) or 0] + [t for t, _, mine, _ in seen if mine])
+    found = {}
+    for when, kind, mine, note in sorted(seen, key=lambda x: x[0]):
+        if not mine and when > cutoff and not (kind == "comment" and note["bot"]):
+            found[kind] = note
+    return [found[k] for k in ("comment", "review") if k in found]
 
 
 def settle(s, green):
@@ -325,16 +350,21 @@ def packet(s):
         if len(s["threads"]) > MAX_THREADS:
             lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
         todo.append("reply to and resolve each thread")
+    if "pr-comments" in s["flags"]:
+        lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
+        todo.append("answer each PR comment on the PR")
     lines.append(f"do: {'; '.join(todo)}; push once, then end your turn.")
     return "\n".join(lines)
 
 
 def wake_key(s):
     """What a lead was woken for: the head, the flags, the open threads and the newest
-    reviewer comment in each, and with a conflict the base's head: a base that moved
-    and conflicts again after the lead merged it re-wakes. A change re-wakes."""
+    reviewer comment in each, with a conflict the base's head (a base that moved
+    and conflicts again after the lead merged it re-wakes), and the ids of the unanswered
+    PR comment and review body. A change re-wakes."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
-    return key + (f"/{s['base_sha']}" if "conflict" in s["flags"] else "")
+    key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
+    return key + "".join(f"/{c['kind'][0]}:{c['id']}" for c in s["comments"])
 
 
 def woken(s, sent, url):
@@ -351,15 +381,22 @@ def pr_link(s):
     return f"[#{s['number']} {s['title']}]({s['url']})"
 
 
-def board(snapshot, sent, live, rows):
+def inbox_line(inbox):
+    """`inbox: driver 2, human 1`, or `inbox: empty`; inbox is the ledger's open items by recipient."""
+    counts = sorted(inbox.items()) if isinstance(inbox, dict) else []
+    return "inbox: " + (", ".join(f"{k} {v}" for k, v in counts) or "empty")
+
+
+def board(snapshot, sent, live, rows, inbox=None):
     # live: the ids of the open tasks whose worker is live, space-separated.
-    """The board: the snapshot's age, then each open task in its group, then
+    """The board: the snapshot's age, the inbox line, then each open task in its group, then
     since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
     prs = snap.get("prs") or {}
     at = epoch(snap.get("checked_at") or "")
     out = [f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
-           "snapshot: none yet; run cos board --live, or keep cos heartbeat running"]
+           "snapshot: none yet; run cos board --live, or keep cos heartbeat running",
+           inbox_line(inbox)]
     groups = {"needs the human": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
@@ -443,6 +480,7 @@ def show(s, task, sent, url):
         review += f" · requested: {', '.join(s['requested'])}"
     lines.append(review + f" · threads: {len(s['threads'])} open")
     lines += [f"  {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}" for t in s["threads"]]
+    lines += [f"  {c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
     if task:
         f = task.get("fields") or {}
         ledger = f"ledger: {task.get('id')} state={task.get('state')}"

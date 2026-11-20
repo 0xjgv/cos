@@ -15,6 +15,7 @@ from . import model
 from .store import Store, Corrupt
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+IN = re.compile(r"^([1-9][0-9]{0,4})([mh])$")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 
 
@@ -66,16 +67,6 @@ def item_of(s, n):
     return s.items[n]
 
 
-def wait_for(store, done, timeout):
-    """Poll until done(state) is truthy or timeout seconds pass. Returns the last state."""
-    end = time.monotonic() + timeout
-    while True:
-        s = load(store)[0]
-        if done(s) or time.monotonic() >= end:
-            return s
-        time.sleep(2)
-
-
 def parse_pairs(pairs):
     """[(key, value)] in order; repeats kept."""
     out = []
@@ -84,6 +75,10 @@ def parse_pairs(pairs):
         need(eq and NAME.match(key), "bad_field", f"Expected key=value, got: {pair}")
         out.append((key, value))
     return out
+
+
+def value_of(t, key):
+    return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
 
 
 def mark_seen(store, actor, items):
@@ -108,17 +103,25 @@ def cmd_new(store, a):
 
 
 def cmd_set(store, a):
-    fields = dict(parse_pairs(a.pairs))
+    fields, conds = dict(parse_pairs(a.pairs)), parse_pairs(a.cond)
     if fields.get("lead"):
         need(NAME.match(fields["lead"]), "bad_name", f"Bad lead name: {fields['lead']}")
 
     def build(s):
         t = task_of(s, a.task)
+        for k, v in conds:  # empty value: unset
+            need((value_of(t, k) or "") == v, "condition_failed",
+                 f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
             new, old = fields["state"], t["state"]
             need(new in model.STATES, "bad_state", f"States: {', '.join(model.STATES)}.")
             need(new == old or new in model.FLOW[old], "bad_transition",
                  f"{a.task} is {old}; it can move to: {', '.join(sorted(model.FLOW[old]))}.")
+        dep = fields.get("wait_for")
+        if dep:
+            need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
+            need(dep in s.tasks, "bad_wait_for", f"Unknown task: {dep}. wait_for names an existing task.")
+            need(s.tasks[dep]["state"] != "dropped", "bad_wait_for", f"{dep} is dropped; it will never finish.")
         return {"kind": "set", "task": a.task, "fields": fields}
     e = write(store, a.actor, build)
     return e, f"{a.task}: " + " ".join(f"{k}={v}" for k, v in fields.items())
@@ -127,6 +130,22 @@ def cmd_set(store, a):
 def cmd_say(store, a):
     e = write(store, a.actor, lambda s: task_of(s, a.task) and {"kind": "say", "task": a.task, "text": a.text})
     return e, f"#{e['seq']} on {a.task}"
+
+
+def cmd_remind(store, a):
+    m = IN.match(a.delay)
+    need(m, "bad_in", f"Bad --in: {a.delay!r}. Use <N>m or <N>h, N from 1 to 99999.")
+    secs = int(m[1]) * (60 if m[2] == "m" else 3600)
+    need(secs <= 366 * 86400, "bad_in", f"Bad --in: {a.delay!r}. A reminder is due within a year.")
+    need(a.text.strip(), "empty_text", "Reminder text is empty.")
+    due = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs))
+
+    def build(s):
+        t = task_of(s, a.task)
+        need(t["state"] not in model.ENDED, "task_ended", f"Task {a.task} is {t['state']}.")
+        return {"kind": "remind", "task": a.task, "due": due, "text": a.text}
+    e = write(store, a.actor, build)
+    return e, f"#{e['seq']} remind {a.task} at {due}"
 
 
 def cmd_ask(store, a):
@@ -152,11 +171,7 @@ def cmd_ask(store, a):
         e = {**load(store)[1][found[0] - 1], "existing": True}
     elif a.key:
         e = {**e, "existing": False}
-    if not a.wait:
-        return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
-    item = wait_for(store, lambda s: s.items[e["seq"]]["status"] != "open", a.timeout).items[e["seq"]]
-    mark_seen(store, a.actor, [item])
-    return {**item, **({"existing": e["existing"]} if a.key else {})}, render_item(item)
+    return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
 def cmd_answer(store, a):
@@ -170,8 +185,7 @@ def cmd_answer(store, a):
 
 def cmd_inbox(store, a):
     name = None if a.all else (a.name or a.actor)
-    s = wait_for(store, lambda s: any(i["n"] > a.after or i["status"] != "open" for i in s.inbox(name)),
-                 a.timeout if a.wait else 0)
+    s = load(store)[0]
     items = s.inbox(name)
     if name == a.actor:
         mark_seen(store, a.actor, items)
@@ -313,7 +327,8 @@ def render_event(e):
             "say": lambda: e.get("text"),
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
-            "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}"}.get(k)
+            "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
+            "remind": lambda: f"remind {e.get('due')}: {e.get('text')}"}.get(k)
     text = body() if body and e.get("v") == 3 else f"{k} " + (e.get("text") or e.get("question") or e.get("why") or e.get("name") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
@@ -358,17 +373,20 @@ def parser():
 
     def A(*names, **kw):
         return names, kw
-    wait = (A("--wait", action="store_true"), A("--timeout", type=int, default=100, help="seconds (default 100)"))
     add("new", cmd_new, "add a task", A("task"), A("title"), A("--lead"))
-    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"))
+    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
+        A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
+          help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
+               "put it before the pairs"))
     add("say", cmd_say, "post a message on a task", A("task"), A("text"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
-        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"), *wait)
+        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
+    add("remind", cmd_remind, "tell the task's lead something later: the heartbeat sends it once it is due",
+        A("task"), A("--in", dest="delay", required=True, metavar="<N>m|<N>h"), A("text"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
-        A("--all", action="store_true"), *wait,
-        A("--after", type=int, default=0, help="with --wait: wake only for items numbered above SEQ, or answers"))
+        A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))
     add("show", cmd_show, "a task's history, or one item (#n)", A("ref"))
     add("stats", cmd_stats, "cycle time, time in state, reworks, blocks, and answer waits from the log",
