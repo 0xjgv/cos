@@ -16,7 +16,7 @@ Week of Nov 12-19:
 | --- | --- | --- |
 | Merged PRs | 60 (corgea config 18, .utils 22, s1r 9, cos 5, rex-agents 2, ledger 2, .claude 2) | 36 (doghouse 28, test-doghouse 8) |
 | Typed turns | 338 in the corgea root, where chiefs and meta work run | 55 in doghouse sessions |
-| Auditor findings | 21 open, 3 fixing, 3 fixed | none of the fixed ones touch product work |
+| Auditor findings | 21 open, 3 fixing, 3 fixed on Nov 19 (19, 3 and 5 on Nov 20) | none of the fixed ones touch product work |
 
 Three gaps: the audit counts inputs (tokens, duplicated text), not Juan's attention; nothing proves a change helped (Opus plus subagents was chosen for the auditor on one run each); findings pile up and nothing ranks them by interventions.
 
@@ -214,6 +214,8 @@ Question: how does this help achieve RSI, what is the mechanism, how does learni
 | Declared hook handlers | 12 → 9 → 16 (or 13 → 12 → 9 → 21 counting Codex and role JSON) |
 | Runtime source in cos, s1r, rex-agents | 898 → 965 → 1,338 → 4,689 lines (cos arrives from .utils in the last week) |
 | First-parent commits per week across five repos | 26 → 68 → 83 (59 excluding cos) |
+
+Rechecked Nov 20 from git: the instruction-file lines, hook counts and weekly commit counts reproduce exactly; the runtime line count depends on the scope filter (a broader one gives 1,194 → 1,261 → 1,637 → 5,056, the same shape). The auditor figures (9 shared ledger ids, 4 conflicting; 15 of 51 brief paths gone; 17 of about 67 skills never invoked) match its findings F-5, F-7 and F-15. The 18.75% null pass rate is (1 + 5) / 32. Anthropic's 39 of 1,601 is 2.4%.
 
 The instruction and coordination surface grew; the skill inventory and `~/.claude` prose shrank. Drift: the worktree procedure lives in four files; the repro and three-approaches rules are duplicated in global and workspace instructions with different exceptions; the auditor reports 17 of about 67 skills with no retained invocation, 9 duplicated ledger ids with 4 conflicting states, and 15 of 51 briefs missing paths. There is no entropy time series. Track weekly: duplicated or conflicting policies, stale references per 100 active tasks, always-loaded instruction tokens, hook executions and maintainer minutes per accepted task. Growth is acceptable if stale references, burden and Juan's minutes all fall.
 
