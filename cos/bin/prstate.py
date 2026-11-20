@@ -381,15 +381,22 @@ def pr_link(s):
     return f"[#{s['number']} {s['title']}]({s['url']})"
 
 
-def board(snapshot, sent, live, rows):
+def inbox_line(inbox):
+    """`inbox: driver 2, human 1`, or `inbox: empty`; inbox is the ledger's open items by recipient."""
+    counts = sorted(inbox.items()) if isinstance(inbox, dict) else []
+    return "inbox: " + (", ".join(f"{k} {v}" for k, v in counts) or "empty")
+
+
+def board(snapshot, sent, live, rows, inbox=None):
     # live: the ids of the open tasks whose worker is live, space-separated.
-    """The board: the snapshot's age, then each open task in its group, then
+    """The board: the snapshot's age, the inbox line, then each open task in its group, then
     since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
     prs = snap.get("prs") or {}
     at = epoch(snap.get("checked_at") or "")
     out = [f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
-           "snapshot: none yet; run cos board --live, or keep cos heartbeat running"]
+           "snapshot: none yet; run cos board --live, or keep cos heartbeat running",
+           inbox_line(inbox)]
     groups = {"needs the human": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]

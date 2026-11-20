@@ -846,11 +846,13 @@ def show_board(ledger, live_read, env=None):
             print(f"cos-heartbeat: cannot write {snap}", file=sys.stderr)
             return 1
     rows = open_rows(board)
+    # A one-line ledger still names its pending asks: they outlive their tasks.
+    pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     if one_line and not rows:
-        print("no open tasks")
+        print("no open tasks" + pending)
         return 0
     if one_line and not snap.exists():
-        print("no pr-state.json: its heartbeat is older than cos 0.2.0 or not running; cos board --all --live reads GitHub")
+        print("no pr-state.json: its heartbeat is older than cos 0.2.0 or not running; cos board --all --live reads GitHub" + pending)
         return 0
     live = live_workers(env)
     if live is None:
@@ -868,7 +870,8 @@ def show_board(ledger, live_read, env=None):
             up = (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs
         if up:
             ids.append(t["id"])
-    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows))
+    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows,
+                         board.get("inbox")))
     return 0
 
 
