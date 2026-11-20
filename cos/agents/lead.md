@@ -14,7 +14,7 @@ A restarted chief has a new address. Before each send, run `cos chief-address` a
 
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
-Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:` (from review, set `active` first), back to `active` when you resume, then `review` if your PR is open, and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`. A message that opens `cos-heartbeat: no ledger event` is a chase: answer it with `ledger say "$LEDGER_AS" "<where you are>"`, not a message.
+Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`. A message that opens `cos-heartbeat: no ledger event` is a chase: answer it with `ledger say "$LEDGER_AS" "<where you are>"`, not a message.
 
 Record each correction you take, the moment you take it: `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>"`. A correction is an assumption `CHIEF` overruled, a review thread you fixed, a red CI run you fixed, or a command a hook blocked. Name the cause plainly: a weekly job reads these lines to improve this brief.
 
@@ -96,7 +96,7 @@ Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, 
 
 On each wake:
 
-1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, set `state=blocked wait_for=<fix task>` (from review, move through active).
+1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, set `state=blocked wait_for=<fix task>`.
 2. Push once; each push draws a bot review.
 3. Reply to and resolve the threads. Do not re-request reviewers: once you push and every thread a reviewer opened is resolved, the heartbeat re-requests them.
 4. End your turn. Send nothing to `CHIEF` for a routine fix; message it only with `DONE:`, `FAILED:` or `QUESTION:`.

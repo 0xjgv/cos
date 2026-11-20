@@ -651,7 +651,8 @@ def deliver(cycle, found):
     Items go on no task (ledger ask -): an item on a task would count as the task's own
     event and hide a silent lead. An alert read from a task's PR (PR_ALERTS) whose read
     failed this cycle is kept, not cleared: nothing was observed. Delivery is at least once: a crash after
-    a send and before its mark repeats that send. Prints every alert's line when one is new."""
+    a send and before its mark repeats that send. A lead's open item for the chief that has
+    waited WAIT_S is rung once the same way (mark driver-wait:#<n>). Prints every alert's line when one is new."""
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
         if a.split(":", 1)[0] in PR_ALERTS and a.split(":", 1)[1] in cycle.unread:
@@ -694,19 +695,24 @@ def deliver(cycle, found):
             for a in ring:
                 cycle.mark(f"rang:{a}", 1)
             cycle.save()
-    if not live:
-        # No chief reads the mailbox: an item left for one (a lead's QUESTION:, DONE:,
-        # FAILED:) pops up for the human once it has waited $COS_HUMAN_WAIT_MIN.
-        items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--as", "heartbeat", "--json") or []
-        for i in items:
-            try:
-                due = i.get("status") == "open" and i.get("to") == "driver" and i.get("from") != "heartbeat" \
-                    and since(i.get("at")) >= WAIT_S and not cycle.was(f"driver-wait:#{i.get('n')}")
-            except ValueError:
-                continue
-            if due and cycle.notify(f"no chief is live: #{i.get('n')} from {i.get('from')} waits: {str(i.get('text'))[:300]}"):
-                cycle.mark(f"driver-wait:#{i.get('n')}", 1)
-                cycle.save()
+    # An item left for the chief (a lead's QUESTION:, DONE:, FAILED:) that has waited
+    # $COS_HUMAN_WAIT_MIN: one Reason line to a live chief, else a pop-up for the human.
+    items = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "driver", "--as", "heartbeat", "--json") or []
+    for i in items:
+        try:
+            waited = since(i.get("at"))
+            due = i.get("status") == "open" and i.get("to") == "driver" and i.get("from") != "heartbeat" \
+                and waited >= WAIT_S and not cycle.was(f"driver-wait:#{i.get('n')}")
+        except ValueError:
+            continue
+        if not due:
+            continue
+        text = str(i.get("text"))[:300]
+        line = f"cos-heartbeat {Path(LEDGER).name}: #{i.get('n')} from {i.get('from')} has waited {int(waited // 60)}m in your inbox: {text}"
+        to_human = f"{'the chief has no Reason address' if live else 'no chief is live'}: #{i.get('n')} from {i.get('from')} waits: {text}"
+        if (chief and run(REASON, "send", chief, line)[0]) or cycle.notify(to_human):
+            cycle.mark(f"driver-wait:#{i.get('n')}", 1)
+            cycle.save()
     cycle.save()
     if new:
         print(alert_line(found), flush=True)

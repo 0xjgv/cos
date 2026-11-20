@@ -109,6 +109,11 @@ def cmd_set(store, a):
             need(new in model.STATES, "bad_state", f"States: {', '.join(model.STATES)}.")
             need(new == old or new in model.FLOW[old], "bad_transition",
                  f"{a.task} is {old}; it can move to: {', '.join(sorted(model.FLOW[old]))}.")
+        dep = fields.get("wait_for")
+        if dep:
+            need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
+            need(dep in s.tasks, "bad_wait_for", f"Unknown task: {dep}. wait_for names an existing task.")
+            need(s.tasks[dep]["state"] != "dropped", "bad_wait_for", f"{dep} is dropped; it will never finish.")
         return {"kind": "set", "task": a.task, "fields": fields}
     e = write(store, a.actor, build)
     return e, f"{a.task}: " + " ".join(f"{k}={v}" for k, v in fields.items())

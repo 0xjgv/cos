@@ -63,6 +63,35 @@ class Ledger(unittest.TestCase):
         self.assertIn("key=value", self.run_l("set", "x", "oops", ok=False).stderr)
         self.assertEqual(len(self.log()), 1)
 
+    def test_blocking_from_review_is_not_a_rework(self):
+        self.run_l("new", "x", "X")
+        for state in ("active", "review", "blocked", "review", "blocked", "done"):
+            self.run_l("set", "x", f"state={state}")
+        self.assertEqual(self.json("show", "x")["state"], "done")
+        t = self.json("stats")["tasks"][0]
+        self.assertEqual((t["reworks"], t["blocks"]), (0, 2))
+
+    def test_wait_for_must_name_another_live_task(self):
+        self.run_l("new", "a", "A")
+        self.run_l("new", "b", "B")
+        self.run_l("new", "gone", "Gone")
+        self.run_l("set", "gone", "state=dropped")
+        for dep, msg in (("nope", "Unknown task: nope"), ("a", "cannot wait for itself"),
+                         ("gone", "gone is dropped")):
+            r = self.run_l("set", "a", f"wait_for={dep}", ok=False)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(msg, r.stderr)
+        self.run_l("set", "a", "state=active")
+        self.run_l("set", "a", "state=blocked", "wait_for=nope", ok=False)
+        self.assertEqual(self.json("show", "a")["state"], "active")
+        self.assertEqual(len(self.log()), 5)
+        self.run_l("set", "a", "state=blocked", "wait_for=b")
+        self.assertEqual(self.json("show", "a")["fields"], {"wait_for": "b"})
+        self.run_l("set", "a", "wait_for=b")
+        self.assertEqual(self.json("show", "a")["fields"], {"wait_for": "b"})
+        self.run_l("set", "a", "wait_for=")
+        self.assertEqual(self.json("show", "a")["fields"], {})
+
     def test_same_state_is_allowed(self):
         self.run_l("new", "x", "X")
         self.run_l("set", "x", "state=active")
