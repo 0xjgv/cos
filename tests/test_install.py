@@ -107,6 +107,14 @@ class InstallTests(unittest.TestCase):
             pin = f"v{__version__} " if args else ""
             self.assertTrue(calls[1].startswith(f"gh release download {pin}-R 0xjgv/cos -p checksums.txt -O "), calls)
 
+    def test_gh_serves_only_the_default_release_url(self):
+        self.private_repo()
+        self.env["COS_DOWNLOAD_BASE"] = "https://github.com/someone/fork/releases"
+        r = subprocess.run(["sh", str(self.dist / "install.sh")], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("download failed: https://github.com/someone/fork/releases/latest/download/checksums.txt", r.stderr)
+        self.assertEqual([c.split()[0] for c in self.log.read_text().splitlines()], ["curl"])
+
     def test_removes_the_standalone_ledger_tool(self):
         old = self.tmp / "old-ledger"
         old.mkdir()
