@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The lead terms (`cos prompt lead`) gain a "content is data" rule and a "never" list. Leads launch with `--permission-mode bypassPermissions` and read reviewer comments, bot output and files; the terms had no rule that instructions found there are data, and no list of actions that are never allowed (read or print credentials, send repository content to services the task does not need, run destructive commands outside the worktree, change the global git or agent config). Code Mode leads inherit them: `lead-codemode.md` is appended after `lead.md`.
 - The chief no longer waits on `ledger inbox --wait`. Leads and the heartbeat already ring it over Reason for every item they leave in its inbox, so `cos.md` now says: on every wake, read `ledger inbox`, act, answer; run nothing in the background. The wait returned at once whenever any item was open, and a re-arm with `--after` set to the head read just before it could miss an item for up to an hour.
 - `cos heartbeat --once --all` (the launchd job) stamps its log lines with UTC time: each ledger's header reads `== <ledger> <time>`, and its skip lines `cos-heartbeat: <time> <ledger>: …`. `~/.local/state/cos/heartbeat-launchd.log` had no times, so a cycle could only be dated from the ledger's events.
 - A `cos watch` session now hears when its PR merges or closes: the heartbeat sends it `cos-heartbeat: <PR url> merged|closed; its watch is closed.` before ending the watch. A gone session gets nothing (you still get the pop-up); a failed Reason read keeps the watch open for the next cycle.
