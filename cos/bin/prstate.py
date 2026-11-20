@@ -391,9 +391,10 @@ def inbox_line(inbox):
 
 
 def one_line(text):
-    """Pane text as one board field: terminal escape sequences (CSI, OSC) and other control
-    characters are dropped, whitespace runs become one space, and it is cut to 200."""
-    text = re.sub(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "", str(text or ""))
+    """Pane text as one board field: terminal escape sequences (CSI; OSC, 7- or 8-bit,
+    to the end when it has no terminator) and other control characters are dropped, whitespace
+    runs become one space, and it is cut to 200."""
+    text = re.sub(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)", "", str(text or ""))
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 

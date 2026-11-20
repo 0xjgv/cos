@@ -124,10 +124,11 @@ def root(records):
 
 def classify(records):
     """The lead's activity state from its pane's records. waiting_input while its root is
-    blocked on a prompt, whatever the kind. A working root is hung when no record, root
-    or child, changed state for COS_HUNG_MIN: a stamp moves only on a state change, so
-    hung is no progress signal. It raises no alert; the lead is chased like an idle one,
-    and the board shows it.
+    blocked on a prompt, whatever the kind. A working root is hung when it has had no Rex
+    status update for COS_HUNG_MIN: the newest report, root or child, arrived that long
+    ago (a record's updated_at is when its last report arrived). A record's stamp does not track progress, so hung is no sign
+    of trouble: it raises no alert, the lead is chased like an idle one, and the board
+    shows it.
     unknown (no root, a state not known) keeps today's behavior. records are as
     pane_records checked them: objects, each with a state and a stamp that parses."""
     state = root(records).get("state")
@@ -934,7 +935,7 @@ def show_board(ledger, live_read, env=None):
             records = reads.get(mine[0]["block"]) if len(mine) == 1 else None
             if records is not None:
                 state = classify(records)
-                activity[t["id"]] = (f"working (no state change for {HUNG_S // 60}+ min)" if state == "hung" else state,
+                activity[t["id"]] = (f"working (no Rex status update for {HUNG_S // 60}+ min)" if state == "hung" else state,
                                      root(records).get("msg"))
         if up:
             ids.append(t["id"])

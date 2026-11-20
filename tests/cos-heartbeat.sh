@@ -452,9 +452,9 @@ pane a working 1
 beats "working: silent 91 minutes, not chased" ""
 sent "working: silent 91 minutes, not chased" ""
 [[ $(chase_mark) == "" ]] || fail "working: silent 91 minutes, not chased: chase:a '$(chase_mark)'"
-# A working pane with no state change for COS_HUNG_MIN is chased as before: its
-# record's stamp moves only when its state changes, so it does not show progress,
-# and a lead that long in one state gets the ordinary nudge, with no alert of its own.
+# A working pane with no report (root or child) for COS_HUNG_MIN is chased as before:
+# a record's stamp does not track progress, so a lead that quiet gets the ordinary
+# nudge, with no alert of its own.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 31
@@ -1121,7 +1121,7 @@ board_is "board, activity" "needs the human:
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: approve Bash: touch probe2.txt
   g feat-g review [#6 PR 6]($url/6) ci=SUCCESS review=NONE threads=0 worker=waiting_input next: human merges prompt: approve Bash: touch probe2.txt
 leads working:
-  h feat-h active no PR worker=working (no state change for 30+ min) next: lead working
+  h feat-h active no PR worker=working (no Rex status update for 30+ min) next: lead working
   i feat-i active no PR worker=error next: lead working
   j feat-j active no PR worker=live (rex pane) next: lead working"
 # Pane text is one line on the board: terminal escape sequences (CSI, 7- and 8-bit,
@@ -1135,6 +1135,12 @@ healthy
 pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m\033[38:2::255:0:0m\302\2331;31m\033]0;title\007\033]2;t2\033\\')$xs"
 board_is "board, prompt is one line" "$healthy_board
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now ${xs:0:187}"
+# An OSC in 8-bit form (U+009D ... U+009C) goes too, and one with no terminator
+# runs to the end of the text.
+healthy
+pane c blocked 0 permission "$(printf 'dev\302\2350;title\302\234\033]0;unterminated')"
+board_is "board, unterminated OSC" "$healthy_board
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: dev"
 healthy
 pane c blocked 0
 board_is "board, empty msg" "$healthy_board
