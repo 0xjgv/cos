@@ -88,8 +88,9 @@ trial install can go to a throwaway directory. Bump `__version__` in
 
 Exit Claude or close only its Rex pane to release chief ownership. The
 heartbeat belongs to the ledger, not the chief: launchd runs `cos heartbeat
---once --all` every 5 minutes whether or not a chief is live, and a chief waits
-on `ledger inbox --wait` instead of running one. Lead panes, worktrees and
+--once --all` every 5 minutes whether or not a chief is live. Leads and the
+heartbeat ring the chief over Reason; it reads `ledger inbox` on each wake and
+runs no wait of its own. Lead panes, worktrees and
 ledger entries survive. Closing a whole Rex session closes the worker panes
 it contains.
 
