@@ -1,6 +1,6 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos pr` from one GraphQL call,
-`cos doctor` on a healthy and a broken machine, and `cos install-launchd` (the distill and heartbeat jobs)."""
+`cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill and heartbeat jobs), and `cos update`."""
 
 import fcntl
 import json
@@ -52,6 +52,20 @@ class DispatchTests(unittest.TestCase):
             path = cli.PKG / "bin" / script
             (got, argv), invoked = self.execs(lambda: cli.main([sub, "a b", "--x"]))
             self.assertEqual((got, argv, invoked), (path, [str(path), "a b", "--x"], f"cos {sub}"))
+
+    def test_update_runs_the_bundled_installer(self):
+        installer = cli.PKG / "install.sh"
+        self.assertTrue(installer.is_file())
+        for args, want in (([], None), (["v0.4.1"], "v0.4.1"), (["0.4.1"], "v0.4.1")):
+            with mock.patch.object(cli.subprocess, "run", return_value=subprocess.CompletedProcess([], 3)) as run, \
+                    mock.patch.dict(os.environ, COS_VERSION="v9.9.9"):
+                self.assertEqual(cli.main(["update", *args]), 3)
+            self.assertEqual(run.call_args.args[0], ["sh", str(installer)])
+            self.assertEqual(run.call_args.kwargs["env"].get("COS_VERSION"), want)
+        with mock.patch.object(cli.subprocess, "run") as run:
+            for bad in (["latest"], ["v1.2"], ["v0.4.1", "v0.4.2"]):
+                self.assertEqual(cli.main(["update", *bad]), 2, bad)
+            run.assert_not_called()
 
     def test_cos_and_ledger_are_the_installed_commands(self):
         scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]

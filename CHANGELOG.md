@@ -9,6 +9,8 @@
 - The heartbeat always sends `ledger ask --key`; it no longer runs `ledger ask --help` to probe for it, and no longer keeps an `ask:<key>` mark in `heartbeat-sent.json` (old marks stay, unread).
 - `cos doctor` checks that `ledger` on PATH is the one installed beside `cos`: `ledger: <path>`, else `PROBLEM ledger: <found>, not this install's <want>` (another `ledger` earlier on PATH). It no longer prints ledger's version.
 - Upgrading: `make install` (or the release `install.sh`) installs `cos` and `ledger`, then uninstalls a standalone `ledger` uv tool and installs once more, so no later `uv tool uninstall ledger` can delete cos's `ledger`. It checks that both commands print the new version. Do not install standalone ledger again: its `install.sh` takes the `ledger` command back.
+- Install from the private repo: `gh release download -R 0xjgv/cos -p install.sh -O - | sh`. `install.sh` falls back to `gh release download` when anonymous `curl` fails, and from a release URL it skips the download when that version is already installed (a local `COS_DOWNLOAD_BASE`, as `make install` uses, always reinstalls).
+- `cos update [vX.Y.Z]` runs the `install.sh` bundled in the installed wheel for the latest release or that one.
 - `LEDGER_VERSION`, `LEDGER_DOWNLOAD_BASE`, `LEDGER_HOME` and `LEDGER_BIN_DIR` are no longer read; installs use `COS_VERSION`, `COS_DOWNLOAD_BASE`, `COS_HOME` and `COS_BIN_DIR`.
 
 ## 0.3.1

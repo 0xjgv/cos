@@ -44,6 +44,7 @@ USAGE = """usage: cos <command> [args]
   doctor                               check this machine's cos setup (read-only)
   install-launchd                      install the launchd jobs: the heartbeat every 5 minutes, distill weekly
   ledger <verb> [args]                 run ledger: the same command as `ledger <verb>`
+  update [vX.Y.Z]                      install the latest release, or that one, with this version's install.sh
   version                              print the cos version"""
 
 
@@ -218,6 +219,18 @@ def unwatch(args):
     return 0 if _ledger(env, "set", task_id, "state=dropped") else 1
 
 
+def update(args):
+    """Run the installer bundled with this version; COS_VERSION pins the release."""
+    if len(args) > 1 or (args and not re.fullmatch(r"v?\d+\.\d+\.\d+", args[0])):
+        print("usage: cos update [vX.Y.Z]", file=sys.stderr)
+        return 2
+    env = dict(os.environ)
+    env.pop("COS_VERSION", None)
+    if args:
+        env["COS_VERSION"] = "v" + args[0].lstrip("v")
+    return subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
+
+
 def _output(*command):
     """The command's stdout and stderr, or None when it is missing or fails."""
     try:
@@ -369,7 +382,8 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main}
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+                "update": update}
     if command in handlers:
         return handlers[command](rest)
     if command in ("help", "-h", "--help"):

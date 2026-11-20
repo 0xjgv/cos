@@ -1,7 +1,9 @@
 """Covers install.sh on a wheel built by scripts/package.sh: it installs `cos` and `ledger` at one
 version, and it uninstalls a standalone `ledger` uv tool, whose receipt would otherwise still claim
 the `ledger` link (a later `uv tool uninstall ledger` would delete cos's link). Every uv call and
-install run goes to temp dirs; none touches the live tools."""
+install run goes to temp dirs; none touches the live tools. A release URL is served by stub `curl`
+and `gh` from the built dist/: curl fails as on the private repo, gh downloads, a release already
+installed is not downloaded again, and `cos update` runs the installer bundled in the wheel."""
 
 import os
 import shutil
@@ -55,9 +57,23 @@ class InstallTests(unittest.TestCase):
     def uv(self, *argv):
         return subprocess.run(["uv", "tool", *argv], env=self.env, capture_output=True, text=True)
 
-    def install(self):
-        r = subprocess.run(["sh", str(self.dist / "install.sh")], env=self.env, capture_output=True, text=True)
+    def install(self, *command):
+        r = subprocess.run(list(command) or ["sh", str(self.dist / "install.sh")], env=self.env,
+                           capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def private_repo(self):
+        """Serve dist/ as the private GitHub release: anonymous curl fails, a logged-in gh downloads."""
+        stubs, self.log = self.tmp / "stubs", self.tmp / "calls.log"
+        stubs.mkdir()
+        for name, body in (("curl", f'echo "curl $*" >> {self.log}; exit 22'),
+                           ("gh", f'echo "gh $*" >> {self.log}\n'
+                                  'while [ $# -gt 0 ]; do case $1 in -p) f=$2; shift;; -O) o=$2; shift;; esac; shift; done\n'
+                                  f'cp "{self.dist}/$f" "$o"')):
+            (stubs / name).write_text("#!/bin/sh\n" + body + "\n")
+            (stubs / name).chmod(0o755)
+        self.env.update(COS_DOWNLOAD_BASE="https://github.com/0xjgv/cos/releases", PATH=f"{stubs}:{self.env['PATH']}")
 
     def version(self, name):
         return subprocess.run([str(self.bin / name), "version"], capture_output=True, text=True).stdout.strip()
@@ -69,6 +85,27 @@ class InstallTests(unittest.TestCase):
     def test_installs_cos_and_ledger(self):
         self.install()
         self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
+
+    def test_private_release_through_gh_then_update_is_a_no_op(self):
+        self.private_repo()
+        wheel = f"cos-{__version__}-py3-none-any.whl"
+        self.env["COS_VERSION"] = f"v{__version__}"
+        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
+        self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
+        calls = self.log.read_text().splitlines()
+        self.assertEqual([c.split()[0] for c in calls], ["curl", "gh", "curl", "gh"])
+        self.assertIn(f"gh release download v{__version__} -R 0xjgv/cos -p {wheel} -O ", calls[3])
+        # Installed already: the bundled installer reads checksums.txt and stops before the wheel.
+        del self.env["COS_VERSION"]
+        for args in ([], [f"v{__version__}"]):
+            self.log.write_text("")
+            out = self.install(str(self.bin / "cos"), "update", *args)
+            self.assertEqual(out.strip(), f"{self.bin}/cos is already up to date: {__version__}")
+            calls = self.log.read_text().splitlines()
+            self.assertEqual(len(calls), 2, calls)
+            self.assertTrue(all("checksums.txt" in c for c in calls), calls)
+            pin = f"v{__version__} " if args else ""
+            self.assertTrue(calls[1].startswith(f"gh release download {pin}-R 0xjgv/cos -p checksums.txt -O "), calls)
 
     def test_removes_the_standalone_ledger_tool(self):
         old = self.tmp / "old-ledger"
