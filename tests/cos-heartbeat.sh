@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Covers: what cos-heartbeat handles without waking the chief and the alert it
-# raises when that fails (resuming a gone lead, chasing a silent one, closing a
+# raises when that fails (resuming a gone lead, chasing a silent one unless its
+# pane reports it working, waiting or hung, alerting waiting:/hung: from the
+# pane's Rex program_status and showing it on the board, closing a
 # task whose PR ended, waking a lead with a WAKE work packet when its PR's
 # actionable flags change, once per (sha, flags, threads), telling the human a
 # quiet PR waits on review, telling the human once per head sha that a PR is
@@ -162,6 +164,21 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
+# rex block call program_status serves $tmp/status-<block>.json (the state the
+# pane's agent reported), else no record, and logs the block to $tmp/rex-calls;
+# status-down makes it fail; status-slow makes it hang for 30 s first.
+cat >"$tmp/bin/rex" <<'SH'
+#!/bin/sh
+[ "$1" = --autostart=false ] || exit 2
+shift
+[ "$1 $2 $3 $5 $7" = "block call -s -b program_status" ] || exit 2
+# The pane must be a listed worker's block, in that worker's session (s1).
+[ "$4" = s1 ] && jq -e --arg b "$6" 'any(.workers[]; .block == $b)' "$STUB/workers.json" >/dev/null || exit 2
+echo "$6" >>"$STUB/rex-calls"
+[ -e "$STUB/status-down" ] && exit 1
+[ -e "$STUB/status-slow" ] && sleep 30
+cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'
+SH
 # `cos close` logs the task to $tmp/closed; close-down makes it refuse.
 cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
@@ -175,7 +192,7 @@ export REASON_NETWORK="$tmp/bin/reason-network" LEDGER_DIR="$tmp/state/cos-x"
 export CLAUDE_CODE_SESSION_ID=chief-1 XDG_STATE_HOME="$tmp/xdg"
 # A chief's shell exports its ledger, task id and (before 0.3) its chief token:
 # none of them may reach the heartbeat under test.
-unset COS_SILENT_MIN COS_HUMAN_WAIT_MIN COS_STALLED_MIN COS_CHIEF_TOKEN LEDGER_AS
+unset COS_SILENT_MIN COS_HUMAN_WAIT_MIN COS_HUNG_MIN COS_STALLED_MIN COS_CHIEF_TOKEN LEDGER_AS
 
 # ago <minutes>: an ISO timestamp that many minutes back.
 ago() { jq -nr "now - $1 * 60 | todate"; }
@@ -199,7 +216,7 @@ workers() {
     n=${w%%@*} c=chief-1; [[ $w == *@* ]] && c=${w#*@}
     rows+=("$n" "$(hash "claude-code:$c")")
   done
-  jq -n --args '{workers: [$ARGS.positional as $a | range(0; $a | length; 2) | {name: $a[.], owner: $a[. + 1], block: "b"}]}' \
+  jq -n --args '{workers: [$ARGS.positional as $a | range(0; $a | length; 2) | {name: $a[.], owner: $a[. + 1], block: "p-\($a[.])"}]}' \
     ${rows[@]+"${rows[@]}"} >"$tmp/workers.json"
 }
 mkdir -p "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)"
@@ -282,6 +299,7 @@ healthy() {
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
+  rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
@@ -368,6 +386,236 @@ workers b
 beats "a gone lead is resumed, not chased" ""
 resumed "a gone lead is resumed, not chased" "a"
 sent "a gone lead is resumed, not chased" ""
+
+# pane <lead> <state> [minutes since its report] [kind] [msg] [app] [child minutes]:
+# the root record of the lead's pane (Rex's program_status, as its agent reported it)
+# and one child record, of the root's age unless given, in $tmp/status-p-<lead>.json.
+# No kind or msg: no such key.
+pane() {
+  jq -nc --arg s "$2" --arg at "$(ago "${3:-0}")" --arg k "${4-}" --arg m "${5-}" --arg app "${6:-claude-code}" \
+    --arg sub "$(ago "${7:-${3:-0}}")" \
+    '{records: [{state: $s, app: $app, effective_app: $app, updated_at: $at}
+        + (if $k == "" then {} else {kind: $k} end) + (if $m == "" then {} else {msg: $m} end),
+      {id: "sub", state: "working", app: $app, updated_at: $sub}]}' >"$tmp/status-p-$1.json"
+}
+# A lead whose pane waits on a prompt raises waiting:<lead> under decision: on the
+# first cycle that reads it, and is not chased. Its item and bell name the lead,
+# never the prompt's text.
+waiting_hint="its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt"
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "waiting: alerted in one cycle" "decision: waiting:a"
+! grep -rF "touch probe2.txt" "$tmp/asked" "$tmp/notified" "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null ||
+  fail "waiting: alerted in one cycle: the prompt's text left the pane"
+sent "waiting: alerted in one cycle" ""
+log asked "waiting: alerted in one cycle" "ask - waiting:a: $waiting_hint --to driver --as heartbeat --json --key alert:waiting:a#1"
+bells "waiting: alerted in one cycle" "--notify me cos-x no chief is live: decision: waiting:a; ledger inbox #10"
+beats "waiting: alerted in one cycle, next cycle" ""
+log asked "waiting: alerted in one cycle, next cycle" ""
+sent "waiting: alerted in one cycle, next cycle" ""
+# The kind is never read: a question from a Codex pane, or a prompt with no kind, waits the same.
+healthy
+pane a blocked 0 question "Ship it? (Yes · No)" codex
+beats "waiting: kind=question" "decision: waiting:a"
+healthy
+pane a blocked 0 "" "approve Bash: touch probe2.txt"
+beats "waiting: no kind" "decision: waiting:a"
+# Once the pane no longer waits, the alert clears: its item is answered, no bell rings.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "waiting: answered clears, raised" "decision: waiting:a"
+rm -f "$tmp/bells" "$tmp/notified"
+pane a working
+beats "waiting: answered clears" ""
+log answered "waiting: answered clears" "answer 10 cleared --as heartbeat"
+bells "waiting: answered clears" ""
+# Only a task's lead's own pane is read, once a cycle: never a pane that is no
+# task's lead, nor the lead's name on another conversation's pane.
+healthy
+pane other blocked 0 permission "approve Bash: touch probe2.txt"
+beats "waiting: only lead panes are read" ""
+log rex-calls "waiting: only lead panes are read" "p-a
+p-b
+p-c"
+workers a@chief-0 b c other
+beats "waiting: only lead panes are read, another's pane" "ops: owner:a"
+log rex-calls "waiting: only lead panes are read, another's pane" "p-b
+p-c"
+# chase_mark: the chase count heartbeat-sent.json holds for task a ("" when none).
+chase_mark() { jq -r '."chase:a" // ""' "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || true; }
+# A lead whose pane reports working is not chased, however long since its last
+# ledger event: the chase is for a lead that stopped.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 1
+beats "working: silent 91 minutes, not chased" ""
+sent "working: silent 91 minutes, not chased" ""
+[[ $(chase_mark) == "" ]] || fail "working: silent 91 minutes, not chased: chase:a '$(chase_mark)'"
+# A working pane with no record changed for COS_HUNG_MIN raises hung:<lead> under
+# ops:, and is not chased.
+hung_hint="working with no reported change for 30 minutes (COS_HUNG_MIN): look at its pane before you interrupt it"
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 31
+beats "hung: no change for COS_HUNG_MIN" "ops: hung:a"
+log asked "hung: no change for COS_HUNG_MIN" "ask - hung:a: $hung_hint --to driver --as heartbeat --json --key alert:hung:a#1"
+sent "hung: no change for COS_HUNG_MIN" ""
+# The clock is the newest record, root or child: a subagent still reporting is work.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 40 "" "" "" 2
+beats "hung: stale root, fresh child" ""
+sent "hung: stale root, fresh child" ""
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 31
+COS_HUNG_MIN=60 beats "hung: under COS_HUNG_MIN" ""
+sent "hung: under COS_HUNG_MIN" ""
+# Rex trims trailing zeros from a stamp's fraction (12:29:11.28277+01:00): it still reads.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+jq -nc '{records: [{state: "working", app: "claude-code",
+  updated_at: (now - 31 * 60 + 3600 | strftime("%Y-%m-%dT%H:%M:%S.28277+01:00"))}]}' >"$tmp/status-p-a.json"
+beats "hung: trimmed fraction" "ops: hung:a"
+# Only a working pane turns hung: a prompt left for hours still waits on the human.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a blocked 120 permission "approve Bash: touch probe2.txt"
+beats "hung: a prompt never turns hung" "decision: waiting:a"
+# Once the pane reports a change, hung:<lead> clears: its item is answered.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 31
+beats "hung: the turn moved, raised" "ops: hung:a"
+pane a working 0
+beats "hung: the turn moved" ""
+log answered "hung: the turn moved" "answer 10 cleared --as heartbeat"
+# A pane that finished its turn, sits idle or errored is chased as today.
+for st in done idle error; do
+  healthy
+  { task a active 91 1; task b review 50 2; } | board
+  pane a "$st" 1
+  beats "idle: chased as today, $st" ""
+  sent "idle: chased as today, $st" "$chase"
+done
+# A pane whose state cannot be read is chased as today, with no alert.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 1
+touch "$tmp/status-down"
+beats "unknown: failed pane read, chased as today" ""
+sent "unknown: failed pane read, chased as today" "$chase"
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a napping 1
+beats "unknown: state not known" ""
+sent "unknown: state not known" "$chase"
+# A state that is not text (malformed data) is unknown too, not bad data.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+jq -nc --arg at "$(ago 1)" '{records: [{state: ["working"], updated_at: $at}]}' >"$tmp/status-p-a.json"
+beats "unknown: state not text" ""
+sent "unknown: state not text" "$chase"
+# A chase already sent is held while the lead works: its count neither grows nor
+# clears, and counts on once the pane stops.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a done 1
+beats "chase held while working, chased" ""
+sent "chase held while working, chased" "$chase"
+pane a working 1
+for i in 1 2 3 4 5; do beats "chase held while working, cycle $i" ""; done
+sent "chase held while working" ""
+[[ $(chase_mark) == 1 ]] || fail "chase held while working: chase:a '$(chase_mark)', want '1'"
+pane a done 1
+beats "chase held while working, done 1" ""
+beats "chase held while working, done 2" ""
+beats "chase held while working, done 3" "ops: silent:a"
+sent "chase held while working, done 3" ""
+# The app is never read: a Codex pane at work is not chased either.
+healthy
+{ task a active 91 1; task b review 50 2; } | board
+pane a working 1 "" "" codex
+beats "codex: classed the same" ""
+sent "codex: classed the same" ""
+# A failed pane read observes nothing: a held waiting:<lead> stands as it is, with no
+# cleared answer, no new item and no new bell, and the next good read finds it held.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: failed pane read keeps waiting:a, raised" "decision: waiting:a"
+bells "held: failed pane read keeps waiting:a, raised" "--notify me cos-x no chief is live: decision: waiting:a; ledger inbox #10"
+touch "$tmp/status-down"
+beats "held: failed pane read keeps waiting:a" ""
+log answered "held: failed pane read keeps waiting:a" ""
+bells "held: failed pane read keeps waiting:a" ""
+rm "$tmp/status-down"
+beats "held: failed pane read keeps waiting:a, read back" ""
+[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "held: failed pane read keeps waiting:a, read back: asked '$(cat "$tmp/asked")'"
+bells "held: failed pane read keeps waiting:a, read back" ""
+# A blind lead (two panes with its name) observes nothing either: waiting:a stands
+# beside owner:a, and once the lead is found again only owner:a clears.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: blind cycle keeps waiting:a, raised" "decision: waiting:a"
+workers a a b c other
+beats "held: blind cycle keeps waiting:a" "decision: waiting:a ops: owner:a"
+log answered "held: blind cycle keeps waiting:a" ""
+workers a b c other
+beats "held: blind cycle keeps waiting:a, found again" ""
+log answered "held: blind cycle keeps waiting:a, found again" "answer 11 cleared --as heartbeat"
+# The same holds a hung:<lead>.
+healthy
+pane a working 31
+beats "held: failed pane read keeps hung:a, raised" "ops: hung:a"
+bells "held: failed pane read keeps hung:a, raised" "--notify me cos-x no chief is live: ops: hung:a; ledger inbox #10"
+touch "$tmp/status-down"
+beats "held: failed pane read keeps hung:a" ""
+log answered "held: failed pane read keeps hung:a" ""
+bells "held: failed pane read keeps hung:a" ""
+rm "$tmp/status-down"
+beats "held: failed pane read keeps hung:a, read back" ""
+[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "held: failed pane read keeps hung:a, read back: asked '$(cat "$tmp/asked")'"
+# A reply that is not Rex's record shape (a record that is not an object, a record
+# with no state or no stamp that parses) observes nothing either: the alert stands.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: malformed reply keeps waiting:a, raised" "decision: waiting:a"
+echo '{"records": [null]}' >"$tmp/status-p-a.json"
+beats "held: malformed reply keeps waiting:a" ""
+log answered "held: malformed reply keeps waiting:a" ""
+healthy
+pane a working 31
+beats "held: no stamp keeps hung:a, raised" "ops: hung:a"
+echo '{"records": [{"state": "working"}]}' >"$tmp/status-p-a.json"
+beats "held: no stamp keeps hung:a" ""
+log answered "held: no stamp keeps hung:a" ""
+# A read that hangs is cut off and observes nothing: the cycle goes on, the alert stands.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: hung read keeps waiting:a, raised" "decision: waiting:a"
+echo '{"records": []}' >"$tmp/status-p-a.json"
+touch "$tmp/status-slow"
+beats "held: hung read keeps waiting:a" ""
+log answered "held: hung read keeps waiting:a" ""
+rm "$tmp/status-slow"
+# A read that succeeds observes the pane, even with no root record (the prompt is
+# gone): the held alert clears.
+healthy
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: no root record clears, raised" "decision: waiting:a"
+echo '{"records": []}' >"$tmp/status-p-a.json"
+beats "held: no root record clears" ""
+log answered "held: no root record clears" "answer 10 cleared --as heartbeat"
+# A pane that is gone is observed too: the held alert clears and the lead is resumed.
+healthy
+{ task a active 5 1; task b review 50 2; } | board
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+beats "held: pane gone clears, raised" "decision: waiting:a"
+workers b
+beats "held: pane gone clears" ""
+log answered "held: pane gone clears" "answer 10 cleared --as heartbeat"
+resumed "held: pane gone clears" "a"
 
 # A task whose PR ended is closed by cos-close and the human told in one line;
 # the chief wakes only when cos-close refuses.
@@ -865,6 +1113,62 @@ got=$("$root/bin/cos-heartbeat" --board | sed -n '4s/woken [0-9]*s ago/woken Ns 
 [[ $got == *"next: lead fixing review-threads, lead woken Ns ago, pushed since" ]] || fail "board, pushed: got '$got'"
 rm "$tmp/board.json"
 "$root/bin/cos-heartbeat" --board >/dev/null 2>&1 && fail "board, failed ledger: exited 0"
+# The worker column is each live lead's activity state, read from its pane and
+# stored nowhere. A lead waiting on a prompt sits under needs the human, its
+# prompt on one line at the end of its row; a pane it cannot read prints as before.
+healthy
+{ task a active 5 1; task b review 50 2; task c blocked 90; task g review 5 6; task h active 5; task i active 5
+  task j active 5; } | board
+pr 6 OPEN review=null
+workers a b c g h i j
+pane a working 0
+pane b done 0
+pane c blocked 0 permission "approve Bash: touch probe2.txt"
+pane g blocked 0 permission "approve Bash: touch probe2.txt"
+pane h working 40
+pane i error 0
+board_is "board, activity" "needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=working next: waiting on review (head 3h old)
+  b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=idle next: waiting on review (head 3h old)
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: approve Bash: touch probe2.txt
+  g feat-g review [#6 PR 6]($url/6) ci=SUCCESS review=NONE threads=0 worker=waiting_input next: human merges prompt: approve Bash: touch probe2.txt
+leads working:
+  h feat-h active no PR worker=hung next: lead working
+  i feat-i active no PR worker=error next: lead working
+  j feat-j active no PR worker=live (rex pane) next: lead working"
+# Pane text is one line on the board: whitespace runs become one space, control
+# characters are dropped, and it is cut to 200 characters.
+healthy_board="needs the human:
+  a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
+  b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
+xs=$(printf 'x%.0s' {1..300})
+healthy
+pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m')$xs"
+board_is "board, prompt is one line" "$healthy_board
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now ${xs:0:187}"
+healthy
+pane c blocked 0
+board_is "board, empty msg" "$healthy_board
+  c feat-c blocked no PR worker=waiting_input next: human answers prompt: -"
+# Once the prompt is answered the row is back where it was, with no prompt.
+pane c working 0
+board_is "board, prompt answered" "$healthy_board
+leads working:
+  c feat-c blocked no PR worker=working next: lead working"
+# A pane read that fails prints the row as before.
+pane c blocked 0 permission "approve Bash: touch probe2.txt"
+touch "$tmp/status-down"
+board_is "board, failed pane read" "$healthy_board
+leads working:
+  c feat-c blocked no PR worker=live (rex pane) next: lead working"
+rm "$tmp/status-down"
+# Two open tasks with one lead share its pane: one board reads it once.
+healthy
+{ task a active 5 1; task a2 active 5 | jq -c '.lead = "a"'; } | board
+pane a blocked 0 permission "approve Bash: touch probe2.txt"
+"$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board, shared pane: exited $?"
+log rex-calls "board, shared pane read once" "p-a"
+rm -f "$tmp"/status-*.json
 
 # --board --all prints a section per ledger (a directory with events.jsonl)
 # beside $LEDGER_DIR, else under $XDG_STATE_HOME/cos: its name, then its board

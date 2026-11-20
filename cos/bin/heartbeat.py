@@ -3,7 +3,8 @@
   heartbeat.py [--once] [<handled-line>]   the loop (run by cos-heartbeat under its lease)
   heartbeat.py --board [--all] [--live]    the board
 
-One cycle reads the ledger board and inbox, the live workers (`rex-agents status --all`), every open PR
+One cycle reads the ledger board and inbox, the live workers (`rex-agents status --all`)
+and each live lead's pane state (`rex block call ... program_status`, once per pane), every open PR
 (prstate.states: one GraphQL call per repo owner), `reason-network who` at most
 once, and heartbeat-sent.json once. It saves heartbeat-sent.json atomically right
 after each send or resume that marks it (a SIGKILL must not repeat a WAKE or a
@@ -39,6 +40,8 @@ def minutes(name, default):
 SILENT_S = minutes("COS_SILENT_MIN", 90)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
+HUNG_S = minutes("COS_HUNG_MIN", 30)
+PANE_READ_S = 10  # a pane read that hangs longer must not hold the cycle and its lease
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 
@@ -53,18 +56,19 @@ CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} min
               'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
 
 
-def run(*command, env=None):
-    """(ok, stdout, stderr) of a command run with no stdin."""
+def run(*command, env=None, timeout=None):
+    """(ok, stdout, stderr) of a command run with no stdin; not ok when it outlives timeout seconds."""
     try:
-        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
-    except OSError as exc:
+        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return False, "", str(exc)
     return done.returncode == 0, done.stdout, done.stderr
 
 
-def read_json(check, *command, env=None):
+def read_json(check, *command, env=None, timeout=None):
     """The command's JSON output when it succeeds and check holds on it, else None."""
-    ok, out, _ = run(*command, env=env)
+    ok, out, _ = run(*command, env=env, timeout=timeout)
     try:
         data = json.loads(out) if ok else None
     except ValueError:
@@ -86,13 +90,49 @@ def since(iso):
 
 
 def live_workers(env=None):
-    """[{name, owner}] of every live rex-agents worker in every Rex session, whichever
+    """[{name, owner, session, block}] of every live rex-agents worker in every Rex session, whichever
     conversation launched it (`rex-agents status --all`); None when the read fails."""
     data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("workers"), list),
                      "rex-agents", "status", "--all", env=env)
     if data is None:
         return None
-    return [{"name": str(w.get("name")), "owner": str(w.get("owner"))} for w in data["workers"] if isinstance(w, dict)]
+    return [{"name": str(w.get("name")), "owner": str(w.get("owner")), "session": str(w.get("session") or ""),
+             "block": str(w.get("block") or "")} for w in data["workers"] if isinstance(w, dict)]
+
+
+def pane_records(w, env=None):
+    """The OSC 7501 records Rex holds for worker row w's pane; None when the read fails.
+    shortcut: calls rex directly; switch when rex-agents status prints the state."""
+    if not (w.get("session") and w.get("block")):
+        return None
+    # A reply off Rex's schema (every record an object with a state and a stamp) or a
+    # read that hangs past PANE_READ_S observes nothing, like a failed read.
+    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("records"), list) and all(
+                         isinstance(r, dict) and isinstance(r.get("state"), str)
+                         and prstate.epoch(r.get("updated_at")) is not None for r in d["records"]),
+                     "rex", "--autostart=false", "block", "call", "-s", w["session"], "-b", w["block"],
+                     "program_status", env=env, timeout=PANE_READ_S)
+    return None if data is None else data["records"]
+
+
+def root(records):
+    """The pane's root record, the one with no id; {} when there is none."""
+    return next((r for r in records if isinstance(r, dict) and not r.get("id")), {})
+
+
+def classify(records):
+    """The lead's activity state from its pane's records. waiting_input while its root is
+    blocked on a prompt, whatever the kind: tested first, so a prompt never turns hung.
+    A working root is hung when no record, root or child, changed for COS_HUNG_MIN.
+    unknown (no root, a state not known) keeps today's behavior. records are as
+    pane_records checked them: objects, each with a state and a stamp that parses."""
+    state = root(records).get("state")
+    if state == "blocked":
+        return "waiting_input"
+    if state == "working":
+        newest = max(prstate.epoch(r["updated_at"]) for r in records)
+        return "hung" if time.time() - newest >= HUNG_S else "working"
+    return {"done": "idle", "idle": "idle", "error": "error"}.get(state, "unknown")
 
 
 OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
@@ -202,6 +242,7 @@ class Cycle:
         self.alerts = set()
         self.inbox, self.live = [], []
         self.addresses = {}
+        self.pane_reads = {}
         self.chief_read = None
         self.unread = set()  # tasks whose PR read failed this cycle
         self.vanished = set()  # leads gone together this cycle: read blind, not resumed
@@ -264,6 +305,12 @@ class Cycle:
         if conv not in self.addresses:
             self.addresses[conv] = conversation_address(conv)
         return self.addresses[conv]
+
+    def records(self, w):
+        """pane_records, read once a cycle per pane."""
+        if w["block"] not in self.pane_reads:
+            self.pane_reads[w["block"]] = pane_records(w)
+        return self.pane_reads[w["block"]]
 
     def to_lead(self, t, text):
         """Send text to the task's conversation (a lead's worker's, a solo task's owner),
@@ -438,6 +485,7 @@ class Cycle:
         # blind: nothing tells whether the lead is live or where it is, so this cycle
         # neither resumes, chases nor wakes it; the PR's other work goes on.
         h, blind, gone = owner_hash(owner), False, False
+        activity, observed = "unknown", False  # read only from the lead's own pane
         if h is None:
             self.alerts.add(f"owner:{task}")
             blind = True
@@ -456,6 +504,15 @@ class Cycle:
             else:
                 gone = not mine
                 t["conv"] = worker_conversation(owner, lead) if mine else None
+                records = self.records(mine[0]) if mine else None
+                observed = records is not None
+                activity = classify(records) if observed else "unknown"
+        if activity == "waiting_input":
+            self.alerts.add(f"waiting:{task}")
+        elif activity == "hung":
+            self.alerts.add(f"hung:{task}")
+        elif not (solo or gone or observed):  # a blind lead or a failed pane read observed nothing: keep what is held
+            self.alerts.update(a for a in (f"waiting:{task}", f"hung:{task}") if self.was(f"alert:{a}"))
 
         # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
         # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
@@ -550,6 +607,8 @@ class Cycle:
                 self.mark(f"chase:{task}", "")
         elif gone or blind:
             pass
+        elif activity in ("working", "waiting_input", "hung"):
+            pass  # a lead at work or on a prompt is not silent: no chase, no silent:, the count holds
         elif not chased:
             if self.to_lead(t, CHASE_TEXT):
                 self.mark(f"chase:{task}", 1)
@@ -625,6 +684,8 @@ HINTS = {
     "close-failed": "cos close refused: run it to see why",
     "pr-ready": "telling the human its PR is ready failed: tell them",
     "human-wait": "the reminder to the human failed: remind them",
+    "waiting": "its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt",
+    "hung": f"working with no reported change for {HUNG_S // 60} minutes (COS_HUNG_MIN): look at its pane before you interrupt it",
     "dependency": "its wait_for is missing, dropped or cyclic: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
@@ -638,7 +699,7 @@ PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed")
 
 
 def alert_line(alerts):
-    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:"))]
+    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:", "waiting:"))]
     ops = [a for a in sorted(alerts) if a not in decision]
     return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
                     + ([f"ops: {' '.join(ops)}"] if ops else []))
@@ -859,19 +920,25 @@ def show_board(ledger, live_read, env=None):
         print("cos-heartbeat: Rex read failed", file=sys.stderr)
         return 1
     # A lead is live only on a pane of the conversation its task records as owner.
-    pairs = {(w["name"], w["owner"]) for w in live}
-    ids = []
+    ids, activity, reads = [], {}, {}
     for r in rows:
         t, f = r[0], r[0].get("fields") or {}
         if f.get("kind") == "solo":
             # A solo task (cos watch) is live while its conversation's Reason session is.
             up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
         else:
-            up = (t.get("lead") or t["id"], owner_hash(f.get("owner"))) in pairs
+            mine = [w for w in live if (w["name"], w["owner"]) == (t.get("lead") or t["id"], owner_hash(f.get("owner")))]
+            up = bool(mine)
+            # Its pane is read as act() reads it: only when one pane is the lead's.
+            if len(mine) == 1 and mine[0]["block"] not in reads:  # one read per pane, as in a cycle
+                reads[mine[0]["block"]] = pane_records(mine[0], env)
+            records = reads.get(mine[0]["block"]) if len(mine) == 1 else None
+            if records is not None:
+                activity[t["id"]] = (classify(records), root(records).get("msg"))
         if up:
             ids.append(t["id"])
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows,
-                         board.get("inbox")))
+                         board.get("inbox"), activity))
     return 0
 
 
