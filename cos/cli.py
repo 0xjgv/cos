@@ -196,7 +196,7 @@ def watch(args):
             return 1
         if task:
             _ledger(env, "say", task_id, f"taken over by {name} ({owner})")
-    for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("active", "review")}.get(state, ()):
+    for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("review",)}.get(state, ()):
         if not _ledger(env, "set", task_id, f"state={step}"):
             return 1
     print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5 minutes")
