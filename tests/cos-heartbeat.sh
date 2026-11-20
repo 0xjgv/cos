@@ -1467,6 +1467,37 @@ jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else
   "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 beats "old bare wake mark: not woken again" ""
 notified "old bare wake mark: not woken again" ""
+# A due reminder (ledger remind) goes once to its task's live lead, marked remind:#<n>; one
+# not yet due waits. A gone lead's due reminder rides its resume text. A failed send leaves
+# the mark off, alerts, and retries.
+due() { jq -nr "now + $1 * 60 | todate"; }
+healthy
+{ task a active 5 1 | jq -c --arg d "$(due -1)" --arg e "$(due 60)" \
+    '.reminders = [{n: 7, due: $d, text: "check the deploy"}, {n: 8, due: $e, text: "later"}]'
+  task b review 50 2; } | board
+touch "$tmp/send-down"
+beats "reminder due, send fails" "ops: no-worker:a"
+jq -e 'has("remind:#7") | not' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "reminder: marked a failed send"
+rm "$tmp/send-down"
+rm -f "$tmp/notified"
+beats "reminder due: sent" ""
+sent "reminder due: sent" "me/a cos-heartbeat: reminder #7: check the deploy"
+jq -e 'has("remind:#7") and (has("remind:#8") | not)' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null ||
+  fail "reminder: marks $(cat "$LEDGER_DIR/heartbeat-sent.json")"
+beats "reminder sent once" ""
+sent "reminder sent once" ""
+healthy
+{ task a active 5 1; task b review 50 2 | jq -c --arg d "$(due -1)" \
+    '.reminders = [{n: 9, due: $d, text: "look at the PR"}]'; } | board
+workers a c other
+beats "reminder for a gone lead" ""
+[[ $(cat "$tmp/resume-task") == "Your pane ended"*"#9: look at the PR" ]] ||
+  fail "reminder, gone lead: resume task '$(cat "$tmp/resume-task")'"
+rm -f "$tmp/resume-task" "$tmp/resumed"
+jq -e 'has("remind:#9")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "reminder, gone lead: not marked"
+workers a b c other
+beats "reminder for a gone lead, once" ""
+sent "reminder for a gone lead, once" ""
 # An unknown option is a usage error, not a handled line for a loop that never ends.
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?

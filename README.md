@@ -123,6 +123,7 @@ ledger say login "root cause: stale cookie"         # message on the task
 ledger ask login "Postgres or SQLite?" --wait       # blocks until answered (100s default)
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
+ledger remind login --in 30m "check the deploy"     # the heartbeat tells the lead once it is due
 ledger answer 4 "merge"                             # --as human
 ledger inbox [--for human | --all] [--wait [--after SEQ]]  # ends with "head: SEQ"; --after waits past it
 ledger board [--all]
@@ -135,6 +136,8 @@ ledger version                                      # the cos version
 Tag a note that should outlive the task by starting it with `decision:`, `lesson:` or `assumption:`. `recall` reads only tagged notes, so untagged progress messages stay in `show` and out of recall.
 
 `ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one). The open item must have the same task and recipient, else `ask` refuses with `key_conflict`. Once that item is answered or closed, the key opens a new item, so put recurrence in the key (a SHA, a date). Keys are opaque: 1-128 of `A-Z a-z 0-9 . _ : / @ # + = -`, starting with a letter or digit. `show #n` and `--json` include the key.
+
+`remind TASK --in <N>m|<N>h TEXT` is how a lead checks back later without polling or sleeping. It appends a `remind` event (`due` is that long from now, UTC) and `board --json` lists the task's reminders as `reminders: [{n, due, text}]` (`n` is the event's seq; a sent one stays listed until the task ends, the heartbeat's `remind:#n` mark says it went out). Each heartbeat cycle sends every due reminder once to the task's live lead (`cos-heartbeat: reminder #n: <text>`), marking `remind:#n` in `heartbeat-sent.json`; a gone lead's due reminder rides its resume text. A reminder is dropped when its task ends; an ended task takes none. `remind` refuses an unknown task, a `--in` that is not `<N>m` or `<N>h` (N 1 to 99999, at most a year), and empty text. The heartbeat runs every 5 minutes, so a reminder arrives up to one cycle late.
 
 Re-arm a wait without a gap: pass the last `head:` (or `board --json`'s `"head"`) as `--after`; old open items no longer wake you, new ones and unseen answers do.
 

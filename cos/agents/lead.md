@@ -76,7 +76,7 @@ Give one entry per done criterion in the brief, in its order. A criterion that i
 
 ## Your PR
 
-Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos heartbeat` reads every PR and wakes you with a message when yours needs work. When you have nothing to do, end your turn.
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos heartbeat` reads every PR and wakes you with a message when yours needs work. When you have nothing to do, end your turn. To check back at a set time, run `ledger remind "$LEDGER_AS" --in 30m "<what to check>"` and end your turn: the heartbeat sends you the text once it is due. Use it instead of polling or sleeping.
 
 A wake is one message, with the work in it:
 
