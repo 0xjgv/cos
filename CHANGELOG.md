@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `cos heartbeat --once --all` (the launchd job) stamps its log lines with UTC time: each ledger's header reads `== <ledger> <time>`, and its skip lines `cos-heartbeat: <time> <ledger>: …`. `~/.local/state/cos/heartbeat-launchd.log` had no times, so a cycle could only be dated from the ledger's events.
 - A `cos watch` session now hears when its PR merges or closes: the heartbeat sends it `cos-heartbeat: <PR url> merged|closed; its watch is closed.` before ending the watch. A gone session gets nothing (you still get the pop-up); a failed Reason read keeps the watch open for the next cycle.
 
 ## 0.4.0
