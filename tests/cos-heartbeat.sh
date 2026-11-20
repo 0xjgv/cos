@@ -1334,7 +1334,8 @@ holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 beats "chief holds the lease, no address" "ops: no-worker:a"
 kill "$holder"; wait "$holder" 2>/dev/null || true
-notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10"
+notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10
+--notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: DONE: x"
 # A ready PR the human was told about is recorded for the chief too: a ledger
 # say on its task, and a doorbell line when a chief is live (cos chief-address:
 # its chief.lock held with the record's token, its session live on Reason).
@@ -1423,6 +1424,35 @@ beats "lead's ask waits, no chief" ""
 bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
 beats "popped up once" ""
 bells "popped up once" ""
+# With a chief live, the same item is a Reason line to the chief, once, marked
+# driver-wait like the pop-up; the human hears nothing. A live chief with no
+# address (it holds chief.lock only) gets the human's pop-up instead.
+hold_chief() {  # hold_chief [address]: chief.lock held as a live chief's, in the background
+  rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
+  [[ -z ${1-} ]] || echo '{"session_id": "chief-1", "token": "tk", "address": "'"$1"'", "recorded_at": "2026-01-01T00:00:00Z"}' \
+    >"$LEDGER_DIR/chief-address.json"
+  python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk"}, f); f.flush()
+print("held", flush=True); time.sleep(30)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+  holder=$!
+  for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+}
+release_chief() { kill "$holder"; wait "$holder" 2>/dev/null || true; rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"; }
+healthy
+{ item 3 open 10; jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver",
+  text: "lead-x: QUESTION: which base?", at: $at, status: "open"}';
+  jq -nc --arg at "$(ago 61)" '{n: 6, task: "a", from: "heartbeat", to: "driver", text: "no-worker:a", at: $at, status: "open"}'; } | inbox
+rm -f "$LEDGER_DIR/heartbeat-sent.json"
+hold_chief me/cos-x
+beats "lead's ask waits, chief live" ""
+beats "lead's ask waits, chief live, again" ""
+release_chief
+notified "lead's ask waits, chief live: one line to the chief" "me/cos-x cos-heartbeat $(basename "$LEDGER_DIR"): #5 from lead-x has waited 61m in your inbox: lead-x: QUESTION: which base?"
+rm -f "$LEDGER_DIR/heartbeat-sent.json"
+hold_chief
+beats "lead's ask waits, chief live, no address" ""
+release_chief
+notified "lead's ask waits, chief live, no address: the human" "--notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: QUESTION: which base?"
 # A ready notice's ledger say that fails is retried next cycle, once; the human
 # is not told twice.
 healthy
