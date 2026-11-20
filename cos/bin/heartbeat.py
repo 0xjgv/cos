@@ -224,13 +224,19 @@ def open_rows(board):
 READ_FAILED = object()
 
 
+def as_reason(conv):
+    """An environment in which reason-network takes conversation conv as its own session:
+    only its id is set, no session variable of the heartbeat's own shell."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    return as_conversation(conv, env)
+
+
 def conversation_address(conv):
     """The live Reason address of conversation conv ("<kind>:<id>"), None when it has
     none, READ_FAILED when who failed. Reason marks a conversation's own session is_me
     when only its id is set."""
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
     who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                    REASON, "who", "--json", env=as_conversation(conv, env))
+                    REASON, "who", "--json", env=as_reason(conv))
     if who is None:
         return READ_FAILED
     live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
@@ -465,6 +471,15 @@ class Cycle:
         to = conv and self.address(conv)
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
 
+    def show(self, t):
+        """Set the live lead's Reason status (who's doing line) to its task and state, from
+        the ledger, every cycle. Reason forgets a status when the session restarts, so
+        each cycle sets it again; a failed set is retried by the next."""
+        doing = f"cos {t['id']} ({t.get('state')}): {t.get('title')}"
+        ok, _, err = run(REASON, "status", doing, env=as_reason(t["conv"]))
+        if not ok:
+            print(f"cos-heartbeat: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
+
     def ask(self, task, text, to, key):
         """Open one inbox item for `to` per key, on task; its number, else None."""
         key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
@@ -655,6 +670,8 @@ class Cycle:
                 records = self.records(mine[0]) if mine else None
                 observed = records is not None
                 activity = classify(records) if observed else "unknown"
+                if t["conv"]:
+                    self.show(t)
         if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
             self.alerts.add(f"waiting:{task}")  # a blind lead or a failed pane read observed nothing: keep it
 
