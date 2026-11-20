@@ -17,6 +17,15 @@ and a `gh` logged in to an account that can read 0xjgv/cos, install the latest r
 gh release download -R 0xjgv/cos -p install.sh -O - | sh
 ```
 
+When that account is not `gh`'s active one, the download fails with
+`release not found`. Export its token first, so both the one-liner and the
+installer's own downloads use it (`cos update` needs it too):
+
+```sh
+export GH_TOKEN=$(gh auth token -u 0xjgv)
+gh release download -R 0xjgv/cos -p install.sh -O - | sh
+```
+
 The installer fetches `checksums.txt` and `cos-<version>-py3-none-any.whl` with
 anonymous `curl`, then with `gh release download`, checks the wheel's SHA-256, keeps
 it under `~/.local/share/cos/releases` (`COS_HOME`) and installs it with
