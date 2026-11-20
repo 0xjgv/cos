@@ -54,6 +54,10 @@
 #                           reviewer or on checks that never settle)
 #   an ask waiting          reminds the human of an inbox item open for them
 #                           $COS_HUMAN_WAIT_MIN minutes (60)
+#   a lead live             sets its Reason status (`reason-network status`, as its
+#                           worker's conversation) to "cos <task> (<state>): <title>"
+#                           each cycle, so `who` shows its ledger state; a solo task's
+#                           session keeps its own
 # $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done; a cycle reads it
 # once, saves it atomically right after each send or resume, and once at the end
 # for what its checks changed.

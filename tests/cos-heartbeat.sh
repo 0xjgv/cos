@@ -127,7 +127,8 @@ SH
 # has a session on this machine, b an offline one and a newer live one; c-2 is
 # another lead's, named like c. who marks is_me the sessions of the conversation in
 # CLAUDE_CODE_SESSION_ID (lead x's is conv-x), as Reason does, and logs "who"
-# for a plain read, "who <conversation>" for one conversation's.
+# for a plain read, "who <conversation>" for one conversation's. status logs
+# "<conversation> <doing>" to $tmp/status-calls; status-down makes it fail.
 cat >"$tmp/bin/reason-network" <<SH
 #!/bin/sh
 STUB=\${STUB:-$tmp}
@@ -159,6 +160,8 @@ case "$1" in
       jq -f "$STUB/on-send.jq" "$STUB/board.json" >"$STUB/board.next"
       mv "$STUB/board.next" "$STUB/board.json"
     fi ;;
+  status) shift; echo "${CLAUDE_CODE_SESSION_ID:-} $*" >>"$STUB/status-calls"
+    [ ! -e "$STUB/status-down" ] ;;
   *) exit 2 ;;
 esac
 SH
@@ -298,6 +301,25 @@ sent() { split_bells; log notified "$@"; }
 bells() { split_bells; log bells "$@"; }
 resumed() { log resumed "$@"; }
 closed() { log closed "$@"; }
+# Each cycle sets every live lead's Reason status to its task and state, as the
+# lead's own conversation; a gone lead and a solo session get none. A failed set
+# raises no alert and is set again next cycle.
+healthy
+rm -f "$tmp/status-calls"
+beats "status: live leads" ""
+log status-calls "status: live leads" "conv-a cos a (active): a
+conv-b cos b (review): b
+conv-c cos c (blocked): c"
+workers a c
+{ task a active 5 1; task b todo 50; task s review 5 | jq -c '.fields += {kind: "solo", owner: "claude-code:conv-s"}'; } | board
+touch "$tmp/status-down"
+beats "status: failed set, gone lead, solo session" "" 2>"$tmp/err"
+grep -q "^cos-heartbeat: a: reason-network status failed" "$tmp/err" || fail "status: failed set: stderr '$(cat "$tmp/err")'"
+log status-calls "status: failed set, gone lead, solo session" "conv-a cos a (active): a"
+rm "$tmp/status-down"
+beats "status: set again" ""
+log status-calls "status: set again" "conv-a cos a (active): a"
+
 # A chief token leaked from a chief's shell does not stop the heartbeat: it
 # belongs to the ledger, not to a chief.
 healthy
