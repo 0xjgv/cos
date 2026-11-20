@@ -192,7 +192,9 @@ done
 # latest reviews, sha 0000000old by default; all but COMMENTED are also the
 # latest opinionated ones), approved (users whose latest opinionated review is
 # APPROVED), requested (pending reviewers, comma-separated; team:<slug> for a
-# team). Defaults: an open, mergeable, green PR titled
+# team), comments and rbodies (PR conversation comments and review bodies,
+# login:minutes ago:id, comma-separated; [bot] logins are bots; an id starting
+# "empty" has no body). Defaults: an open, mergeable, green PR titled
 # "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
 # committed 3 hours ago.
 pr() {
@@ -217,6 +219,15 @@ pr() {
           replies: {nodes: ([{id: "c\(.)", author: {login: ($o.by // "rev")}, body: "fix \(.)\nmore"}]
             + if $o.reply then [{id: "r\(.)-\($o.reply)", author: {login: $o.reply}, body: "answer"}] else [] end)}}]
           + [{id: "done", isResolved: true}])},
+        comments: {nodes: [($o.comments // "" | split(",")[] | select(. != "") | split(":")
+          | {id: .[2], author: {__typename: (if .[0] | endswith("[bot]") then "Bot" else "User" end), login: .[0]},
+             body: "note \(.[2])\nmore", url: "https://github.com/o/r/pull/\($n)#issuecomment-\(.[2])",
+             createdAt: (now - (.[1] | tonumber) * 60 | todate)})]},
+        reviews: {nodes: [($o.rbodies // "" | split(",")[] | select(. != "") | split(":")
+          | {id: .[2], author: {__typename: (if .[0] | endswith("[bot]") then "Bot" else "User" end), login: .[0]},
+             state: "COMMENTED", body: (if .[2] | startswith("empty") then "" else "summary \(.[2])\nmore" end),
+             url: "https://github.com/o/r/pull/\($n)#pullrequestreview-\(.[2])",
+             submittedAt: (now - (.[1] | tonumber) * 60 | todate)})]},
         commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
           statusCheckRollup: (if $o.ci == "none" then null else {
           state: ($o.ci // if $o.failed then "FAILURE" else "SUCCESS" end),
@@ -595,6 +606,59 @@ rm "$tmp/notified"
 workers f
 pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
+
+# A PR conversation comment or a review body from someone but the PR's author
+# wakes the lead once, until the lead answers (a comment of its own) or pushes.
+# A bot's conversation comment (coverage, CI) never wakes; a bot's review does.
+healthy
+pr 2 OPEN comments=bob:10:c1
+beats "a comment on the PR: wake" ""
+sent "a comment on the PR: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: bob: note c1 https://github.com/o/r/pull/2#issuecomment-c1
+do: answer each PR comment on the PR; push once, then end your turn."
+beats "the same comment again: no second wake" ""
+sent "the same comment again: no second wake" ""
+pr 2 OPEN comments=bob:10:c1,carol:5:c2
+beats "a newer comment: wake" ""
+sent "a newer comment: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: carol: note c2 https://github.com/o/r/pull/2#issuecomment-c2
+do: answer each PR comment on the PR; push once, then end your turn."
+pr 2 OPEN comments=bob:10:c1,carol:5:c2,me:2:c3
+beats "the lead answers: no wake" ""
+sent "the lead answers: no wake" ""
+healthy
+pr 2 OPEN comments=bob:10:c1 pushed=5
+beats "the lead pushed after the comment: no wake" ""
+sent "the lead pushed after the comment: no wake" ""
+pr 2 OPEN comments=codecov[bot]:10:c1
+beats "a bot's comment: no wake" ""
+sent "a bot's comment: no wake" ""
+pr 2 OPEN comments=bob:10:c1,codecov[bot]:5:c2
+beats "a bot's comment after a person's: the person's wakes" ""
+sent "a bot's comment after a person's: the person's wakes" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: bob: note c1 https://github.com/o/r/pull/2#issuecomment-c1
+do: answer each PR comment on the PR; push once, then end your turn."
+healthy
+pr 2 OPEN rbodies=alice:10:r1
+beats "a review body: wake" ""
+sent "a review body: wake" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+review: alice: summary r1 https://github.com/o/r/pull/2#pullrequestreview-r1
+do: answer each PR comment on the PR; push once, then end your turn."
+healthy
+pr 2 OPEN rbodies=alice:10:empty1
+beats "a review with no body: no wake" ""
+sent "a review with no body: no wake" ""
+pr 2 OPEN rbodies=bot[bot]:10:r1
+beats "a bot's review body: wake" ""
+grep -q "^review: bot\[bot\]: summary r1" "$tmp/notified" || fail "a bot's review body: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+healthy
+pr 2 OPEN failed=test comments=bob:10:c1
+beats "a comment with red checks: one combined wake" ""
+[[ $(sed -n '1p;$p' "$tmp/notified") == "me/b-2 WAKE ci-failed+pr-comments · PR #2 @ 1111111
+do: fix the failed checks; answer each PR comment on the PR; push once, then end your turn." ]] ||
+  fail "comment and red: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
 
 # A reviewer whose latest review commented or requested changes on an older
 # head is re-requested once per (sha, reviewer) when every thread they opened
