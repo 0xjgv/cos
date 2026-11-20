@@ -765,12 +765,13 @@ board_is() {
   got=$("$root/bin/cos-heartbeat" --board --live) || status=$?
   [[ $status -eq 0 ]] || fail "$1: exited $status"
   [[ $(head -1 <<<"$got") =~ ^snapshot:\ [0-9]+s\ old\ \(20[0-9-]+T[0-9:]+Z\)$ ]] || fail "$1: header '$(head -1 <<<"$got")'"
-  [[ $(sed 1d <<<"$got") == "$2" ]] || fail "$1: got '$(sed 1d <<<"$got")', want '$2'"
+  [[ $(sed -n 2p <<<"$got") == "inbox: empty" ]] || fail "$1: inbox line '$(sed -n 2p <<<"$got")'"
+  [[ $(sed 1,2d <<<"$got") == "$2" ]] || fail "$1: got '$(sed 1,2d <<<"$got")', want '$2'"
   touch "$tmp/gh-down"
   again=$("$root/bin/cos-heartbeat" --board) || fail "$1, from the snapshot: exited $?"
   rm "$tmp/gh-down"
   [[ ! -e $tmp/gh-called ]] || fail "$1, from the snapshot: called gh $(cat "$tmp/gh-called")"
-  [[ $(sed 1d <<<"$again") == "$2" ]] || fail "$1, from the snapshot: got '$again'"
+  [[ $(sed 1,2d <<<"$again") == "$2" ]] || fail "$1, from the snapshot: got '$again'"
   [[ ! -e $tmp/notified && ! -e $LEDGER_DIR/heartbeat-sent.json ]] || fail "$1: sent or marked"
 }
 url=https://github.com/o/r/pull
@@ -829,7 +830,7 @@ closed "board after a cycle: b closed" "b"
 rm -f "$tmp/notified"
 { task a active 5 1; task b done 50 2; } | board
 touch "$tmp/gh-down"
-got=$("$root/bin/cos-heartbeat" --board | sed '1d; s/woken [0-9]*s ago/woken Ns ago/')
+got=$("$root/bin/cos-heartbeat" --board | sed '1,2d; s/woken [0-9]*s ago/woken Ns ago/')
 rm "$tmp/gh-down"
 [[ $got == "leads working:
   a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=1 worker=live (rex pane) next: lead fixing review-threads, lead woken Ns ago, no push since
@@ -837,7 +838,7 @@ since last look (24h):
   b [#2 PR 2]($url/2) merged" ]] || fail "board after a cycle: got '$got'"
 pr 1 OPEN threads=1 sha=2222222bbbb
 "$root/bin/cos-heartbeat" --board --live >/dev/null || fail "board, pushed: --live failed"
-got=$("$root/bin/cos-heartbeat" --board | sed -n '3s/woken [0-9]*s ago/woken Ns ago/p')
+got=$("$root/bin/cos-heartbeat" --board | sed -n '4s/woken [0-9]*s ago/woken Ns ago/p')
 [[ $got == *"next: lead fixing review-threads, lead woken Ns ago, pushed since" ]] || fail "board, pushed: got '$got'"
 rm "$tmp/board.json"
 "$root/bin/cos-heartbeat" --board >/dev/null 2>&1 && fail "board, failed ledger: exited 0"
@@ -849,10 +850,10 @@ rm "$tmp/board.json"
 all=$tmp/xdg/cos
 mkdir -p "$all"/{alpha,beta,delta,gamma,notes}
 for l in alpha beta delta gamma; do : >"$all/$l/events.jsonl"; done
-task a active 5 1 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/alpha/board.json"
+task a active 5 1 | jq -s '{tasks: ., inbox: {driver: 2, human: 1}, head: 1}' >"$all/alpha/board.json"
 task b review 5 2 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/beta/board.json"
-task d done 5 4 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/delta/board.json"
-task c active 5 3 | jq -s '{tasks: ., inbox: {}, head: 1}' >"$all/gamma/board.json"
+task d done 5 4 | jq -s '{tasks: ., inbox: {human: 2}, head: 1}' >"$all/delta/board.json"
+task c active 5 3 | jq -s '{tasks: ., inbox: {human: 1}, head: 1}' >"$all/gamma/board.json"
 pr 1 OPEN; pr 2 OPEN; pr 3 OPEN
 workers a b c
 for l in alpha beta; do
@@ -871,18 +872,24 @@ rm "$tmp/gh-down"
 [[ $(find "$all" -type f -exec cksum {} + | sort) == "$before" ]] || fail "board --all: wrote a file"
 [[ $got == "== alpha ($all/alpha)
 snapshot: S
+inbox: driver 2, human 1
 $need
 
 == beta ($all/beta)
 snapshot: S
+inbox: empty
 $beta
 
 == delta ($all/delta)
 no open tasks
+inbox: human 2
 
 == gamma ($all/gamma)
-no pr-state.json: its heartbeat is older than cos 0.2.0 or not running; cos board --all --live reads GitHub" ]] ||
+no pr-state.json: its heartbeat is older than cos 0.2.0 or not running; cos board --all --live reads GitHub
+inbox: human 1" ]] ||
   fail "board --all: got '$got'"
+got=$(LEDGER_DIR=$all/alpha "$root/bin/cos-heartbeat" --board | sed -n 2p)
+[[ $got == "inbox: driver 2, human 1" ]] || fail "board, inbox counts: got '$got'"
 got=$( unset LEDGER_DIR; XDG_STATE_HOME=$tmp/xdg "$root/bin/cos-heartbeat" --board --all --live |
   sed 's/^snapshot: [0-9]*s old .*/snapshot: S/') || fail "board --all --live: exited $?"
 for l in alpha beta delta gamma; do
@@ -891,9 +898,11 @@ done
 [[ ! -e $all/notes/pr-state.json ]] || fail "board --all --live: wrote into a directory with no ledger"
 [[ $got == *"== delta ($all/delta)
 no open tasks
+inbox: human 2
 
 == gamma ($all/gamma)
 snapshot: S
+inbox: human 1
 needs the human:
   c feat-c active [#3 PR 3]($url/3) ci=SUCCESS"* ]] || fail "board --all --live: got '$got'"
 # A ledger whose read fails prints its error; the rest still print; it exits 1.
