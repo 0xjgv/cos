@@ -410,6 +410,17 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(calls.count("new "), 1, calls)
         self.assertIn("say o-r-7 taken over by fix-login (codex:t-9)", calls)
 
+    def test_watching_a_blocked_task_goes_straight_to_review(self):
+        url = "https://github.com/o/r/pull/7"
+        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
+        blocked = dict(self.task(), state="blocked")
+        (self.solo / "o-r-7.json").write_text(json.dumps(blocked))
+        (self.solo / "calls").unlink()
+        again = cos(["watch", url], env=self.env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.task()["state"], "review")
+        self.assertNotIn("state=active", (self.solo / "calls").read_text())
+
     def test_unwatch_then_watch_again_opens_a_new_task(self):
         url = "https://github.com/o/r/pull/7"
         self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
