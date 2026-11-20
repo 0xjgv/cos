@@ -37,7 +37,7 @@ For browser screenshots and recordings, use `agent-browser` and load its skill b
 - **Holding a push.** If you pause a pushed PR to investigate, `ledger say "$LEDGER_AS" "holding push: <why>"` within 15 minutes. Past an hour, send `FAILED:` or `QUESTION:`.
 - **Test failures.** Run tests with `-rf` and save the output to a file. A failure that also happens on `origin/main` is not yours: name its test id and log path in your next message and do not fix it in your PR.
 
-When the heartbeat reports a dependency done, read your current `wait_for` and that task's evidence. If you still wait on that task and its result satisfies the dependency on your revision, run `ledger set "$LEDGER_AS" state=active wait_for=` in one call, then resume work. Do not clear a newer wait in response to an old message. If the result does not unblock you, record why and ask `CHIEF` for the remaining decision.
+When the dependency you wait on is done, the heartbeat sets you active and clears `wait_for` itself, then messages you; it does nothing if you changed your wait first, so you never clear your own. Read that task's evidence and verify its result on your revision, then resume work. If the result does not unblock you, run `ledger set "$LEDGER_AS" state=blocked wait_for=<task>` again (or record why and ask `CHIEF` for the remaining decision).
 
 ## Verification and review scope
 

@@ -467,9 +467,8 @@ class Cycle:
                 f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
                 f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
         if wait_status == "waiting":
-            for key in (f"wait:{task}", f"resume:{task}"):
-                if self.was(key):
-                    self.mark(key, "")
+            if self.was(f"resume:{task}"):
+                self.mark(f"resume:{task}", "")
             return False
         if wait_status == "invalid":
             self.alerts.add(f"dependency:{task}")
@@ -478,27 +477,24 @@ class Cycle:
         if wait_status == "ready" and blind:
             pass  # the release waits until the lead can be reached
         elif wait_status == "ready":
-            if gone:
-                if self.resumed(task, owner):
-                    self.alerts.add(f"no-worker:{task}")
-                    return False
-            else:
-                if self.was(f"resume:{task}"):
-                    self.mark(f"resume:{task}", "")
-                if self.was(f"wait:{task}") == wait_for:
-                    pending = int(self.was(f"wait-chase:{task}") or 1)
-                    self.mark(f"wait-chase:{task}", pending + 1)
-                    if pending >= 3:
-                        self.alerts.add(f"dependency:{task}")
-                    return False
-            wake = (f"cos-heartbeat: dependency {wait_for} is done. Recheck your current wait and its evidence. "
-                    f'If still waiting on {wait_for}, run ledger set "$LEDGER_AS" state=active wait_for=, '
-                    'then check your worktree and your PR (cos pr "$LEDGER_AS").')
-            if not (resume(wake) if gone else self.to_lead(t, wake)):
+            if gone and self.resumed(task, owner):
                 self.alerts.add(f"no-worker:{task}")
                 return False
-            self.mark(f"wait:{task}", wait_for)
-            self.mark(f"wait-chase:{task}", 1)
+            held = ("--if", f"wait_for={wait_for}", "--if", "state=blocked")
+            # Under the ledger's lock, only if the lead still waits on this task: a wait it
+            # changed since this cycle read the board stands, and nothing is sent.
+            if not run("ledger", "set", task, *held, "state=active", "wait_for=", "--as", "heartbeat")[0]:
+                return False
+            wake = (f"cos-heartbeat: dependency {wait_for} is done; cos-heartbeat set you active and cleared wait_for. "
+                    f"Verify its result; if it does not unblock you, set state=blocked wait_for={wait_for} again.")
+            # shortcut: a kill between the set and the send, or a failed re-park below, leaves
+            # the lead active and untold; the silent chase reaches it. Upgrade to a pending-release mark.
+            if not (resume(wake) if gone else self.to_lead(t, wake)):
+                # The lead was not told: park it again, so the release retries next cycle.
+                run("ledger", "set", task, "--if", "state=active", "--if", "wait_for=",
+                    "state=blocked", f"wait_for={wait_for}", "--as", "heartbeat")
+                self.alerts.add(f"no-worker:{task}")
+                return False
             if gone:
                 self.mark(f"resume:{task}", owner)
             # The release already asks the lead to check the PR; do not wake it
@@ -507,8 +503,6 @@ class Cycle:
                 self.woke(pr, wake_id)
             self.save()
             return True
-        if self.was(f"wait:{task}") and wait_status != "ready":
-            self.mark(f"wait:{task}", "")
         # A wake is due when the PR has work for its lead it was not woken for.
         # A bare wake_key is a mark from before recipients were recorded: the same wake.
         due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
@@ -607,7 +601,7 @@ HINTS = {
     "close-failed": "cos close refused: run it to see why",
     "pr-ready": "telling the human its PR is ready failed: tell them",
     "human-wait": "the reminder to the human failed: remind them",
-    "dependency": "its wait_for is missing, dropped, cyclic or uncleared: repair it",
+    "dependency": "its wait_for is missing, dropped or cyclic: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "

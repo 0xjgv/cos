@@ -41,7 +41,30 @@ case "$1" in
   answer) echo "$*" >>"$STUB/answered"
     [ -e "$STUB/answer-taken" ] && { echo "ledger: #$2 is answered: done by chief" >&2; exit 1; }
     exit 0 ;;
-  set) echo "$*" >>"$STUB/set" ;;
+  set)
+    # set <task> [--if key=value]... key=value...: as the real ledger does, refuse unless every
+    # condition holds, else apply the pairs to board.json. on-set.jq edits the board first, as the
+    # lead would between the heartbeat's read and its set; set-down makes the call fail.
+    echo "$*" >>"$STUB/set"
+    [ -e "$STUB/set-down" ] && exit 1
+    [ -e "$STUB/on-set.jq" ] && { jq -f "$STUB/on-set.jq" "$f" >"$f.next"; mv "$f.next" "$f"; }
+    shift; t=$1; shift; edit=.; cond=true
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --as) shift ;;
+        --if) k=${2%%=*}; v=$(jq -nc --arg v "${2#*=}" '$v'); shift
+          cond="$cond and ((if \"$k\" == \"state\" or \"$k\" == \"lead\" then .[\"$k\"] else .fields[\"$k\"] end) // \"\") == $v" ;;
+        *=*) k=${1%%=*}; v=$(jq -nc --arg v "${1#*=}" '$v')
+          case $k in
+            state|lead) edit="$edit | .$k = $v" ;;
+            *) edit="$edit | if $v == \"\" then del(.fields[\"$k\"]) else .fields[\"$k\"] = $v end" ;;
+          esac ;;
+      esac
+      shift
+    done
+    jq -e --arg t "$t" ".tasks[] | select(.id == \$t) | $cond" "$f" >/dev/null || exit 1
+    jq --arg t "$t" ".tasks |= map(if .id == \$t then ($edit) | .updated = (now | todate) else . end)" "$f" >"$f.next"
+    mv "$f.next" "$f" ;;
   say) [ -e "$STUB/say-down" ] && exit 1; echo "$*" >>"$STUB/said" ;;
   *) exit 2 ;;
 esac
@@ -259,7 +282,7 @@ healthy() {
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
-  rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
+  rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 # log <file> <label> <want>: the stub log holds exactly want; then clear it.
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -933,32 +956,41 @@ board_is "board, waiting" "needs the human:
 quiet:
   a feat-a blocked [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: waiting on b"
 
-# Completion wakes once, without changing the owner's state. Progress notes
-# do not cause redelivery; a missing acknowledgement eventually reaches chief.
-release='me/a cos-heartbeat: dependency b is done. Recheck your current wait and its evidence. If still waiting on b, run ledger set "$LEDGER_AS" state=active wait_for=, then check your worktree and your PR (cos pr "$LEDGER_AS").'
+# A released wait is cleared by the heartbeat, under the ledger's condition
+# (still blocked on that dependency), then the lead hears it once. A failed send
+# parks the lead again, so the release retries.
+release='me/a cos-heartbeat: dependency b is done; cos-heartbeat set you active and cleared wait_for. Verify its result; if it does not unblock you, set state=blocked wait_for=b again.'
 waiting
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
+rm -f "$tmp/set"
 touch "$tmp/send-down"
 beats "release: failed delivery retries" "ops: no-worker:a"
 sent "release: failed delivery" ""
-rm "$tmp/send-down"
+[[ $(cat "$tmp/set") == "set a --if wait_for=b --if state=blocked state=active wait_for= --as heartbeat
+set a --if state=active --if wait_for= state=blocked wait_for=b --as heartbeat" ]] || fail "release: failed delivery set calls '$(cat "$tmp/set")'"
+jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "b"' "$tmp/board.json" >/dev/null || fail "failed delivery left the lead released"
+rm -f "$tmp/set" "$tmp/send-down"
 beats "release: delivered once" ""
 sent "release: delivered" "$release"
-# The awakened lead may record a note before clearing its wait.
-jq '.tasks[0].updated = (now | todate)' "$tmp/board.json" >"$tmp/board.next"
-mv "$tmp/board.next" "$tmp/board.json"
-beats "release: do not redeliver" ""
+jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$tmp/board.json" >/dev/null || fail "release did not set the lead active and clear wait_for"
+[[ $(cat "$tmp/set") == "set a --if wait_for=b --if state=blocked state=active wait_for= --as heartbeat" ]] || fail "release: set calls '$(cat "$tmp/set")'"
+rm -f "$tmp/set"
+# The lead is active now: no redelivery, no chase, no alert, however many cycles pass.
+for i in 1 2 3 4; do beats "release: quiet cycle $i" ""; done
 sent "release: do not redeliver" ""
-beats "release: second acknowledgement wait" ""
-beats "release: missing acknowledgement" "ops: dependency:a"
-sent "release: no repeated wake while waiting for acknowledgement" ""
-jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "b"' "$tmp/board.json" >/dev/null || fail "heartbeat changed owners state"
-# The owner verifies the result and clears its own wait.
-jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
+[[ ! -e $tmp/set ]] || fail "release: set again '$(cat "$tmp/set")'"
+
+# A failed set (ledger down) sends nothing; the release retries when it works.
+waiting
+jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
-beats "release: next cycle stays quiet" ""
-sent "release: no duplicate stall message" ""
+touch "$tmp/set-down"
+beats "release: set fails" ""
+sent "release: set fails" ""
+rm "$tmp/set-down"
+beats "release: set works again" ""
+sent "release: set works again" "$release"
 
 # Empty-string acknowledgements must keep the PR column in both consumers.
 healthy
@@ -979,7 +1011,7 @@ jq -e '.tasks[0].state == "blocked"' "$tmp/board.json" >/dev/null || fail "faile
 rm "$tmp/resume-down"
 beats "release: resume succeeds" ""
 resumed "release: resumed once" "a"
-jq -e '.tasks[0].state == "blocked"' "$tmp/board.json" >/dev/null || fail "resume changed owners state"
+jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$tmp/board.json" >/dev/null || fail "resume left the lead blocked"
 beats "release: still gone is an error, not another resume" "ops: no-worker:a"
 resumed "release: no duplicate resume" ""
 
@@ -1004,14 +1036,21 @@ pr 1 MERGED
 beats "waiting: merged PR still closes" ""
 closed "waiting: merged PR still closes" "a"
 
-# Delivery may wake the owner before the heartbeat returns. A new dependency
-# recorded by that owner must survive the old dependency's release.
-waiting
-jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
-mv "$tmp/board.next" "$tmp/board.json"
-printf '%s\n' '.tasks[0].fields.wait_for = "new-fix"' >"$tmp/on-send.jq"
-beats "release: owner records a new wait" ""
-jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the owners new wait"
+# The lead may record a new dependency between the heartbeat's read of the
+# board and its set. The condition fails: the new wait stands and nothing is
+# sent, to a live lead or a gone one.
+for lead in live gone; do
+  waiting
+  [[ $lead == gone ]] && workers b
+  jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
+  mv "$tmp/board.next" "$tmp/board.json"
+  printf '%s\n' '.tasks[0].fields.wait_for = "new-fix"' >"$tmp/on-set.jq"
+  beats "release: $lead lead records a new wait" ""
+  rm "$tmp/on-set.jq"
+  jq -e '.tasks[0] | .state == "blocked" and .fields.wait_for == "new-fix"' "$tmp/board.json" >/dev/null || fail "release overwrote the $lead leads new wait"
+  sent "release: $lead lead's new wait sends nothing" ""
+  resumed "release: $lead lead's new wait resumes nothing" ""
+done
 
 # One cycle reads every open PR of one owner in one GraphQL call, reads
 # `reason-network who` once for its pop-ups and once per lead it sends to, and saves
