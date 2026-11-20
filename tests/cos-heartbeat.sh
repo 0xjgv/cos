@@ -163,6 +163,10 @@ task() {
       fields: ({branch: "feat-\($id)", owner: "claude-code:chief-1"}
         + if $pr == "" then {} else {pr: "https://github.com/o/r/pull/\($pr)"} end)}'
 }
+# solo <id> <pr number> <owner>: a cos watch task, lead fix, in /w.
+solo() {
+  task "$1" review 5 "$2" | jq -c --arg o "$3" '.lead = "fix" | .fields += {kind: "solo", owner: $o, cwd: "/w"}'
+}
 board() { jq -s '{tasks: ., inbox: {}, head: 1}' >"$tmp/board.json"; }
 owner_hint="no owner field, or its lead's pane is another conversation's or not one: ledger show it"
 # hash <owner>: rex-agents' owner hash of a conversation.
@@ -246,7 +250,7 @@ healthy() {
   workers a b c other
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
-  rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$tmp/bells" "$tmp/asked" "$tmp/answered"
+  rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
   rm -f "$tmp/on-send.jq" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
@@ -596,6 +600,180 @@ workers f
 pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
 
+# Each delivered wake that changes the PR's wake mark leaves one line in the
+# ledger's wakes.jsonl: the task, its recipient, the delivery path, the head,
+# the flags, the failed check names and the open thread count.
+# wakes <label> <jq filter>: the log, read as a list of lines, passes the filter.
+wakes() {
+  jq -se "$2" "$LEDGER_DIR/wakes.jsonl" >/dev/null 2>&1 ||
+    fail "$1: wakes.jsonl '$(cat "$LEDGER_DIR/wakes.jsonl" 2>/dev/null)'"
+}
+u=https://github.com/o/r/pull/2
+# open_mark <label> <id>: PR 2's wake-open mark names the wake id and its epoch ("" for none).
+open_mark() {
+  [[ $(jq -r --arg k "$u:wake-open" '.[$k] | if . == "" then . else capture("^(?<id>[0-9a-f]{12}) [0-9]+$").id end' \
+    "$LEDGER_DIR/heartbeat-sent.json") == "$2" ]] ||
+    fail "$1: marks '$(cat "$LEDGER_DIR/heartbeat-sent.json")'"
+}
+# back_wake <pr url> <seconds>: the PR's open wake was delivered seconds earlier
+# (its woken-at mark and the time in its wake-open mark).
+back_wake() {
+  jq --arg w "$1:woken-at" --arg o "$1:wake-open" --argjson d "$2" '.[$w] |= (tonumber - $d | tostring)
+    | .[$o] |= (split(" ") | "\(.[0]) \(.[1] | tonumber - $d)")' \
+    "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+}
+healthy
+pr 2 OPEN failed=test
+beats "wake log: one line per delivered wake" ""
+rm "$tmp/notified"
+wakes "wake log: one line per delivered wake" 'length == 1 and (.[0] |
+  keys == ["at", "conv", "failed", "flags", "id", "kind", "lead", "number", "owner", "pr", "sha", "task", "threads", "v", "via"]
+  and .v == 1 and .kind == "wake" and (.id | test("^[0-9a-f]{12}$"))
+  and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
+  and .task == "b" and .lead == "b" and .owner == "claude-code:chief-1" and .conv == "claude-code:conv-b"
+  and .via == "lead" and .pr == "https://github.com/o/r/pull/2" and .number == 2 and .sha == "1111111aaaa"
+  and .flags == ["ci-failed"] and .failed == ["test"] and .threads == 0)'
+open_mark "wake log: wake-open mark" "$(jq -r .id "$LEDGER_DIR/wakes.jsonl")"
+beats "wake log: same key, no second line" ""
+sent "wake log: same key, no second line" ""
+wakes "wake log: same key, no second line" 'length == 1'
+healthy
+pr 2 OPEN failed=test
+touch "$tmp/send-down"
+beats "wake log: failed send" "ops: no-worker:b"
+[[ ! -e $LEDGER_DIR/wakes.jsonl ]] || fail "wake log: failed send, no line: $(cat "$LEDGER_DIR/wakes.jsonl")"
+rm "$tmp/send-down"
+beats "wake log: failed send, then sent" ""
+rm "$tmp/notified"
+wakes "wake log: failed send, no line" 'length == 1 and .[0].via == "lead"'
+healthy
+workers a c other
+pr 2 OPEN failed=test
+beats "wake log: gone lead" ""
+resumed "wake log: gone lead resumed" "b"
+rm -f "$tmp/resume-task"
+wakes "wake log: gone lead, via resume" 'length == 1 and (.[0] | .via == "resume" and .conv == null and .task == "b")'
+healthy
+solo s 1 claude-code:conv-gone | board
+workers
+pr 1 OPEN failed=test
+beats "wake log: gone solo session" ""
+rm -f "$tmp/notified" "$tmp/asked"
+wakes "wake log: gone solo session, via ask" 'length == 1 and (.[0] | .via == "ask" and .task == "s"
+  and .lead == "fix" and .owner == "claude-code:conv-gone" and .conv == "claude-code:conv-gone")'
+# A log that cannot be written costs one stderr line, never the wake or its marks.
+healthy
+mkdir "$LEDGER_DIR/wakes.jsonl"
+pr 2 OPEN failed=test
+got=$("$root/bin/cos-heartbeat" --once 2>"$tmp/err") || fail "wake log: unwritable log, the wake stands: exited $?"
+[[ -z $got && $(grep -c '^me/b-2 WAKE ci-failed' "$tmp/notified") == 1 ]] ||
+  fail "wake log: unwritable log, the wake stands: got '$got', notified '$(cat "$tmp/notified")'"
+grep -q "^cos-heartbeat: cannot write $LEDGER_DIR/wakes.jsonl" "$tmp/err" && [[ $(grep -c wakes.jsonl "$tmp/err") == 1 ]] ||
+  fail "wake log: unwritable log, the wake stands: stderr '$(cat "$tmp/err")'"
+rm "$tmp/notified"
+jq -e '(."https://github.com/o/r/pull/2:wake" | startswith("1111111aaaa/ci-failed/")) and ."https://github.com/o/r/pull/2:wake-open" == ""' \
+  "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "wake log: unwritable log, the wake stands: marks '$(cat "$LEDGER_DIR/heartbeat-sent.json")'"
+beats "wake log: unwritable log, no second wake" ""
+sent "wake log: unwritable log, no second wake" ""
+rmdir "$LEDGER_DIR/wakes.jsonl"
+# A torn last line (a crash mid-append) is cut before the next line is appended.
+healthy
+printf '{"v":1,"kind":"wake","id":"old","at":"%s"}\n{"v":1,"kind":"wa' "$(ago 60)" >"$LEDGER_DIR/wakes.jsonl"
+pr 2 OPEN failed=test
+beats "wake log: torn tail" ""
+rm "$tmp/notified"
+wakes "wake log: torn tail repaired" 'length == 2 and .[0].id == "old" and .[1].task == "b"'
+# The first good read whose head, flag set or PR state differs from what a wake
+# was sent for writes the wake's one outcome line; so does the next wake for the PR.
+healthy
+pr 2 OPEN failed=test
+beats "wake log: outcome, the wake" ""
+rm "$tmp/notified"
+back_wake "$u" 1200
+pr 2 OPEN sha=2222222bbbb
+beats "wake log: the flag clears" ""
+sent "wake log: the flag clears, no wake" ""
+wakes "wake log: outcome when the flag clears" 'length == 2 and .[0].kind == "wake" and .[1].wake == .[0].id and (.[1] |
+  keys == ["after_s", "at", "cleared", "kind", "pushed", "sha", "state", "still", "v", "wake"]
+  and .v == 1 and .kind == "outcome" and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
+  and .after_s >= 1200 and .after_s < 1260 and .state == "OPEN" and .sha == "2222222bbbb"
+  and .pushed == true and .cleared == ["ci-failed"] and .still == [])'
+open_mark "wake log: outcome when the flag clears" ""
+beats "wake log: one outcome per wake" ""
+wakes "wake log: one outcome per wake" 'length == 2'
+# A cycle whose read of the PR failed observed nothing.
+healthy
+pr 2 OPEN failed=test
+beats "wake log: read failed, the wake" ""
+rm "$tmp/notified"
+rm "$tmp/pr-2"
+beats "wake log: PR read failed" ""
+wakes "wake log: PR read failed, no outcome" 'length == 1'
+pr 2 OPEN sha=2222222bbbb
+beats "wake log: PR read again" ""
+wakes "wake log: PR read failed, no outcome" 'length == 2 and .[1].kind == "outcome" and .[1].pushed == true'
+healthy
+pr 2 OPEN failed=test
+beats "wake log: merge, the wake" ""
+rm "$tmp/notified"
+pr 2 MERGED
+beats "wake log: merged" ""
+closed "wake log: outcome on merge, the task closes" "b"
+rm -f "$tmp/notified"
+wakes "wake log: outcome on merge" 'length == 2 and (.[1] | .kind == "outcome" and .state == "MERGED"
+  and .pushed == false and .cleared == ["ci-failed"] and .still == [])'
+# Flags that change and remain: the old wake's outcome, then the new wake, in one cycle.
+healthy
+pr 2 OPEN failed=test
+beats "wake log: flag set changes, the wake" ""
+rm "$tmp/notified"
+pr 2 OPEN failed=test threads=1
+beats "wake log: a thread opens" ""
+rm "$tmp/notified"
+wakes "wake log: flag set changes: outcome, then a new wake" 'length == 3 and .[1].wake == .[0].id and (.[1] |
+  .kind == "outcome" and .pushed == false and .cleared == [] and .still == ["ci-failed"] and (has("next") | not))
+  and (.[2] | .kind == "wake" and .flags == ["ci-failed", "review-threads"] and .threads == 1)'
+# A wake on the same head and flags (another thread) closes the one before, naming
+# it: the new wake's line first, so next never names a wake missing from the log.
+pr 2 OPEN failed=test threads=2
+beats "wake log: another thread" ""
+rm "$tmp/notified"
+wakes "wake log: next wake closes the last" 'length == 5 and .[4].wake == .[2].id and .[4].next == .[3].id
+  and (.[4] | .kind == "outcome" and .pushed == false and .cleared == [] and .still == ["ci-failed", "review-threads"])
+  and .[3].kind == "wake" and .[3].threads == 2'
+open_mark "wake log: next wake closes the last" "$(jq -sr '.[3].id' "$LEDGER_DIR/wakes.jsonl")"
+# A watch taken over: the new owner's wake closes the old owner's.
+healthy
+solo s 1 claude-code:conv-s | board
+workers
+pr 1 OPEN failed=test
+beats "wake log: solo, live" ""
+rm "$tmp/notified"
+solo s 1 claude-code:conv-a | board
+beats "wake log: solo, taken over" ""
+rm "$tmp/notified"
+wakes "wake log: a new owner gets its own line" 'length == 3 and .[2].kind == "outcome" and .[2].wake == .[0].id
+  and .[2].next == .[1].id and .[2].still == ["ci-failed"]
+  and (.[1] | .kind == "wake" and .owner == "claude-code:conv-a" and .conv == "claude-code:conv-a" and .via == "lead")'
+# The log keeps 90 days and at most 20,000 lines, rewritten whole by a rename.
+healthy
+{ jq -nc --arg at "$(ago $((91 * 1440)))" '{v: 1, kind: "wake", id: ("old" + (range(2) | tostring)), at: $at}'
+  jq -nc --arg at "$(ago 1440)" '{v: 1, kind: "wake", id: "recent", at: $at}'; } >"$LEDGER_DIR/wakes.jsonl"
+beats "wake log: old lines" ""
+wakes "wake log: lines older than 90 days pruned" 'length == 1 and .[0].id == "recent"'
+[[ -z $(find "$LEDGER_DIR" -name '.wakes.*') ]] || fail "wake log: lines older than 90 days pruned: $(ls -a "$LEDGER_DIR")"
+# The inode catches a rewrite to the same bytes, which cksum alone would not.
+before="$(ls -i "$LEDGER_DIR/wakes.jsonl") $(cksum <"$LEDGER_DIR/wakes.jsonl")"
+beats "wake log: fresh log" ""
+[[ "$(ls -i "$LEDGER_DIR/wakes.jsonl") $(cksum <"$LEDGER_DIR/wakes.jsonl")" == "$before" ]] ||
+  fail "wake log: fresh log left alone: $before, now $(ls -i "$LEDGER_DIR/wakes.jsonl") $(cksum <"$LEDGER_DIR/wakes.jsonl")"
+healthy
+jq -nc --arg at "$(ago 60)" 'range(1; 20002) | {v: 1, kind: "wake", id: "seed-\(.)", at: $at}' >"$LEDGER_DIR/wakes.jsonl"
+pr 2 OPEN failed=test
+beats "wake log: one wake past the cap" ""
+rm "$tmp/notified"
+wakes "wake log: capped at 20,000 lines" 'length == 20000 and .[0].id == "seed-3" and (.[-1] | .kind == "wake" and .task == "b")'
+
 # A reviewer whose latest review commented or requested changes on an older
 # head is re-requested once per (sha, reviewer) when every thread they opened
 # is resolved and no request is pending for them.
@@ -832,6 +1010,8 @@ sent "release: failed delivery" ""
 rm "$tmp/send-down"
 beats "release: delivered once" ""
 sent "release: delivered" "$release"
+wakes "wake log: release, via release" 'length == 1 and (.[0] | .via == "release" and .task == "a"
+  and .conv == "claude-code:conv-a" and .flags == ["ci-failed"])'
 # The awakened lead may record a note before clearing its wait.
 jq '.tasks[0].updated = (now | todate)' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
@@ -846,6 +1026,34 @@ jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | 
 mv "$tmp/board.next" "$tmp/board.json"
 beats "release: next cycle stays quiet" ""
 sent "release: no duplicate stall message" ""
+# A release to a lead whose wake mark is a bare key from before recipients were
+# recorded is the same wake: no second line.
+waiting
+jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
+mv "$tmp/board.next" "$tmp/board.json"
+beats "wake log: woken before the wait" ""
+rm "$tmp/notified"
+jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else . end)' \
+  "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+{ task a blocked 100 1 | jq -c '.fields.wait_for = "b"'; task b done 5 2; } | board
+beats "wake log: release on an old bare mark" ""
+sent "wake log: release on an old bare mark: delivered" "$release"
+wakes "wake log: release on an old bare mark, no line" 'length == 1 and .[0].via == "lead"'
+# A release on the open wake's key writes no line and does not restart its clock:
+# the outcome's after_s counts from the wake.
+waiting
+jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
+mv "$tmp/board.next" "$tmp/board.json"
+beats "wake log: woken, then released" ""
+rm "$tmp/notified"
+back_wake "$url/1" 1200
+{ task a blocked 100 1 | jq -c '.fields.wait_for = "b"'; task b done 5 2; } | board
+beats "wake log: released on the open wake's key" ""
+sent "wake log: released on the open wake's key: delivered" "$release"
+pr 1 OPEN sha=2222222bbbb quiet=121
+beats "wake log: released, then the flag clears" ""
+wakes "wake log: after_s counts from the wake, not the release" 'length == 2 and .[0].via == "lead"
+  and (.[1] | .kind == "outcome" and .cleared == ["ci-failed"] and .after_s >= 1200 and .after_s < 1260)'
 
 # Empty-string acknowledgements must keep the PR column in both consumers.
 healthy
@@ -1087,9 +1295,6 @@ resumed "no owner, ready PR: not resumed" ""
 # A solo task (cos watch) is live while its conversation's Reason session is:
 # its wake goes there. Gone, it cannot be reopened: the wake waits in the
 # ledger for it and the human gets the line that reopens it, Claude or Codex.
-solo() {
-  task "$1" review 5 "$2" | jq -c --arg o "$3" '.lead = "fix" | .fields += {kind: "solo", owner: $o, cwd: "/w"}'
-}
 healthy
 solo s 1 claude-code:conv-s | board
 workers

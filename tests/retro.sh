@@ -55,8 +55,8 @@ JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $(wc -l <<<"$out") -eq 1 ]] || fail "expected one record, got: $out"
-want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":["chief overruled port choice; brief named 8031"],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
-[[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2; fail "record"; }
+want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":["chief overruled port choice; brief named 8031"],"wakes":[],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
+[[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2 || true; fail "record"; }
 
 # Without --since every closed task is printed, oldest ledger order kept.
 [[ $("$root/bin/retro" | jq -r .task | paste -sd, -) == "a,old" ]] || fail "all closed tasks"
@@ -71,6 +71,68 @@ JSONL
 [[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | .mode') == codemode ]] ||
   fail "code mode record"
 rm -r "$COS_STATE/cos-y"
+
+# Each closed task lists the wakes the heartbeat delivered for it, in order, from
+# wakes.jsonl beside its events. An open task's wakes are not listed.
+w1='{"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T10:10:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}'
+w9='{"v":1,"kind":"wake","id":"a00000000009","at":"2026-11-10T10:20:00Z","task":"open","lead":"open","owner":"claude-code:o","conv":"claude-code:p","via":"lead","pr":"https://github.com/o/r/pull/9","number":9,"sha":"9999999999999999999999999999999999999999","flags":["ci-failed"],"failed":["test"],"threads":0}'
+w2='{"v":1,"kind":"wake","id":"a00000000002","at":"2026-11-10T11:00:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":null,"via":"resume","pr":"https://github.com/o/r/pull/1","number":1,"sha":"2222222222222222222222222222222222222222","flags":["ci-failed","review-threads"],"failed":["lint"],"threads":1}'
+printf '%s\n' "$w1" "$w9" "$w2" >"$ledger/wakes.jsonl"
+want='[{"at":"2026-11-10T10:10:00Z","via":"lead","sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"]},
+{"at":"2026-11-10T11:00:00Z","via":"resume","sha":"2222222222222222222222222222222222222222","flags":["ci-failed","review-threads"],"failed":["lint"]}]'
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+# five: the wake line's fields (each wake also carries its outcome's, below).
+five='.wakes | map({at, via, sha, flags, failed})'
+[[ $(wc -l <<<"$out") -eq 1 && $(jq -cS "$five" <<<"$out") == "$(jq -cS . <<<"$want")" ]] ||
+  fail "wakes: listed per closed task: $out"
+# A torn or foreign line in the log is skipped; it never fails retro.
+printf '42\nnot json\n{"v":1,"kind":"wa' >>"$ledger/wakes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: a torn line is skipped: exited $?"
+[[ $(jq -cS "$five" <<<"$out") == "$(jq -cS . <<<"$want")" ]] || fail "wakes: a torn line is skipped: $out"
+# A `lesson:` note attaches to the latest wake of its task delivered at or before
+# it (w1 at 10:10, w2 at 11:00); the 09:40 lesson predates both. Other notes never
+# attach. The record's lessons still list every lesson.
+cp "$ledger/events.jsonl" "$tmp/events.jsonl"
+cat >>"$ledger/events.jsonl" <<'JSONL'
+{"actor":"a","at":"2026-11-10T10:15:00Z","kind":"say","task":"a","text":"lesson: run lint before push"}
+{"actor":"a","at":"2026-11-10T11:00:00Z","kind":"say","task":"a","text":"lesson: reply on the thread"}
+{"actor":"heartbeat","at":"2026-11-10T11:05:00Z","kind":"say","task":"a","text":"ready: #1 @ 2222222"}
+JSONL
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+jq -e '(.wakes[0].lessons | any(. == "run lint before push") and all(. != "reply on the thread"))
+  and .wakes[1].lessons == ["reply on the thread"]' <<<"$out" >/dev/null ||
+  fail "wakes: a lesson attaches to the latest earlier wake: $out"
+jq -e 'all(.wakes[].lessons[]; . != "chief overruled port choice; brief named 8031")' <<<"$out" >/dev/null ||
+  fail "wakes: a lesson before the first wake attaches to none: $out"
+jq -e '.lessons == ["chief overruled port choice; brief named 8031", "run lint before push", "reply on the thread"]' \
+  <<<"$out" >/dev/null || fail "wakes: task lessons unchanged: $out"
+mv "$tmp/events.jsonl" "$ledger/events.jsonl"
+# Each wake carries its outcome's fields: ci-failed stays through the first wake,
+# a thread joins it, and the push after the second clears it 1500 s after the
+# first wake. The third wake has no outcome yet.
+cat >"$ledger/wakes.jsonl" <<'JSONL'
+{"v":1,"kind":"wake","id":"b00000000001","at":"2026-11-10T10:10:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}
+{"v":1,"kind":"outcome","wake":"b00000000001","at":"2026-11-10T10:20:00Z","after_s":600,"state":"OPEN","sha":"1111111111111111111111111111111111111111","pushed":false,"cleared":[],"still":["ci-failed"]}
+{"v":1,"kind":"wake","id":"b00000000002","at":"2026-11-10T10:20:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed","review-threads"],"failed":["lint"],"threads":1}
+{"v":1,"kind":"outcome","wake":"b00000000002","at":"2026-11-10T10:35:00Z","after_s":900,"state":"OPEN","sha":"3333333333333333333333333333333333333333","pushed":true,"cleared":["ci-failed"],"still":["review-threads"]}
+{"v":1,"kind":"wake","id":"b00000000003","at":"2026-11-10T10:40:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"3333333333333333333333333333333333333333","flags":["review-threads"],"failed":[],"threads":1}
+JSONL
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+want='{"at":"2026-11-10T10:10:00Z","via":"lead","sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"after_s":600,"pushed":false,"cleared":[],"still":["ci-failed"],"state":"OPEN","lessons":[]}'
+[[ $(jq -cS '.wakes[0]' <<<"$out") == "$(jq -cS . <<<"$want")" ]] || fail "wakes: a wake carries its outcome: $out"
+# A flag's time to clear, as distill reads it: from the first wake carrying it to
+# the outcome that clears it (that wake's at + after_s).
+[[ $(jq '.wakes | (map(select(any(.flags[]; . == "ci-failed"))) | .[0].at | fromdate) as $from
+  | map(select(any(.cleared[]?; . == "ci-failed"))) | .[0] | (.at | fromdate) + .after_s - $from' <<<"$out" 2>/dev/null) == 1500 ]] ||
+  fail "wakes: clears in 1500 s: $out"
+jq -e '.wakes[2] | [.after_s, .pushed, .cleared, .still, .state] == [null, null, null, null, null]' <<<"$out" >/dev/null ||
+  fail "wakes: a wake with no outcome: $out"
+# An outcome whose wake line is gone (pruned) attaches to no wake and fails nothing.
+printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000000","at":"2026-11-10T10:50:00Z","after_s":60,"state":"OPEN","sha":"3333333333333333333333333333333333333333","pushed":false,"cleared":["review-threads"],"still":[]}' >>"$ledger/wakes.jsonl"
+was=$out
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: an outcome with no wake is skipped: exited $?"
+[[ $out == "$was" ]] || fail "wakes: an outcome with no wake is skipped: $out"
+rm "$ledger/wakes.jsonl"
 
 # gh failing leaves the PR counts null and the record intact.
 touch "$tmp/gh-down"

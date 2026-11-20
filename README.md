@@ -202,7 +202,46 @@ incompatible change):
 | `.read_failed` | `true` when the last read failed; the rest is the previous good entry, under its old `cycle` |
 
 Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
-(`<pr url>:wake`, `<pr url>:woken-at`, `<pr url>:rerequested:<login>`).
+(`<pr url>:wake`, `<pr url>:woken-at`, `<pr url>:wake-open`,
+`<pr url>:rerequested:<login>`).
+
+Each delivered wake that changes a PR's `<pr url>:wake` mark also appends one
+fsynced JSON line to `$LEDGER_DIR/wakes.jsonl`, and `<pr url>:wake-open` names
+it and its delivery time (`<id> <epoch>`) until its outcome line is written: at the
+first good read whose head, flags or PR state differ from the wake's, or when the
+next wake for the PR replaces it. Only the heartbeat writes the file, and it never
+reads it to decide a wake. A failed write is one stderr line; the wake stands, and
+an outcome is retried each cycle until the next wake replaces it. The bound: after any cycle that runs for a ledger, its `wakes.jsonl` holds
+no line older than 90 days and at most 20,000 lines, the oldest dropped first by
+an atomic rewrite. A ledger with no open task or inbox item runs no cycle, so it
+keeps its old lines until its next cycle: at most 20,000. `cos retro` lists
+each closed task's wakes as `wakes[]` (`at`, `via`, `sha`, `flags`, `failed`,
+and the outcome's `after_s`, `pushed`, `cleared`, `still`, `state`, null while
+the wake has none, and `lessons`: each `lesson:` note on the task written at or
+after the wake and before the next one).
+
+| Field | Meaning |
+|---|---|
+| `v`, `kind` | `1`, `wake` |
+| `id` | 12 hex digits naming this wake |
+| `at` | UTC time it was delivered, `YYYY-MM-DDTHH:MM:SSZ` |
+| `task`, `lead`, `owner` | The ledger task, its lead and its `owner` field |
+| `conv` | The conversation the wake went to; `null` for a resumed gone lead |
+| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item) or `release` (dependency release) |
+| `pr`, `number`, `sha` | The PR and the head SHA the wake was sent for |
+| `flags`, `failed` | Its actionable flags and the names of its failed checks |
+| `threads` | Open review threads |
+
+An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
+
+| Field | Meaning |
+|---|---|
+| `wake` | The `id` of the wake it closes |
+| `after_s` | Seconds since the wake was delivered (a later dependency release does not restart it), accurate to one cycle |
+| `state`, `sha` | The PR's state (`OPEN`, `MERGED`, `CLOSED`) and head SHA at this read |
+| `pushed` | Whether the head moved since the wake |
+| `cleared`, `still` | The wake's flags no longer set (not flagged, not proven fixed) and still set |
+| `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is
 CONFLICTING), `ci-failed`, `changes-requested` (a review requested changes on
@@ -323,12 +362,14 @@ its owner after verifying the result.
 Leads and the chief record each correction as `ledger say <task> "lesson: …"`.
 `cos retro [--since <time>]` prints one JSON line per closed task across every
 ledger: the cos release it ran on (`sha`, `cos-<version>`; tasks started before
-cos carry a `~/.utils` short sha), hours, blocked transitions, asks, lessons and
-PR counts. `cos distill` runs on Saturday and Sunday at 10:00 through launchd
-(`cos install-launchd` installs the job). It feeds the retros since its last
-good run to a headless Claude session on `cos prompt distill`, which acts only
-on causes seen in several tasks and commits one `distill-*` branch per cause on
-this repo (`$COS_SRC`, default `~/Code/cos`) or `~/.claude`. The session runs
+cos carry a `~/.utils` short sha), hours, blocked transitions, asks, lessons,
+the wakes the heartbeat delivered (each with the lessons written after it and
+before the next wake) and PR counts. `cos distill` runs on Saturday and Sunday
+at 10:00 through launchd (`cos install-launchd` installs the job). It feeds the
+retros since its last good run to a headless Claude session on
+`cos prompt distill`, which acts only on causes seen in several tasks and
+commits one `distill-*` branch per cause on this repo (`$COS_SRC`, default
+`~/Code/cos`) or `~/.claude`. The session runs
 with `dontAsk` and an allowlist of commands without push or PR creation.
 `cos distill` then pushes and opens the draft PRs itself: at most 3 per run,
 each at most 150 changed lines; it lists refused branches in the report. You
