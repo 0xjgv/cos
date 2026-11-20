@@ -235,7 +235,8 @@ call, once per (sha, reviewer). Leads never re-request. A failure is
 It also resumes a lead whose worker is gone, chases a silent one, tells you
 when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
-worktree, task; it refuses an open PR or a dirty worktree). It tells you once
+processes left running in its worktree, worktree, task; it refuses an open PR
+or a dirty worktree). It tells you once
 per push that a PR is ready for you to merge on GitHub (and records it on the
 task, `ready: #<n> @ <sha7>`, and tells the live chief) (a task with
 `after=<task>` waits for that task to finish), and tells the chief only when

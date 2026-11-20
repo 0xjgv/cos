@@ -11,9 +11,12 @@
 # live worker named <lead> launched by another conversation, or more than one
 # of the owner's
 # (`rex-agents status --all`). Then it runs `rex-agents cleanup --name <lead>`
-# as that owner, which may be gone, checks that no worker named <lead> is left, `wt-impl rm <branch>` from the
-# repo root (never -f), and `ledger set <task> state=done` for a merge or
-# `state=dropped` for a close, and prints one line. Any failed step stops it
+# as that owner, which may be gone, checks that no worker named <lead> is left,
+# stops the processes whose working directory is inside the worktree (TERM,
+# then KILL; never this script or the shell that runs it), `wt-impl rm <branch>`
+# from the repo root (never -f), and `ledger set <task> state=done` for a merge
+# or `state=dropped` for a close, and prints one line (with how many processes
+# it stopped, if any). Any failed step stops it
 # with one stderr line. A worktree already gone is skipped, so a close that
 # failed after removing it can run again. cos heartbeat runs it.
 set -u
@@ -50,6 +53,43 @@ workers() {
   jq -r --arg n "$lead" '.workers | if type == "array" then .[] | select(.name == $n) | .owner
       else error("no workers list") end' <<<"$all" 2>/dev/null
 }
+# in_worktree: sets pids to the processes whose working directory is $wt or
+# below it, one per line, except this script and its ancestors (a shell that
+# runs close from inside the worktree). It runs in this shell, not in $(...),
+# and lsof from /, so no helper of this script is listed.
+in_worktree() {
+  local real out p=$$ skip=" "
+  real=$(cd "$wt" && pwd -P) || return 1
+  while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
+    skip+="$p "
+    p=$(ps -o ppid= -p "$p" | tr -d ' ') || break
+  done
+  out=$(cd / && lsof -a -d cwd -Fpn 2>/dev/null) || return 1
+  pids=$(awk -v d="$real" -v skip="$skip" '/^p/ { p = substr($0, 2) }
+    /^n/ { n = substr($0, 2); if ((n == d || index(n, d "/") == 1) && index(skip, " " p " ") == 0) print p }' <<<"$out")
+}
+# stop_processes: TERM what the lead left running in its worktree (test servers,
+# watchers), KILL what is still there after 3 s, and die if any survives. Only
+# a pid listed again is signalled, so a pid reused outside the worktree is not.
+# Sets stopped to how many it found.
+stop_processes() {
+  local pids n=0
+  in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
+  [[ -n $pids ]] || return 0
+  stopped=$(wc -l <<<"$pids" | tr -d ' ')
+  kill -TERM $pids 2>/dev/null
+  while :; do
+    in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
+    [[ -n $pids ]] || return 0
+    ((n++ < 15)) || break
+    sleep 0.2
+  done
+  kill -KILL $pids 2>/dev/null
+  sleep 0.2
+  in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
+  [[ -z $pids ]] || die "$id: processes $(echo $pids) still run in $wt; its worktree stays"
+}
+
 found=$(workers) || die "$id: rex-agents status --all failed"
 others=$(grep -vxF "$hash" <<<"$found")
 [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
@@ -73,7 +113,9 @@ fi
 "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
 left=$(workers) || die "$id: rex-agents status --all failed after cleanup"
 [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
+stopped=""
 if [[ -d $wt ]]; then
+  stop_processes
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi
 # The ledger moves blocked only to active or dropped.
@@ -81,4 +123,4 @@ if [[ $state == blocked && $to == done ]]; then
   ledger set "$id" state=active >/dev/null 2>&1 || die "$id: ledger set state=active failed"
 fi
 ledger set "$id" state=$to >/dev/null 2>&1 || die "$id: ledger set state=$to failed"
-echo "closed $id: $pr $pr_state, state=$to"
+echo "closed $id: $pr $pr_state, state=$to${stopped:+, stopped processes: $stopped}"
