@@ -137,8 +137,12 @@ out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: an outcome
 printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000001","at":"2026-11-10T10:25:00Z","after_s":900,"state":"OPEN","sha":"4444444444444444444444444444444444444444","pushed":true,"cleared":["ci-failed"],"still":[]}' >>"$ledger/wakes.jsonl"
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $out == "$was" ]] || fail "wakes: the first outcome of a wake counts: $out"
-# An outcome line that parses but lacks its fields does not count as the first.
-{ printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000001"}'; cat "$ledger/wakes.jsonl"; } >"$tmp/wakes.next"
+# An outcome line that parses but lacks a field, or has one of the wrong type, does
+# not count as the first.
+{ printf '%s\n' '{"v":1,"kind":"outcome","wake":"b00000000001"}' \
+    '{"v":1,"kind":"outcome","wake":"b00000000001","at":"2026-11-10T10:12:00Z","after_s":120,"sha":"1111111111111111111111111111111111111111","pushed":false,"cleared":[],"still":["ci-failed"]}' \
+    '{"v":1,"kind":"outcome","wake":"b00000000001","at":"2026-11-10T10:12:00Z","after_s":120,"state":"OPEN","sha":"1111111111111111111111111111111111111111","pushed":"false","cleared":[],"still":["ci-failed"]}'
+  cat "$ledger/wakes.jsonl"; } >"$tmp/wakes.next"
 mv "$tmp/wakes.next" "$ledger/wakes.jsonl"
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $out == "$was" ]] || fail "wakes: the first complete outcome counts: $out"

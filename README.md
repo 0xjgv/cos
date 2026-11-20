@@ -69,7 +69,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
-| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped). launchd runs it every 5 minutes |
+| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5 minutes |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
 | `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
@@ -211,11 +211,11 @@ Wakes and re-requests sent are kept in `$LEDGER_DIR/heartbeat-sent.json`
 Each delivered wake that changes a PR's `<pr url>:wake` mark also appends one
 fsynced JSON line to `$LEDGER_DIR/wakes.jsonl`, and `<pr url>:wake-open` names
 it and its delivery time (`<id> <epoch>`) until its outcome line is written: at the
-first good read, started after the wake's second, whose head, flags or PR state
-differ from the wake's, or when the next wake for the PR replaces it. Only the
-heartbeat writes the file, and it never reads it to decide a wake; before an
-outcome it checks the file for one, so a wake gets one outcome even when a cycle
-dies before saving its marks. A failed write is one stderr line; the wake stands, and
+first good read whose head, flags or PR state differ from the wake's, or when
+the next wake for the PR replaces it. Only the heartbeat writes the file, and it
+never reads it to decide a wake; before an outcome it checks the file for a
+complete one on a whole line, so a wake gets one outcome even when a cycle dies
+before saving its marks. A failed write is one stderr line; the wake stands, and
 an outcome is retried each cycle until the next wake replaces it. The bound: after any cycle that runs for a ledger, its `wakes.jsonl` holds
 no line older than 90 days and at most 20,000 lines, the oldest dropped first by
 an atomic rewrite. A ledger with no open task or inbox item runs no cycle, so it

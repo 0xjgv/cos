@@ -703,9 +703,7 @@ open_mark() {
     fail "$1: marks '$(cat "$LEDGER_DIR/heartbeat-sent.json")'"
 }
 # back_wake <pr url> <seconds>: the PR's open wake was delivered seconds earlier
-# (its woken-at mark and the time in its wake-open mark). A read that starts in the
-# wake's own second writes no outcome (it may predate the wake), so a beat that
-# should write one follows it.
+# (its woken-at mark and the time in its wake-open mark).
 back_wake() {
   jq --arg w "$1:woken-at" --arg o "$1:wake-open" --argjson d "$2" '.[$w] |= (tonumber - $d | tostring)
     | .[$o] |= (split(" ") | "\(.[0]) \(.[1] | tonumber - $d)")' \
@@ -807,25 +805,63 @@ beats "wake log: crash after the outcome, the next read" ""
 wakes "wake log: crash after the outcome, one outcome" 'length == 2 and (.[1] | .kind == "outcome"
   and .sha == "2222222bbbb" and .after_s >= 1200 and .after_s < 1260)'
 open_mark "wake log: crash after the outcome, mark cleared" ""
-# Two --once --all runs overlap: A reads the PR green, then waits before taking the
-# ledger's lease; B reads it red and wakes the lead. A's read started before that
-# wake, so A writes no outcome from it; the next run's fresh read does.
+# An outcome torn at EOF (a crash mid-append) is not on disk: the next cycle cuts it,
+# writes the whole line, and only then clears the mark.
 healthy
+pr 2 OPEN failed=test
+beats "wake log: torn outcome, the wake" ""
+rm "$tmp/notified"
+printf '{"v":1,"kind":"outcome","wake":"%s","at":"%s","after_s":1,"state":"OPEN","sha":"2222222bbbb","pushed":true,"cleared":["ci-failed"],"still":[]}' \
+  "$(jq -r .id "$LEDGER_DIR/wakes.jsonl")" "$(ago 0)" >>"$LEDGER_DIR/wakes.jsonl"
+pr 2 OPEN sha=2222222bbbb
+beats "wake log: torn outcome" ""
+[[ -z $(tail -c1 "$LEDGER_DIR/wakes.jsonl") ]] || fail "wake log: torn outcome, written whole: '$(cat "$LEDGER_DIR/wakes.jsonl")'"
+wakes "wake log: torn outcome, one outcome" 'length == 2 and .[1].wake == .[0].id and (.[1] | .kind == "outcome"
+  and .sha == "2222222bbbb" and .pushed and .cleared == ["ci-failed"])'
+open_mark "wake log: torn outcome, mark cleared" ""
+# An outcome line missing a field or of the wrong type (pushed a string here) is no
+# outcome: the next cycle writes a complete one.
+healthy
+pr 2 OPEN failed=test
+beats "wake log: incomplete outcome, the wake" ""
+rm "$tmp/notified"
+printf '{"v":1,"kind":"outcome","wake":"%s","at":"%s","after_s":1,"state":"OPEN","sha":"2222222bbbb","pushed":"true","cleared":["ci-failed"],"still":[]}\n' \
+  "$(jq -r .id "$LEDGER_DIR/wakes.jsonl")" "$(ago 0)" >>"$LEDGER_DIR/wakes.jsonl"
+pr 2 OPEN sha=2222222bbbb
+beats "wake log: incomplete outcome" ""
+wakes "wake log: incomplete outcome, a complete one follows" 'length == 3 and .[2].wake == .[0].id
+  and (.[2] | .kind == "outcome" and .pushed == true and .cleared == ["ci-failed"] and .still == [])'
+open_mark "wake log: incomplete outcome, mark cleared" ""
+# Two --once --all runs overlap on ledger y: race_ledger seeds it; overlap <label>
+# <pr args> holds A's PR read, sets PR 2 to the args, runs B to its end, then lets A go on.
 race=$tmp/race
-mkdir -p "$race/y"
-: >"$race/y/events.jsonl"
-{ task b review 5 2; } | jq -s '{tasks: ., inbox: {}}' >"$race/y/board.json"
+race_ledger() {
+  rm -rf "$race"; mkdir -p "$race/y"
+  : >"$race/y/events.jsonl"
+  { task b review 5 2; } | jq -s '{tasks: ., inbox: {}}' >"$race/y/board.json"
+}
+overlap() {
+  local label=$1 racer; shift
+  touch "$tmp/gh-hold"
+  ( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >"$tmp/race-a" 2>&1 ) &
+  racer=$!
+  for _ in {1..300}; do [[ -e $tmp/gh-held ]] && break; sleep 0.1; done
+  [[ -e $tmp/gh-held ]] || fail "$label: A read nothing: $(cat "$tmp/race-a")"
+  pr 2 "$@"
+  ( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) ||
+    fail "$label, B: exited $?"
+  rm "$tmp/gh-held"
+  wait "$racer" || fail "$label, A: exited $?: $(cat "$tmp/race-a")"
+}
+# A reads the PR green; B reads it red and wakes the lead. B's wake changed y's marks
+# after A's read, so A reads the PR again under y's lease: no outcome, no second
+# wake. The next run's read writes the outcome.
+healthy
+race_ledger
 pr 2 OPEN
-touch "$tmp/gh-hold"
-( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >"$tmp/race-a" 2>&1 ) &
-racer=$!
-for _ in {1..300}; do [[ -e $tmp/gh-held ]] && break; sleep 0.1; done
-[[ -e $tmp/gh-held ]] || fail "wake log: overlapping runs: A read nothing: $(cat "$tmp/race-a")"
-pr 2 OPEN sha=2222222bbbb failed=test
-( unset LEDGER_DIR; COS_STATE=$race "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) ||
-  fail "wake log: overlapping runs, B: exited $?"
-rm "$tmp/gh-held"
-wait "$racer" || fail "wake log: overlapping runs, A: exited $?: $(cat "$tmp/race-a")"
+rm -f "$tmp/graphql-calls"
+overlap "wake log: overlapping runs" OPEN sha=2222222bbbb failed=test
+[[ $(grep -c . "$tmp/graphql-calls") == 3 ]] || fail "wake log: overlapping runs, A reads again: calls '$(cat "$tmp/graphql-calls")'"
 [[ $(grep -c '^me/b-2 WAKE ci-failed' "$tmp/notified") == 1 ]] || fail "wake log: overlapping runs: sent '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
 LEDGER_DIR=$race/y wakes "wake log: overlapping runs, no outcome from the stale read" 'length == 1
@@ -838,6 +874,28 @@ pr 2 OPEN sha=3333333cccc
 LEDGER_DIR=$race/y wakes "wake log: overlapping runs, a fresh read writes the outcome" 'length == 2 and .[1].wake == .[0].id
   and (.[1] | .kind == "outcome" and .sha == "3333333cccc" and .pushed and .cleared == ["ci-failed"]
   and .after_s >= 600 and .after_s < 660)'
+# A's held read has work on the old head (an open thread); B reads the new head red and
+# wakes. A reads again under the lease: no wake for the old head, no outcome from it.
+healthy
+race_ledger
+pr 2 OPEN threads=1
+overlap "wake log: overlapping runs, old head with work" OPEN sha=2222222bbbb failed=test
+[[ $(grep -c WAKE "$tmp/notified") == 1 && $(grep -c '^me/b-2 WAKE ci-failed · PR #2 @ 2222222' "$tmp/notified") == 1 ]] ||
+  fail "wake log: overlapping runs, old head with work: sent '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+LEDGER_DIR=$race/y wakes "wake log: overlapping runs, nothing from the old head" 'length == 1
+  and all(.[]; .sha == "2222222bbbb")'
+# Both heads red: A's held read has the old head failing, B wakes on the new head.
+# A must not wake on the old head, nor close B's wake with it.
+healthy
+race_ledger
+pr 2 OPEN failed=test
+overlap "wake log: overlapping runs, both heads red" OPEN sha=2222222bbbb failed=test
+[[ $(grep -c WAKE "$tmp/notified") == 1 && $(grep -c '^me/b-2 WAKE ci-failed · PR #2 @ 2222222' "$tmp/notified") == 1 ]] ||
+  fail "wake log: overlapping runs, both heads red: sent '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+LEDGER_DIR=$race/y wakes "wake log: overlapping runs, both heads red, nothing from the old head" 'length == 1
+  and all(.[]; .sha == "2222222bbbb")'
 rm -rf "$race" "$tmp/race-a"
 # A cycle whose read of the PR failed observed nothing.
 healthy
@@ -848,15 +906,16 @@ rm "$tmp/pr-2"
 beats "wake log: PR read failed" ""
 wakes "wake log: PR read failed, no outcome" 'length == 1'
 pr 2 OPEN sha=2222222bbbb
-back_wake "$u" 60
 beats "wake log: PR read again" ""
 wakes "wake log: PR read failed, no outcome" 'length == 2 and .[1].kind == "outcome" and .[1].pushed == true'
+# A merge read in the wake's own second still writes the outcome: the wake starts
+# on a second's edge so both cycles fit in it.
 healthy
 pr 2 OPEN failed=test
+python3 -c 'import time; time.sleep(1 - time.time() % 1)'
 beats "wake log: merge, the wake" ""
 rm "$tmp/notified"
 pr 2 MERGED
-back_wake "$u" 60
 beats "wake log: merged" ""
 closed "wake log: outcome on merge, the task closes" "b"
 rm -f "$tmp/notified"
@@ -868,7 +927,6 @@ pr 2 OPEN failed=test
 beats "wake log: flag set changes, the wake" ""
 rm "$tmp/notified"
 pr 2 OPEN failed=test threads=1
-back_wake "$u" 60
 beats "wake log: a thread opens" ""
 rm "$tmp/notified"
 wakes "wake log: flag set changes: outcome, then a new wake" 'length == 3 and .[1].wake == .[0].id and (.[1] |

@@ -41,9 +41,13 @@ tasks() {
     wakes=/dev/null
   fi
   jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" '
+    # A v1 outcome with each field it carries, of its type (heartbeat.py complete_outcome checks the same).
+    def complete: .v == 1 and .kind == "outcome" and all(.wake, .at, .state, .sha; type == "string")
+      and (.after_s | type) == "number" and (.pushed | type) == "boolean" and all(.cleared, .still; type == "array")
+      and ((has("next") | not) or (.next | type) == "string");
     [$wakes | split("\n")[] | fromjson? | objects] as $lines |
     # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
-    (reduce ($lines[] | select(.kind == "outcome" and (.after_s | type) == "number")) as $o ({}; .[$o.wake | tostring] //= $o)) as $out |
+    (reduce ($lines[] | select(complete)) as $o ({}; .[$o.wake] //= $o)) as $out |
     ($lines | map(select(.kind == "wake")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
     map(select(.task != null)) | group_by(.task)[] |
     (map(select(.kind == "set")) | map(.fields) | add // {}) as $f |
