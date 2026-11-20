@@ -507,7 +507,8 @@ class Cycle:
             if after != "-":
                 pass
             elif self.was(f"{pr}:ready") != sha and not self.notify(
-                    f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, checks green)"):
+                    f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, "
+                    f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"):
                 self.alerts.add(f"pr-ready:{task}")
             else:
                 if self.was(f"{pr}:ready") != sha:
