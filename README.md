@@ -392,8 +392,11 @@ its owner after verifying the result.
 Leads and the chief record each correction as `ledger say <task> "lesson: …"`.
 `cos retro [--since <time>]` prints one JSON line per closed task across every
 ledger: the cos release it ran on (`sha`, `cos-<version>`; tasks started before
-cos carry a `~/.utils` short sha), hours, blocked transitions, asks, lessons,
-the wakes the heartbeat delivered (each with the lessons written after it and
+cos carry a `~/.utils` short sha), hours, blocked transitions, asks, lessons
+(each `{seq, at, text, outcome}`: `fixed-by` a merged PR that holds code, or
+`watching`, with `failed_fix` and its `merged_at` when the cause came back on a task created after
+that merge; the cause distill gave it, the
+count of distinct tasks with that cause and the newest lesson time), the wakes the heartbeat delivered (each with the lessons written after it and
 before the next wake) and PR counts. `cos distill` runs on Saturday and Sunday
 at 10:00 through launchd (`cos install-launchd` installs the job). It feeds the
 retros since its last good run to a headless Claude session on
@@ -403,7 +406,13 @@ commits one `distill-*` branch per cause on this repo (`$COS_SRC`, default
 with `dontAsk` and an allowlist of commands without push or PR creation.
 `cos distill` then pushes and opens the draft PRs itself: at most 3 per run,
 each at most 150 changed lines; it lists refused branches in the report. You
-merge them. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
+merge them. The session names a cause per lesson in `<date>.causes.jsonl` (a
+slug, or `null` for a one-off); `cos distill` checks each line against retro and
+appends a row to `~/.local/state/cos/distill/outcomes.jsonl`, the only record of
+lesson causes, which retro reads; each PR it opens gets a row there on its
+cause (a branch with no cause is not opened), and its merge or close when
+GitHub shows it. The report names each failed fix with its PR and the tasks
+created after its merge, and says how many of the window's lessons were left unassigned. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
 `cos distill --dry-run` prints the prompt for the current window.
 
 ## Files

@@ -9,7 +9,8 @@
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
 # the end of the brief when rex-agents lacks that flag or the brief holds them;
-# the lead's git refusing `git stash` through the shim on its PATH.
+# the lead's git refusing `git stash` through the shim on its PATH; no other
+# task's lesson, from any ledger or distill's outcomes, in a lead's brief or terms.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -161,6 +162,18 @@ refuses "missing done" "cos-start: $usage" a --repo "$repo" --branch feat-a --ti
 LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_args[@]}"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "refusals changed state"
 
+# Another task's lesson on this repo, in this ledger and a sibling one, and its cause in
+# distill's outcomes: none may reach a lead (PR #21 copied such lessons into the terms).
+mkdir -p "$LEDGER_DIR" "$tmp/state/cos-sibling" "$tmp/state/distill"
+for l in "$LEDGER_DIR" "$tmp/state/cos-sibling"; do
+  jq -nc --arg r "$repo" '{v: 3, seq: 1, at: "2026-11-01T00:00:00Z", kind: "set", task: "other", fields: {repo: $r}},
+    {v: 3, seq: 2, at: "2026-11-02T00:00:00Z", kind: "say", task: "other", actor: "other", text: "lesson: SENTINEL-OTHER-TASK was wrong -> right"}' >"$l/events.jsonl"
+done
+printf '%s\n' '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"lesson","ledger":"cos-chief","seq":2,"task":"other","created":"2026-11-01T00:00:00Z","said":"2026-11-02T00:00:00Z","cause":"sentinel-cause"}' \
+  '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"pr","cause":"sentinel-cause","pr":"https://github.com/o/r/pull/9","state":"open","code":true}' >"$tmp/state/distill/outcomes.jsonl"
+# no_sentinel <label> <file>...: fails <label> when a file holds either sentinel.
+no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sentinel-cause "$@" || fail "$label"; }
+
 # A failed launch is reported on the task, which stays todo.
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
@@ -188,6 +201,7 @@ rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus
   fail "rerun: ran '$(cat "$tmp/log")'"
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
+no_sentinel "lessons: another task's lesson in a fresh lead's terms or brief" "$tmp/brief a.md" "$tmp/brief a.terms.md"
 # The terms file holds the terms with the chief's address, once; the brief only the task.
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
@@ -332,7 +346,7 @@ gitc commit -q --allow-empty -m 'unpushed work'
 echo wip >"$rwt/wip.txt"
 rbrief="$tmp/brief r.md"
 { printf 'Ship r.\n\n'; sed 's#CHIEF#me/old-chief#g' "$root/agents/lead.md"; } >"$rbrief"
-jq -n --arg b "$rbrief" --arg w "$rwt" '{id: "r", state: "review", fields: {brief: $b, worktree: $w,
+jq -n --arg b "$rbrief" --arg w "$rwt" --arg r "$repo" '{id: "r", state: "review", fields: {repo: $r, brief: $b, worktree: $w,
   branch: "feat-r", pr: "https://github.com/o/r/pull/7", done: "PR green, 0 threads"}, history: [
   {kind: "say", seq: 3, at: "T1", actor: "r", text: "lesson: x was wrong -> y; f.py:3"},
   {kind: "set", seq: 4, at: "T2", actor: "r", fields: {state: "review"}},
@@ -414,6 +428,7 @@ $(cat "$new1")"
 done
 grep -q 'me/old-chief' "$new1" && fail "recover brief kept the old terms"
 terms1="$rbrief.recover-1.terms.md"
+no_sentinel "lessons: another task's lesson in a recover brief or its terms" "$new1" "$terms1"
 grep -q '^## Terms' "$new1" && fail "recover brief holds the terms"
 cmp -s "$terms1" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") || fail "recover terms file: $(cat "$terms1")"
 [[ $(sed -n '/^- Unpushed/,/^- Uncommitted/p' "$new1" | grep -c '^[0-9a-f]\{7,\} ') == 1 ]] ||

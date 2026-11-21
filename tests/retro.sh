@@ -41,7 +41,7 @@ cat >"$ledger/events.jsonl" <<'JSONL'
 {"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"set","task":"a","fields":{"repo":"~/r","sha":"abc1234","state":"active"}}
 {"actor":"a","at":"2026-11-10T09:00:00Z","kind":"set","task":"a","fields":{"state":"blocked"}}
 {"actor":"a","at":"2026-11-10T09:30:00Z","kind":"set","task":"a","fields":{"state":"active"}}
-{"actor":"a","at":"2026-11-10T09:40:00Z","kind":"say","task":"a","text":"lesson: chief overruled port choice; brief named 8031"}
+{"actor":"a","at":"2026-11-10T09:40:00Z","kind":"say","seq":5,"task":"a","text":"lesson: chief overruled port choice; brief named 8031"}
 {"actor":"a","at":"2026-11-10T09:41:00Z","kind":"say","task":"a","text":"progress note"}
 {"actor":"a","at":"2026-11-10T10:00:00Z","kind":"set","task":"a","fields":{"state":"review","pr":"https://github.com/o/r/pull/1"}}
 {"actor":"driver","at":"2026-11-10T10:05:00Z","kind":"ask","task":"a","text":"Merge?"}
@@ -55,7 +55,7 @@ JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $(wc -l <<<"$out") -eq 1 ]] || fail "expected one record, got: $out"
-want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":["chief overruled port choice; brief named 8031"],"wakes":[],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
+want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":[{"seq":5,"at":"2026-11-10T09:40:00Z","text":"chief overruled port choice; brief named 8031","outcome":{"status":"watching","cause":null,"count":1,"last":"2026-11-10T09:40:00Z"}}],"wakes":[],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
 [[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2 || true; fail "record"; }
 
 # Without --since every closed task is printed, oldest ledger order kept.
@@ -102,8 +102,8 @@ out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 # attach. The record's lessons still list every lesson.
 cp "$ledger/events.jsonl" "$tmp/events.jsonl"
 cat >>"$ledger/events.jsonl" <<'JSONL'
-{"actor":"a","at":"2026-11-10T10:15:00Z","kind":"say","task":"a","text":"lesson: run lint before push"}
-{"actor":"a","at":"2026-11-10T11:00:00Z","kind":"say","task":"a","text":"lesson: reply on the thread"}
+{"actor":"a","at":"2026-11-10T10:15:00Z","kind":"say","seq":15,"task":"a","text":"lesson: run lint before push"}
+{"actor":"a","at":"2026-11-10T11:00:00Z","kind":"say","seq":16,"task":"a","text":"lesson: reply on the thread"}
 {"actor":"heartbeat","at":"2026-11-10T11:05:00Z","kind":"say","task":"a","text":"ready: #1 @ 2222222"}
 JSONL
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
@@ -112,7 +112,7 @@ jq -e '(.wakes[0].lessons | any(. == "run lint before push") and all(. != "reply
   fail "wakes: a lesson attaches to the latest earlier wake: $out"
 jq -e 'all(.wakes[].lessons[]; . != "chief overruled port choice; brief named 8031")' <<<"$out" >/dev/null ||
   fail "wakes: a lesson before the first wake attaches to none: $out"
-jq -e '.lessons == ["chief overruled port choice; brief named 8031", "run lint before push", "reply on the thread"]' \
+jq -e '[.lessons[].text] == ["chief overruled port choice; brief named 8031", "run lint before push", "reply on the thread"]' \
   <<<"$out" >/dev/null || fail "wakes: task lessons unchanged: $out"
 mv "$tmp/events.jsonl" "$ledger/events.jsonl"
 # Each wake carries its outcome's fields: ci-failed stays through the first wake,
@@ -169,6 +169,71 @@ out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z 2>"$tmp/err") || fail "wake
 grep -q "cos-w/wakes.jsonl" "$tmp/err" || fail "wakes: an unreadable log names it on stderr: '$(cat "$tmp/err")'"
 rm -rf "$COS_STATE/cos-w"
 rm "$ledger/wakes.jsonl"
+
+# Each lesson carries the outcome of the cause distill last gave it in
+# distill/outcomes.jsonl: the distinct (ledger, task) pairs with that cause and the
+# newest lesson time. A later row re-points a lesson; a null cause counts alone.
+mkdir -p "$COS_STATE/cos-z" "$COS_STATE/distill"
+cat >"$COS_STATE/cos-z/events.jsonl" <<'JSONL'
+{"actor":"driver","at":"2026-11-11T08:00:00Z","kind":"new","seq":1,"task":"z","title":"Z"}
+{"actor":"driver","at":"2026-11-11T08:00:00Z","kind":"set","seq":2,"task":"z","fields":{"state":"active"}}
+{"actor":"z","at":"2026-11-11T09:00:00Z","kind":"say","seq":3,"task":"z","text":"lesson: z one"}
+{"actor":"z","at":"2026-11-11T10:00:00Z","kind":"say","seq":4,"task":"z","text":"lesson: z two"}
+{"actor":"z","at":"2026-11-11T10:30:00Z","kind":"say","seq":5,"task":"z","text":"lesson: z three"}
+{"actor":"z","at":"2026-11-11T10:40:00Z","kind":"say","seq":6,"task":"z","text":"lesson: z four"}
+{"actor":"driver","at":"2026-11-11T11:00:00Z","kind":"set","seq":7,"task":"z","fields":{"state":"done"}}
+JSONL
+# row <ledger> <seq> <task> <said> <cause json> [<created>]; pr <cause> <number> <state> <code> [<merged_at>].
+row() { jq -nc --arg l "$1" --argjson s "$2" --arg t "$3" --arg said "$4" --argjson c "$5" --arg cr "${6:-2026-11-10T08:00:00Z}" \
+  '{v:1,at:"2026-11-13T00:00:00Z",kind:"lesson",ledger:$l,seq:$s,task:$t,created:$cr,said:$said,cause:$c}'; }
+pr() { printf '{"v":1,"at":"2026-11-13T00:00:00Z","kind":"pr","cause":"%s","pr":"https://github.com/o/r/pull/%s","state":"%s","code":%s,"merged_at":"%s"}\n' "$@"; }
+{ row cos-x 5 a 2026-11-10T09:40:00Z '"port-choice"'; row cos-z 3 z 2026-11-11T09:00:00Z '"port-choice"'
+  row cos-z 4 z 2026-11-11T10:00:00Z '"other"'; row cos-z 4 z 2026-11-11T10:00:00Z '"port-choice"'
+  row cos-z 5 z 2026-11-11T10:30:00Z null; row cos-gone 7 a 2026-11-12T09:00:00Z '"port-choice"'; } >"$COS_STATE/distill/outcomes.jsonl"
+pc='"status":"watching","cause":"port-choice","count":3,"last":"2026-11-12T09:00:00Z"'
+want="{\"k\":\"cos-x/5\",$pc} {\"k\":\"cos-z/3\",$pc} {\"k\":\"cos-z/4\",$pc}
+{\"k\":\"cos-z/5\",\"status\":\"watching\",\"cause\":null,\"count\":1,\"last\":\"2026-11-11T10:30:00Z\"}
+{\"k\":\"cos-z/6\",\"status\":\"watching\",\"cause\":null,\"count\":1,\"last\":\"2026-11-11T10:40:00Z\"}"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+[[ $(jq -cS '.ledger as $l | .lessons[] | {k: "\($l)/\(.seq)"} + .outcome' <<<"$out") == "$(jq -cS . <<<"$want")" ]] ||
+  fail "outcomes: a cause counts distinct tasks across ledgers: $out"
+# A torn, foreign (v 2) or unterminated line is skipped.
+was=$out
+printf '42\nnot json\n%s\n%s' "$(row cos-z 5 z 2026-11-11T10:30:00Z '"port-choice"' | jq -c '.v = 2')" \
+  "$(row cos-z 5 z 2026-11-11T10:30:00Z '"port-choice"')" >>"$COS_STATE/distill/outcomes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "outcomes: a torn or foreign line is skipped: exited $?"
+[[ $out == "$was" ]] || fail "outcomes: a torn or foreign line is skipped: $out"
+# An unreadable file leaves every cause null and costs one stderr line, not one per ledger.
+chmod 000 "$COS_STATE/distill/outcomes.jsonl"
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z 2>"$tmp/err") || fail "outcomes: an unreadable file: exited $?"
+[[ $(jq -c '[.lessons[].outcome.cause]' <<<"$out" | paste -sd, -) == '[null],[null,null,null,null]' &&
+  $(wc -l <"$tmp/err") -eq 1 ]] && grep -q "distill/outcomes.jsonl" "$tmp/err" ||
+  fail "outcomes: an unreadable file costs one stderr line: $out $(cat "$tmp/err")"
+# A merged PR that holds code fixes every lesson of its cause, count and last kept;
+# an open, closed or prose (code false) PR leaves its cause watching. The last row
+# per (cause, PR) wins. The torn line above is ended first.
+chmod 644 "$COS_STATE/distill/outcomes.jsonl"
+{ echo; row cos-z 4 z 2026-11-11T10:00:00Z '"opened"'; row cos-z 5 z 2026-11-11T10:30:00Z '"closed"'
+  row cos-z 6 z 2026-11-11T10:40:00Z '"prose"'; pr port-choice 7 open true; pr port-choice 7 merged true 2026-11-12T12:00:00Z
+  pr opened 8 open true; pr closed 9 closed true; pr prose 10 merged false 2026-11-12T12:00:00Z; } >>"$COS_STATE/distill/outcomes.jsonl"
+fx='"status":"fixed-by","pr":"https://github.com/o/r/pull/7","cause":"port-choice","count":3,"last":"2026-11-12T09:00:00Z"'
+out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
+want=$(jq -cS . <<<"{\"k\":\"cos-x/5\",$fx} {\"k\":\"cos-z/3\",$fx}")
+[[ $(jq -cS '.ledger as $l | .lessons[] | select(.outcome.cause == "port-choice") | {k: "\($l)/\(.seq)"} + .outcome' <<<"$out") == "$want" ]] ||
+  fail "outcomes: a merged code PR fixes every lesson of its cause: $out"
+[[ $(jq -r '.lessons[].outcome | select(.cause != "port-choice") | "\(.cause) \(.status)"' <<<"$out" | paste -sd, -) == \
+  "opened watching,closed watching,prose watching" ]] || fail "outcomes: an open, closed or prose PR leaves the cause watching: $out"
+# A cause back after its fix: a lesson of it on a task created at or after the merge turns
+# every lesson of the cause watching with failed_fix and the fix's merged_at; one written
+# after the merge on an older task does not. A later merged fix clears the flag.
+pc() { "$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -c '.lessons[].outcome | select(.cause == "port-choice") | [.status, .pr, .failed_fix, .merged_at]' | sort -u; }
+row cos-gone 8 a 2026-11-13T09:00:00Z '"port-choice"' >>"$COS_STATE/distill/outcomes.jsonl"
+[[ $(pc) == '["fixed-by","https://github.com/o/r/pull/7",null,null]' ]] || fail "outcomes: a lesson after the merge on an older task is no failed fix: $(pc)"
+row cos-gone 9 b 2026-11-13T09:00:00Z '"port-choice"' 2026-11-12T12:00:00Z >>"$COS_STATE/distill/outcomes.jsonl"
+[[ $(pc) == '["watching",null,"https://github.com/o/r/pull/7","2026-11-12T12:00:00Z"]' ]] || fail "outcomes: a cause back after its fix is a failed fix: $(pc)"
+pr port-choice 11 merged true 2026-11-13T10:00:00Z >>"$COS_STATE/distill/outcomes.jsonl"
+[[ $(pc) == '["fixed-by","https://github.com/o/r/pull/11",null,null]' ]] || fail "outcomes: a later merged fix clears the flag: $(pc)"
+rm -rf "$COS_STATE/cos-z" "$COS_STATE/distill"
 
 # gh failing leaves the PR counts null and the record intact.
 touch "$tmp/gh-down"

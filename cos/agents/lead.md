@@ -16,7 +16,7 @@ Every message wakes `CHIEF` at its full context. Send one compact message with t
 
 Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`. A message that opens `cos-heartbeat: no ledger event` is a chase: answer it with `ledger say "$LEDGER_AS" "<where you are>"`, not a message.
 
-Record each correction you take, the moment you take it: `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>"`. A correction is an assumption `CHIEF` overruled, a review thread you fixed, a red CI run you fixed, or a command a hook blocked. Name the cause plainly: a weekly job reads these lines to improve this brief.
+Record each correction you take, the moment you take it: `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>"`. A correction is an assumption `CHIEF` overruled, a review thread you fixed, a red CI run you fixed, or a command a hook blocked. Name the cause plainly: a weekly job reads these lines to remove the cause in code.
 
 For browser screenshots and recordings, use `agent-browser` and load its skill before capture. In your report to `CHIEF`, include the capture command, artifact paths, and what the capture actually shows. Document a failed capture and any fallback. Distinguish an observed failure from an unverified explanation of its cause.
 

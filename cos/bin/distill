@@ -11,7 +11,9 @@
 # tools in `allowed` below: no merge, no push, no PR, no other repos. distill
 # then pushes and opens a draft PR for each listed branch of $COS_SRC or
 # ~/.claude, at most $max_prs per run and each at most $max_lines changed lines,
-# and appends to the report every branch it did not open and why. A branch of a
+# and appends to the report every branch it did not open and why. It records in
+# outcomes.jsonl each PR it opens and each lesson cause the session names, merges
+# first, and reports unassigned lessons and failed fixes. A branch of a
 # repo with no origin remote stays local and is listed as such. Only a run
 # whose session and PRs all succeed moves the cursor, so a failed Saturday run
 # is retried on Sunday. Ends with a macOS notification of the PR links.
@@ -39,8 +41,8 @@ since=$(cat "$cursor" 2>/dev/null || date -u -v-7d +%Y-%m-%dT%H:%M:%SZ 2>/dev/nu
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 day=$(date +%Y-%m-%d)
 records="$out/$day.jsonl" report="$out/$day.md" log="$out/$day.log"
-manifest="$out/$day.prs.jsonl"
-max_prs=3 max_lines=150
+manifest="$out/$day.prs.jsonl" causes="$out/$day.causes.jsonl" outcomes="$out/outcomes.jsonl"
+max_prs=3 max_lines=150 slug='^[a-z0-9-]+$' pull='^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$'
 
 allowed=(Read Grep Glob Edit Write Skill
   "Bash(jq:*)" "Bash(cos retro:*)" "Bash(wt-impl:*)" "Bash(make test:*)" "Bash(bash tests/*)"
@@ -52,6 +54,45 @@ notify() {
   osascript -e "display notification \"${1//\"/\'}\" with title \"distill\"" 2>/dev/null || true
 }
 
+# append <rows>: appends the JSON objects in <rows> to outcomes.jsonl. A torn last
+# line gets its newline first, so it never swallows the first row.
+append() {
+  [[ ! -s $outcomes || -z $(tail -c 1 "$outcomes") ]] || echo >>"$outcomes"
+  jq -c 'objects' <<<"$1" >>"$outcomes"
+}
+
+# outcome_rows <kind>: outcomes.jsonl's v1 rows of <kind>, skipping a torn last line.
+outcome_rows() {
+  [[ ! -e $outcomes ]] || jq -nc --arg k "$1" --rawfile o "$outcomes" '$o | split("\n") | .[:-1][] | fromjson? | objects | select(.v == 1 and .kind == $k)'
+}
+
+# holds_code: true when a path on stdin does not end .md; prose is never fixed-by.
+holds_code() { jq -Rn 'any(inputs; endswith(".md") | not)'; }
+
+# pr_row <cause> <url> <state> <code> [<merged_at>]: appends a pr row.
+pr_row() {
+  append "$(jq -nc --arg at "$now" --arg c "$1" --arg p "$2" --arg s "$3" --argjson code "$4" --arg m "${5:-}" \
+    '{v: 1, at: $at, kind: "pr", cause: $c, pr: $p, state: $s, code: $code} + if $m == "" then {} else {merged_at: $m} end')"
+}
+
+# refresh_prs asks gh about each PR whose last row is open and appends a merged
+# or closed row, code carried over; a failed read, a malformed row or a pr that is no GitHub pull URL appends nothing.
+refresh_prs() {
+  local cause pr code view
+  outcome_rows pr | jq -nr '[inputs] | group_by([.cause, .pr])[] | last | select(.state == "open")
+    | select(all(.cause, .pr; type == "string") and (.code | type == "boolean")) | [.cause, .pr, .code] | @tsv' |
+    while IFS=$'\t' read -r cause pr code; do
+      [[ $pr =~ $pull ]] || continue
+      view=$("$here/cos-gh" "$pr" pr view "$pr" --json state,mergedAt </dev/null 2>/dev/null) || continue
+      case $(jq -r .state <<<"$view") in
+        MERGED) pr_row "$cause" "$pr" merged "$code" "$(jq -r .mergedAt <<<"$view")" ;;
+        CLOSED) pr_row "$cause" "$pr" closed "$code" ;;
+      esac
+    done
+}
+
+[[ $dry -eq 1 || ! -e $outcomes || -r $outcomes && -w $outcomes ]] || { notify "distill: cannot read or write $outcomes"; exit 1; }
+[[ $dry -eq 1 ]] || refresh_prs
 "$here/retro" --since "$since" >"$records"
 if [[ ! -s $records ]]; then
   [[ $dry -eq 1 ]] || echo "$now" >"$cursor"
@@ -71,6 +112,8 @@ Records: $records
 Report: $report
 Window start: $since
 PR manifest: $manifest
+Outcomes: $outcomes
+Causes: $causes
 PR cap: $max_prs PRs, each at most $max_lines changed lines
 Earlier distill commits:
 ${earlier:-none}"
@@ -80,23 +123,23 @@ if [[ $dry -eq 1 ]]; then
 fi
 
 # open_prs pushes and opens a draft PR for each manifest line
-# {"repo","branch","title","body"} that passes the checks, and appends to the
+# {"repo","branch","title","body","cause"} that passes the checks, and appends to the
 # report what it opened and what it refused. Returns 1 when the manifest is not
-# a list of objects or a push or open fails. A branch whose PR is already open
-# (a same-day rerun) keeps that PR.
+# a list of objects or a push, open or pr row fails. A branch whose PR is already open
+# (a same-day rerun) keeps that PR. Each opened PR gets a pr row on its cause.
 # shortcut: a retry on a later day names new branches, so a cause opened before
 # the failure gets a second draft PR; dedupe by cause if that happens.
 open_prs() {
-  local opened=0 failed=0 rows repo branch title body lines url origin
+  local opened=0 failed=0 rows repo branch title body cause lines url origin code
   [[ -s $manifest ]] || return 0
   echo $'\n## PRs opened by distill\n' >>"$report"
   # Fields joined by \x1f, a non-whitespace IFS, so an empty field stays empty.
   if ! rows=$(jq -sre 'all(type == "object") and length > 0' "$manifest" >/dev/null &&
-    jq -r '[.repo, .branch, .title, .body] | map(. // "" | tostring | gsub("[\n\t\u001f]"; " ")) | join("\u001f")' "$manifest"); then
+    jq -r '[.repo, .branch, .title, .body, .cause] | map(. // "" | tostring | gsub("[\n\t\u001f]"; " ")) | join("\u001f")' "$manifest"); then
     echo "- none: $manifest is not JSON objects, one per line" >>"$report"
     return 1
   fi
-  while IFS=$'\x1f' read -r repo branch title body; do
+  while IFS=$'\x1f' read -r repo branch title body cause; do
     if [[ $repo != "$src" && $repo != "$HOME/.claude" ]] || [[ $branch != distill-* ]]; then
       echo "- $branch: not opened, not a distill-* branch of $src or ~/.claude" >>"$report"
     elif [[ -z $title || $body != "$out"/* || $body == *..* || ! -s $body ]]; then
@@ -112,6 +155,8 @@ open_prs() {
       echo "- $branch: not opened, $lines changed lines (limit $max_lines)" >>"$report"
     elif (( opened >= max_prs )); then
       echo "- $branch: not opened, over the cap of $max_prs PRs" >>"$report"
+    elif [[ ! $cause =~ $slug ]]; then
+      echo "- $branch: not opened, no cause slug" >>"$report"
     elif git -C "$repo" push -q -u origin "$branch" >>"$log" 2>&1 && {
       # The origin's owner need not be gh's active account; cos-gh runs gh as it.
       url=$(cd "$repo" && "$here/cos-gh" "$origin" pr list --head "$branch" --state open --json url -q '.[0].url' 2>/dev/null)
@@ -120,6 +165,8 @@ open_prs() {
     }; then
       opened=$((opened + 1)) urls+=("$url")
       echo "- $branch: $url" >>"$report"
+      code=$(git -C "$repo" diff --name-only --no-renames "origin/main...$branch" | holds_code)
+      pr_row "$cause" "$url" open "$code" || failed=1
     else
       failed=1
       echo "- $branch: push or PR failed; see $log" >>"$report"
@@ -128,17 +175,86 @@ open_prs() {
   return "$failed"
 }
 
+# rows <records>: per causes line, its lesson row; "unknown" when <records> lacks
+# the lesson; false when malformed, naming no ledger and seq, or the cause is neither
+# null nor a slug; for a claimed fix (a line with pr naming no lesson) nothing, or false
+# unless its cause is a slug and its pr a GitHub pull URL. A newline fails both: jq's ^ and $ match at one.
+rows() {
+  jq -cnR --slurpfile all "$1" --arg now "$now" --arg slug "$slug" --arg pull "$pull" '
+    def is($re): type == "string" and test($re) and (contains("\n") | not);
+    ([$all[] | . as $t | .lessons[] | {key: ([$t.ledger, .seq] | tojson),
+      value: {task: $t.task, created: $t.created, said: .at}}] | from_entries) as $ids |
+    inputs | select(test("\\S")) | (fromjson? // false) |
+    if type == "object" and has("pr") and (has("ledger") or has("seq") | not) then
+      if (.cause | is($slug)) and (.pr | is($pull)) then empty else false end
+    elif type != "object" or (has("ledger") and has("seq") | not)
+      or (.cause != null and (.cause | is($slug) | not)) then false
+    else $ids[[.ledger, .seq] | tojson] as $id
+      | if $id then {v: 1, at: $now, kind: "lesson", ledger, seq} + $id + {cause} else "unknown" end
+    end' "$causes"
+}
+
+# record_causes appends the causes file's rows to outcomes.jsonl and reports the
+# window's lessons left with no row and the lines refused. Returns 1 only when
+# the append fails; a refused line never fails the run.
+record_causes() {
+  local new="" cause pr view
+  if [[ -s $causes ]]; then
+    new=$(rows "$records")
+    # shortcut: an older lesson is checked against a retro of every closed task,
+    # two gh calls each; give retro a switch to skip PR counts if that gets slow.
+    grep -qx '"unknown"' <<<"$new" && "$here/retro" >"$out/$day.all.jsonl" 2>>"$log" && new=$(rows "$out/$day.all.jsonl")
+    append "$new" || return 1
+  fi
+  {
+    echo $'\n## Outcomes recorded by distill\n'
+    jq -rn --slurpfile r "$records" --slurpfile done <(outcome_rows lesson) '
+      [$done[] | [.ledger, .seq]] as $d | [$r[] | .ledger as $l | .lessons[] | [$l, .seq]]
+      | "- lessons left unassigned: \(. - $d | length) of \(length)"'
+    jq -rs 'map(select(type != "object")) | length | select(. > 0) | "- cause lines refused: \(.)"' <<<"$new"
+    # A claimed fix {"cause","pr"}: a merged PR distill did not open, code from its files.
+    # rows counted a malformed one as refused.
+    [[ ! -s $causes ]] || jq -rR 'fromjson? | objects | select(has("pr") and (has("ledger") or has("seq") | not))
+      | select(all(.cause, .pr; type == "string")) | [.cause, .pr] | @tsv' "$causes" | while IFS=$'\t' read -r cause pr; do
+      [[ $cause =~ $slug && $pr =~ $pull ]] || continue
+      if ! view=$("$here/cos-gh" "$pr" pr view "$pr" --json state,mergedAt,files </dev/null 2>/dev/null); then
+        echo "- claimed fix $pr for $cause: not recorded, cannot read it"
+      elif [[ $(jq -r .state <<<"$view") == MERGED ]]; then
+        pr_row "$cause" "$pr" merged "$(jq -r '.files[].path' <<<"$view" | holds_code)" "$(jq -r .mergedAt <<<"$view")"
+      else
+        echo "- claimed fix $pr for $cause: not recorded, not merged"
+      fi
+    done
+  } >>"$report"
+}
+
+# failed_fixes adds to the report each cause a fresh retro shows back after its
+# merged fix, with each window task created at or after the merge (merged_at from
+# retro) or none when every window task with it is older, and prints the notice's suffix naming those PRs.
+# shortcut: a second retro costs two gh calls per task in the window; split the join out when that is slow.
+failed_fixes() {
+  local f
+  f=$("$here/retro" --since "$since" 2>>"$log" | jq -rs '[.[] | .created as $c | "\(.ledger)/\(.task) (\(.sha))" as $t
+    | .lessons[].outcome | select(.failed_fix) | "- \(.cause): \(.failed_fix) did not remove it" as $k
+    | [$k, if $c >= .merged_at then "\($k); seen on \($t)" else empty end]]
+    | group_by(.[0])[] | .[0][0] as $k | map(.[1] // empty) | unique | if . == [] then $k else .[] end') || return 0
+  [[ -n $f ]] || return 0
+  printf '\n## Failed fixes\n\n%s\n' "$f" >>"$report"
+  echo "; failed fix: $(awk '{print $3}' <<<"$f" | sort -u | paste -sd' ' -)"
+}
+
 cd "$src" || { notify "distill: no cos source repo at $src (set COS_SRC)"; exit 1; }
-rm -f "$manifest"
+rm -f "$manifest" "$causes"
 urls=()
 if claude -p "$prompt" --model opus --effort high --permission-mode dontAsk \
   --allowedTools "${allowed[@]}" --add-dir "$HOME/.claude" --add-dir "$state" >"$log" 2>&1 &&
-  open_prs; then
+  open_prs && record_causes; then
   echo "$now" >"$cursor"
+  ff=$(failed_fixes)
   if [[ -s $manifest && ${#urls[@]} -eq 0 ]]; then
-    notify "distill opened no PRs; see $report"
+    notify "distill opened no PRs; see $report$ff"
   else
-    notify "${urls[*]:-no changes}"
+    notify "${urls[*]:-no changes}$ff"
   fi
 else
   notify "distill failed; see $log"
