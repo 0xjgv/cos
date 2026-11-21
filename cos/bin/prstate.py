@@ -386,10 +386,11 @@ def ci_rounds(sent, task, url):
 
 
 def escalated(s, sent, task, url):
-    """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''."""
+    """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''
+    (told: the alert's inbox item is open)."""
     m, sha = ci_rounds(sent, task, url), s["sha"][:7]
     told = [kind for kind in ("unresolved", "ci-rounds")
-            if any(k.startswith(f"alert:{kind}:{task}@") and v for k, v in sent.items())]
+            if any(k.startswith(f"alert:{kind}:{task}@") and str(v).isdigit() for k, v in sent.items())]
     return (f", ci round {m['round']}" if m and m["round"] >= 2 and m["sha"][:7] == sha else "") + \
         (f", chief told: {' '.join(told)}" if told else "")
 

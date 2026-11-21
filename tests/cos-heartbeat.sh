@@ -1004,6 +1004,11 @@ bells "unresolved: after the stale time" "--notify me cos-x no chief is live: op
 beats "unresolved: once per wake key" ""
 sent "unresolved: once per wake key" ""
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "unresolved: once per wake key: asked '$(cat "$tmp/asked")'"
+{ task a active 5 1; task b blocked 50 2 | jq -c '.fields.wait_for = "a"'; task c blocked 90; } | board
+beats "unresolved: a lead waiting on a dependency keeps it" ""
+[[ ! -e $tmp/answered && $(grep -c . "$tmp/asked") == 1 ]] ||
+  fail "unresolved: a waiting lead keeps it: answered '$(cat "$tmp/answered" 2>/dev/null)', asked '$(cat "$tmp/asked")'"
+{ task a active 5 1; task b review 50 2; task c blocked 90; } | board
 mv "$tmp/pr-2" "$tmp/pr-2.kept"
 beats "unresolved: a failed read keeps it" "" 2>/dev/null
 [[ ! -e $tmp/answered ]] || fail "unresolved: a failed read keeps it: answered '$(cat "$tmp/answered")'"
@@ -1110,6 +1115,17 @@ beats "ci rounds: a new owner" ""
 wake_head "ci rounds: a new owner starts over" "me/b-2 WAKE ci-failed · PR #2 @ 8888888
 failed: build https://github.com/o/r/actions/runs/9/job/2"
 [[ $(round_mark) == "1 8888888" ]] || fail "ci rounds: a new owner: mark '$(round_mark)'"
+# A red rollup with no named failed check ("checks failed") is never the same check.
+pr 2 OPEN sha=9999999cccc ci=FAILURE
+beats "ci rounds: an unnamed failure" ""
+pr 2 OPEN sha=aaaaaaa1111 ci=FAILURE
+beats "ci rounds: another unnamed failure" ""
+wake_head "ci rounds: unnamed failures start over" "me/b-2 WAKE ci-failed · PR #2 @ aaaaaaa
+failed: checks failed"
+[[ $(round_mark) == "1 aaaaaaa" ]] || fail "ci rounds: unnamed failures: mark '$(round_mark)'"
+pr 2 MERGED sha=aaaaaaa1111 ci=FAILURE
+beats "ci rounds: the PR ends" ""
+[[ $(round_mark) == "" ]] || fail "ci rounds: the PR ending drops the mark: '$(round_mark)'"
 
 # Each delivered wake that changes the PR's wake mark leaves one line in the
 # ledger's wakes.jsonl: the task, its recipient, the delivery path, the head,

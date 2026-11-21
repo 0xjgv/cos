@@ -315,8 +315,8 @@ class Cycle:
                 "threads": len(s["threads"])})
             self.observe(pr, s, replaced=True, next_id=wake if ok else None)
             self.mark(f"{pr}:wake-open", f"{wake} {now}" if ok else "")
+            self.mark(f"{pr}:woken-at", now)  # the same key sent again (a release) keeps its age
         self.mark(f"{pr}:wake", key)
-        self.mark(f"{pr}:woken-at", now)
 
     def observe(self, pr, s, replaced=False, next_id=None):
         """Write the open wake's outcome once the head, the flag set or the PR state
@@ -516,8 +516,24 @@ class Cycle:
         if m and m["sha"] == s["sha"]:
             return m
         failed = sorted({c["name"] for c in s["checks"]["failed"]})
-        k = m["round"] + 1 if m and set(m["failed"]) & set(failed) else 1
+        # "checks failed" stands for failures GitHub did not name: never the same check.
+        k = m["round"] + 1 if m and (set(m["failed"]) & set(failed)) - {"checks failed"} else 1
         return {"pr": pr, "owner": owner, "sha": s["sha"], "failed": failed, "round": k}
+
+    def escalate(self, task, pr, owner, s, wake_id):
+        """Raise unresolved: and ci-rounds: for an open PR whose read succeeded. Waking never
+        stops; these tell the chief a lead is not getting its PR through."""
+        at, sha, flags = self.was(f"{pr}:woken-at"), s["sha"][:7], "+".join(s["flags"])
+        if flags and not self.new_wake(pr, wake_id, s) and at.isdigit() and time.time() - int(at) >= STALE_S:
+            a = f"unresolved:{task}@{sha}"  # the WAKE delivered for this very state, unanswered by a push
+            self.alerts.add(a)
+            self.notes[a] = f"WAKE {flags} · PR #{s['number']} delivered {prstate.ago(time.time() - int(at))} ago"
+        rounds = prstate.ci_rounds(self.sent, task, pr)
+        if rounds and rounds.get("owner") == owner and rounds["round"] >= prstate.CI_ROUNDS_ALERT:
+            a = f"ci-rounds:{task}@{rounds['sha'][:7]}"
+            self.alerts.add(a)
+            self.notes[a] = (f"round {rounds['round']}: {', '.join(rounds['failed'])} failed again on "
+                             f"PR #{s['number']} @ {rounds['sha'][:7]}")
 
     def counted(self, task, ci):
         """Record the ci round of a WAKE just delivered to the lead (ci from ci_round)."""
@@ -630,6 +646,8 @@ class Cycle:
         self.observe(pr, s)  # before the merged or closed return, so a merge is seen
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
+            if self.was(f"ci-rounds:{task}"):
+                self.mark(f"ci-rounds:{task}", "")
             if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
                 addr = self.address(owner) if owner else None
                 if addr is READ_FAILED:
@@ -738,6 +756,8 @@ class Cycle:
                     self.save()
                 else:
                     self.alerts.add(f"no-worker:{task}")
+        if state == "OPEN" and wait_status in ("waiting", "invalid"):
+            self.escalate(task, pr, owner, s, wake_id)  # a wait does not resolve the PR: keep its alerts
         if wait_status == "waiting":
             if self.was(f"resume:{task}"):
                 self.mark(f"resume:{task}", "")
@@ -773,6 +793,8 @@ class Cycle:
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
                 self.woke(pr, wake_id, t, s, "release")
+            if state == "OPEN":
+                self.escalate(task, pr, owner, s, wake_id)
             self.save()
             return True
         # A wake is due when the PR has work for its lead it was not woken for.
@@ -826,18 +848,7 @@ class Cycle:
             else:
                 self.alerts.add(f"no-worker:{task}")
         sha = s["sha"][:7]
-        # Waking never stops; these tell the chief a lead is not getting its PR through.
-        at = self.was(f"{pr}:woken-at")
-        if flags and not self.new_wake(pr, wake_id, s) and at.isdigit() and time.time() - int(at) >= STALE_S:
-            a = f"unresolved:{task}@{sha}"  # the WAKE delivered for this very state, unanswered by a push
-            self.alerts.add(a)
-            self.notes[a] = f"WAKE {flags} · PR #{s['number']} delivered {prstate.ago(time.time() - int(at))} ago"
-        rounds = prstate.ci_rounds(self.sent, task, pr)
-        if rounds and rounds.get("owner") == owner and rounds["round"] >= prstate.CI_ROUNDS_ALERT:
-            a = f"ci-rounds:{task}@{rounds['sha'][:7]}"
-            self.alerts.add(a)
-            self.notes[a] = (f"round {rounds['round']}: {', '.join(rounds['failed'])} failed again on "
-                             f"PR #{s['number']} @ {rounds['sha'][:7]}")
+        self.escalate(task, pr, owner, s, wake_id)
         if s["ready"]:
             if after != "-":
                 pass
