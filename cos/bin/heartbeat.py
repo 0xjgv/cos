@@ -5,7 +5,7 @@
 
 One cycle reads the ledger board and inbox, the live workers (`rex-agents status --all`)
 and each live lead's pane state (`rex block call ... program_status`, once per pane), every open PR
-(prstate.states: one GraphQL call per repo owner), `reason-network who` at most
+(prstate.states: one GraphQL call per repo owner, with the untracked branches), `reason-network who`
 once, and heartbeat-sent.json once. It saves heartbeat-sent.json atomically right
 after each send or resume that marks it (a SIGKILL must not repeat a WAKE or a
 pop-up), and once at the end for the marks of pure checks. Runs under the system
@@ -56,6 +56,22 @@ def solo_resume_text(pr):
     """The wake a gone cos watch session reads when its PR has nothing to fix: nothing reopened it."""
     return (f"cos-heartbeat: your session ended while it watched {pr}. Check your worktree and the PR "
             f"(cos pr {pr}), then carry on; cos unwatch {pr} stops the watch.")
+
+
+NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no lesson: line, though it was woken. '
+              'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
+              'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
+              '<link or file:line>". The merge closes you.')
+# Ended PRs the human merged this recently get no pop-up: they know.
+HUMAN_MERGED_S = 600
+
+
+def human_merged(s):
+    """Whether the PR was merged by the account the heartbeat reads GitHub as (the
+    human's) in the last HUMAN_MERGED_S; False when either is unknown."""
+    at = prstate.epoch(s.get("merged_at") or "")
+    return (s.get("state") == "MERGED" and bool(s.get("merged_by")) and s.get("merged_by") == s.get("viewer")
+            and at is not None and time.time() - at < HUMAN_MERGED_S)
 
 
 CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
@@ -263,12 +279,17 @@ def complete_outcome(r):
 class Cycle:
     """One heartbeat cycle: what it read, what it sent, what it marks."""
 
-    def __init__(self):
-        self.sent_path = Path(LEDGER) / "heartbeat-sent.json"
-        self.wakes_path = Path(LEDGER) / "wakes.jsonl"
+    def __init__(self, home=None, who=None):
+        """home holds its marks and wake log: the ledger, else Untracked's directory.
+        who: reason-network who's answer already read this cycle."""
+        home = Path(home or LEDGER)
+        self.sent_path = home / "heartbeat-sent.json"
+        self.wakes_path = home / "wakes.jsonl"
         self.sent = prstate.load(self.sent_path)
         self.changed = False
-        self.who = None
+        self.who = who
+        self.read = None
+        self.name = Path(LEDGER).name or "cos"  # what the human's pop-ups open with
         self.alerts = set()
         self.inbox, self.live = [], []
         self.addresses = {}
@@ -297,24 +318,25 @@ class Cycle:
         before recipients were recorded: the same wake."""
         return self.was(f"{pr}:wake") not in (key, s.get("wake_key"))
 
-    def woke(self, pr, key, t, s, via):
+    def woke(self, pr, key, t, s, via, to=None):
         """Record the wake, so the same (sha, flags, threads) never wakes twice. A new
         wake gets a line in wakes.jsonl, and <pr>:wake-open names it and its delivery
         time ("<id> <epoch>"); a wake still open then gets its outcome, naming this one
-        next when its line is on disk."""
-        now = int(time.time())
-        if self.new_wake(pr, key, s):
-            wake = digest(f"{pr} {key} {time.time()}")
+        next when its line is on disk. A wake to session address to (a session on the
+        PR's branch) keeps its marks under "<pr> <to>" and names it in its line."""
+        now, at = int(time.time()), f"{pr} {to}" if to else pr
+        if self.new_wake(at, key, s):
+            wake = digest(f"{at} {key} {time.time()}")
             ok = self.log_wake({
                 "v": 1, "kind": "wake", "id": wake, "at": prstate.now_iso(), "task": t["id"],
                 "lead": t.get("lead") or t["id"], "owner": (t.get("fields") or {}).get("owner") or "",
                 "conv": t.get("conv"), "via": via, "pr": pr, "number": s["number"], "sha": s["sha"],
                 "flags": s["flags"], "failed": [c["name"] for c in s["checks"]["failed"]],
-                "threads": len(s["threads"])})
-            self.observe(pr, s, replaced=True, next_id=wake if ok else None)
-            self.mark(f"{pr}:wake-open", f"{wake} {now}" if ok else "")
-        self.mark(f"{pr}:wake", key)
-        self.mark(f"{pr}:woken-at", now)
+                "threads": len(s["threads"]), **({"to": to} if to else {})})
+            self.observe(at, s, replaced=True, next_id=wake if ok else None)
+            self.mark(f"{at}:wake-open", f"{wake} {now}" if ok else "")
+        self.mark(f"{at}:wake", key)
+        self.mark(f"{at}:woken-at", now)
 
     def observe(self, pr, s, replaced=False, next_id=None):
         """Write the open wake's outcome once the head, the flag set or the PR state
@@ -342,6 +364,12 @@ class Cycle:
             line["next"] = next_id
         if self.has_outcome(wake) or self.log_wake(line):
             self.mark(f"{pr}:wake-open", "")
+
+    def observe_all(self, pr, s):
+        """observe the lead's wake on the PR and each session's ("<pr> <address>")."""
+        self.observe(pr, s)
+        for k in [k for k in self.sent if k.startswith(f"{pr} ") and k.endswith(":wake-open")]:
+            self.observe(k[:-len(":wake-open")], s)
 
     def has_outcome(self, wake):
         """Whether wakes.jsonl already holds wake's outcome: a cycle that appended it died,
@@ -444,7 +472,7 @@ class Cycle:
         me = self.sessions() is not None and self.who.get("person")
         if not me:
             return False
-        return run(REASON, "send", "--notify", me, f"{Path(LEDGER).name or 'cos'} {text}")[0]
+        return run(REASON, "send", "--notify", me, f"{self.name} {text}")[0]
 
     def chief(self):
         """chief_address(), read at most once a cycle."""
@@ -470,6 +498,54 @@ class Cycle:
         conv = t.get("conv")
         to = conv and self.address(conv)
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
+
+    def on_branch(self, pr, s):
+        """The addresses of the live Reason sessions on this machine whose repo and branch
+        (from who) are the PR's head; None when who fails."""
+        sessions, m = self.sessions(), prstate.URL.search(pr)
+        if sessions is None:
+            return None
+        repo = (s.get("head_repo") or (f"{m[1]}/{m[2]}" if m else "")).lower()
+        return {x["address"] for x in sessions if isinstance(x, dict) and x.get("address")
+                and x.get("machine") == self.who.get("machine") and x.get("status") != "offline"
+                and s.get("branch") and x.get("branch") == s["branch"] and str(x.get("repo") or "").lower() == repo}
+
+    def wake_sessions(self, pr, t, s, skip):
+        """Send each session on the PR's branch but those in skip (its lead, its chief) the
+        WAKE packet once per (sha, flags, threads), as a cos watch session gets it. A failed
+        send is retried next cycle and raises nothing: the sessions are not cos's."""
+        for to in sorted((self.on_branch(pr, s) or set()) - skip):
+            if self.new_wake(f"{pr} {to}", s["wake_key"], s) and run(REASON, "send", to, self.packet(t["id"], s))[0]:
+                self.woke(pr, s["wake_key"], t, s, "session", to=to)
+                self.save()
+
+    def tell_ended(self, pr, s, label, extra, skip):
+        """One line to each live session on the ended PR's branch and in extra (its lead),
+        but those in skip, once per session per PR."""
+        state = s["state"].lower()
+        for to in sorted(((self.on_branch(pr, s) or set()) | extra) - skip):
+            if not isinstance(to, str) or not to or self.was(f"{pr}:ended-told:{to}"):
+                continue
+            if run(REASON, "send", to, f"cos-heartbeat: {label} {pr} {state}; nothing more comes for it. "
+                                       "Record any lesson it taught, then carry on with what waited on it.")[0]:
+                self.mark(f"{pr}:ended-told:{to}", 1)
+                self.save()
+
+    def pop_ended(self, pr, s, label, tail=""):
+        """The human's one pop-up for an ended PR, none when they merged it themselves
+        moments ago (human_merged)."""
+        if self.was(f"{pr}:ended-popped"):
+            return
+        if human_merged(s) or self.notify(f"{label} {s['state'].lower()}: {pr}{tail}"):
+            self.mark(f"{pr}:ended-popped", 1)
+            self.save()
+
+    def lessons(self, task):
+        """How many `lesson:` lines the task holds; None when the ledger read fails."""
+        t = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
+                      "ledger", "show", task, "--json")
+        return None if t is None else sum(1 for e in t["history"] if isinstance(e, dict) and e.get("kind") == "say"
+                                          and str(e.get("text") or "").startswith("lesson:"))
 
     def show(self, t):
         """Set the live lead's Reason status (who's doing line) to its task and state, from
@@ -518,12 +594,23 @@ class Cycle:
         else:
             self.alerts.add(f"rerequest:{task}")
 
-    def check(self, board=None, read=None, live=None):
+    def check(self, board=None, read=None, live=None, untracked=None):
         """The cycle's alerts; None when a ledger, Rex or snapshot write failed. --once --all
-        passes the board, the PR states and the workers it read once for every ledger."""
+        passes the board, the PR states and the workers it read once for every ledger. A
+        loop passes its Untracked: its reads join this ledger's in one GraphQL call per owner."""
         self.board = board = board or read_board()
         if board is None:
             return None
+        if untracked and read is None:
+            try:
+                extra = untracked.keys([board])
+            except Exception:  # odd who or snapshot data must not skip this ledger's cycle
+                traceback.print_exc()
+                extra = []
+            self.who = self.who or untracked.cycle.who
+            urls = [t["fields"]["pr"] for t in board["tasks"]
+                    if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+            read = self.read = prstate.states(urls + extra) if extra else None
         self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--as", "heartbeat", "--json")
         if self.inbox is None:
             return None
@@ -605,9 +692,12 @@ class Cycle:
             s = {}  # its read failed this cycle
             if pr:
                 self.unread.add(task)
-        self.observe(pr, s)  # before the merged or closed return, so a merge is seen
+        self.observe_all(pr, s)  # before the merged or closed return, so a merge is seen
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
+            if self.sessions() is None:
+                return False  # who failed: nobody can be told who sits on its branch; next cycle
+            # Every live session on its branch hears it once, its lead included, before the close.
             if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
                 addr = self.address(owner) if owner else None
                 if addr is READ_FAILED:
@@ -616,9 +706,16 @@ class Cycle:
                                   "Carry on with what waited on it, if anything.")[0]:
                     self.alerts.add(f"no-worker:{task}")
                     return False
+                self.tell_ended(pr, s, task, set(), {addr, self.chief()[1]})
                 to = "done" if state == "MERGED" else "dropped"
                 ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
+                err, lead_to = "", None
             else:
+                h = owner_hash(owner)
+                mine = self.panes(t, h)[1] if h else []
+                conv = worker_conversation(owner, lead) if len(mine) == 1 else None
+                lead_to = self.address(conv) if conv else None
+                self.tell_ended(pr, s, task, {lead_to}, {self.chief()[1]})
                 # The chief hears it once per PR: an inbox item (on no task, so retro's asks
                 # stay the lead's) and a ring when it is live. Both go before the close ends
                 # the task. A failed ring, or a failed ask, falls back to the human's pop-up;
@@ -642,11 +739,17 @@ class Cycle:
                         self.mark(f"{pr}:ended", "-")  # no item: the ring or pop-up stands for it
                     self.mark(f"{pr}:ended-rang", 1)
                     self.save()
-                ok, out, _ = run("cos", "close", task)
-            if ok:
-                self.notify(out.rstrip("\n"))
-            else:
+                ok, out, err = run("cos", "close", task)
+            self.pop_ended(pr, s, task, f"; {out.strip()}" if ok else
+                           "; closing its watch failed" if solo else "; cos close refused, the chief is told")
+            if not ok:
                 self.alerts.add(f"close-failed:{task}")
+                # The lead is told once why its close is held: it may be the one to fix it.
+                if isinstance(lead_to, str) and lead_to and not self.was(f"{pr}:close-told") and run(
+                        REASON, "send", lead_to, f"cos-heartbeat: cos close {task} refused: "
+                        f"{(err or out).strip()[:300]}. Fix what it names; the heartbeat runs it again each cycle.")[0]:
+                    self.mark(f"{pr}:close-told", 1)
+                    self.save()
             return False
         # Liveness and the recipient come from the task's recorded owner, never the
         # name alone: unmatched or ambiguous leaves the work pending with an alert.
@@ -794,6 +897,12 @@ class Cycle:
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
+        if flags and not blind:
+            # Every other session on its branch gets the packet too: not the lead (one
+            # packet, not two; skipped when its address is unknown), nor the chief.
+            lead_to = self.address(t["conv"]) if t.get("conv") else None
+            if lead_to is not READ_FAILED:
+                self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
         if s["ready"]:
             if after != "-":
@@ -820,6 +929,14 @@ class Cycle:
                         REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
                                                f"{task} #{s['number']} {pr} @ {sha}")[0]:
                     self.mark(f"{pr}:ready-told", sha)
+                    self.save()
+            # Once per head: a lead that was woken but recorded no lesson is asked for them
+            # before the merge closes it. The ready notice never waits on this.
+            if (self.was(f"{pr}:ready") == sha and self.was(f"{pr}:lessons-asked") != sha and not solo
+                    and not gone and not blind and self.was(f"{pr}:wake")):
+                n = self.lessons(task)
+                if n is not None and (n or self.to_lead(t, NUDGE_TEXT)):
+                    self.mark(f"{pr}:lessons-asked", sha)
                     self.save()
         elif time.time() - updated >= STALLED_S and not flags and self.was(f"{pr}:stalled") != sha:
             if self.notify(f"PR {pr} has had no GitHub activity for {STALLED_S // 60} minutes: "
@@ -961,25 +1078,158 @@ def deliver(cycle, found):
         print(alert_line(found), flush=True)
 
 
-def run_cycle(cycle, *args):
-    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does."""
+def run_cycle(cycle, *args, untracked=None):
+    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does.
+    With untracked, the sessions on untracked branches are served after it."""
     try:
-        found = cycle.check(*args)
+        found = cycle.check(*args, untracked=untracked)
         if found is not None:
             deliver(cycle, found)
+        if untracked and cycle.read:
+            untracked.act(cycle.read)
     except Exception:
         traceback.print_exc()
 
 
-def ledgers():
-    """Every ledger (a directory with events.jsonl) beside $LEDGER_DIR, else under
-    ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}, as `cos board --all` walks them."""
-    root = os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+def state_root():
+    """The directory of the ledgers: beside $LEDGER_DIR, else
+    ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}."""
     if os.environ.get("LEDGER_DIR"):
-        root = os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+        return os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+    return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+
+
+def ledgers():
+    """Every ledger (a directory with events.jsonl) under state_root(), as `cos board --all` walks them."""
+    root = state_root()
     dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
         if Path(root).is_dir() else []
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
+
+
+LEAD_STATUS = re.compile(r"cos \S+ \(\w+\): ")  # the Reason status Cycle.show sets on a live lead
+
+
+class Untracked:
+    """Live sessions on this machine on a branch whose open PR no ledger tracks (a session
+    started by hand, a reviewer): each gets the WAKE packets a cos watch session gets and
+    one line when the PR ends, and the human one pop-up then. Its marks and wake log live
+    in <state root>/.sessions, which no ledger walk reads, and only the heartbeat holding
+    .sessions/lock (taken without waiting, held for one cycle) serves them, so two
+    heartbeats never send twice. A branch is read by its tree URL in the cycle's GraphQL
+    call; its open PR is then watched (watch:<url>) until it ends or no session is left on it.
+    shortcut: a fork's PR is matched by the session's own repo only, so a session on a
+    fork never matches; read the session's upstream if forks matter."""
+
+    def __init__(self, lease, home):
+        self.lease, self.cycle = lease, Cycle(home)
+        self.cycle.name = "cos"
+        self.tracked, self.watched, self.keys_read, self.leads = set(), set(), [], set()
+
+    @classmethod
+    def take(cls):
+        """The Untracked of this cycle, None when another heartbeat holds its lock."""
+        home = Path(state_root()) / ".sessions"
+        try:
+            home.mkdir(parents=True, exist_ok=True)
+            lease = open(home / "lock", "a+")
+        except OSError as exc:
+            print(f"cos-heartbeat: cannot open {home}/lock: {exc}", file=sys.stderr)
+            return None
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lease.close()
+            return None
+        return cls(lease, home)
+
+    def close(self):
+        self.cycle.save()
+        self.cycle.prune_wakes()
+        self.lease.close()
+
+    def keys(self, boards):
+        """The URLs to read this cycle: each live session's untracked branch (a tree URL)
+        and each watched PR. A session that is a cos lead (its Reason status) is skipped:
+        its task tracks its PR. [] when who fails."""
+        sessions = self.cycle.sessions()
+        if sessions is None:
+            return []
+        pairs = set()  # (repo, branch) of every open task: its branch field and its PR's head
+        for b in boards:
+            for t in b.get("tasks") or []:
+                f = t.get("fields") or {}
+                m = prstate.URL.search(f.get("pr") or "")
+                if t.get("state") in ("done", "dropped"):
+                    continue
+                if f.get("branch"):
+                    pairs.add((f"{m[1]}/{m[2]}".lower() if m else None, f["branch"]))
+                if m:
+                    self.tracked.add(f["pr"])
+        for ledger in ledgers()[1]:  # the other ledgers' open tasks, from their snapshots
+            snap = prstate.load(Path(ledger) / "pr-state.json")
+            for e in (snap.get("prs") or {}).values():
+                url = str(e.get("task_url") or e.get("url") or "") if isinstance(e, dict) else ""
+                m = prstate.URL.search(url)
+                if m and (e.get("cycle") == snap.get("cycle") or e.get("read_failed")):
+                    self.tracked.add(url)
+                    if e.get("branch"):
+                        pairs.add(((e.get("head_repo") or f"{m[1]}/{m[2]}").lower(), e["branch"]))
+        keys = set()
+        for x in sessions:
+            if not isinstance(x, dict):
+                continue
+            repo, branch = str(x.get("repo") or ""), str(x.get("branch") or "")
+            if LEAD_STATUS.match(str(x.get("doing") or "")):
+                self.leads.add(x.get("address"))
+            if (x.get("machine") != self.cycle.who.get("machine") or x.get("status") == "offline"
+                    or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not branch or branch == "HEAD"
+                    or LEAD_STATUS.match(str(x.get("doing") or ""))
+                    or (repo.lower(), branch) in pairs or (None, branch) in pairs):
+                continue
+            keys.add(f"https://github.com/{repo}/tree/{branch}")
+        self.watched = {k[len("watch:"):] for k in self.cycle.sent if k.startswith("watch:")}
+        self.keys_read = sorted(keys | self.watched)
+        return self.keys_read
+
+    def unwatch(self, url, ended):
+        """Stop watching url; on its end, drop every mark of it too (it is never read again)."""
+        for k in [k for k in self.cycle.sent if k == f"watch:{url}" or
+                  (ended and k.startswith((f"{url}:", f"{url} ")))]:
+            del self.cycle.sent[k]
+            self.cycle.changed = True
+
+    def act(self, read):
+        """Wake, tell and pop up for each untracked PR read this cycle."""
+        c, prs = self.cycle, {}
+        for key in self.keys_read:  # a watched PR's own read first: the tree read lists only open ones
+            s = read.get(key)
+            if isinstance(s, dict) and s.get("url"):
+                prs.setdefault(s["url"], s)
+        for url, s in sorted(prs.items()):
+            try:
+                if url in self.tracked:  # a ledger took it over: its cycle serves its sessions
+                    self.unwatch(url, False)
+                    continue
+                m = prstate.URL.search(url)
+                label = f"{m[1]}/{m[2]}#{s['number']}"
+                t = {"id": label, "lead": "-"}
+                c.observe_all(url, s)
+                if s["state"] == "OPEN":
+                    if not c.on_branch(url, s):
+                        self.unwatch(url, False)  # shortcut: its wake marks stay until it ends
+                        continue
+                    c.mark(f"watch:{url}", 1)
+                    if s["flags"]:
+                        c.wake_sessions(url, t, s, self.leads)
+                elif s["state"] in ("MERGED", "CLOSED"):
+                    c.tell_ended(url, s, label, set(), self.leads)
+                    c.pop_ended(url, s, label)
+                    if c.was(f"{url}:ended-popped"):  # else read again next cycle, to pop it up
+                        self.unwatch(url, True)
+            except Exception as exc:  # one odd PR must not stop the others
+                print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
+        c.save()
 
 
 def use_ledger(ledger):
@@ -1013,16 +1263,33 @@ def once_all():
             continue
         if open_rows(board) or any((board.get("inbox") or {}).values()):
             boards[ledger] = board
-    if not boards:
+    untracked = Untracked.take()
+    try:
+        return once_all_read(boards, untracked)
+    finally:
+        if untracked:
+            untracked.close()
+
+
+def once_all_read(boards, untracked):
+    """once_all after its board reads: one PR read for every ledger and untracked branch,
+    each ledger's cycle, then the untracked sessions."""
+    extra = []
+    try:
+        extra = untracked.keys(list(boards.values())) if untracked else []
+    except Exception:  # odd who or snapshot data must not skip the ledgers
+        traceback.print_exc()
+    if not boards and not extra:
         return 0
-    live = live_workers()
+    live = live_workers() if boards else []
     if live is None:
         print(f"cos-heartbeat: {prstate.now_iso()} rex-agents status --all failed; every ledger skipped", file=sys.stderr)
         return 1
     urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
     marks = {ledger: sent_bytes(ledger) for ledger in boards}  # before the PR read, checked under each lease
-    read = prstate.states(urls)
+    read = prstate.states(urls + extra)
+    who = untracked.cycle.who if untracked else None
     for ledger in boards:
         try:
             with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
@@ -1040,9 +1307,14 @@ def once_all():
                 # that changed since the PR read mean another heartbeat acted on this ledger
                 # after it: the read may predate a wake, so this ledger reads its PRs again.
                 fresh = sent_bytes(ledger) == marks[ledger]
-                run_cycle(Cycle(), None, read if fresh else None, live)
+                run_cycle(Cycle(who=who), None, read if fresh else None, live)
         except OSError as exc:  # one bad ledger skips only itself
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
+    if untracked:
+        try:
+            untracked.act(read)
+        except Exception:
+            traceback.print_exc()
     return 0
 
 
@@ -1061,7 +1333,12 @@ def loop(once, handled):
                     cycle.mark(f"alert:{a}", cycle.was(f"alert:{a}") or "-")
                     cycle.mark(f"rang:{a}", 1)
         first = False
-        run_cycle(cycle)
+        untracked = Untracked.take()
+        try:
+            run_cycle(cycle, untracked=untracked)
+        finally:
+            if untracked:
+                untracked.close()
         if once:
             return 0
         time.sleep(interval)

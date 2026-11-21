@@ -7,13 +7,18 @@
 # `ledger inbox --for human --json`, the live rex-agents workers in every Rex
 # session (`rex-agents status --all`), and every open task's pr field (prstate.py: one GraphQL call per repo
 # owner, as that owner's gh account when one is logged in, 20 PRs per call),
-# `reason-network who` at most once for pop-ups and once per lead it sends to. It writes those PR states to
+# `reason-network who` once a cycle, and once per lead it sends to. It writes those PR states to
 # $LEDGER_DIR/pr-state.json, the snapshot cos board reads. Leads do not poll
 # their PRs: this script is the one poller and wakes a lead when its PR needs it.
 #
 # Routine work it does itself, telling the human through a Reason pop-up
 # (`send --notify`) where they need to know:
-#   a PR merged or closed   `cos close <task>` closes the lead, its worktree and task
+#   a PR merged or closed   one line to each live session on its branch (lead included),
+#                           once per session per PR, then `cos close <task>` closes the
+#                           lead, its worktree and task; a refused close tells the lead
+#                           why, once. The human gets one pop-up per ended PR, none when
+#                           the account the heartbeat reads GitHub as merged it in the
+#                           last 10 minutes
 #   a lead's worker gone    `rex-agents resume` reopens it once (active, review, blocked),
 #                           run as the conversation in the task's owner field
 #
@@ -37,12 +42,23 @@
 #                           clears wait_for (ledger set --if, only if it still waits on
 #                           that task) and wakes the lead once to verify the result
 #   a PR needs its lead     the PR's actionable flags (conflict, ci-failed,
-#                           changes-requested, review-threads) are non-empty and differ
+#                           changes-requested, review-threads, pr-comments) are non-empty and differ
 #                           from the last wake for its head sha: sends the lead's live
 #                           Reason session on this machine (named after the lead) one
 #                           WAKE message with the work (prstate.packet), or resumes a
 #                           gone lead with it. Once per (sha, flags, open threads); green,
-#                           waiting on review or a moved base without conflict never wake
+#                           waiting on review or a moved base without conflict never wake.
+#                           Every other live session on this machine whose repo and branch
+#                           (`who`) are the PR's head gets the same packet, once per key
+#                           and session (via session in wakes.jsonl); not the lead, whose
+#                           address is skipped, nor the chief
+#   a branch untracked      a live session on a branch whose open PR no ledger tracks
+#                           (not a cos lead, by its status) gets the same: its branch is read
+#                           in the cycle's GraphQL call (pullRequests(headRefName)), its PR
+#                           watched while a session sits on it; when it ends each session
+#                           there gets one line and the human one pop-up. Its marks and
+#                           wakes.jsonl live in <state root>/.sessions, served by one
+#                           heartbeat at a time (.sessions/lock, taken without waiting)
 #   a review addressed      a reviewer whose latest review commented or requested
 #                           changes on an older head, with every thread they opened
 #                           resolved and no request pending, is re-requested in one
@@ -50,7 +66,9 @@
 #   a PR ready              tells the human once per head sha to merge it on GitHub,
 #                           then records `ready: #<n> @ <sha7>` on the task and tells
 #                           the live chief;
-#                           a task whose after field names an open task waits for it
+#                           a task whose after field names an open task waits for it.
+#                           A lead woken on the PR whose task holds no `lesson:` line is
+#                           asked once per head to record them (ledger show)
 #   a PR stalled            open, not ready, nothing for the lead to fix, no GitHub
 #                           activity for $COS_STALLED_MIN minutes (120): tells the human
 #                           once per sha its check and review state (it waits on a
@@ -105,7 +123,8 @@
 # <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
 # goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
-# their tasks' alerts as they were. Both retry next cycle. --once runs one cycle
+# their tasks' alerts as they were. A failed `who` read sends no session a wake
+# or an ended line and holds an ended PR's close, with no alert. All retry next cycle. --once runs one cycle
 # and exits. What was sent and delivered persists in heartbeat-sent.json, so
 # separate --once runs never repeat an ask, a bell or a pop-up. Delivery is at
 # least once: a crash between a send and its mark repeats that send.

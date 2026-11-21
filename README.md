@@ -198,6 +198,7 @@ incompatible change):
 | `.checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
 | `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
+| `.head_repo`, `.merged_by`, `.merged_at`, `.viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `.comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment is left out |
 | `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
 | `.ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |
@@ -234,7 +235,8 @@ after the wake and before the next one).
 | `at` | UTC time it was delivered, `YYYY-MM-DDTHH:MM:SSZ` |
 | `task`, `lead`, `owner` | The ledger task, its lead and its `owner` field |
 | `conv` | The conversation the wake went to; `null` for a resumed gone lead |
-| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item) or `release` (dependency release) |
+| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item), `release` (dependency release) or `session` (another session on the PR's branch) |
+| `to` | Only for `via: session`: the session's Reason address |
 | `pr`, `number`, `sha` | The PR and the head SHA the wake was sent for |
 | `flags`, `failed` | Its actionable flags and the names of its failed checks |
 | `threads` | Open review threads |
@@ -277,6 +279,26 @@ ends a `pr-comments` flag. Green checks, running checks, a pending review and a 
 moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
+
+**Sessions on the branch.** Every other live Reason session on this machine
+whose repo and branch (`reason-network who`) are the PR's head (a reviewer
+launched with the lead, a session opened by hand) gets the same packet, once
+per key and session, logged with `via: session`; the lead (by its address) and
+the chief do not, so the lead gets one packet. A session on a branch whose open
+PR no ledger tracks gets the same: the cycle reads that branch's open PR in its
+GraphQL call (`pullRequests(headRefName:)`, the same call per owner) and
+watches it while a session sits on it, with marks and a `wakes.jsonl` in
+`<state root>/.sessions`, served by one heartbeat at a time. A session whose
+Reason status is a cos lead's is skipped. When a PR ends, each session on its
+branch, the lead included, gets one line, once per session; a lead whose
+`cos close` refuses gets the reason once; and the human gets one pop-up,
+`<task or owner/repo#n> merged|closed: <url>`, unless the account the heartbeat
+reads GitHub as merged it in the last 10 minutes. A failed `who` read holds all
+of this to the next cycle, with no alert.
+
+**Lessons.** When a PR first turns ready, its lead was woken on it and its
+task holds no `lesson:` line, the lead is asked once per head to record them
+before the merge closes it. The ready notice does not wait for it.
 
 **Re-request.** When a reviewer's latest review commented or requested
 changes on an older head, they have not approved, every thread that reviewer
