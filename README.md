@@ -222,10 +222,25 @@ an outcome is retried each cycle until the next wake replaces it. The bound: aft
 no line older than 90 days and at most 20,000 lines, the oldest dropped first by
 an atomic rewrite. A ledger with no open task or inbox item runs no cycle, so it
 keeps its old lines until its next cycle: at most 20,000. `cos retro` lists
-each closed task's wakes as `wakes[]` (`at`, `via`, `sha`, `flags`, `failed`,
+each closed task's wakes as `wakes[]` (`id`, `at`, `via`, `sha`, `flags`, `failed`,
 and the outcome's `after_s`, `pushed`, `cleared`, `still`, `state`, null while
-the wake has none, and `lessons`: each `lesson:` note on the task written at or
-after the wake and before the next one).
+the wake has none, `lessons`: each `lesson:` note on the task written at or
+after the wake and before the next one, and `actions`: what the lead did after it,
+from `actions.jsonl`, or null).
+
+`cos distill`, on each run under its lease, writes `$LEDGER_DIR/actions.jsonl`
+(`cos/bin/actions.py`): one row per wake whose window has closed, joined with the
+lead's Claude Code transcript (`~/.claude/projects/*/<conv>.jsonl`). The window opens at
+the first transcript record, in file order, holding the wake's `WAKE … · PR #<n> @ <sha7>`
+line, and ends at the lead's next prompt that is not a task or heartbeat notification,
+the next wake for the PR, or the task's close (`end`: `prompt`, `next-wake`, `close`).
+Each tool call becomes labels from a fixed table (`git:merge`, `make:test`,
+`edit:python-heredoc`, `edit:tool`, `bookkeeping`, `other`, …; reads none); a row keeps
+labels, counts and `status` (`labelled`, `empty`, `unreceived`, `no-transcript`,
+`unsupported` for Codex, and, not counted, `no-conv`, `excluded-via` for a wake not sent to
+the lead or resumed, `two-prs`), never command text, paths or output. Rows carry the parser
+version `v`; the last row per wake wins, and rows older than 90 days or past 20,000 lines are
+pruned. A wake or ledger that fails to sync is skipped with a report line.
 
 | Field | Meaning |
 |---|---|
@@ -413,6 +428,10 @@ lesson causes, which retro reads; each PR it opens gets a row there on its
 cause (a branch with no cause is not opened), and its merge or close when
 GitHub shows it. One run at a time per state: a second exits with a notice. The report names each failed fix with its PR and the tasks
 created after its merge, and says how many of the window's lessons were left unassigned. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
+Before retro runs, distill syncs `actions.jsonl` and writes `<date>.actions.md`, which the
+session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n,
+attributed n, …`) and, per flag, each label on at least 3 distinct tasks across all retained
+rows, with its rate on wakes without the flag. In v1 it proposes no change from them.
 `cos distill --dry-run` prints the prompt for the current window.
 
 ## Files
@@ -420,7 +439,7 @@ created after its merge, and says how many of the window's lessons were left una
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
-| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
+| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
