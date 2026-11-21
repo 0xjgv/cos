@@ -2297,9 +2297,10 @@ rm -f "$tmp/asked" "$tmp/notified"
 beats "solo gone, reminder once" ""
 [[ ! -s $tmp/asked ]] || fail "solo reminder once: asked '$(cat "$tmp/asked")'"
 # cos pace: --once --all skips a paced ledger, with one stderr line and no PR read, until
-# last_full + every_s; a moved head (any ledger event, an ask included) or a reminder come
-# due runs it at once. A full cycle records last_full and head. An expired or unreadable
-# pace file is removed and the ledger runs; an unpaced ledger is untouched.
+# last_full + every_s; a moved head (any ledger event, an ask included) or a due reminder
+# with no remind:#<n> mark runs it at once. A full cycle records last_full and head; one
+# that left an alert records no last_full, so the next run is full too. An expired or
+# unreadable pace file is removed and the ledger runs; an unpaced ledger is untouched.
 healthy
 all=$tmp/paced
 mkdir -p "$all/p" "$all/u"
@@ -2324,7 +2325,7 @@ beat_all "pace, first run"
 calls "pace, no full cycle yet: both ledgers in one call" "1 2"
 jq -e --argjson n "$now" '.last_full >= $n and .head == 5 and .every_s == 600' "$all/p/heartbeat-pace.json" >/dev/null ||
   fail "pace, first run: not recorded '$(cat "$all/p/heartbeat-pace.json")'"
-[[ ! -e $all/u/heartbeat-pace.json ]] || fail "pace: wrote a pace file into the unpaced ledger"
+[[ ! -e $all/u/heartbeat-pace.json && ! -e $all/u/heartbeat-pace.lock ]] || fail "pace: wrote into the unpaced ledger: $(ls "$all/u")"
 last=$(jq .last_full "$all/p/heartbeat-pace.json")
 beat_all "pace, not due"
 calls "pace, not due: one call, for the unpaced ledger only" "2"
@@ -2352,13 +2353,34 @@ jq --arg d "$(due -1)" '.tasks[0].reminders = [{n: 12, due: $d, text: "check"}]'
 beat_all "pace, reminder due"
 calls "pace, a reminder come due runs it at once" "1 2"
 beat_all "pace, reminder already sent"
-calls "pace, a reminder due before the last full cycle does not" "2"
+calls "pace, a reminder sent (marked remind:#12) does not" "2"
+jq 'del(."remind:#12")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+beat_all "pace, reminder unsent"
+calls "pace, a due reminder with no mark runs it, however old" "1 2"
+jq 'del(.tasks[0].reminders)' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+# A cycle that left an alert (here owner:a, no owner field) records no last_full: the next run is full too.
+pace_file "$now" "" 7
+jq 'del(.tasks[0].fields.owner) | .head = 8' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+beat_all "pace, alert"
+calls "pace, alert: the event runs it" "1 2"
+jq -e '.last_full == null and .head == 8' "$all/p/heartbeat-pace.json" >/dev/null || fail "pace, alert: recorded '$(cat "$all/p/heartbeat-pace.json")'"
+beat_all "pace, alert again"
+calls "pace, the run after an alert is full" "1 2"
+task a active 5 1 | jq -s '{tasks: ., inbox: {}, head: 8}' >"$all/p/board.json"
+beat_all "pace, alert cleared"
+calls "pace, alert cleared" "1 2"
+beat_all "pace, paced again"
+calls "pace, paced again once a cycle is clean" "2"
+# A last_full ahead of the clock (a clock stepped back) runs it.
+pace_file $((now + 1800)) "" 8
+beat_all "pace, last_full ahead"
+calls "pace, last_full ahead runs it" "1 2"
 pace_file "$now" $((now - 1)) 7
 beat_all "pace, expired"
 calls "pace, expired runs it" "1 2"
 [[ ! -e $all/p/heartbeat-pace.json ]] || fail "pace, expired: file kept"
 grep -qE "^cos-heartbeat: $iso $all/p: pace expired; removed, full cycles\$" "$tmp/err" || fail "pace, expired: stderr '$(cat "$tmp/err")'"
-for bad in 'not json' '{"every_s": 60, "until": 1, "last_full": null, "head": null}' "{\"every_s\": 600, \"until\": $((now + 86400)), \"last_full\": $now, \"head\": 7}"; do
+for bad in 'not json' '{"every_s": 600.0, "until": '$((now + 60))', "last_full": null, "head": null}' '{"every_s": 60, "until": 1, "last_full": null, "head": null}' "{\"every_s\": 600, \"until\": $((now + 86400)), \"last_full\": $now, \"head\": 7}"; do
   echo "$bad" >"$all/p/heartbeat-pace.json"
   beat_all "pace, unreadable"
   calls "pace, unreadable runs it: $bad" "1 2"

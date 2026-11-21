@@ -187,10 +187,15 @@ or the human is asleep with nothing open, the chief can slow its own ledger:
 last_full, head}`, epoch seconds). `cos heartbeat --once --all` then skips the
 ledger, with one stderr line (`paced: next <HH:MM>`) and no GitHub read, until
 `last_full + every_s`. A ledger event (the board's `head` seq moved: a lead's
-say or set, an ask, an answer) or a reminder come due since the last full cycle
-runs it at once; each full cycle records `last_full` and `head`. An expired or
-unreadable file is removed with one stderr line, and the ledger runs. `cos pace
-off` (or `normal`) removes it. There is no stop: a lead idle on red CI or an
+say or set, an ask, an answer, the heartbeat's own writes included) or a due
+reminder with no `remind:#<n>` mark runs it at once; each full cycle records
+`last_full` and `head`. A cycle that leaves an alert (failed work it retries
+next cycle, a lead on a prompt, `owner:`; a `human-wait` the human was reminded
+of aside) records no `last_full`, so the ledger runs every launchd run until a
+cycle is clean. An expired or unreadable file is removed with one stderr line,
+and the ledger runs. `cos pace off` (or `normal`) removes it. Every change to
+the file holds `heartbeat-pace.lock`, so `off` and a heartbeat's record never
+undo each other. There is no stop: a lead idle on red CI or an
 unseen review is the failure the heartbeat exists to prevent. Launchd runs every
 5½ minutes, so the real gap rounds up to the next run after it is due. The
 chase, stalled and human-wait timers read wall-clock times, so a paced ledger

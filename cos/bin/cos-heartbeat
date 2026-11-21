@@ -119,8 +119,8 @@
 #
 # A paced ledger (cos pace: $LEDGER_DIR/heartbeat-pace.json) is skipped by --once --all,
 # with one stderr line `paced: next <HH:MM>` and no PR read, until last_full + every_s,
-# unless its head seq moved or a reminder came due since its last full cycle; each full
-# cycle records last_full and head. An expired or unreadable pace file is removed (one
+# unless its head seq moved or a due reminder has no remind:#<n> mark; each full cycle
+# records last_full and head, and one that left an alert no last_full (the next run is full). An expired or unreadable pace file is removed (one
 # line) and the ledger runs. Loop mode ignores it. --board prints the pace first.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the

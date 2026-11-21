@@ -964,15 +964,15 @@ def deliver(cycle, found):
 
 def run_cycle(cycle, *args):
     """One cycle and its deliveries; a bug or odd data skips it, as a failed read does.
-    True when the cycle ran (its reads held)."""
+    Its alerts; None when it did not run."""
     try:
         found = cycle.check(*args)
         if found is not None:
             deliver(cycle, found)
-        return found is not None
+        return found
     except Exception:
         traceback.print_exc()
-        return False
+        return None
 
 
 def ledgers():
@@ -1048,8 +1048,13 @@ def once_all():
                 # that changed since the PR read mean another heartbeat acted on this ledger
                 # after it: the read may predate a wake, so this ledger reads its PRs again.
                 fresh = sent_bytes(ledger) == marks[ledger]
-                if run_cycle(Cycle(), None, read if fresh else None, live):
-                    pace.ran(ledger, boards[ledger].get("head"), started)
+                cycle = Cycle()
+                found = run_cycle(cycle, None, read if fresh else None, live)
+                # cos pace: an alert (failed work it retries, a lead on a prompt) makes the next
+                # run full too; a human-wait the human was reminded of is done.
+                if found is not None:
+                    pace.ran(ledger, boards[ledger].get("head"), started,
+                             all(cycle.was(f"alert:{a}") == "-" for a in found))
         except OSError as exc:  # one bad ledger skips only itself
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
     return 0
