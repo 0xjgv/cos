@@ -312,7 +312,7 @@ class LaunchdTests(unittest.TestCase):
             beat_text = beat.read_text()
             self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>heartbeat</string>\n"
                           "    <string>--once</string>\n    <string>--all</string>", beat_text)
-            self.assertIn("<key>StartInterval</key>\n  <integer>300</integer>", beat_text)
+            self.assertIn("<key>StartInterval</key>\n  <integer>330</integer>", beat_text)
             self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", beat_text)
             self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", beat_text)
             for agent, body in ((distill, text), (beat, beat_text)):

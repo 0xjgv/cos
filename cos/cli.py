@@ -43,7 +43,7 @@ USAGE = """usage: cos <command> [args]
   distill [--dry-run]                  turn the week's retros into draft PRs
   prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
   doctor                               check this machine's cos setup (read-only)
-  install-launchd                      install the launchd jobs: the heartbeat every 5 minutes, distill weekly
+  install-launchd                      install the launchd jobs: the heartbeat every 5½ minutes, distill weekly
   ledger <verb> [args]                 run ledger: the same command as `ledger <verb>`
   update [vX.Y.Z]                      install the latest release, or that one, with this version's install.sh
   version                              print the cos version"""
@@ -200,7 +200,7 @@ def watch(args):
     for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("review",)}.get(state, ()):
         if not _ledger(env, "set", task_id, f"state={step}"):
             return 1
-    print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5 minutes")
+    print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5½ minutes")
     return 0
 
 
@@ -358,7 +358,7 @@ def install_launchd(args):
               "__REX_SERVER__": os.environ.get("REX_SERVER", "")}
     (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
     for label, what in ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
-                        (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5 minutes")):
+                        (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes")):
         agent = home / "Library/LaunchAgents" / f"{label}.plist"
         agent.parent.mkdir(parents=True, exist_ok=True)
         text = (PKG / "launchd" / f"{label}.plist").read_text()
