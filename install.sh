@@ -54,9 +54,9 @@ fetch() {
         curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0
         if [ "$base" = "https://github.com/$REPO/releases" ] && command -v gh >/dev/null 2>&1; then
             # First as the repo owner's account when gh has it logged in (the active account
-            # may not read the repo) and no GH_TOKEN is set; then as before.
+            # may not read the repo) and no GH_TOKEN or GITHUB_TOKEN is set; then as before.
             token=
-            [ -n "${GH_TOKEN:-}" ] || token=$(gh auth token --user "${REPO%%/*}" 2>/dev/null) || token=
+            [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || token=$(gh auth token --user "${REPO%%/*}" 2>/dev/null) || token=
             [ -n "$token" ] && (GH_TOKEN=$token; export GH_TOKEN; gh_download "$@") && return 0
             gh_download "$@" && return 0
         fi

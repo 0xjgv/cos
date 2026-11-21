@@ -90,6 +90,7 @@ SH
 # argument `tok` prints the GH_TOKEN it runs with.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
+[ $# -eq 0 ] && { echo "gh help"; exit; }
 for a; do :; done
 [ "$a" = tok ] && { echo "tok=${GH_TOKEN:-}"; exit; }
 if [ "$1 $2" = "auth token" ]; then
@@ -246,7 +247,8 @@ for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
   [[ $(lead_tok gh "${argv_[@]}") == tok= ]] || fail "lead gh $args: $(lead_tok gh "${argv_[@]}")"
 done
 [[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
-# As before: gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
+# As before: a bare gh, gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
+[[ $(cd "$wt" && PATH=$lead_path gh 2>&1) == "gh help" ]] || fail "lead gh: bare gh did not reach gh"
 [[ $(lead_tok gh auth status) == tok= ]] || fail "lead gh auth: $(lead_tok gh auth status)"
 [[ $(lead_tok env GH_TOKEN=mine gh) == tok=mine ]] || fail "lead gh: replaced the caller's GH_TOKEN"
 [[ $(lead_tok env GITHUB_TOKEN=mine gh) == tok= ]] || fail "lead gh: overrode the caller's GITHUB_TOKEN"
