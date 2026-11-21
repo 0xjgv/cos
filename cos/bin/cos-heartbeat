@@ -3,7 +3,7 @@
 # Usage: cos heartbeat [--once] [<handled-line>] | cos heartbeat --once --all | cos heartbeat --owner
 #        cos board [--all] [--live] (cos heartbeat --board [--all] [--live])
 #
-# Every $COS_HEARTBEAT_INTERVAL seconds (300) it reads `ledger board --all --json`,
+# Every $COS_HEARTBEAT_INTERVAL seconds (330) it reads `ledger board --all --json`,
 # `ledger inbox --for human --json`, the live rex-agents workers in every Rex
 # session (`rex-agents status --all`), and every open task's pr field (prstate.py: one GraphQL call per repo
 # owner, as that owner's gh account when one is logged in, 20 PRs per call),
@@ -114,7 +114,7 @@
 # inbox item (the ledgers --board --all walks): the boards and workers read
 # once, every open PR in one GraphQL call per repo owner, then each ledger's
 # cycle under its lease, taken without waiting, so an overlapping run or a
-# running `cos heartbeat` skips that ledger. launchd runs it every 5 minutes
+# running `cos heartbeat` skips that ledger. launchd runs it every 5½ minutes
 # (`cos install-launchd`); no heartbeat needs a chief.
 #
 # --board reads the ledger, Rex and the snapshot (no gh call) and prints the

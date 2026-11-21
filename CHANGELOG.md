@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The launchd heartbeat runs every 330 seconds (5½ minutes), not 300, and `COS_HEARTBEAT_INTERVAL` defaults to 330 for `cos heartbeat` in loop mode. Rerun `cos install-launchd` to apply it to an installed job.
+
 ## 0.5.1
 
 - A PR is no longer "ready to merge" while its lead has work: `ready` now also needs no flag set, so an unanswered PR comment or review body (`pr-comments`) holds it back, as a conflict, red checks, requested changes or open threads already did. Before, a green, mergeable, approved PR with a reviewer's comment newer than its head was both woken (`WAKE pr-comments`) and announced to the human as ready to merge in the same cycle; the board said "lead fixing". The PR query now reads each review's `state`, and an APPROVED review's body ("LGTM") no longer counts as an unanswered comment.

@@ -322,7 +322,7 @@ class Cycle:
         wake's line is on disk). Nothing when the read failed (s is {}). <pr>:wake-open is
         blanked once the line is on disk, or found there already (one outcome per wake); a
         mark that does not parse blanks it and writes nothing.
-        shortcut: times are accurate to one cycle (300 s), and cleared means no longer
+        shortcut: times are accurate to one cycle (330 s), and cleared means no longer
         flagged, not fixed; read the PR between cycles if a reader needs either."""
         wake, _, at = self.was(f"{pr}:wake-open").partition(" ")
         if not s or not wake:
@@ -1049,7 +1049,7 @@ def once_all():
 def loop(once, handled):
     """Run cycles; --once runs one. Alerts are delivered (deliver), never an exit.
     A handled line from an older chief's re-arm counts its alerts as delivered."""
-    interval = float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 300)
+    interval = float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330)
     # SIGTERM (the lease owner's stop) unwinds, so the cycle saves what it sent.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     first = True

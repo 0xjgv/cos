@@ -69,7 +69,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
-| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5 minutes |
+| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5½ minutes |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
 | `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
@@ -83,13 +83,13 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
-| `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5 minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
+| `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
 | `cos ledger <verb> [args]` | Runs [ledger](#ledger): the same code and output as `ledger <verb>` |
 | `cos version` | Prints the version |
 
 Exit Claude or close only its Rex pane to release chief ownership. The
 heartbeat belongs to the ledger, not the chief: launchd runs `cos heartbeat
---once --all` every 5 minutes whether or not a chief is live. Leads and the
+--once --all` every 5½ minutes whether or not a chief is live. Leads and the
 heartbeat ring the chief over Reason; it reads `ledger inbox` on each wake and
 runs no wait of its own. Lead panes, worktrees and
 ledger entries survive. Closing a whole Rex session closes the worker panes
@@ -139,14 +139,14 @@ Tag a note that should outlive the task by starting it with `decision:`, `lesson
 
 `ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one). The open item must have the same task and recipient, else `ask` refuses with `key_conflict`. Once that item is answered or closed, the key opens a new item, so put recurrence in the key (a SHA, a date). Keys are opaque: 1-128 of `A-Z a-z 0-9 . _ : / @ # + = -`, starting with a letter or digit. `show #n` and `--json` include the key.
 
-`remind TASK --in <N>m|<N>h TEXT` is how a lead checks back later without polling or sleeping. It appends a `remind` event (`due` is that long from now, UTC) and `board --json` lists the task's reminders as `reminders: [{n, due, text}]` (`n` is the event's seq; a sent one stays listed until the task ends, the heartbeat's `remind:#n` mark says it went out). Each heartbeat cycle sends every due reminder once to the task's live lead (`cos-heartbeat: reminder #n: <text>`), marking `remind:#n` in `heartbeat-sent.json`; a gone lead's due reminder rides its resume text. A reminder is dropped when its task ends; an ended task takes none. `remind` refuses an unknown task, a `--in` that is not `<N>m` or `<N>h` (N 1 to 99999, at most a year), and empty text. The heartbeat runs every 5 minutes, so a reminder arrives up to one cycle late.
+`remind TASK --in <N>m|<N>h TEXT` is how a lead checks back later without polling or sleeping. It appends a `remind` event (`due` is that long from now, UTC) and `board --json` lists the task's reminders as `reminders: [{n, due, text}]` (`n` is the event's seq; a sent one stays listed until the task ends, the heartbeat's `remind:#n` mark says it went out). Each heartbeat cycle sends every due reminder once to the task's live lead (`cos-heartbeat: reminder #n: <text>`), marking `remind:#n` in `heartbeat-sent.json`; a gone lead's due reminder rides its resume text. A reminder is dropped when its task ends; an ended task takes none. `remind` refuses an unknown task, a `--in` that is not `<N>m` or `<N>h` (N 1 to 99999, at most a year), and empty text. The heartbeat runs every 5½ minutes, so a reminder arrives up to one cycle late.
 
 Add `--json` to any command for machine output. Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carry over; proofs are dropped.
 
 ## Heartbeat
 
 The heartbeat is the one poller. Leads do not watch their PRs and the chief
-does not ask them for status. Every cycle (`COS_HEARTBEAT_INTERVAL`, 300
+does not ask them for status. Every cycle (`COS_HEARTBEAT_INTERVAL`, 330
 seconds) it reads every open task's PR (`cos/bin/prstate.py`), one
 `gh api graphql` call per repo owner and 20 PRs (a PR whose read fails fails
 alone), and derives each PR's state: head, mergeable, merge state,
@@ -161,7 +161,7 @@ with a `bad-data:<id>` alert; the rest of the cycle still acts.
 
 **Snapshot.** The cycle writes those states to `$LEDGER_DIR/pr-state.json`
 with `checked_at`. `LEDGER_DIR=<ledger> cos board` reads it with no GitHub
-call, so it is as old as the heartbeat's last cycle (5 minutes while it runs;
+call, so it is as old as the heartbeat's last cycle (5½ minutes while it runs;
 older if it stopped); its first line prints the age. It groups each open task
 under needs the human (ready to merge, held by `after=`, or waiting on review
 with the head's age, or a lead waiting on a prompt, its row ending
