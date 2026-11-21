@@ -52,6 +52,7 @@ class DispatchTests(unittest.TestCase):
             path = cli.PKG / "bin" / script
             (got, argv), invoked = self.execs(lambda: cli.main([sub, "a b", "--x"]))
             self.assertEqual((got, argv, invoked), (path, [str(path), "a b", "--x"], f"cos {sub}"))
+            self.assertTrue(os.access(path, os.X_OK), path)
 
     def test_update_runs_the_bundled_installer(self):
         installer = cli.PKG / "install.sh"
@@ -250,10 +251,12 @@ class DoctorTests(unittest.TestCase):
                            "   24     1 bash /u/.local/bin/cos-start a\n"
                            "   25     1 vim distill\n")
         stub(self.bin, "cos-close", "exit 0")  # left by an old install
+        stub(self.bin, "distill", "exit 0")  # the Bash distill, before distill.py
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
         self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
+        self.assertIn(f"warning: {self.bin}/distill is an old cos command; use `cos distill`", got.stdout)
         for pid in (21, 22, 24):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
         for pid in (23, 25):  # a subshell of 22, an editor
