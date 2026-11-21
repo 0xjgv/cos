@@ -525,16 +525,19 @@ class Cycle:
                 self.save()
 
     def tell_ended(self, pr, s, label, extra, skip):
-        """One line to each live session on the ended PR's branch and in extra (its lead),
-        but those in skip, once per session per PR."""
-        state = s["state"].lower()
-        for to in sorted(((self.on_branch(pr, s) or set()) | extra) - skip):
-            if not isinstance(to, str) or not to or self.was(f"{pr}:ended-told:{to}"):
+        """One line to each live session on the ended PR's branch and in extra (its lead,
+        when known), but those in skip, once per session per PR. Whether every one was told."""
+        state, told = s["state"].lower(), True
+        for to in sorted(((self.on_branch(pr, s) or set()) | {x for x in extra if isinstance(x, str) and x}) - skip):
+            if self.was(f"{pr}:ended-told:{to}"):
                 continue
             if run(REASON, "send", to, f"cos-heartbeat: {label} {pr} {state}; nothing more comes for it. "
                                        "Carry on with what waited on it, if anything.")[0]:
                 self.mark(f"{pr}:ended-told:{to}", 1)
                 self.save()
+            else:
+                told = False
+        return told
 
     def pop_ended(self, pr, s, label, tail=""):
         """The human's one pop-up for an ended PR, none when they merged it themselves
@@ -1234,9 +1237,9 @@ class Untracked:
                     if s["flags"]:
                         c.wake_sessions(url, t, s, self.leads)
                 elif s["state"] in ("MERGED", "CLOSED"):
-                    c.tell_ended(url, s, label, set(), self.leads)
+                    told = c.tell_ended(url, s, label, set(), self.leads)
                     c.pop_ended(url, s, label)
-                    if c.was(f"{url}:ended-popped"):  # else read again next cycle, to pop it up
+                    if told and c.was(f"{url}:ended-popped"):  # else read again next cycle, to retry
                         self.unwatch(url, True)
             except Exception as exc:  # one odd PR must not stop the others
                 print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)

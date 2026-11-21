@@ -2389,11 +2389,15 @@ healthy
 echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
 pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "untracked branch: watched again" ""
-# The untracked PR merges: its session hears once, the human gets one pop-up.
+# The untracked PR merges: its session hears once, the human gets one pop-up. A
+# failed send to the session keeps the watch, so it is told next cycle.
 pr 5 MERGED head=side; rm "$tmp/branch-side"
+touch "$tmp/ring-down"
+beats "untracked PR merged, session send fails" ""
+lines "untracked PR merged, session send fails" "--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
+rm "$tmp/ring-down"
 beats "untracked PR merged" ""
-lines "untracked PR merged" "me/u cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing
---notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
+lines "untracked PR merged" "me/u cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
 beats "untracked PR merged: told once" ""
 lines "untracked PR merged: told once" ""
 jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
@@ -2452,6 +2456,16 @@ me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
 beats "branch sessions: merged, told once" ""
 lines "branch sessions: merged, told once" ""
+# Its lead's pane gone, with the chief live: the sessions still on the branch
+# hear and the lead closes (an unknown lead address once crashed the sort).
+rm -f "$LEDGER_DIR/heartbeat-sent.json" "$tmp/closed"
+workers a c
+beats "branch sessions: merged, lead gone" ""
+lines "branch sessions: merged, lead gone" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
+me/r cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
+me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
+--notify me cos-x b merged: https://github.com/o/r/pull/2;"
+closed "branch sessions: merged, lead gone" "b"
 kill "$holder"; wait "$holder" 2>/dev/null || true
 rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
 # A refused close: its lead hears the PR ended and, once, why the close is held.
