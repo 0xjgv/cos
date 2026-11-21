@@ -514,8 +514,12 @@ class Cycle:
         """Send each session on the PR's branch but those in skip (its lead, its chief) the
         WAKE packet once per (sha, flags, threads), as a cos watch session gets it. A failed
         send is retried next cycle and raises nothing: the sessions are not cos's."""
+        packet = None
         for to in sorted((self.on_branch(pr, s) or set()) - skip):
-            if self.new_wake(f"{pr} {to}", s["wake_key"], s) and run(REASON, "send", to, self.packet(t["id"], s))[0]:
+            if not self.new_wake(f"{pr} {to}", s["wake_key"], s):
+                continue
+            packet = packet or self.packet(t["id"], s)  # built once: it may fetch check logs
+            if run(REASON, "send", to, packet)[0]:
                 self.woke(pr, s["wake_key"], t, s, "session", to=to)
                 self.save()
 
@@ -527,7 +531,7 @@ class Cycle:
             if not isinstance(to, str) or not to or self.was(f"{pr}:ended-told:{to}"):
                 continue
             if run(REASON, "send", to, f"cos-heartbeat: {label} {pr} {state}; nothing more comes for it. "
-                                       "Record any lesson it taught, then carry on with what waited on it.")[0]:
+                                       "Carry on with what waited on it, if anything.")[0]:
                 self.mark(f"{pr}:ended-told:{to}", 1)
                 self.save()
 
@@ -695,9 +699,8 @@ class Cycle:
         self.observe_all(pr, s)  # before the merged or closed return, so a merge is seen
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
-            if self.sessions() is None:
-                return False  # who failed: nobody can be told who sits on its branch; next cycle
-            # Every live session on its branch hears it once, its lead included, before the close.
+            # Every live session on its branch hears it once, its lead included, before the
+            # close; when who fails only the lead does, and the close goes on as before.
             if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
                 addr = self.address(owner) if owner else None
                 if addr is READ_FAILED:
@@ -740,9 +743,9 @@ class Cycle:
                     self.mark(f"{pr}:ended-rang", 1)
                     self.save()
                 ok, out, err = run("cos", "close", task)
-            self.pop_ended(pr, s, task, f"; {out.strip()}" if ok else
-                           "; closing its watch failed" if solo else "; cos close refused, the chief is told")
-            if not ok:
+            if ok:  # a refused close keeps the pop-up for the close that succeeds; the chief hears close-failed
+                self.pop_ended(pr, s, task, f"; {out.strip()}")
+            else:
                 self.alerts.add(f"close-failed:{task}")
                 # The lead is told once why its close is held: it may be the one to fix it.
                 if isinstance(lead_to, str) and lead_to and not self.was(f"{pr}:close-told") and run(
@@ -755,7 +758,7 @@ class Cycle:
         # name alone: unmatched or ambiguous leaves the work pending with an alert.
         # blind: nothing tells whether the lead is live or where it is, so this cycle
         # neither resumes, chases nor wakes it; the PR's other work goes on.
-        h, blind, gone = owner_hash(owner), False, False
+        h, blind, gone, unknown = owner_hash(owner), False, False, False
         activity, observed = "unknown", False  # read only from the lead's own pane
         if h is None:
             self.alerts.add(f"owner:{task}")
@@ -775,6 +778,7 @@ class Cycle:
             else:
                 gone = not mine
                 t["conv"] = worker_conversation(owner, lead) if mine else None
+                unknown = bool(mine) and not t["conv"]  # live, but where its session is is unknown
                 records = self.records(mine[0]) if mine else None
                 observed = records is not None
                 activity = classify(records) if observed else "unknown"
@@ -901,7 +905,7 @@ class Cycle:
             # Every other session on its branch gets the packet too: not the lead (one
             # packet, not two; skipped when its address is unknown), nor the chief.
             lead_to = self.address(t["conv"]) if t.get("conv") else None
-            if lead_to is not READ_FAILED:
+            if lead_to is not READ_FAILED and not unknown:
                 self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
         if s["ready"]:
@@ -1162,10 +1166,10 @@ class Untracked:
                 m = prstate.URL.search(f.get("pr") or "")
                 if t.get("state") in ("done", "dropped"):
                     continue
-                if f.get("branch"):
-                    pairs.add((f"{m[1]}/{m[2]}".lower() if m else None, f["branch"]))
-                if m:
+                if m:  # a task with no PR yet: its lead is skipped by its status
                     self.tracked.add(f["pr"])
+                    if f.get("branch"):
+                        pairs.add((f"{m[1]}/{m[2]}".lower(), f["branch"]))
         for ledger in ledgers()[1]:  # the other ledgers' open tasks, from their snapshots
             snap = prstate.load(Path(ledger) / "pr-state.json")
             for e in (snap.get("prs") or {}).values():
@@ -1185,7 +1189,7 @@ class Untracked:
             if (x.get("machine") != self.cycle.who.get("machine") or x.get("status") == "offline"
                     or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not branch or branch == "HEAD"
                     or LEAD_STATUS.match(str(x.get("doing") or ""))
-                    or (repo.lower(), branch) in pairs or (None, branch) in pairs):
+                    or (repo.lower(), branch) in pairs):
                 continue
             keys.add(f"https://github.com/{repo}/tree/{branch}")
         self.watched = {k[len("watch:"):] for k in self.cycle.sent if k.startswith("watch:")}

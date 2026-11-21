@@ -292,9 +292,11 @@ watches it while a session sits on it, with marks and a `wakes.jsonl` in
 Reason status is a cos lead's is skipped. When a PR ends, each session on its
 branch, the lead included, gets one line, once per session; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
-`<task or owner/repo#n> merged|closed: <url>`, unless the account the heartbeat
-reads GitHub as merged it in the last 10 minutes. A failed `who` read holds all
-of this to the next cycle, with no alert.
+`<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`
+succeeds), unless the account the heartbeat reads GitHub as merged it in the
+last 10 minutes. A failed `who` read wakes and tells no session but the lead,
+with no alert; the next good read catches up. `cos retro` does not count a
+`via: session` wake as the task's.
 
 **Lessons.** When a PR first turns ready, its lead was woken on it and its
 task holds no `lesson:` line, the lead is asked once per head to record them

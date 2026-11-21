@@ -271,6 +271,7 @@ pr() {
   jq -n --arg s "$s" '($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {}) as $o
     | {data: {repository: {pullRequest: {state: $s, number: ($n | tonumber), title: "PR \($n)",
         url: "https://github.com/o/r/pull/\($n)", headRefName: ($o.head // "feat"), baseRefName: "main",
+        headRepository: {nameWithOwner: "o/r"},
         mergedBy: (if $o.merger then {login: ($o.merger | split(":")[0])} else null end),
         mergedAt: (if $o.merger then now - ($o.merger | split(":")[1] | tonumber) * 60 | todate else null end),
         headRefOid: ($o.sha // "1111111aaaa"), baseRefOid: ($o.base // "9c1d2e4bbbb"),
@@ -658,7 +659,7 @@ resumed "held: pane gone clears" "a"
 
 # A task whose PR ended is closed by cos-close and the human told in one pop-up,
 # its lead in one line before; the chief wakes only when cos-close refuses.
-ended_b="me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing more comes for it. Record any lesson it taught, then carry on with what waited on it."
+ended_b="me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing more comes for it. Carry on with what waited on it, if anything."
 popped_b="--notify me cos-x b merged: https://github.com/o/r/pull/2; closed b: stub"
 healthy
 pr 2 MERGED
@@ -813,7 +814,6 @@ touch "$tmp/close-down"
 pr 2 MERGED
 beats "reminded ask rides the next line" "decision: human-wait:#3 ops: close-failed:b"
 notified "reminded ask rides the next line" "$ended_b
---notify me cos-x b merged: https://github.com/o/r/pull/2; cos close refused, the chief is told
 me/b-2 cos-heartbeat: cos close b refused: cos-close: b: refused. Fix what it names; the heartbeat runs it again each cycle."
 rm "$tmp/close-down"
 pr 2 OPEN
@@ -2358,20 +2358,20 @@ beats "untracked branch: a new key wakes again" ""
 lines "untracked branch: a new key wakes again" "me/u WAKE ci-failed+review-threads · PR #5"
 jq -se 'length == 3 and .[1].kind == "outcome" and .[2].via == "session"' "$swakes" >/dev/null ||
   fail "untracked branch: wake log after a new key '$(cat "$swakes")'"
-# A failed who read changes nothing: no send, no mark, no alert, no held close
-# raised; the next good read does it all.
+# A failed who read changes nothing: no session send or mark, no alert; the lead
+# still hears its PR ended (by its conversation) and the close goes on. The next
+# good read does the rest.
 pr 2 MERGED
 pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
 cp "$tmp/state/.sessions/heartbeat-sent.json" "$tmp/ssent"
 touch "$tmp/who-down"
 beats "who fails: nothing" ""
-lines "who fails: nothing" ""
-closed "who fails: nothing" ""
+lines "who fails: nothing" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing"
+closed "who fails: nothing" "b"
 cmp -s "$tmp/ssent" "$tmp/state/.sessions/heartbeat-sent.json" || fail "who fails: marks changed"
 rm "$tmp/who-down"
 beats "who back" ""
-lines "who back" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
---notify me cos-x b merged: https://github.com/o/r/pull/2;
+lines "who back" "--notify me cos-x b merged: https://github.com/o/r/pull/2;
 me/u WAKE ci-failed+review-threads · PR #5"
 closed "who back" "b"
 # The untracked PR merges: its session hears once, the human gets one pop-up.
@@ -2417,6 +2417,16 @@ jq -se 'map(.via) == ["lead", "session"] and .[1].to == "me/r" and .[1].task == 
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
 beats "branch sessions: once per key" ""
 lines "branch sessions: once per key" ""
+# A live lead whose conversation cannot be read: no session on its branch is
+# woken, since its own might be one of them.
+pr 2 OPEN head=feat-b failed=test threads=1
+mv "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json" "$tmp/b.json"
+beats "branch sessions: lead's conversation unknown" "ops: no-worker:b"
+lines "branch sessions: lead's conversation unknown" "me/cos-x cos-heartbeat cos-x: ops: no-worker:b (ledger"
+mv "$tmp/b.json" "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json"
+beats "branch sessions: lead's conversation back" ""
+lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2
+me/r WAKE ci-failed+review-threads · PR #2"
 # Merged: the lead and the reviewer hear once each, the human gets one pop-up,
 # the chief its ring.
 pr 2 MERGED head=feat-b
@@ -2436,11 +2446,13 @@ pr 2 CLOSED head=feat-b
 touch "$tmp/close-down"
 beats "close refused: the lead told" "ops: close-failed:b"
 lines "close refused: the lead told" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 closed; nothing
---notify me cos-x b closed: https://github.com/o/r/pull/2;
 me/b-2 cos-heartbeat: cos close b refused:"
 beats "close refused again: nothing new" ""
 lines "close refused again: nothing new" ""
 rm "$tmp/close-down"
+# The human's one pop-up comes with the close that succeeds.
+beats "close succeeds: the human told" ""
+lines "close succeeds: the human told" "--notify me cos-x b closed: https://github.com/o/r/pull/2;"
 
 # Lessons before merge: a lead woken on its PR with no lesson: line is asked once
 # per head when the PR turns ready; never with a lesson, never unwoken.

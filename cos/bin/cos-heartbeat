@@ -16,7 +16,8 @@
 #   a PR merged or closed   one line to each live session on its branch (lead included),
 #                           once per session per PR, then `cos close <task>` closes the
 #                           lead, its worktree and task; a refused close tells the lead
-#                           why, once. The human gets one pop-up per ended PR, none when
+#                           why, once. The human gets one pop-up per ended PR (a lead's
+#                           once its close succeeds), none when
 #                           the account the heartbeat reads GitHub as merged it in the
 #                           last 10 minutes
 #   a lead's worker gone    `rex-agents resume` reopens it once (active, review, blocked),
@@ -123,8 +124,8 @@
 # <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
 # goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
-# their tasks' alerts as they were. A failed `who` read sends no session a wake
-# or an ended line and holds an ended PR's close, with no alert. All retry next cycle. --once runs one cycle
+# their tasks' alerts as they were. A failed `who` read sends no session but the
+# lead a wake or an ended line, with no alert. All retry next cycle. --once runs one cycle
 # and exits. What was sent and delivered persists in heartbeat-sent.json, so
 # separate --once runs never repeat an ask, a bell or a pop-up. Delivery is at
 # least once: a crash between a send and its mark repeats that send.

@@ -218,7 +218,7 @@ def states(urls):
                     args += ["-f", f"h{i}={m[3]}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$h{i}:String!")
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{"
-                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:5){{nodes{{...pr}}}}}}")
+                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{...pr}}}}}}")
                 else:
                     args += ["-F", f"n{i}={m[3]}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
@@ -235,9 +235,9 @@ def states(urls):
             for i, (url, m) in enumerate(batch):
                 try:
                     repo = data[f"p{i}"]
-                    if m.re is TREE:  # a fork's PR from a branch of the same name is not this one
+                    if m.re is TREE:  # a fork's PR from a branch of the same name (or a deleted fork's) is not this one
                         pr = next((n for n in repo["pullRequests"]["nodes"] if isinstance(n, dict) and
-                                   ((n.get("headRepository") or {}).get("nameWithOwner") or f"{m[1]}/{m[2]}").lower()
+                                   str((n.get("headRepository") or {}).get("nameWithOwner")).lower()
                                    == f"{m[1]}/{m[2]}".lower()), None)
                     else:
                         pr = repo["pullRequest"]
