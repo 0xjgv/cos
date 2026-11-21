@@ -21,12 +21,5 @@ for a in "$@"; do
     *) break ;;
   esac
 done
-# PATH without this directory, every other component (empty ones too) kept.
-here=${0%/*} p=":$PATH:"
-while :; do
-  case $p in *":$here:"*) p=${p%%":$here:"*}:${p#*":$here:"} ;; *) break ;; esac
-done
-# ":" is no component left; "::" is one empty one, the cwd.
-[ "$p" != : ] || { echo "git: no git on PATH after $here" >&2; exit 127; }
-p=${p#:}
-PATH=${p%:} exec git "$@"
+. "${0%/*}/next-path.sh"
+exec git "$@"
