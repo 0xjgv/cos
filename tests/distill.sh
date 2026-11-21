@@ -524,6 +524,32 @@ for m in 600 640; do
   [[ $(mode "$cursor") == "$m" && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] ||
     fail "cursor: a $m cursor is now $(mode "$cursor"): $(cat "$cursor")"
 done
+# The rename is the commit point. A directory distill cannot open (0300) fails the run before it,
+# the old cursor's bytes kept; a directory fsync that fails after it is a warning, and the run, whose
+# cursor has moved, succeeds. Both runs take the empty window, which writes nothing else that reads.
+if [[ $(id -u) != 0 ]]; then
+  printf '2099-01-01T00:00:00Z\n' >"$cursor"; cp "$cursor" "$tmp/cursor.was"
+  chmod 300 "$COS_STATE/distill"
+  out=$("$root/bin/distill.py" 2>/dev/null) && s=0 || s=$?
+  chmod 700 "$COS_STATE/distill"
+  [[ $s -eq 1 && $out == "distill failed; see "* ]] && cmp -s "$cursor" "$tmp/cursor.was" ||
+    fail "cursor: an unopenable directory: exit $s: $out / cursor $(cat "$cursor")"
+fi
+mkdir -p "$tmp/dirsync"
+cat >"$tmp/dirsync/sitecustomize.py" <<'PY'
+import errno, os, stat
+_fsync = os.fsync
+def fsync(fd):
+    if stat.S_ISDIR(os.fstat(fd).st_mode):
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+    return _fsync(fd)
+os.fsync = fsync
+PY
+printf '2099-01-01T00:00:00Z\n' >"$cursor"
+out=$(PYTHONPATH="$tmp/dirsync" "$root/bin/distill.py" 2>"$tmp/dirsync.err") && s=0 || s=$?
+[[ $s -eq 0 && $out == "distill: no closed tasks since 2099-01-01T00:00:00Z" && $(cat "$cursor") != 2099-01-01T00:00:00Z ]] &&
+  grep -q "cursor advanced; crash durability unconfirmed" "$tmp/dirsync.err" ||
+  fail "cursor: a failed directory fsync: exit $s: $out / cursor $(cat "$cursor") / $(cat "$tmp/dirsync.err")"
 # A manifest line with a NUL byte in a field is refused and reported; the line after it still opens.
 echo "2026-11-01T00:00:00Z" >"$cursor"; rm -f "$COS_STATE"/distill/????-??-??.md
 { entry "$HOME/.claude" distill-d | jq -c '.body += "\u0000x"'; entry "$HOME/.claude" distill-a; } >"$tmp/manifest"
