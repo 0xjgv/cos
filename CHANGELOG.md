@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `cos revive [--all] [--dry-run]` reopens the leads a Rex kill or restart halted. A restarted Rex server restores each pane with its worker label but runs a fresh login shell in it, so `rex-agents status --all` still lists the lead as live: the heartbeat never resumed it, and `rex-agents resume` refused (`already has a Rex pane`). A killed session left two or more leads gone, which the heartbeat holds as `vanished:` until Rex lists them again, which never happens. For each task that is active, review or blocked with an owner, revive leaves a live lead alone, closes a husk (a bare shell in front and no status records) and resumes the lead as its owner, or resumes a lead with no pane. A lost conversation gets its `cos start --recover` line; a solo task, a task with no owner and another conversation's pane are skipped. Each ledger whose chief lease is free prints `cos chief --resume <id>` for its recorded chief. It exits 1 when any action failed.
+
 ## 0.5.0
 
 - The heartbeat logs each wake it delivers: one JSON line per wake in `<ledger>/wakes.jsonl` (task, recipient, delivery path, head SHA, flags, failed check names, open thread count), and one `outcome` line when a later read shows what followed (head pushed, flags cleared and still set, PR state, seconds since the wake) or the next wake replaces it; `cos retro` lists each closed task's wakes as `wakes[]` with their outcomes and the `lesson:` notes written after each wake and before the next, which `cos distill` reads to count recurring wakes and time to clear. Until now the next wake overwrote the last one in `heartbeat-sent.json`, so nobody could count which wakes recur. A log write that fails prints one stderr line and changes no wake. At the end of each cycle the heartbeat prunes the file to its last 90 days and at most 20,000 lines, by an atomic rewrite.
