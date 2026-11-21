@@ -14,6 +14,9 @@
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
+# A lead's shell has an installed cos's shims first on PATH, whose git refuses the
+# `git stash` this test sets up with: drop them; the test adds its own shims.
+PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
