@@ -503,9 +503,11 @@ class Distill:
     def write_cursor(self):
         """Moves the cursor: the new time goes to a new temp file beside it (no name to follow),
         with the old cursor's mode (0600 for a first one), made durable, then renamed over it and
-        the rename made durable. A failed write leaves the old cursor whole and removes only the
-        temp file."""
+        the rename made durable. The rename is the commit point: a failure before it leaves the old
+        cursor whole, removes only the temp file and fails the run; after it, the cursor has moved,
+        so a failed directory fsync is only a warning."""
         fd, tmp = tempfile.mkstemp(dir=self.out, prefix=".last.")
+        dirfd = None
         try:
             with os.fdopen(fd, "w") as f:
                 with contextlib.suppress(FileNotFoundError):
@@ -513,14 +515,18 @@ class Distill:
                 f.write(self.now + "\n")
                 f.flush()
                 os.fsync(f.fileno())
+            dirfd = os.open(self.out, os.O_RDONLY)
             os.replace(tmp, self.cursor)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
+            if dirfd is not None:
+                os.close(dirfd)
             raise
-        dirfd = os.open(self.out, os.O_RDONLY)
         try:
             os.fsync(dirfd)
+        except OSError as e:
+            print(f"distill: cursor advanced; crash durability unconfirmed: {e}", file=sys.stderr)
         finally:
             os.close(dirfd)
 
