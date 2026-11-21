@@ -411,7 +411,7 @@ slug, or `null` for a one-off); `cos distill` checks each line against retro and
 appends a row to `~/.local/state/cos/distill/outcomes.jsonl`, the only record of
 lesson causes, which retro reads; each PR it opens gets a row there on its
 cause (a branch with no cause is not opened), and its merge or close when
-GitHub shows it. The report names each failed fix with its PR and the tasks
+GitHub shows it. One run at a time per state: a second exits with a notice. The report names each failed fix with its PR and the tasks
 created after its merge, and says how many of the window's lessons were left unassigned. Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
 `cos distill --dry-run` prints the prompt for the current window.
 

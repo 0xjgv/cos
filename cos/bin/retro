@@ -102,9 +102,9 @@ pr_counts() {
     repo=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]}
   fi
   if [[ -n $repo ]] &&
-    view=$("$here/cos-gh" "$pr" pr view "$pr" --json createdAt,commits,reviews 2>/dev/null); then
+    view=$("$here/cos-gh" "$pr" pr view "$pr" --json createdAt,commits,reviews </dev/null 2>/dev/null); then
     comments=$("$here/cos-gh" "$pr" api "repos/$repo/pulls/$num/comments" \
-      --paginate --jq length 2>/dev/null | jq -s 'add // null' 2>/dev/null) || comments=null
+      --paginate --jq length </dev/null 2>/dev/null | jq -s 'add // null' 2>/dev/null) || comments=null
   else
     view=null
   fi

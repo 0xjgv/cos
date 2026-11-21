@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # gh serves a PR opened at 10:00 with commits at 09:00 and 11:00, two reviews
-# and three inline comments; gh-down makes every call fail.
+# and three inline comments, and drains stdin on pr view; gh-down makes every call fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
@@ -26,7 +26,7 @@ cat >"$tmp/bin/gh" <<'SH'
 [ "$1" = auth ] && exit 1
 [ "$GH_TOKEN" = tok-o ] || exit 1
 case "$1 $2" in
-  "pr view") echo '{"createdAt":"2026-11-10T10:00:00Z","commits":[{"committedDate":"2026-11-10T09:00:00Z"},{"committedDate":"2026-11-10T11:00:00Z"}],"reviews":[{"state":"COMMENTED"},{"state":"APPROVED"}]}' ;;
+  "pr view") cat >/dev/null; echo '{"createdAt":"2026-11-10T10:00:00Z","commits":[{"committedDate":"2026-11-10T09:00:00Z"},{"committedDate":"2026-11-10T11:00:00Z"}],"reviews":[{"state":"COMMENTED"},{"state":"APPROVED"}]}' ;;
   "api repos/o/r/pulls/1/comments") echo 3 ;;
   *) exit 2 ;;
 esac

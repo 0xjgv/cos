@@ -7,7 +7,10 @@
 # PRs: at most 3, each under 150 changed lines, only distill-* branches of
 # ~/.claude or the cos source repo ($COS_SRC); a branch of a repo with no origin
 # stays local, is reported, and the run stays good; each opened PR is recorded
-# on its manifest cause in outcomes.jsonl, and a line with no cause is not opened.
+# on its manifest cause in outcomes.jsonl, and a line with no cause is not opened;
+# a second run on the same state refuses while the first holds the lease, and a
+# process the session leaves running does not hold it; a failed append (a claimed
+# fix's or a refresh's) or retro fails the run with a notice and keeps the cursor.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -20,8 +23,9 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # claude logs its call, copies $STUB/manifest and $STUB/causes to the prompt's
-# manifest and causes paths and exits with $STUB/claude-status; gh logs and answers a PR URL per call
-# (`gh pr list` prints $STUB/open-pr, `gh pr view <url>` drains stdin, logs <url> and prints $STUB/pr-view.<number>; other calls fail); osascript is silent.
+# manifest and causes paths, runs $STUB/session and exits with $STUB/claude-status; gh logs and answers a PR URL per call
+# (`gh pr list` prints $STUB/open-pr, `gh pr view <url>` drains stdin, logs <url>, chmods outcomes.jsonl to
+# $STUB/mode.<number> and prints $STUB/pr-view.<number>; `gh pr create` drains stdin; other calls fail); osascript is silent.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/claude" <<'SH'
 #!/bin/bash
@@ -34,6 +38,7 @@ manifest=$(printf '%s\n' "$@" | sed -n 's/^PR manifest: //p')
 [ -f "$STUB/manifest" ] && cp "$STUB/manifest" "$manifest"
 causes=$(printf '%s\n' "$@" | sed -n 's/^Causes: //p')
 [ -f "$STUB/causes" ] && cp "$STUB/causes" "$causes"
+[ -f "$STUB/session" ] && sh "$STUB/session"
 echo "session done"
 exit "$(cat "$STUB/claude-status" 2>/dev/null || echo 0)"
 SH
@@ -42,8 +47,11 @@ cat >"$tmp/bin/gh" <<'SH'
 [ "$1 $2 $3 $4" = "auth token --user 0xjgv" ] && { echo tok-0xjgv; exit 0; }
 [ "$1" = auth ] && exit 1
 [ "$1 $2" = "pr list" ] && { cat "$STUB/open-pr" 2>/dev/null; exit 0; }
-[ "$1 $2" = "pr view" ] && { cat >/dev/null; echo "$3" >>"$STUB/view.log"; exec cat "$STUB/pr-view.${3##*/}"; }
+[ "$1 $2" = "pr view" ] && { cat >/dev/null; echo "$3" >>"$STUB/view.log"
+  [ -f "$STUB/mode.${3##*/}" ] && chmod "$(cat "$STUB/mode.${3##*/}")" "$COS_STATE/distill/outcomes.jsonl"
+  exec cat "$STUB/pr-view.${3##*/}"; }
 [ "$1 $2" = "pr create" ] || exit 1
+cat >/dev/null
 echo "gh $* (in $PWD as $GH_TOKEN)" >>"$STUB/gh.log"
 echo "https://github.com/o/r/pull/$(wc -l <"$STUB/gh.log" | tr -d ' ')"
 SH
@@ -110,6 +118,34 @@ grep -qE 'a two|a one($|[^-])' <<<"$out" && fail "dry run: the prompt holds less
 jq -e '.wakes | length == 1' "$COS_STATE"/distill/*.jsonl >/dev/null || fail "records carry wakes"
 grep -q '`wakes`' <<<"$out" || fail "dry run names wakes"
 
+# While one run holds the per-state lease (this shell's fd 8, locked by a python that
+# has exited), another run, dry or not, refuses with a notice and touches nothing.
+day=$(date +%Y-%m-%d)
+echo '{"repo":"x"}' >"$COS_STATE/distill/$day.prs.jsonl"
+echo '{"ledger":"cos-x","seq":5,"cause":null}' >"$COS_STATE/distill/$day.causes.jsonl"
+exec 8>>"$COS_STATE/distill/distill.lock"
+python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+snap() { (cd "$COS_STATE/distill" && find . -type f -exec shasum {} + | sort); }
+was=$(snap)
+for a in --dry-run ""; do
+  out=$("$root/bin/distill" $a) && fail "lease: a second run$a exits 0"
+  [[ $out == "distill: another run holds $COS_STATE/distill/distill.lock" && $(snap) == "$was" && ! -e $tmp/log ]] ||
+    fail "lease: a second run$a touched something: $out"
+done
+exec 8>&-
+rm "$COS_STATE/distill/$day.prs.jsonl" "$COS_STATE/distill/$day.causes.jsonl"
+# distill holds the lease for its whole run: a run started from inside its session refuses.
+printf 'rm "$STUB/session"; %q/bin/distill >"$STUB/nested"\n' "$root" >"$tmp/session"
+"$root/bin/distill" >/dev/null || fail "lease: a run with a nested run fails"
+grep -qxF "distill: another run holds $COS_STATE/distill/distill.lock" "$tmp/nested" || fail "lease: a nested run: $(cat "$tmp/nested")"
+rm "$tmp/nested"; echo "2026-11-01T00:00:00Z" >"$cursor"
+# The session gets no lease fd: a process it leaves running does not hold the lease after distill exits.
+echo 'rm "$STUB/session"; sleep 30 & echo $! >"$STUB/sleeper"' >"$tmp/session"
+"$root/bin/distill" >/dev/null || fail "lease: a run whose session leaves a process fails"
+"$root/bin/distill" --dry-run >/dev/null && s=0 || s=$?
+kill "$(cat "$tmp/sleeper")"; rm "$tmp/sleeper"; echo "2026-11-01T00:00:00Z" >"$cursor"
+[[ $s -eq 0 ]] || fail "lease: a process the session left holds the lease"
+
 echo 1 >"$tmp/claude-status"
 "$root/bin/distill" >/dev/null 2>&1 && fail "failed claude run exits 0"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "failed run moved the cursor"
@@ -158,6 +194,12 @@ causes_run "causes: a row per lesson line"
   $("$root/bin/retro" --since 2026-11-01T00:00:00Z | jq -c '[.lessons[].outcome.cause]') == '["port-choice",null]' ]] ||
   fail "causes: a row per lesson line: $(cat "$outcomes")"
 grep -qxF -- "- lessons left unassigned: 1 of 2" <<<"$report" || fail "causes: unassigned count: $report"
+# A lesson line with no cause key is refused; only an explicit null clears a cause.
+echo '{"ledger":"cos-x","seq":5}' >"$tmp/causes"
+causes_run "causes: a line with no cause key"
+grep -qxF -- "- cause lines refused: 1" <<<"$report" &&
+  [[ $("$root/bin/retro" --since 2026-11-01T00:00:00Z | jq -c '[.lessons[].outcome.cause]') == '["port-choice",null]' ]] ||
+  fail "causes: a line with no cause key is refused: $report $(cat "$outcomes")"
 # An older lesson the session counted is checked against every closed task. A torn
 # last line in the file is ended first, so it never swallows a row.
 printf '%s' '{"v":1,"kind":"le' >>"$outcomes"
@@ -239,16 +281,20 @@ entry "$HOME/.claude" distill-prose >"$tmp/manifest"
 causes_run "prs: a Markdown-only branch is recorded as prose"
 [[ $(prs | tail -1 | jq -c 'del(.at)') == '{"v":1,"kind":"pr","cause":"prose","pr":"https://github.com/o/r/pull/4","state":"open","code":false}' ]] ||
   fail "prs: a Markdown-only branch is recorded as prose: $(prs)"
-# Each PR whose last row is open is asked again: merged or closed gets a row, code
-# carried from the open row; gh down, a dry run or a malformed row records nothing. A claimed fix
-# in the causes file is recorded only when merged, code from its files.
+# Each PR whose last row is open is asked again: merged gets a row with code from its
+# files as merged (b opened with code merges prose, late-code the reverse), closed a row;
+# gh down, a dry run or a malformed row records nothing, and a PR closed over 30 days ago is
+# not asked. A claimed fix in the causes file is recorded only when merged, code from its files.
 rm "$tmp/manifest"
+printf '%s\n' '{"v":1,"at":"2026-11-01T00:00:00Z","kind":"pr","cause":"late-code","pr":"https://github.com/o/r/pull/50","state":"open","code":false}' \
+  '{"v":1,"at":"2026-01-01T00:00:00Z","kind":"pr","cause":"stale","pr":"https://github.com/o/r/pull/51","state":"closed","code":true}' >>"$outcomes"
 for p in --help https://evil.example/o/r/pull/1; do jq -nc --arg p "$p" '{v: 1, kind: "pr", cause: "forged", pr: $p, state: "open", code: true}' >>"$outcomes"; done
 echo '{"v":1,"kind":"pr","cause":["forged"],"pr":"https://github.com/o/r/pull/1","state":"open","code":true}' >>"$outcomes"
 n=$(wc -l <"$outcomes")
 causes_run "refresh: gh down records nothing"
 [[ $(wc -l <"$outcomes") -eq $n ]] || fail "refresh: gh down records nothing: $(prs)"
-for i in 1 2 3; do echo '{"state":"MERGED","mergedAt":"2026-11-12T12:00:00Z"}' >"$tmp/pr-view.$i"; done
+for i in 1 3 50; do echo '{"state":"MERGED","mergedAt":"2026-11-12T12:00:00Z","files":[{"path":"x.md"},{"path":"x.txt"}]}' >"$tmp/pr-view.$i"; done
+echo '{"state":"MERGED","mergedAt":"2026-11-12T12:00:00Z","files":[{"path":"x.md"}]}' >"$tmp/pr-view.2"
 echo '{"state":"CLOSED","mergedAt":null}' >"$tmp/pr-view.4"
 echo '{"state":"MERGED","mergedAt":"2026-11-13T00:00:00Z","files":[{"path":"a.md"},{"path":"b.sh"}]}' >"$tmp/pr-view.37"
 echo '{"state":"OPEN","mergedAt":null,"files":[{"path":"b.sh"}]}' >"$tmp/pr-view.38"
@@ -256,18 +302,42 @@ echo '{"state":"OPEN","mergedAt":null,"files":[{"path":"b.sh"}]}' >"$tmp/pr-view
 [[ $(wc -l <"$outcomes") -eq $n ]] || fail "refresh: a dry run records nothing: $(prs)"
 printf '%s\n' '{"cause":"claimed","pr":"https://github.com/o/r/pull/37"}' '{"cause":"claimed","pr":"https://github.com/o/r/pull/38"}' \
   '{"cause":null,"pr":"https://github.com/o/r/pull/37"}' '{"pr":"https://github.com/o/r/pull/37"}' \
-  '{"cause":"claimed","pr":"https://evil.example/o/r/pull/37"}' '{"cause":"claimed","pr":"https://github.com/o/r/pull/40"}' >"$tmp/causes"
+  '{"cause":"claimed","pr":"https://evil.example/o/r/pull/37"}' '{"cause":"claimed","pr":"https://github.com/o/r/pull/40"}' \
+  '{"cause":"claimed","pr":"https://github.com/o\nx/r/pull/41"}' '{"ledger":"cos-x","seq":6,"cause":"late-code"}' >"$tmp/causes"
 causes_run "refresh"
 new=$(tail -n +$((n + 1)) "$outcomes" | jq -c '[.cause, (.pr | ltrimstr("https://github.com/o/r/pull/")), .state, .code, .merged_at]')
-[[ $(head -3 <<<"$new" | paste -sd' ' -) == '["a","1","merged",true,"2026-11-12T12:00:00Z"] ["b","2","merged",true,"2026-11-12T12:00:00Z"] ["d","3","merged",true,"2026-11-12T12:00:00Z"]' ]] ||
-  fail "refresh: a merged PR is recorded: $new"
+[[ $(head -3 <<<"$new" | paste -sd' ' -) == '["a","1","merged",true,"2026-11-12T12:00:00Z"] ["b","2","merged",false,"2026-11-12T12:00:00Z"] ["d","3","merged",true,"2026-11-12T12:00:00Z"]' ]] ||
+  fail "refresh: a merged PR is recorded with code from its files: $new"
+grep -qxF '["late-code","50","merged",true,"2026-11-12T12:00:00Z"]' <<<"$new" &&
+  [[ $("$root/bin/retro" | jq -c '.lessons[] | select(.seq == 6) | .outcome | [.status, .pr]') == '["fixed-by","https://github.com/o/r/pull/50"]' ]] ||
+  fail "refresh: a PR opened as prose that merges code is a fix: $new"
 grep -qxF '["prose","4","closed",false,null]' <<<"$new" || fail "refresh: a closed PR is recorded: $new"
 grep -qxF '["claimed","37","merged",true,"2026-11-13T00:00:00Z"]' <<<"$new" || fail "claimed: a merged PR is recorded: $new"
-[[ $(wc -l <<<"$new") -eq 5 ]] && grep -qxF -- "- claimed fix https://github.com/o/r/pull/38 for claimed: not recorded, not merged" <<<"$report" ||
+[[ $(wc -l <<<"$new") -eq 7 ]] && grep -qxF -- "- claimed fix https://github.com/o/r/pull/38 for claimed: not recorded, not merged" <<<"$report" ||
   fail "claimed: an unmerged PR is refused: $new $report"
 grep -qxF -- "- claimed fix https://github.com/o/r/pull/40 for claimed: not recorded, cannot read it" <<<"$report" &&
-  grep -qxF -- "- cause lines refused: 3" <<<"$report" || fail "claimed: a malformed or unread claim is refused: $report"
-grep -qE 'help|evil' "$tmp/view.log" && fail "refresh: a forged PR is asked: $(cat "$tmp/view.log")"
+  grep -qxF -- "- cause lines refused: 4" <<<"$report" || fail "claimed: a malformed or unread claim is refused: $report"
+grep -qE 'help|evil|/41$|^x/' "$tmp/view.log" && fail "refresh: a forged PR is asked: $(cat "$tmp/view.log")"
+grep -q /51 "$tmp/view.log" && fail "refresh: a PR closed over 30 days ago is asked"
+# A closed PR asked again: still closed adds no row; reopened and merged with code, a merged row fixes its cause.
+n=$(wc -l <"$outcomes"); rm "$tmp/causes"
+causes_run "refresh: still closed"
+[[ $(wc -l <"$outcomes") -eq $n ]] || fail "refresh: a PR still closed adds a row: $(tail -n +$((n + 1)) "$outcomes")"
+# A merged answer with no files list records nothing; the PR stays open and is asked again.
+echo '{"v":1,"kind":"pr","cause":"no-files","pr":"https://github.com/o/r/pull/64","state":"open","code":true}' >>"$outcomes"
+echo '{"state":"MERGED","mergedAt":"2026-11-13T00:00:00Z"}' >"$tmp/pr-view.64"
+n=$(wc -l <"$outcomes")
+for i in 1 2; do
+  causes_run "refresh: merged with no files, run $i"
+  [[ $(wc -l <"$outcomes") -eq $n && $(grep -cx 'https://github.com/o/r/pull/64' "$tmp/view.log") -eq $i ]] ||
+    fail "refresh: merged with no files, run $i: $(tail -n +$((n + 1)) "$outcomes")"
+done
+echo '{"state":"MERGED","mergedAt":"2026-11-14T00:00:00Z","files":[{"path":"b.sh"}]}' >"$tmp/pr-view.4"
+echo '{"ledger":"cos-x","seq":6,"cause":"prose"}' >"$tmp/causes"
+causes_run "refresh: closed then merged"
+grep -qF '"cause":"prose","pr":"https://github.com/o/r/pull/4","state":"merged","code":true,"merged_at":"2026-11-14T00:00:00Z"}' "$outcomes" &&
+  [[ $("$root/bin/retro" | jq -c '.lessons[] | select(.seq == 6) | .outcome | [.status, .pr]') == '["fixed-by","https://github.com/o/r/pull/4"]' ]] ||
+  fail "refresh: a closed PR reopened and merged: $(tail -n +$((n + 1)) "$outcomes")"
 # A cause back after its merged fix: the report names the PR and each window task it
 # was seen on, the notice the PR; a run with none has no section.
 grep -q "Failed fixes" <<<"$report" && fail "failed fix: a section with none: $report"
@@ -287,6 +357,43 @@ grep -q "cos-x/before" <<<"$report" && fail "failed fix: names a task created be
 causes_run "failed fix: no task after the merge" 2026-11-11T00:00:00Z
 grep -qxF -- "- port-choice: https://github.com/o/r/pull/39 did not remove it" <<<"$report" &&
   [[ $out == "no changes; failed fix: https://github.com/o/r/pull/39" ]] || fail "failed fix: no task after the merge: $out $report"
+# Two claimed fixes whose first append fails (the gh stub makes outcomes.jsonl
+# read-only while answering the first, writable again for the second): the run fails.
+if [[ $(id -u) -ne 0 ]]; then
+  for i in 60 61; do echo '{"state":"MERGED","mergedAt":"2026-11-13T00:00:00Z","files":[{"path":"b.sh"}]}' >"$tmp/pr-view.$i"; done
+  echo 444 >"$tmp/mode.60"; echo 644 >"$tmp/mode.61"
+  printf '%s\n' '{"cause":"c60","pr":"https://github.com/o/r/pull/60"}' '{"cause":"c61","pr":"https://github.com/o/r/pull/61"}' >"$tmp/causes"
+  echo "2026-11-01T00:00:00Z" >"$cursor"
+  out=$("$root/bin/distill" 2>/dev/null) && fail "claimed: a failed first append exits 0"
+  [[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "claimed: a failed first append: $out"
+  rm "$tmp/mode.60" "$tmp/mode.61" "$tmp/causes"
+  # The same for the refresh: the first of two open PRs that merged fails its append.
+  for i in 62 63; do
+    jq -nc --arg i "$i" '{v: 1, kind: "pr", cause: "r\($i)", pr: "https://github.com/o/r/pull/\($i)", state: "open", code: true}' >>"$outcomes"
+    echo '{"state":"MERGED","mergedAt":"2026-11-13T00:00:00Z","files":[{"path":"b.sh"}]}' >"$tmp/pr-view.$i"
+  done
+  echo 444 >"$tmp/mode.62"; echo 644 >"$tmp/mode.63"
+  out=$("$root/bin/distill" 2>/dev/null) && fail "refresh: a failed first append exits 0"
+  log=$(ls "$COS_STATE"/distill/????-??-??.log)
+  [[ $out == "distill failed; see $log" && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] && grep -qF "$outcomes" "$log" ||
+    fail "refresh: a failed first append: $out"
+  chmod 644 "$outcomes"; rm "$tmp/mode.62" "$tmp/mode.63"
+fi
+# A retro that fails fails the run, with a notice, and keeps the cursor: the full retro
+# for an older lesson (a ledger whose old task has a bad time breaks only that one) and
+# the retro behind Failed fixes (the session breaks a ledger after the first retro).
+mkdir -p "$COS_STATE/cos-old"
+printf '%s\n' '{"seq":1,"at":"bad","kind":"new","task":"o"}' '{"seq":2,"at":"2026-10-01T00:00:00Z","kind":"set","task":"o","fields":{"state":"done"}}' \
+  >"$COS_STATE/cos-old/events.jsonl"
+echo '{"ledger":"cos-x","seq":2,"cause":"port-choice"}' >"$tmp/causes"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+out=$("$root/bin/distill" 2>/dev/null) && fail "a failed older-lesson retro exits 0"
+[[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "a failed older-lesson retro: $out"
+rm -r "$COS_STATE/cos-old" "$tmp/causes"
+echo 'mkdir -p "$COS_STATE/cos-bad" && echo "{\"kind\":\"new\"," >"$COS_STATE/cos-bad/events.jsonl"' >"$tmp/session"
+out=$("$root/bin/distill" 2>/dev/null) && fail "a failed final retro exits 0"
+[[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "a failed final retro: $out"
+rm -r "$COS_STATE/cos-bad" "$tmp/session"
 # An outcomes file distill cannot read fails the run with a notice and keeps the cursor.
 if [[ $(id -u) -ne 0 ]]; then
   chmod 000 "$outcomes"; echo "2026-11-01T00:00:00Z" >"$cursor"
@@ -295,7 +402,7 @@ if [[ $(id -u) -ne 0 ]]; then
     fail "unreadable outcomes: $out"
   chmod 600 "$outcomes"
 fi
-rm "$tmp/causes" "$outcomes"
+rm "$outcomes"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 entry "$HOME/.claude" distill-c >"$tmp/manifest"
 out=$("$root/bin/distill")
