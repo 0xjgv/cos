@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `cos update` installs from the private release when the active gh account cannot read `0xjgv/cos`. When anonymous curl fails and no `GH_TOKEN` or `GITHUB_TOKEN` is set, `install.sh` now asks `gh auth token --user 0xjgv` and first runs `gh release download` with that token as `GH_TOKEN`; with no such account logged in, or when that download fails, gh runs as before. Before, `cos update` on a Mac whose active account was another one failed with `download failed: .../checksums.txt (the repo is private: ...)`. The checksum check is unchanged.
+- A lead's `gh` runs as the account that owns its repo. `cos start` already put `cos/shims` first on the lead's PATH for the git shim; it now holds a `gh` shim too, which runs gh through `cos-gh` as the owner of the repo that `-R`/`--repo` or `GH_REPO` names, else of the worktree's `origin`. a bare `gh`, `gh auth`, a token the caller set (`GH_TOKEN`, `GITHUB_TOKEN`), gh run by `cos-gh` itself (`COS_GH=1`) and a cwd with no origin run as before. Before, a lead's `gh pr create` failed on a private repo the active account cannot read, and the lead had to find `cos/bin/cos-gh` by hand. The shims share `next-path.sh`, which drops their directory from PATH.
+- `make test` passes from a lead's shell. `tests/cos-start.sh` now drops an installed cos's `*/cos/shims` from its inherited PATH; before, the lead's git shim refused the test's own `git stash` setup and the suite stopped there with no message.
+
 ## 0.5.1
 
 - A PR is no longer "ready to merge" while its lead has work: `ready` now also needs no flag set, so an unanswered PR comment or review body (`pr-comments`) holds it back, as a conflict, red checks, requested changes or open threads already did. Before, a green, mergeable, approved PR with a reviewer's comment newer than its head was both woken (`WAKE pr-comments`) and announced to the human as ready to merge in the same cycle; the board said "lead fixing". The PR query now reads each review's `state`, and an APPROVED review's body ("LGTM") no longer counts as an unanswered comment.

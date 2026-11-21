@@ -9,10 +9,14 @@
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
 # the end of the brief when rex-agents lacks that flag or the brief holds them;
-# the lead's git refusing `git stash` through the shim on its PATH.
+# the lead's git refusing `git stash` through the shim on its PATH, and its gh
+# running as the account that owns the repo's origin.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
+# A lead's shell has an installed cos's shims first on PATH, whose git refuses the
+# `git stash` this test sets up with: drop them; the test adds its own shims.
+PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
@@ -85,9 +89,13 @@ done
 echo '{"name": "x"}'
 SH
 # gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
-# `gh auth token --user o` prints it while $tmp/owner-login exists.
+# `gh auth token --user o` prints it while $tmp/owner-login exists. A last
+# argument `tok` prints the GH_TOKEN it runs with.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
+[ $# -eq 0 ] && { echo "gh help"; exit; }
+for a; do :; done
+[ "$a" = tok ] && { echo "tok=${GH_TOKEN:-}"; exit; }
 if [ "$1 $2" = "auth token" ]; then
   [ "$3 $4" = "--user o" ] && [ -e "$STUB/owner-login" ] && echo owner-tok
   exit
@@ -227,6 +235,31 @@ err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
 # A global --help opens the manual for stash rather than running it: passed through.
 printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
 [[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
+
+# The lead's gh runs as the account that owns its repo's origin, which only that account reads.
+touch "$tmp/owner-only" "$tmp/owner-login"
+lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
+status=0; out=$(lead_gh) || status=$?
+[[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
+git -C "$wt" remote add origin git@github.com:o/r.git
+[[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
+# The owner -R/--repo (or GH_REPO) names wins over origin's: x has no login, so gh runs as the active account.
+lead_tok() { (cd "$wt" && PATH=$lead_path "$@" tok 2>&1); }
+for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
+  read -ra argv_ <<<"$args"
+  [[ $(lead_tok gh "${argv_[@]}") == tok= ]] || fail "lead gh $args: $(lead_tok gh "${argv_[@]}")"
+done
+[[ $(lead_tok env GH_REPO=x/y gh) == tok= ]] || fail "lead gh: GH_REPO=x/y ran as origin's owner"
+[[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
+# As before: a bare gh, gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
+[[ $(cd "$wt" && PATH=$lead_path gh 2>&1) == "gh help" ]] || fail "lead gh: bare gh did not reach gh"
+[[ $(lead_tok gh auth status) == tok= ]] || fail "lead gh auth: $(lead_tok gh auth status)"
+[[ $(lead_tok env GH_TOKEN=mine gh) == tok=mine ]] || fail "lead gh: replaced the caller's GH_TOKEN"
+[[ $(lead_tok env GITHUB_TOKEN=mine gh) == tok= ]] || fail "lead gh: overrode the caller's GITHUB_TOKEN"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/x/y) == tok= ]] || fail "lead cos-gh: rerouted to origin's owner"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/o/y) == tok=owner-tok ]] || fail "lead cos-gh: lost the owner's token"
+git -C "$wt" remote remove origin
+rm "$tmp/owner-only" "$tmp/owner-login"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
