@@ -1,0 +1,298 @@
+"""Covers cos queue and cos decide: the ranked queue across ledgers (a lead waiting on a prompt,
+asks and uncovered decision alerts oldest first, ready PRs, stalled PRs; a held ready PR and a
+covered alert left out) and its ids; cos decide for each item kind and verdict (an ask answered,
+a ready PR approved with its URL and never merged, a reject reaching a live lead over Reason and
+a gone lead in its resume text, a prompt recorded only, a note recording only), a stale or
+unknown id and a reject with no reason, and a decision inside an agent (a lead, a chief, Claude Code, Codex),
+refused with nothing written; and cos queue --serve
+refusing a request with no token, a foreign Host, or a decision with no or a foreign Origin,
+while a good one records. Temp state roots and stubbed rex, rex-agents and reason-network only."""
+
+import hashlib
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ME = "claude-code:me"
+
+
+def iso(ago_s):
+    return datetime.fromtimestamp(time.time() - ago_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stub(folder, name, body):
+    path = Path(folder) / name
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def pr(n, ready, updated_s, committed_s):
+    url = f"https://github.com/o/r/pull/{n}"
+    return {"state": "OPEN", "number": n, "title": f"PR {n}", "url": url, "task_url": url, "sha": f"{n}" * 40,
+            "review": "APPROVED" if ready else "REVIEW_REQUIRED", "ready": ready, "flags": [],
+            "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []},
+            "updated_at": iso(updated_s), "committed_at": iso(committed_s)}
+
+
+class Queue(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        bin_, t = self.tmp / "bin", self.tmp
+        bin_.mkdir()
+        stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+                             f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
+        stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
+                                 f'resume) echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')
+        stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
+        # reason-network: who answers as the conversation in CLAUDE_CODE_SESSION_ID; send is logged.
+        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
+                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
+                                     f'send) shift; echo "$*" >>{t}/sent ;; esac')
+        self.env = {k: v for k, v in os.environ.items() if k not in (
+            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+                        REASON_NETWORK=str(bin_ / "reason-network"))
+        h = hashlib.sha256(ME.encode()).hexdigest()[:16]
+        (t / "workers.json").write_text(json.dumps({"workers": [
+            {"name": n, "owner": h, "session": "s1", "block": f"b-{n}"} for n in ("p", "q", "r", "s")]}))
+        (t / "b-p.status").write_text(json.dumps({"records": [
+            {"state": "blocked", "msg": "Allow edit of x.py?", "updated_at": iso(600)}]}))
+        for n in ("r", "s"):
+            (t / f"b-{n}.status").write_text(json.dumps({"records": [{"state": "working", "updated_at": iso(10)}]}))
+        # r's worker runs as conversation conv-r, live on Reason at me/r@m.
+        (t / "xdg/rex-agents/workers" / h).mkdir(parents=True)
+        (t / "xdg/rex-agents/workers" / h / "r.json").write_text(json.dumps({"kind": "claude", "id": "conv-r"}))
+        (t / "who-conv-r").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/r@m", "since": 1}]}))
+
+        self.ledger = t / "state/cos-x"
+        self.ledger.mkdir(parents=True)
+        events = []
+
+        def ev(kind, at=0, actor="driver", **f):
+            events.append({"seq": len(events) + 1, "v": 3, "at": iso(at), "actor": actor, "kind": kind, **f})
+
+        for task, pr_n, after in (("p", 0, ""), ("q", 0, ""), ("r", 1, ""), ("g", 2, ""), ("s", 3, ""),
+                                  ("h", 4, "r")):
+            ev("new", 9000, task=task, title=f"Task {task}", lead=task)
+            fields = {"state": "active", "owner": ME}
+            fields.update({"pr": f"https://github.com/o/r/pull/{pr_n}"} if pr_n else {})
+            fields.update({"after": after} if after else {})
+            ev("set", 9000, task=task, fields=fields)
+        ev("ask", 3 * 3600, task=None, to="human", text="Which port?", options=[])                          # 13
+        ev("ask", 2 * 3600, actor="heartbeat", task=None, to="driver", text="waiting:q: its pane waits on a prompt",
+           options=[], key="alert:waiting:q#1")                                                            # 14
+        ev("ask", 3600, task="r", to="human", text="Squash or merge?", options=[])                          # 15
+        ev("ask", 3600, actor="heartbeat", task=None, to="driver", text="pr-ready:r: telling the human failed",
+           options=[], key="alert:pr-ready:r#1")                                                           # 16
+        ev("ask", 3600, task="r", to="driver", text="QUESTION: for the chief", options=[])                  # 17
+        (self.ledger / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        prs = {"r": pr(1, True, 3600, 4 * 3600), "g": pr(2, True, 3600, 5 * 3600), "s": pr(3, False, 3 * 3600, 3 * 3600),
+               "h": pr(4, True, 3600, 6 * 3600)}
+        for task, s in prs.items():
+            s.update(task=task, cycle="1")
+        (self.ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs}))
+        # An empty second ledger: the queue walks every ledger under the state root.
+        (t / "state/cos-y").mkdir()
+        (t / "state/cos-y/events.jsonl").write_text("")
+
+    def cos(self, *args):
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env)
+
+    def log(self):
+        return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
+
+    def read(self, name):
+        path = self.tmp / name
+        return path.read_text() if path.exists() else ""
+
+    def test_queue_ranks_every_item_by_kind_then_age(self):
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        items = json.loads(r.stdout)
+        self.assertEqual([i["id"] for i in items], [
+            "cos-x:prompt:p", "cos-x:ask:#13", "cos-x:alert:#14", "cos-x:ask:#15", "cos-x:ready:g", "cos-x:ready:r",
+            "cos-x:stalled:s"])
+        self.assertEqual([i["rank"] for i in items], list(range(1, 8)))
+        p, ready = items[0], items[4]
+        self.assertEqual((p["ask"], p["session"], p["block"], p["age"]), ("prompt: Allow edit of x.py?", "s1", "b-p", "10m"))
+        self.assertEqual((ready["task"], ready["pr"], ready["sha"]), ("g", "https://github.com/o/r/pull/2", "2" * 40))
+        self.assertEqual((items[2]["task"], items[2]["n"]), ("q", 14))
+        text = self.cos("queue").stdout.splitlines()
+        self.assertEqual(text[0], " 1. cos-x:prompt:p  10m  p  -  prompt: Allow edit of x.py?")
+        self.assertEqual(text[3], " 4. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")  # read-only
+
+    def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
+        (self.tmp / "workers.json").write_text("not json")
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("cos-x:prompt:p", r.stdout)
+        self.assertIn("cos-x:ready:r", r.stdout)
+        self.assertIn("rex-agents status --all failed", r.stderr)
+
+    def decide(self, *args, code=0):
+        r = self.cos("decide", *args)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def decision(self):
+        e = self.log()[-1] if self.log()[-1]["kind"] == "decision" else self.log()[-2]
+        return {k: e.get(k) for k in ("actor", "by", "task", "item", "item_kind", "verdict", "reason", "sha", "n")}
+
+    def test_decide_on_an_ask_answers_it(self):
+        out = self.decide("cos-x:ask:#15", "reject", "--reason", "merge, keep history")
+        self.assertIn("answered inbox item #15: reject: merge, keep history", out)
+        self.assertEqual(self.decision(), {"actor": "human", "by": "human", "task": "r", "item": "cos-x:ask:#15", "item_kind": "ask",
+                                           "verdict": "reject", "reason": "merge, keep history", "sha": "", "n": 15})
+        self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "reject: merge, keep history"})
+        self.decide("cos-x:ask:#13", "approve")
+        self.assertEqual((self.log()[-1]["item"], self.log()[-1]["text"]), (13, "approve"))
+        # Answered, it is no longer in the queue: the same id is stale, refused, nothing written.
+        before = len(self.log())
+        self.assertIn("is not in the queue", self.decide("cos-x:ask:#15", "approve", code=1))
+        self.assertEqual(len(self.log()), before)
+
+    def test_decide_on_an_alert_answers_it(self):
+        self.decide("cos-x:alert:#14", "approve", "--reason", "seen it")
+        self.assertEqual((self.decision()["task"], self.decision()["n"]), ("q", 14))
+        self.assertEqual((self.log()[-1]["kind"], self.log()[-1]["item"]), ("answer", 14))
+
+    def test_approve_a_ready_pr_prints_it_and_never_merges(self):
+        out = self.decide("cos-x:ready:r", "approve")
+        self.assertIn("merge it on GitHub: https://github.com/o/r/pull/1", out)
+        self.assertEqual(self.decision()["sha"], "1" * 40)
+        self.assertEqual(self.log()[-1]["kind"], "decision")
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_reject_reaches_a_live_lead(self):
+        out = self.decide("cos-x:ready:r", "reject", "--reason", "split the migration")
+        self.assertIn("told r: sent to its session", out)
+        self.assertEqual(self.decision()["reason"], "split the migration")
+        sent = self.read("sent")
+        self.assertTrue(sent.startswith("me/r@m cos decide: the human rejected your PR https://github.com/o/r/pull/1 "
+                                        "@ 1111111: split the migration"), sent)
+        self.assertEqual(self.read("resumed"), "")
+        # Decided on this head, it leaves the queue until the lead pushes.
+        self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
+        self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
+        prs = json.loads((self.ledger / "pr-state.json").read_text())
+        prs["prs"]["r"]["sha"] = "9" * 40
+        (self.ledger / "pr-state.json").write_text(json.dumps(prs))
+        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
+
+    def test_reject_reaches_a_gone_lead_in_its_resume_text(self):
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
+        self.assertIn("told g: reopened with it", out)
+        self.assertIn("g me cos decide: the human rejected your PR https://github.com/o/r/pull/2 @ 2222222: wrong base",
+                      self.read("resumed"))
+        self.assertEqual(self.read("sent"), "")
+
+    def test_reject_falls_back_to_an_inbox_item(self):
+        out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer")
+        self.assertIn("told s: left as inbox item #19 for s", out)
+        item = self.log()[-1]
+        self.assertEqual((item["kind"], item["to"], item["task"]), ("ask", "s", "s"))
+        self.assertIn("ping the reviewer", item["text"])
+
+    def test_prompt_and_note_only_record(self):
+        out = self.decide("cos-x:prompt:p", "approve")
+        self.assertIn("answer it in its pane: rex block focus -s s1 -b b-p", out)
+        self.assertEqual(self.log()[-1]["kind"], "decision")
+        self.decide("cos-x:ready:r", "note", "--reason", "nice tests")
+        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)  # a note leaves it waiting
+        self.decide("cos-x:ask:#13", "note", "--reason", "ask me sooner")
+        self.assertEqual([e["kind"] for e in self.log()[-3:]], ["decision"] * 3)
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_unknown_ids_and_missing_reasons_write_nothing(self):
+        before = len(self.log())
+        for args, code, want in ((("cos-x:ask:#17", "approve"), 1, "not in the queue"),  # the chief's, not the human's
+                                 (("cos-x:ready:h", "approve"), 1, "not in the queue"),  # held by its after field
+                                 (("cos-x:alert:#16", "approve"), 1, "not in the queue"),  # covered by ready:r
+                                 (("nope:ready:r", "approve"), 1, "not in the queue"),
+                                 (("cos-x:ready:r", "reject"), 2, "needs --reason"),
+                                 (("cos-x:ready:r", "note", "--reason", " "), 2, "needs --reason")):
+            self.assertIn(want, self.decide(*args, code=code))
+        self.assertEqual(len(self.log()), before)
+
+    def test_decide_refuses_inside_an_agent(self):
+        before, clean = len(self.log()), self.env
+        for key, who in (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAUDECODE", "a Claude Code session"),
+                         ("CODEX_THREAD_ID", "a Codex session")):
+            self.env = dict(clean, **{key: "x"})
+            out = self.decide("cos-x:ask:#13", "approve", code=3)
+            self.assertIn(f"only the human decides, and {key} is set ({who}); nothing recorded", out)
+            self.assertEqual(self.cos("queue", "--json").returncode, 0)  # reading stays open to agents
+        self.env = clean
+        self.assertEqual(len(self.log()), before)
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def serve(self):
+        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                                   "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
+        line = server.stdout.readline()
+        self.assertIn("serving http://127.0.0.1:", line)
+        url = line.split()[3]
+        port, token = int(url.split(":")[2].split("/")[0]), url.split("?t=")[1]
+        host = f"127.0.0.1:{port}"
+
+        def call(method, path, headers, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            c.request(method, path, body=body, headers=headers)
+            r = c.getresponse()
+            return r.status, r.read()
+        good = {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/json", "X-Cos-Token": token}
+        return call, host, port, token, good
+
+    def test_serve_refuses_writes_inside_an_agent(self):
+        self.env = dict(self.env, CLAUDECODE="1")
+        call, *_, good = self.serve()
+        before = len(self.log())
+        status, reply = call("POST", "/decide", good, json.dumps({"id": "cos-x:ask:#13", "verdict": "approve"}))
+        self.assertEqual(status, 403)
+        self.assertIn("only the human decides, and CLAUDECODE is set", json.loads(reply)["message"])
+        self.assertEqual(len(self.log()), before)
+
+    def test_serve_refuses_writes_without_token_or_local_origin(self):
+        call, host, port, token, good = self.serve()
+
+        self.assertEqual(call("GET", "/", {"Host": host})[0], 403)
+        self.assertEqual(call("GET", f"/?t={token}x", {"Host": host})[0], 403)
+        self.assertEqual(call("GET", f"/?t={token}", {"Host": f"evil.example:{port}"})[0], 403)
+        status, page = call("GET", f"/?t={token}", {"Host": host})
+        self.assertEqual(status, 200)
+        self.assertIn(b"prefers-color-scheme: dark", page)
+        status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
+        self.assertEqual([i["id"] for i in json.loads(items)["items"]][:2], ["cos-x:prompt:p", "cos-x:ask:#13"])
+        body = json.dumps({"id": "cos-x:ask:#13", "verdict": "approve", "reason": ""})
+        before = len(self.log())
+        for bad in ({"X-Cos-Token": ""}, {"X-Cos-Token": token + "x"}, {"Origin": "https://evil.example"},
+                    {"Origin": "null"}, {"Host": f"evil.example:{port}"}, {"Content-Type": "text/plain"}):
+            self.assertEqual(call("POST", "/decide", {**good, **bad}, body)[0], 403, bad)
+        headers = dict(good)
+        del headers["Origin"]
+        self.assertEqual(call("POST", "/decide", headers, body)[0], 403)
+        self.assertEqual(len(self.log()), before)
+        status, reply = call("POST", "/decide", good, body)
+        self.assertEqual((status, json.loads(reply)["ok"]), (200, True))
+        self.assertEqual(self.decision()["item"], "cos-x:ask:#13")
+        status, reply = call("POST", "/decide", good, body)  # answered: stale now
+        self.assertEqual(status, 409)
+        self.assertIn("not in the queue", json.loads(reply)["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

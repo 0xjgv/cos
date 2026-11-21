@@ -16,6 +16,10 @@ from .store import Store, Corrupt
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 IN = re.compile(r"^([1-9][0-9]{0,4})([mh])$")
+VERDICTS = ("approve", "reject", "note")
+ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
+# Set in a lead's, a chief's or an agent's shell: only the human decides (cos/bin/review_queue.py names them too).
+AGENT_MARKERS = ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 
 
@@ -183,6 +187,29 @@ def cmd_answer(store, a):
     return {"item": a.item}, f"#{a.item} answered"
 
 
+def cmd_decide(store, a):
+    """One decision of the human's on a queue item (cos decide); --answer also answers its inbox item,
+    under the same lock, so a stale item records nothing."""
+    agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
+    need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
+    need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
+    task = None if a.task == "-" else a.task
+    with store.lock():
+        s, events, torn = load(store)
+        if task:
+            task_of(s, task)
+        if a.answer is not None:
+            item = item_of(s, a.answer)
+            need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
+        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
+                                        "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
+                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
+        if a.answer is not None:
+            store.append(events + [e], 0, {"v": 3, "actor": a.actor, "kind": "answer", "item": a.answer,
+                                           "task": item["task"], "text": a.verdict + (f": {a.reason}" if a.reason else "")})
+    return e, f"#{e['seq']} {a.verdict} {a.id}" + (f", #{a.answer} answered" if a.answer is not None else "")
+
+
 def cmd_inbox(store, a):
     name = None if a.all else (a.name or a.actor)
     s = load(store)[0]
@@ -328,7 +355,9 @@ def render_event(e):
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
             "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
-            "remind": lambda: f"remind {e.get('due')}: {e.get('text')}"}.get(k)
+            "remind": lambda: f"remind {e.get('due')}: {e.get('text')}",
+            "decision": lambda: f"decision {e.get('verdict')} {e.get('item')}" + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
+                                + (f": {e['reason']}" if e.get("reason") else "")}.get(k)
     text = body() if body and e.get("v") == 3 else f"{k} " + (e.get("text") or e.get("question") or e.get("why") or e.get("name") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
@@ -385,6 +414,11 @@ def parser():
     add("remind", cmd_remind, "tell the task's lead something later: the heartbeat sends it once it is due",
         A("task"), A("--in", dest="delay", required=True, metavar="<N>m|<N>h"), A("text"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
+    add("decide", cmd_decide, "record the human's decision on a queue item (cos decide writes it)",
+        A("task", help="the item's task, or - for none"), A("verdict", choices=VERDICTS),
+        A("--id", required=True, help="the queue item's id, <ledger>:<kind>:<task or #n>"),
+        A("--kind", required=True, choices=ITEM_KINDS), A("--reason"), A("--sha", help="the PR head it was made on"),
+        A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

@@ -14,7 +14,8 @@
 # first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
 # and lessons, the text of each lesson written at or after it and before the next wake;
 # a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
-# one stderr line), pr, mode (codemode for a
+# one stderr line), decisions (each decision the human recorded on the task's queue items with cos decide:
+# item, verdict, reason, at and sha, the PR head it was made on; a v2 log's decision events are not these), pr, mode (codemode for a
 # `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
 # pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
 # read. Read-only.
@@ -90,6 +91,7 @@ tasks() {
      wakes: [range($ws | length) as $i | $ws[$i] | {at, via, sha, flags, failed}
              + ($out[.id | tostring] // {} | {after_s, pushed, cleared, still, state})
              + {lessons: [$ls[] | select(.wake == $i) | .text]}],
+     decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
      pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 

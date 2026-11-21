@@ -358,6 +358,43 @@ class Ledger(unittest.TestCase):
         self.assertIn("Keys are", self.run_l("ask", "x", "a", "--key", "k" * 129, ok=False).stderr)
         self.assertIn("Keys are", self.run_l("ask", "x", "a", "--key", "k1\n", ok=False).stderr)
 
+    def test_decide_records_a_decision_and_answers_its_item(self):
+        self.env = {k: v for k, v in self.env.items() if k not in ("COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID")}
+        self.run_l("new", "x", "X")
+        self.run_l("ask", "x", "Ship it?", "--to", "human")
+        e = self.json("decide", "x", "reject", "--id", "l:ask:#2", "--kind", "ask", "--reason", "split it",
+                      "--sha", "abc1234def", "--answer", "#2", "--as", "human")
+        self.assertEqual({k: e[k] for k in ("seq", "v", "actor", "by", "kind", "task", "item", "item_kind", "verdict",
+                                             "reason", "sha", "n")},
+                         {"seq": 3, "v": 3, "actor": "human", "by": "human", "kind": "decision", "task": "x",
+                          "item": "l:ask:#2",
+                          "item_kind": "ask", "verdict": "reject", "reason": "split it", "sha": "abc1234def", "n": 2})
+        self.assertEqual(self.log()[3]["kind"], "answer")
+        item = self.json("show", "#2")
+        self.assertEqual((item["status"], item["answer"], item["by"]), ("answered", "reject: split it", "human"))
+        self.assertIn("decision reject l:ask:#2 @ abc1234: split it", self.run_l("show", "x").stdout)
+        # A closed item, a missing reason, an unknown task or verdict: refused, nothing written.
+        refusals = ((("x", "approve", "--answer", "2"), "item_closed"), (("x", "note"), "no_reason"),
+                    (("x", "reject"), "no_reason"), (("nope", "approve"), "unknown_task"),
+                    (("x", "maybe"), "invalid choice"))
+        for argv, want in refusals:
+            r = self.run_l("decide", *argv, "--id", "l:ask:#2", "--kind", "ask", "--json", ok=False)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn(want, r.stderr)
+        self.assertEqual(len(self.log()), 4)
+        # Only the human decides: inside a lead, a chief or an agent session it is refused.
+        clean = self.env
+        for key in ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID"):
+            self.env = dict(clean, **{key: "1"})
+            r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--json", ok=False)
+            self.assertIn("not_human", r.stderr)
+            self.assertIn(key, r.stderr)
+        self.env = clean
+        self.assertEqual(len(self.log()), 4)
+        e = self.json("decide", "-", "note", "--id", "l:alert:#9", "--kind", "alert", "--reason", "noise")
+        self.assertEqual((e["task"], e["sha"], "n" in e), (None, "", False))
+        self.assertEqual(self.json("show", "x")["state"], "todo")  # a decision moves no state
+
     def test_ask_without_key_is_unchanged(self):
         self.run_l("new", "x", "X")
         a, b = self.json("ask", "x", "q"), self.json("ask", "x", "q")
