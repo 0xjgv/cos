@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 
@@ -234,12 +235,13 @@ class Distill:
     def open_prs(self):
         """Pushes and opens a draft PR for each manifest line {"repo","branch","title","body",
         "cause"} that passes the checks, appends to the report what it opened and refused,
-        and returns the PR URLs. Raises when the manifest is not JSON objects, or, after every
-        line, when a push, open or pr row failed. A same-day rerun keeps a branch's open PR.
+        and returns whether the manifest held lines, and the PR URLs. Raises when the manifest
+        is not JSON objects, or, after every line, when a push, open or pr row failed. A
+        same-day rerun keeps a branch's open PR.
         shortcut: a retry on a later day names new branches, so a cause opened before the
         failure gets a second draft PR; dedupe by cause if that happens."""
         if not nonempty(self.manifest):
-            return []
+            return False, []
         lines = ["", "## PRs opened by distill", ""]
         bad = f"{self.manifest} is not JSON objects, one per line"
         try:
@@ -291,7 +293,7 @@ class Distill:
         self.write_report(lines)
         if failed:
             raise RuntimeError(f"a push, PR open or pr row failed; see {self.report}")
-        return urls
+        return True, urls
 
     @staticmethod
     def git(repo, *args):
@@ -478,14 +480,15 @@ class Distill:
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if status != 0:
             raise RuntimeError(f"the session exited {status}")
-        urls = self.open_prs()
+        listed, urls = self.open_prs()
         self.record_causes()
         suffix = self.failed_fixes()
-        self.write_cursor()
-        if nonempty(self.manifest) and not urls:
-            notify(f"distill opened no PRs; see {self.report}{suffix}")
+        if listed and not urls:
+            notice = f"distill opened no PRs; see {self.report}{suffix}"
         else:
-            notify(f"{' '.join(urls) or 'no changes'}{suffix}")
+            notice = f"{' '.join(urls) or 'no changes'}{suffix}"
+        self.write_cursor()  # the last step; only the notice, built above, comes after it
+        notify(notice)
         return 0
 
     def read_cursor(self):
@@ -498,19 +501,28 @@ class Distill:
             return time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
 
     def write_cursor(self):
-        """Moves the cursor: the new time goes to a file beside it, made durable, then renamed
-        over it, so a failed write leaves the old cursor whole. The lease makes the name ours."""
-        tmp = f"{self.cursor}.tmp"
+        """Moves the cursor: the new time goes to a new temp file beside it (no name to follow),
+        with the old cursor's mode (0600 for a first one), made durable, then renamed over it and
+        the rename made durable. A failed write leaves the old cursor whole and removes only the
+        temp file."""
+        fd, tmp = tempfile.mkstemp(dir=self.out, prefix=".last.")
         try:
-            with open(tmp, "w") as f:
+            with os.fdopen(fd, "w") as f:
+                with contextlib.suppress(FileNotFoundError):
+                    os.fchmod(f.fileno(), os.stat(self.cursor).st_mode & 0o777)
                 f.write(self.now + "\n")
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.cursor)
-        except OSError:
+        except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
             raise
+        dirfd = os.open(self.out, os.O_RDONLY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
 
 
 def main(argv):
