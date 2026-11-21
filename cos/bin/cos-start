@@ -14,7 +14,8 @@
 # task and the terms file as --append-system-prompt-file, so the terms survive
 # compaction. When the installed rex-agents lacks that flag, or the brief
 # already holds the terms (an earlier cos appended them), the terms go at the
-# end of the brief instead. The lead sets itself active.
+# end of the brief instead. The lead's PATH is this one with the packaged git
+# shim (cos/shims/git) first, which refuses `git stash`. The lead sets itself active.
 # The task's owner field records the launching conversation (claude-code:<id>
 # or codex:<id>), so the heartbeat can resume and close the lead after this
 # chief is gone.
@@ -220,7 +221,8 @@ launch_step() {
   local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model claude-opus-5-5
     --effort medium --permission-mode bypassPermissions --task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
-  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead")
+  # The packaged git shim first on PATH: it refuses `git stash`, which is shared across worktrees.
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   # Variadic, so it goes last.

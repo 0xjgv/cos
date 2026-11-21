@@ -8,7 +8,8 @@
 # --recover: refusals, the brief it writes, a failed launch rerun once, and a
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
-# the end of the brief when rex-agents lacks that flag or the brief holds them.
+# the end of the brief when rex-agents lacks that flag or the brief holds them;
+# the lead's git refusing `git stash` through the shim on its PATH.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -76,7 +77,11 @@ if [ "$1" = resume ]; then
   echo "$3 $me" >>"$STUB/workers"; exit 0
 fi
 [ -e "$STUB/launch-down" ] && { echo "rex-agents: error: Rex is down" >&2; exit 1; }
-while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2 $me" >>"$STUB/workers"; shift; done
+while [ $# -gt 0 ]; do
+  [ "$1" = --name ] && echo "$2 $me" >>"$STUB/workers"
+  [ "$1" = --env ] && printf '%s\n' "$2" >>"$STUB/env"
+  shift
+done
 echo '{"name": "x"}'
 SH
 # gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
@@ -179,7 +184,7 @@ wt="$repo/.worktrees/feat-a"
 grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv
-rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
+rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
@@ -190,6 +195,26 @@ cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat
 # The start records the chief's address, and its session, for `cos chief-address`.
 [[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '["chief-conv","me/cos-chief-home"]' ]] ||
   fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
+
+# The lead's git refuses `git stash`, however it is spelled, and runs the rest:
+# the stash is one stack for every worktree, so a lead's pop could take a sibling's work.
+lead_path=$(sed -n 's/^PATH=//p' "$tmp/env" | tail -n 1)
+[[ -n $lead_path ]] || fail "lead git: no PATH in the launch: $(cat "$tmp/env")"
+sib="$repo/.worktrees/sib"
+git -C "$repo" worktree add -q -b sib "$sib"
+echo work >"$sib/f"
+git -C "$sib" add f
+git -C "$sib" -c user.name=t -c user.email=t@t stash push -q -m sibling
+for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash clear" "--no-pager stash push"; do
+  read -ra argv_ <<<"$args"
+  status=0
+  err=$(cd "$wt" && PATH=$lead_path git "${argv_[@]}" 2>&1) || status=$?
+  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"* ]] || fail "lead git $args: exited $status: $err"
+done
+[[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f ]] ||
+  fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
+[[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
+git -C "$repo" worktree remove "$sib"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
@@ -250,7 +275,7 @@ rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
 grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
-[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
@@ -389,7 +414,7 @@ out=$(recover) || fail "recover rerun: exited $?"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
 grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
@@ -408,7 +433,7 @@ refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
 new3="$rbrief.recover-3.md"
-grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
   fail "code mode recover: launch $(cat "$tmp/log")"
 [[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
 ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"
