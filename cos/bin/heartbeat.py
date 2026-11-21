@@ -1050,11 +1050,12 @@ def once_all():
                 fresh = sent_bytes(ledger) == marks[ledger]
                 cycle = Cycle()
                 found = run_cycle(cycle, None, read if fresh else None, live)
-                # cos pace: an alert (failed work it retries, a lead on a prompt) makes the next
-                # run full too; a human-wait the human was reminded of is done.
+                # cos pace: a held alert (failed work it retries, a lead on a prompt, one kept
+                # through a failed PR read) or a failed PR read makes the next run full too; a
+                # human-wait the human was reminded of is done.
                 if found is not None:
-                    pace.ran(ledger, boards[ledger].get("head"), started,
-                             all(cycle.was(f"alert:{a}") == "-" for a in found))
+                    pace.ran(ledger, boards[ledger].get("head"), started, not cycle.unread and all(
+                        cycle.was(k) == "-" for k in cycle.sent if k.startswith("alert:")))
         except OSError as exc:  # one bad ledger skips only itself
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
     return 0

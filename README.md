@@ -189,9 +189,9 @@ ledger, with one stderr line (`paced: next <HH:MM>`) and no GitHub read, until
 `last_full + every_s`. A ledger event (the board's `head` seq moved: a lead's
 say or set, an ask, an answer, the heartbeat's own writes included) or a due
 reminder with no `remind:#<n>` mark runs it at once; each full cycle records
-`last_full` and `head`. A cycle that leaves an alert (failed work it retries
-next cycle, a lead on a prompt, `owner:`; a `human-wait` the human was reminded
-of aside) records no `last_full`, so the ledger runs every launchd run until a
+`last_full` and `head`. A cycle that leaves an alert held (failed work it retries
+next cycle, a lead on a prompt, `owner:`, one kept through a failed PR read; a
+`human-wait` the human was reminded of aside) or whose PR read failed records no `last_full`, so the ledger runs every launchd run until a
 cycle is clean. An expired or unreadable file is removed with one stderr line,
 and the ledger runs. `cos pace off` (or `normal`) removes it. Every change to
 the file holds `heartbeat-pace.lock`, so `off` and a heartbeat's record never

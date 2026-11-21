@@ -2371,8 +2371,20 @@ beat_all "pace, alert cleared"
 calls "pace, alert cleared" "1 2"
 beat_all "pace, paced again"
 calls "pace, paced again once a cycle is clean" "2"
+# An alert kept through a failed PR read (stalled:a, not in this cycle's findings) is not clean either.
+jq '.head = 9' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+jq '. + {"alert:stalled:a": "12", "rang:stalled:a": 1}' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+mv "$tmp/pr-1" "$tmp/pr-1.kept"
+beat_all "pace, alert kept through a failed read"
+mv "$tmp/pr-1.kept" "$tmp/pr-1"
+jq -e '.last_full == null and .head == 9' "$all/p/heartbeat-pace.json" >/dev/null ||
+  fail "pace, alert kept through a failed read: recorded '$(cat "$all/p/heartbeat-pace.json")'"
+jq -e 'has("alert:stalled:a")' "$all/p/heartbeat-sent.json" >/dev/null || fail "pace, kept alert: not kept"
+jq 'del(."alert:stalled:a", ."rang:stalled:a")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+beat_all "pace, after the kept alert"
+calls "pace, the run after a kept alert is full" "1 2"
 # A last_full ahead of the clock (a clock stepped back) runs it.
-pace_file $((now + 1800)) "" 8
+pace_file $((now + 1800)) "" 9
 beat_all "pace, last_full ahead"
 calls "pace, last_full ahead runs it" "1 2"
 pace_file "$now" $((now - 1)) 7
