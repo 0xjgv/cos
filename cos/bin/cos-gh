@@ -9,7 +9,8 @@
 # GH_TOKEN; otherwise gh runs as before, with any inherited GH_TOKEN or the
 # active account. cos heartbeat, cos close, cos start --recover, cos evidence,
 # cos retro and cos distill run gh through it, as their sibling, so
-# ~/.local/bin need not link it.
+# ~/.local/bin need not link it; a lead's gh shim (cos/shims/gh) runs it with
+# the worktree's origin URL.
 set -u
 [[ $# -ge 2 ]] || { echo "usage: cos-gh <github url> <gh args...>" >&2; exit 2; }
 url=$1; shift
@@ -17,4 +18,5 @@ if [[ $url =~ github\.com[^:/]*[:/]([^/]+)/ ]] && token=$(gh auth token --user "
   [[ -n $token ]]; then
   export GH_TOKEN=$token
 fi
-exec gh "$@"
+# COS_GH: a lead's gh shim runs this gh as it is, not through cos-gh again.
+COS_GH=1 exec gh "$@"
