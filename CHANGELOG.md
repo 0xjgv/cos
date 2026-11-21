@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - A PR is no longer "ready to merge" while its lead has work: `ready` now also needs no flag set, so an unanswered PR comment or review body (`pr-comments`) holds it back, as a conflict, red checks, requested changes or open threads already did. Before, a green, mergeable, approved PR with a reviewer's comment newer than its head was both woken (`WAKE pr-comments`) and announced to the human as ready to merge in the same cycle; the board said "lead fixing". The PR query now reads each review's `state`, and an APPROVED review's body ("LGTM") no longer counts as an unanswered comment.
 - An ended PR's close is no longer held with nobody told. The heartbeat leaves the chief an `ended:<task>` inbox item and rings a live chief before `cos close`; a failed ask, or a failed ring, held the close every cycle, and heartbeat items get no stale-item reminder. Now either failure falls back to the human's pop-up, once (`the chief was not rung: ended:<task> <PR> merged (ledger inbox #<n>)`, or `; its ledger inbox item failed`), and the close goes on. Only when the pop-up fails too is the close held, and retried next cycle.
