@@ -26,6 +26,7 @@ import time
 import traceback
 from pathlib import Path
 
+import pace
 import prstate
 from leases import lease_status, write_owner
 
@@ -962,13 +963,16 @@ def deliver(cycle, found):
 
 
 def run_cycle(cycle, *args):
-    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does."""
+    """One cycle and its deliveries; a bug or odd data skips it, as a failed read does.
+    True when the cycle ran (its reads held)."""
     try:
         found = cycle.check(*args)
         if found is not None:
             deliver(cycle, found)
+        return found is not None
     except Exception:
         traceback.print_exc()
+        return False
 
 
 def ledgers():
@@ -1005,13 +1009,17 @@ def once_all():
     twice. A ledger whose heartbeat-sent.json changed after that read reads its own PRs
     again under the lease. Stateless between runs but for each ledger's heartbeat-sent.json."""
     root, found = ledgers()
-    boards = {}
+    boards, started = {}, int(time.time())
     for ledger in found:
         board = read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: ledger read failed; skipped", file=sys.stderr)
             continue
         if open_rows(board) or any((board.get("inbox") or {}).values()):
+            due = pace.skip(ledger, board, started)  # cos pace: no PR read until due
+            if due:
+                print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: paced: next {pace.hhmm(due)}", file=sys.stderr)
+                continue
             boards[ledger] = board
     if not boards:
         return 0
@@ -1040,7 +1048,8 @@ def once_all():
                 # that changed since the PR read mean another heartbeat acted on this ledger
                 # after it: the read may predate a wake, so this ledger reads its PRs again.
                 fresh = sent_bytes(ledger) == marks[ledger]
-                run_cycle(Cycle(), None, read if fresh else None, live)
+                if run_cycle(Cycle(), None, read if fresh else None, live):
+                    pace.ran(ledger, boards[ledger].get("head"), started)
         except OSError as exc:  # one bad ledger skips only itself
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
     return 0
@@ -1083,6 +1092,9 @@ def show_board(ledger, live_read, env=None):
         except OSError:
             print(f"cos-heartbeat: cannot write {snap}", file=sys.stderr)
             return 1
+    paced = pace.board_line(ledger, time.time())
+    if paced:
+        print(paced)
     rows = open_rows(board)
     # A one-line ledger still names its pending asks: they outlive their tasks.
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
