@@ -34,7 +34,7 @@ WAKE = re.compile(r"WAKE ([a-z+-]+) · PR #(\d+) @ ([0-9a-f]{7})")
 NOTICE = re.compile(r"(?:^|<reason-message[^>]*>\s*)(?:cos-heartbeat:|Your pane ended and cos-heartbeat reopened)")
 MESSAGE_ID = re.compile(r'<reason-message [^>]*\bid="([^"]+)"')
 CONV = re.compile(r"claude-code:([0-9A-Za-z-]+)")
-HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\3")
 REDIRECT = re.compile(r"^(?:\d*|&)(?:>>?|<|>&|<&|&>>?)(.*)$")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 KEYWORDS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "time", "nohup",
@@ -43,6 +43,21 @@ READS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch", "LS", "NotebookRead"}
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 LINTERS = {"ruff", "eslint", "flake8", "mypy", "shellcheck", "pyright", "golangci-lint", "pylint", "biome"}
 RUNNERS = {"npm", "pnpm", "yarn", "bun"}
+
+
+def unquoted(line, at):
+    """Whether position at of line is outside quotes (a one-line scan)."""
+    quote, i = None, 0
+    while i < at:
+        c = line[i]
+        if c == "\\" and quote != "'":
+            i += 1
+        elif quote and c == quote:
+            quote = None
+        elif not quote and c in "'\"":
+            quote = c
+        i += 1
+    return quote is None
 
 
 def segments(command):
@@ -57,7 +72,7 @@ def segments(command):
                 ends.pop(0)
             continue
         kept.append(line)
-        ends += [(m.group(1) == "-", m.group(3)) for m in HEREDOC.finditer(line)]
+        ends += [(m.group(1) == "-", m.group(4)) for m in HEREDOC.finditer(line) if unquoted(line, m.start())]
     text, out, cur, i, quote = "\n".join(kept), [], [], 0, None
 
     def skip_group(j, close):
@@ -160,7 +175,7 @@ def label(segment):
     if w and w[0] == "timeout":
         w = w[1:]
         while w and w[0].startswith("-"):
-            w = w[1:]
+            w = w[2:] if w[0] in ("-s", "-k", "--signal", "--kill-after") else w[1:]
         w = w[1:]
     if not w:
         return None
@@ -191,7 +206,8 @@ def label(segment):
     if prog in ("ledger", "cos"):
         return "bookkeeping"
     if prog == "make":
-        targets = [a for a in args if not a.startswith("-") and "=" not in a]
+        targets = [a for i, a in enumerate(args) if not a.startswith("-") and "=" not in a
+                   and (i == 0 or args[i - 1] not in ("-C", "-f", "-I", "-o", "-W", "--directory", "--file"))]
         first = targets[0] if targets else ""
         return "make:test" if first == "test" else "lint:run" if first == "lint" else "other"
     if prog in ("pytest", "py.test") or prog in ("cargo", "go") and args[:1] == ["test"]:
@@ -203,6 +219,8 @@ def label(segment):
             return "edit:python-heredoc"
         return "other"
     if prog in RUNNERS:
+        while args and args[0].startswith("-"):
+            args = args[2:] if args[0] in ("--prefix", "-C", "--dir", "--cwd", "-w", "--workspace", "--filter") else args[1:]
         script = args[1] if args[:1] == ["run"] and len(args) > 1 else args[0] if args else ""
         script = script.split(":")[0]
         return "test:run" if script == "test" else "lint:run" if script == "lint" else "other"
@@ -270,23 +288,25 @@ def header(w):
     return f"WAKE {'+'.join(w['flags'])} · PR #{w['number']} @ {w['sha'][:7]}"
 
 
-def window(path, w, nth, close):
-    """(status, end, labels, Claude Code version) of wake w, the nth (0-based) with its
-    header in this transcript; None while its window is open. close is the task's close
+def window(recs, w, nth, close):
+    """(status, end, labels, Claude Code version) of wake w, the nth (0-based) delivery of
+    its header in this transcript's records recs; None while its window is open. close is the task's close
     time in seconds, or None while it is open.
     shortcut: only human and peer prompts end a window; a Claude Code that records no
     origin ends none. Classify by content if one does."""
-    mine, seen, receipt = header(w), 0, None
+    mine, seen, receipt = header(w), set(), None
     labels, other_pr, end = [], False, None
-    for r in records(path):
+    for r in recs:
         p = prompt(r)
         if receipt is None:
             if p and mine in p[0]:
-                if seen == nth:
+                msg = MESSAGE_ID.search(p[0])
+                receipt_id = msg.group(1) if msg else None
+                if receipt_id is not None and receipt_id in seen:
+                    continue  # one delivery recorded twice (queued, then shown)
+                if len(seen) == nth:
                     receipt = r
-                    msg = MESSAGE_ID.search(p[0])
-                    receipt_id = msg.group(1) if msg else None
-                seen += 1
+                seen.add(receipt_id if receipt_id is not None else len(seen))
             continue
         at = prstate.epoch(r.get("timestamp")) if isinstance(r.get("timestamp"), str) else None
         if close is not None and at is not None and at >= close:
@@ -324,13 +344,15 @@ def window(path, w, nth, close):
 
 
 def transcript(conv):
-    """The transcript path of a claude-code conversation, or None."""
+    """The transcript path of a claude-code conversation, the newest when several match, or None.
+    Searched under distill's Claude config dir and COS_LEAD_CONFIG (cos start's lead account)."""
     m = CONV.fullmatch(conv)
     if not m:
         return None
-    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    found = sorted(glob.glob(os.path.join(glob.escape(home), "projects", "*", m.group(1) + ".jsonl")))
-    return found[0] if found else None
+    homes = {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), os.environ.get("COS_LEAD_CONFIG")}
+    found = [f for h in sorted(x for x in homes if x)
+             for f in glob.glob(os.path.join(glob.escape(h), "projects", "*", m.group(1) + ".jsonl"))]
+    return max(found, key=os.path.getmtime) if found else None
 
 
 def lines(path):
@@ -367,7 +389,7 @@ def wake_ok(w):
         and all(isinstance(f, str) for f in w["flags"]) and isinstance(w.get("at"), str)
 
 
-def row_for(ledger, w, nth, close):
+def row_for(ledger, w, nth, close, cache):
     """The row for wake w, or None while its window is open or (an older row standing)
     when its transcript is gone."""
     base = {"v": V, "wake": w["id"], "at": w["at"], "ledger": ledger, "task": w["task"], "flags": w["flags"],
@@ -382,7 +404,10 @@ def row_for(ledger, w, nth, close):
                 return None
             found = ("no-transcript", None, [], None)
         else:
-            found = window(path, w, nth, close)
+            if path not in cache:
+                cache.clear()  # one transcript in memory at a time; a conversation's wakes are adjacent
+                cache[path] = list(records(path))
+            found = window(cache[path], w, nth, close)
             if found is None:
                 return None
     status, end, labels, version = found
@@ -453,29 +478,36 @@ def sync(state, write=True, now=None):
         except (OSError, ValueError) as exc:
             notes.append(f"- {ledger}: skipped, {type(exc).__name__}")
             continue
-        new, nth = [], Counter()
-        for w in ws:
+        new, nth, cache = [], Counter(), {}
+        for w in sorted(ws, key=lambda w: str(w.get("conv"))):  # stable: each conversation's wakes in order
+            # Only a wake whose header reached the lead's transcript takes a delivery index.
             k = (w.get("conv"), header(w))
-            n, nth[k] = nth[k], nth[k] + 1
+            n = nth[k]
+            if w.get("via") in ("lead", "resume"):
+                nth[k] += 1
             wakes.append((ledger, w["id"]))
             old = have.get(w["id"])
-            if old is not None and old.get("v") == V:
+            # A missing transcript is looked for again: a lead's config dir may be found later.
+            if old is not None and old.get("v") == V and old.get("status") != "no-transcript":
                 continue
             try:
-                r = row_for(ledger, w, n, closed.get(w["task"]))
+                r = row_for(ledger, w, n, closed.get(w["task"]), cache)
             except Exception as exc:  # one wake's failure skips that wake only
                 notes.append(f"- {ledger}/{w['task']} wake {w['id']}: skipped, {type(exc).__name__}")
                 continue
             if r is None or old is not None and r["status"] == "no-transcript":
-                continue
+                continue  # an older row stands while its transcript is gone
             new.append(r)
         if write and new:
             try:
                 append(path, new)
-                prune(path, now)
             except OSError as exc:
                 notes.append(f"- {ledger}: {len(new)} rows not written, {type(exc).__name__}")
                 new = []
+            try:
+                prune(path, now)
+            except OSError as exc:
+                notes.append(f"- {ledger}: actions.jsonl not pruned, {type(exc).__name__}")
         for r in list(have.values()) + new:
             rows[(ledger, r["wake"])] = r
     return rows, wakes, notes

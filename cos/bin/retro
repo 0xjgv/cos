@@ -42,7 +42,7 @@ outcomes=$(raw "$state/distill/outcomes.jsonl" "every lesson prints with no caus
 # tasks <ledger> <events.jsonl>: its closed tasks' records, with the wakes in
 # wakes.jsonl beside it and the outcomes (read raw, so a torn line is skipped, never fatal).
 tasks() {
-  local wakes
+  local wakes acts
   # Only the wake history is lost; an unreadable events.jsonl still fails retro.
   wakes=$(raw "$(dirname "$2")/wakes.jsonl" "its wakes are skipped")
   acts=$(raw "$(dirname "$2")/actions.jsonl" "its wakes have no actions")

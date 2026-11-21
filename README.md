@@ -230,7 +230,8 @@ from `actions.jsonl`, or null).
 
 `cos distill`, on each run under its lease, writes `$LEDGER_DIR/actions.jsonl`
 (`cos/bin/actions.py`): one row per wake whose window has closed, joined with the
-lead's Claude Code transcript (`~/.claude/projects/*/<conv>.jsonl`). The window opens at
+lead's Claude Code transcript (`~/.claude/projects/*/<conv>.jsonl`, or under `$CLAUDE_CONFIG_DIR` and
+`$COS_LEAD_CONFIG`; a missing one is looked for again each run). The window opens at
 the first transcript record, in file order, holding the wake's `WAKE … · PR #<n> @ <sha7>`
 line, and ends at the lead's next prompt that is not a task or heartbeat notification,
 the next wake for the PR, or the task's close (`end`: `prompt`, `next-wake`, `close`).

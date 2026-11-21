@@ -178,6 +178,26 @@ T c12
 prompt "${D5}T10:00:00.000Z" peer "$(msg 01RY12 "WAKE review-threads · PR #22 @ 2222222")"
 tool "${D5}T10:00:10.000Z" Grep '{"pattern":"CANARY_GREP"}'
 prompt "${D5}T10:30:00.000Z" human "ok"
+# cos-x/t13: a release wake (no header in the transcript), then two lead wakes with one
+# header (only the thread count moved); the first delivered twice (queued, then shown).
+H13="WAKE conflict · PR #3 @ 1313131"
+task cos-x t13 "${D20}T09:00:00Z" "${D5}T12:00:00Z"
+wake cos-x w-x13r t13 "${D8}T09:00:00Z" claude-code:c13 3 1313131aaaa conflict release
+wake cos-x w-x13a t13 "${D8}T10:00:00Z" claude-code:c13 3 1313131aaaa conflict
+wake cos-x w-x13b t13 "${D8}T11:00:00Z" claude-code:c13 3 1313131aaaa conflict
+T c13
+prompt "${D8}T09:00:00.000Z" peer "$(msg 01RX13R "cos-heartbeat: dependency t0 is done; cos-heartbeat set you active and cleared wait_for.")"
+queued "${D8}T10:00:00.000Z" "$(msg 01RX13A "$H13")"
+prompt "${D8}T10:00:01.000Z" peer "$(msg 01RX13A "$H13")"
+bash_ "${D8}T10:01:00.000Z" "git merge origin/main"
+prompt "${D8}T11:00:00.000Z" peer "$(msg 01RX13B "$H13")"
+bash_ "${D8}T11:01:00.000Z" "make -C sub test; timeout -s KILL 60 npm --prefix x test"
+bash_ "${D8}T11:02:00.000Z" "cat <<\\EOF
+make test CANARY_BS
+EOF
+echo \"a <<EOF\"
+make lint"
+prompt "${D8}T11:30:00.000Z" human "ok"
 # A torn tail on cos-x's actions.jsonl.
 printf '{"v":1,"wake":"w-x2a","status":"CANARY_TORN' >>"$COS_STATE/cos-x/actions.jsonl"
 
@@ -197,18 +217,21 @@ jq -e . "$COS_STATE/cos-x/actions.jsonl" >/dev/null || fail "torn tail: a line d
 status() { jq -r .status <<<"$(row "$1" "$2")"; }
 for want in cos-x/w-x2a/labelled cos-x/w-x2b/labelled cos-x/w-x4/labelled cos-x/w-x6/no-conv cos-x/w-x7/unsupported \
   cos-y/w-y1/labelled cos-y/w-y3/two-prs cos-y/w-y8/no-transcript cos-y/w-y9/unreceived cos-y/w-y11/excluded-via \
-  cos-y/w-y12/empty; do
+  cos-y/w-y12/empty cos-x/w-x13r/excluded-via; do
   IFS=/ read -r l w s <<<"$want"
   [[ $(status "$l" "$w") == "$s" ]] || fail "status of $w: $(row "$l" "$w")"
 done
 [[ -z $(row cos-y w-y10) ]] || fail "an open window has no row: $(row cos-y w-y10)"
 [[ $(row cos-x w-x2a | jq -c '[.end, .labels]') == '["next-wake",["make:test","other"]]' ]] || fail "w-x2a: $(row cos-x w-x2a)"
 [[ $(row cos-y w-y1 | jq -c '[.end, .labels]') == '["close",["make:test"]]' ]] || fail "w-y1: $(row cos-y w-y1)"
+[[ $(row cos-x w-x13a | jq -c '[.end, .labels]') == '["next-wake",["git:merge"]]' ]] || fail "w-x13a: $(row cos-x w-x13a)"
+[[ $(row cos-x w-x13b | jq -c '[.end, .labels]') == '["prompt",["make:test","test:run","other","other","lint:run"]]' ]] ||
+  fail "w-x13b: $(row cos-x w-x13b)"
 grep -h '"labels"' "$COS_STATE"/cos-?/actions.jsonl | jq -e 'select(.labels | index("git:rebase"))' >/dev/null &&
   fail "a decoy, sidechain or post-close rebase was attributed"
-line="actions: eligible 9, attributed 6, labelled 5, empty 1, unreceived 1, no-transcript 1, unsupported 1, open 1, excluded 3"
+line="actions: eligible 11, attributed 8, labelled 7, empty 1, unreceived 1, no-transcript 1, unsupported 1, open 1, excluded 4"
 grep -qxF "$line" "$counts" || fail "coverage line: $(cat "$counts")"
-grep -qxF -- "- ci-failed: make:test on 3 tasks; on 0 of 2 attributed wakes without ci-failed" "$counts" ||
+grep -qxF -- "- ci-failed: make:test on 3 tasks; on 1 of 4 attributed wakes without ci-failed" "$counts" ||
   fail "make:test on exactly 3 tasks: $(cat "$counts")"
 [[ $(grep -c '^- ' "$counts") == 1 ]] || fail "only make:test repeats: $(cat "$counts")"
 
@@ -246,4 +269,12 @@ chmod 644 "$COS_STATE/cos-x/actions.jsonl"
 echo "${D8}T00:00:00Z" >"$cursor"
 "$root/bin/distill.py" >/dev/null 2>&1 || fail "run 5 failed"
 [[ $(status cos-x w-x5) == no-transcript ]] || fail "the row comes next run: $(row cos-x w-x5)"
+# A missing transcript is looked for again, under the leads' config dir too; the newer row wins.
+mkdir -p "$tmp/leads/projects/-w"; out="$tmp/leads/projects/-w/c8.jsonl"
+prompt "${D5}T10:00:00.000Z" peer "$(msg 01RY8 "WAKE ci-failed · PR #18 @ 1818181")"
+bash_ "${D5}T10:01:00.000Z" "git merge origin/main"
+prompt "${D5}T10:30:00.000Z" human "ok"
+echo "${D8}T00:00:00Z" >"$cursor"
+COS_LEAD_CONFIG="$tmp/leads" "$root/bin/distill.py" >/dev/null 2>&1 || fail "run 6 failed"
+[[ $(row cos-y w-y8 | jq -c '[.status, .labels]') == '["labelled",["git:merge"]]' ]] || fail "w-y8 found later: $(row cos-y w-y8)"
 echo "actions: ok"
