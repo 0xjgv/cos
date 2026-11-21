@@ -90,7 +90,7 @@ thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their 
 do: <what to do>; push once, then end your turn.
 ```
 
-`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
 
 Other sessions on your branch (a reviewer launched with you, a session someone opened by hand) get the same packets; you get one, not two. Answer a thread once, whoever reads it first.
 

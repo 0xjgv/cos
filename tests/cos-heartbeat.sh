@@ -2358,22 +2358,37 @@ beats "untracked branch: a new key wakes again" ""
 lines "untracked branch: a new key wakes again" "me/u WAKE ci-failed+review-threads · PR #5"
 jq -se 'length == 3 and .[1].kind == "outcome" and .[2].via == "session"' "$swakes" >/dev/null ||
   fail "untracked branch: wake log after a new key '$(cat "$swakes")'"
-# A failed who read changes nothing: no session send or mark, no alert; the lead
-# still hears its PR ended (by its conversation) and the close goes on. The next
-# good read does the rest.
+# A failed who read changes nothing: no send, no session mark, no alert, and an
+# ended PR's close waits for a good read (the close ends the task, so nothing
+# would tell its sessions later); the next good read does it all.
 pr 2 MERGED
 pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
 cp "$tmp/state/.sessions/heartbeat-sent.json" "$tmp/ssent"
 touch "$tmp/who-down"
 beats "who fails: nothing" ""
-lines "who fails: nothing" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing"
-closed "who fails: nothing" "b"
+lines "who fails: nothing" ""
+closed "who fails: nothing" ""
 cmp -s "$tmp/ssent" "$tmp/state/.sessions/heartbeat-sent.json" || fail "who fails: marks changed"
 rm "$tmp/who-down"
 beats "who back" ""
-lines "who back" "--notify me cos-x b merged: https://github.com/o/r/pull/2;
+lines "who back" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
+--notify me cos-x b merged: https://github.com/o/r/pull/2;
 me/u WAKE ci-failed+review-threads · PR #5"
 closed "who back" "b"
+# Reason down for good never stalls a close: after 3 held cycles only the lead
+# hears (by its conversation) and the close goes on.
+healthy
+pr 2 MERGED
+touch "$tmp/who-down"
+for i in 1 2 3; do beats "who down, held $i" ""; closed "who down, held $i" ""; done
+beats "who down, held no longer" ""
+closed "who down, held no longer" "b"
+lines "who down, held no longer" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing"
+rm "$tmp/who-down"
+healthy
+echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
+pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "untracked branch: watched again" ""
 # The untracked PR merges: its session hears once, the human gets one pop-up.
 pr 5 MERGED head=side; rm "$tmp/branch-side"
 beats "untracked PR merged" ""

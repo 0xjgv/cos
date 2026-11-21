@@ -294,8 +294,9 @@ branch, the lead included, gets one line, once per session; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
 `<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`
 succeeds), unless the account the heartbeat reads GitHub as merged it in the
-last 10 minutes. A failed `who` read wakes and tells no session but the lead,
-with no alert; the next good read catches up. `cos retro` does not count a
+last 10 minutes. A failed `who` read wakes no session, with no alert; an ended
+PR's close waits for a good read at most 3 cycles, then tells only the lead and
+closes. `cos retro` does not count a
 `via: session` wake as the task's.
 
 **Lessons.** When a PR first turns ready, its lead was woken on it and its

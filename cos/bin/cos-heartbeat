@@ -124,8 +124,9 @@
 # <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
 # goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
-# their tasks' alerts as they were. A failed `who` read sends no session but the
-# lead a wake or an ended line, with no alert. All retry next cycle. --once runs one cycle
+# their tasks' alerts as they were. A failed `who` read wakes no session, with no
+# alert, and holds an ended PR's close at most 3 cycles; then only the lead hears
+# it ended and the close goes on. All retry next cycle. --once runs one cycle
 # and exits. What was sent and delivered persists in heartbeat-sent.json, so
 # separate --once runs never repeat an ask, a bell or a pop-up. Delivery is at
 # least once: a crash between a send and its mark repeats that send.

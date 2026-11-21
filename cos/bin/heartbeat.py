@@ -64,6 +64,7 @@ NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no les
               '<link or file:line>". The merge closes you.')
 # Ended PRs the human merged this recently get no pop-up: they know.
 HUMAN_MERGED_S = 600
+WHO_HOLD = 3  # cycles an ended PR's close waits for a who read, so its sessions hear it
 
 
 def human_merged(s):
@@ -700,7 +701,13 @@ class Cycle:
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
             # Every live session on its branch hears it once, its lead included, before the
-            # close; when who fails only the lead does, and the close goes on as before.
+            # close: the close ends the task, after which nothing reads its PR again. While
+            # who fails the close waits, at most WHO_HOLD cycles, with no alert; then only
+            # the lead is told and the close goes on, so Reason down never stalls it.
+            held = int(self.was(f"{pr}:who-held") or 0)
+            if self.sessions() is None and held < WHO_HOLD:
+                self.mark(f"{pr}:who-held", held + 1)
+                return False
             if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
                 addr = self.address(owner) if owner else None
                 if addr is READ_FAILED:
