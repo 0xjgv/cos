@@ -21,7 +21,7 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
-           "evidence": "cos-evidence", "retro": "retro", "distill": "distill", "revive": "revive.py"}
+           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
@@ -337,7 +337,7 @@ def doctor(args):
     on_path("cos", installed, "not the installed cos")
     # An old install left its commands beside cos.
     for sub, name in SCRIPTS.items():
-        if (old := Path(sys.argv[0]).parent / name).exists():
+        if (old := Path(sys.argv[0]).parent / Path(name).stem).exists():
             print(f"warning: {old} is an old cos command; use `cos {sub}`")
     return 1 if problems else 0
 
