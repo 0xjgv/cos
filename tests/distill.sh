@@ -305,7 +305,7 @@ printf '%s\n' '{"cause":"claimed","pr":"https://github.com/o/r/pull/37"}' '{"cau
   '{"cause":"claimed","pr":"https://evil.example/o/r/pull/37"}' '{"cause":"claimed","pr":"https://github.com/o/r/pull/40"}' \
   '{"cause":"claimed","pr":"https://github.com/o\nx/r/pull/41"}' '{"ledger":"cos-x","seq":6,"cause":"late-code"}' >"$tmp/causes"
 causes_run "refresh"
-new=$(tail -n +$((n + 1)) "$outcomes" | jq -c '[.cause, (.pr | ltrimstr("https://github.com/o/r/pull/")), .state, .code, .merged_at]')
+new=$(tail -n +$((n + 1)) "$outcomes" | jq -c '[.cause, (.pr | strings |= ltrimstr("https://github.com/o/r/pull/")), .state, .code, .merged_at]')
 [[ $(head -3 <<<"$new" | paste -sd' ' -) == '["a","1","merged",true,"2026-11-12T12:00:00Z"] ["b","2","merged",false,"2026-11-12T12:00:00Z"] ["d","3","merged",true,"2026-11-12T12:00:00Z"]' ]] ||
   fail "refresh: a merged PR is recorded with code from its files: $new"
 grep -qxF '["late-code","50","merged",true,"2026-11-12T12:00:00Z"]' <<<"$new" &&
