@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A PR is no longer "ready to merge" while its lead has work: `ready` now also needs no flag set, so an unanswered PR comment or review body (`pr-comments`) holds it back, as a conflict, red checks, requested changes or open threads already did. Before, a green, mergeable, approved PR with a reviewer's comment newer than its head was both woken (`WAKE pr-comments`) and announced to the human as ready to merge in the same cycle; the board said "lead fixing". The PR query now reads each review's `state`, and an APPROVED review's body ("LGTM") no longer counts as an unanswered comment.
+- An ended PR's close is no longer held with nobody told. The heartbeat leaves the chief an `ended:<task>` inbox item and rings a live chief before `cos close`; a failed ask, or a failed ring, held the close every cycle, and heartbeat items get no stale-item reminder. Now either failure falls back to the human's pop-up, once (`the chief was not told: ended:<task> <PR> merged (ledger inbox #<n>)`, or `; its ledger inbox item failed`), and the close goes on. Only when the pop-up fails too is the close held, and retried next cycle.
+
 ## 0.5.0
 
 - The heartbeat logs each wake it delivers: one JSON line per wake in `<ledger>/wakes.jsonl` (task, recipient, delivery path, head SHA, flags, failed check names, open thread count), and one `outcome` line when a later read shows what followed (head pushed, flags cleared and still set, PR state, seconds since the wake) or the next wake replaces it; `cos retro` lists each closed task's wakes as `wakes[]` with their outcomes and the `lesson:` notes written after each wake and before the next, which `cos distill` reads to count recurring wakes and time to clear. Until now the next wake overwrote the last one in `heartbeat-sent.json`, so nobody could count which wakes recur. A log write that fails prints one stderr line and changes no wake. At the end of each cycle the heartbeat prunes the file to its last 90 days and at most 20,000 lines, by an atomic rewrite.

@@ -128,7 +128,8 @@ exit $status
 SH
 # reason-network logs each send to $tmp/notified, each who to $tmp/who-calls,
 # and at each send heartbeat-sent.json's keys (none when absent) to
-# $tmp/sent-seen; reason-down makes it fail, send-down only its sends; with
+# $tmp/sent-seen; reason-down makes it fail, send-down only its sends, ring-down
+# only its sends to a session (not the human's --notify pop-ups); with
 # $tmp/kill-at-send holding n, its n-th send SIGKILLs the heartbeat. Each lead
 # has a session on this machine, b an offline one and a newer live one; c-2 is
 # another lead's, named like c. who marks is_me the sessions of the conversation in
@@ -157,6 +158,7 @@ case "$1" in
       jq --arg me "${CLAUDE_CODE_SESSION_ID:-}" '.sessions |= map(.is_me = (.conv == $me) | del(.conv))' ;;
   send)
     [ -e "$STUB/send-down" ] && exit 1
+    [ -e "$STUB/ring-down" ] && [ "$2" != --notify ] && exit 1
     shift; echo "$*" >>"$STUB/notified"
     { jq -c keys "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || echo none; } >>"$STUB/sent-seen"
     if [ -e "$STUB/kill-at-send" ] && [ "$(grep -c . "$STUB/sent-seen")" = "$(cat "$STUB/kill-at-send")" ]; then
@@ -244,8 +246,8 @@ done
 # latest opinionated ones), approved (users whose latest opinionated review is
 # APPROVED), requested (pending reviewers, comma-separated; team:<slug> for a
 # team), comments and rbodies (PR conversation comments and review bodies,
-# login:minutes ago:id, comma-separated; [bot] logins are bots; an id starting
-# "empty" has no body). Defaults: an open, mergeable, green PR titled
+# login:minutes ago:id[:state], comma-separated; a review's state defaults to
+# COMMENTED; [bot] logins are bots; an id starting "empty" has no body). Defaults: an open, mergeable, green PR titled
 # "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
 # committed 3 hours ago.
 pr() {
@@ -276,7 +278,7 @@ pr() {
              createdAt: (now - (.[1] | tonumber) * 60 | todate)})]},
         reviews: {nodes: [($o.rbodies // "" | split(",")[] | select(. != "") | split(":")
           | {id: .[2], author: {__typename: (if .[0] | endswith("[bot]") then "Bot" else "User" end), login: .[0]},
-             state: "COMMENTED", body: (if .[2] | startswith("empty") then "" else "summary \(.[2])\nmore" end),
+             state: (.[3] // "COMMENTED"), body: (if .[2] | startswith("empty") then "" else "summary \(.[2])\nmore" end),
              url: "https://github.com/o/r/pull/\($n)#pullrequestreview-\(.[2])",
              submittedAt: (now - (.[1] | tonumber) * 60 | todate)})]},
         commits: {nodes: [{commit: {committedDate: (now - ($o.pushed // "180" | tonumber) * 60 | todate),
@@ -308,7 +310,7 @@ healthy() {
   workers a b c other
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
-  rm -f "$tmp/notified" "$tmp/send-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
+  rm -f "$tmp/notified" "$tmp/send-down" "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
@@ -660,8 +662,9 @@ touch "$tmp/close-down"
 beats "close refused" "ops: close-failed:a close-failed:b"
 notified "close refused" ""
 # The chief hears an ended PR too: one inbox item, on no task, keyed by the PR,
-# opened before the close. A failed ask holds the close to the next cycle; a
-# refused close never opens a second item.
+# opened before the close. A failed ask falls back to the human's pop-up; only
+# when that fails too is the close held to the next cycle. A refused close
+# never opens a second item.
 healthy
 pr 2 MERGED; pr 1 CLOSED
 beats "ended: the chief's item" ""
@@ -671,13 +674,20 @@ closed "ended: the chief's item" "a
 b"
 healthy
 pr 2 MERGED
-touch "$tmp/ask-down"
-beats "ended, ask fails: not closed" ""
-closed "ended, ask fails: not closed" ""
+touch "$tmp/ask-down" "$tmp/send-down"
+beats "ended, ask and pop-up fail: not closed" ""
+closed "ended, ask and pop-up fail: not closed" ""
+[[ ! -e $tmp/notified ]] || fail "ended, ask and pop-up fail: notified '$(cat "$tmp/notified")'"
+rm "$tmp/send-down"
+beats "ended, ask fails: the human told, closed" ""
+closed "ended, ask fails: the human told, closed" "b"
+notified "ended, ask fails: the human told, closed" "--notify me cos-x the chief was not told: ended:b https://github.com/o/r/pull/2 merged; its ledger inbox item failed
+--notify me cos-x closed b: stub"
 rm "$tmp/ask-down"
-beats "ended, ask back: asked and closed" ""
-[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "ended, ask back: asked '$(cat "$tmp/asked")'"
-closed "ended, ask back: asked and closed" "b"
+beats "ended, ask back: no item, no second pop-up" ""
+[[ ! -e $tmp/asked ]] || fail "ended, ask back: asked '$(cat "$tmp/asked")'"
+notified "ended, ask back: no item, no second pop-up" "--notify me cos-x closed b: stub"
+rm "$tmp/closed"
 healthy
 pr 2 MERGED
 touch "$tmp/close-down"
@@ -686,8 +696,9 @@ beats "ended, close refused again" ""
 [[ $(grep -c 'pull/2:ended$' "$tmp/asked") == 1 ]] || fail "ended, close refused: asked '$(cat "$tmp/asked")'"
 rm "$tmp/close-down"
 # With a chief live (cos chief-address: its chief.lock held with the record's
-# token), the item also rings it over Reason; a failed ring holds the close and
-# retries without a second item.
+# token), the item also rings it over Reason; a failed ring falls back to the
+# human's pop-up, once. When both fail the close is held and retried without a
+# second item.
 healthy
 pr 2 MERGED
 echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
@@ -697,9 +708,20 @@ f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncat
 print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
 holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+touch "$tmp/ring-down"
+beats "ended, ring fails: the human told, closed" ""
+closed "ended, ring fails: the human told, closed" "b"
+notified "ended, ring fails: the human told, closed" "--notify me cos-x the chief was not told: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
+--notify me cos-x closed b: stub"
+beats "ended, ring fails, next cycle: no second pop-up" ""
+notified "ended, ring fails, next cycle: no second pop-up" "--notify me cos-x closed b: stub"
+healthy
+pr 2 MERGED
 touch "$tmp/send-down"
-beats "ended, ring fails: not closed" ""
-closed "ended, ring fails: not closed" ""
+beats "ended, ring and pop-up fail: not closed" ""
+closed "ended, ring and pop-up fail: not closed" ""
+beats "ended, ring and pop-up fail again: not closed" ""
+closed "ended, ring and pop-up fail again: not closed" ""
 rm "$tmp/send-down"
 beats "ended, ring back: rung and closed" ""
 kill "$holder"; wait "$holder" 2>/dev/null || true
@@ -1295,6 +1317,22 @@ beats "a comment with red checks: one combined wake" ""
 do: fix the failed checks; answer each PR comment on the PR; push once, then end your turn." ]] ||
   fail "comment and red: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
+# Ready means nothing is left for the lead: an unanswered comment holds the
+# ready notice back; an approval's body and an answered comment do not.
+ready="--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
+healthy
+pr 2 OPEN review=APPROVED comments=bob:10:c1
+beats "approved, a comment unanswered: a wake, not ready" ""
+sent "approved, a comment unanswered: a wake, not ready" "me/b-2 WAKE pr-comments · PR #2 @ 1111111
+comment: bob: note c1 https://github.com/o/r/pull/2#issuecomment-c1
+do: answer each PR comment on the PR; push once, then end your turn."
+pr 2 OPEN review=APPROVED comments=bob:10:c1,me:2:c3
+beats "approved, the comment answered on the same head: ready" ""
+notified "approved, the comment answered on the same head: ready" "$ready"
+healthy
+pr 2 OPEN review=APPROVED rbodies=alice:10:r1:APPROVED
+beats "approved with an LGTM body: ready, no wake" ""
+notified "approved with an LGTM body: ready, no wake" "$ready"
 
 # A reviewer whose latest review commented or requested changes on an older
 # head is re-requested once per (sha, reviewer) when every thread they opened

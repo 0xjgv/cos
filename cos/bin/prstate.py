@@ -26,7 +26,7 @@ FRAGMENT = """fragment pr on PullRequest{
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
   comments(last:5){nodes{id author{__typename login} body url createdAt}}
-  reviews(last:5){nodes{id author{__typename login} body url submittedAt}}
+  reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
@@ -145,12 +145,15 @@ def unanswered(pr, author, pushed):
     """The newest conversation comment and the newest review body, each from someone but
     the PR's author, that the lead has not answered: newer than the head commit and than
     the author's own newest comment or review body. A bot's conversation comment (coverage,
-    CI status, posted on every push) is not one; a bot's review body is, as its threads are."""
+    CI status, posted on every push) is not one, nor is an approval's body; a bot's review
+    body is, as its threads are."""
     seen = []  # (time, kind, who is the author, note)
     for kind, field, at in (("comment", "comments", "createdAt"), ("review", "reviews", "submittedAt")):
         for c in (pr.get(field) or {}).get("nodes") or []:
             who = c.get("author") or {}
             when = epoch(c.get(at)) if c.get("id") and who.get("login") and (c.get("body") or "").strip() else None
+            if kind == "review" and c.get("state") == "APPROVED":
+                continue  # an approval's body ("LGTM") asks for nothing
             if when is not None:
                 seen.append((when, kind, who["login"] == author, {
                     "kind": kind, "id": c["id"], "author": who["login"], "body": first_line(c["body"]),
@@ -166,8 +169,9 @@ def unanswered(pr, author, pushed):
 def settle(s, green):
     """Set ready and next from a state, given whether its checks count as green."""
     ci = s["checks"]["rollup"]
+    # Ready means nothing is left for the lead: no flag (open threads and unanswered comments included).
     s["ready"] = (s["review"] in ("APPROVED", "NONE") and green and s["mergeable"] == "MERGEABLE"
-                  and not s["threads"])
+                  and not s["flags"])
     if s["state"] in ("MERGED", "CLOSED"):
         s["next"] = "close"
     elif s["flags"]:

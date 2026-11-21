@@ -621,20 +621,25 @@ class Cycle:
             else:
                 # The chief hears it once per PR: an inbox item (on no task, so retro's asks
                 # stay the lead's) and a ring when it is live. Both go before the close ends
-                # the task, so a failed ask or ring holds the close and retries next cycle.
-                if not self.was(f"{pr}:ended"):
+                # the task. A failed ring, or a failed ask, falls back to the human's pop-up;
+                # only when that fails too is the close held, and retried next cycle.
+                n = self.was(f"{pr}:ended")
+                if not n:
                     n = self.ask("-", f"ended:{task}: {pr} {state.lower()}; the heartbeat closes its lead. "
                                  "Record its lessons, start what waited on it, then answer this item.",
                                  "driver", f"{pr}:ended")
+                    if n is not None:
+                        self.mark(f"{pr}:ended", n)
+                        self.save()
+                chief = self.chief()[1]
+                if (chief or n is None) and not self.was(f"{pr}:ended-rang"):
+                    line = f"ended:{task} {pr} {state.lower()}" + \
+                        ("; its ledger inbox item failed" if n is None else f" (ledger inbox #{n})")
+                    if not ((chief and run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: {line}")[0])
+                            or self.notify(f"the chief was not told: {line}")):
+                        return False
                     if n is None:
-                        return False
-                    self.mark(f"{pr}:ended", n)
-                    self.save()
-                n, chief = self.was(f"{pr}:ended"), self.chief()[1]
-                if chief and not self.was(f"{pr}:ended-rang"):
-                    if not run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ended:{task} "
-                                                      f"{pr} {state.lower()} (ledger inbox #{n})")[0]:
-                        return False
+                        self.mark(f"{pr}:ended", "-")  # no item: the ring or pop-up stands for it
                     self.mark(f"{pr}:ended-rang", 1)
                     self.save()
                 ok, out, _ = run("cos", "close", task)
