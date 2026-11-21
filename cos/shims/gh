@@ -2,7 +2,7 @@
 # gh for a cos lead: `cos start` puts this directory first on the lead's PATH.
 # The active gh account may not read the lead's repo (a private repo another
 # logged-in account owns), so gh runs through cos-gh, as the account that owns
-# the repo: the one `-R`/`--repo` names, else the worktree's origin. It runs as
+# the repo: the one `-R`/`--repo` or GH_REPO names, else the worktree's origin. It runs as
 # before for a bare `gh`, `gh auth`, under a token the caller set (GH_TOKEN, GITHUB_TOKEN),
 # when cos-gh runs it (COS_GH) and outside a repo with an origin.
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
@@ -18,6 +18,7 @@ for a in "$@"; do
     -R*) repo=${a#-R}; break ;;
   esac
 done
+[ -n "$repo" ] || repo=${GH_REPO:-}
 if [ -n "$repo" ]; then url=https://github.com/$repo
 else url=$(git remote get-url origin 2>/dev/null) || exec gh "$@"; fi
 exec "${0%/*}/../bin/cos-gh" "$url" "$@"

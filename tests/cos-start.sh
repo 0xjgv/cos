@@ -243,12 +243,13 @@ status=0; out=$(lead_gh) || status=$?
 [[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
 git -C "$wt" remote add origin git@github.com:o/r.git
 [[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
-# The owner -R/--repo names wins over origin's: x has no login, so gh runs as the active account.
+# The owner -R/--repo (or GH_REPO) names wins over origin's: x has no login, so gh runs as the active account.
 lead_tok() { (cd "$wt" && PATH=$lead_path "$@" tok 2>&1); }
 for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
   read -ra argv_ <<<"$args"
   [[ $(lead_tok gh "${argv_[@]}") == tok= ]] || fail "lead gh $args: $(lead_tok gh "${argv_[@]}")"
 done
+[[ $(lead_tok env GH_REPO=x/y gh) == tok= ]] || fail "lead gh: GH_REPO=x/y ran as origin's owner"
 [[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
 # As before: a bare gh, gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
 [[ $(cd "$wt" && PATH=$lead_path gh 2>&1) == "gh help" ]] || fail "lead gh: bare gh did not reach gh"
