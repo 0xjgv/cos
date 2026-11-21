@@ -21,7 +21,7 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
-           "evidence": "cos-evidence", "retro": "retro", "distill": "distill"}
+           "evidence": "cos-evidence", "retro": "retro", "distill": "distill", "revive": "revive.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
@@ -37,6 +37,7 @@ USAGE = """usage: cos <command> [args]
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
   start <lead> ...                     start a lead; --recover <lead> relaunches one
   close <task>                         close a lead whose PR merged or closed
+  revive [--all] [--dry-run]           reopen the leads a Rex kill or restart halted; print dead chiefs' resume lines
   evidence <task>                      check a lead's evidence file against its PR head
   retro [--since <time>]               one JSON line per closed task
   distill [--dry-run]                  turn the week's retros into draft PRs
