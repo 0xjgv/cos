@@ -23,8 +23,9 @@ verdict, reason, the PR head sha, time), then acts:
   ask, alert       approve or reject answers its inbox item with the verdict and reason
   ready, stalled   approve prints the PR to merge on GitHub (it never merges); reject sends the
                    reason to the task's lead as the heartbeat delivers (its live session, else
-                   reopened with it, else an inbox item for it). Either leaves the queue until
-                   the PR's head moves
+                   reopened with it; a lead it cannot reach gets an inbox item and cos decide
+                   exits 1, so you tell it). One approve or reject per item and head: either
+                   leaves the queue until the PR's head moves
   prompt           records only and prints the pane; it never answers a prompt
   note             records only, on any kind
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
@@ -78,6 +79,7 @@ def ledger_items(ledger, live, reads):
     name, items = Path(ledger).name, []
     prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
     tasks = {t.get("id"): t for t in board["tasks"]}
+    covered = set()  # decided items: off the queue, and their alerts with them
 
     def add(kind, ref, t, at, ask, **extra):
         t = t or {}
@@ -102,6 +104,7 @@ def ledger_items(ledger, live, reads):
                 continue
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             if decided(t["id"], s["sha"], env):
+                covered.update((f"{name}:ready:{t['id']}", f"{name}:stalled:{t['id']}"))
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
@@ -112,7 +115,7 @@ def ledger_items(ledger, live, reads):
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:  # one task's bad data skips only it
             print(f"cos queue: {name} {t.get('id')}: skipped, bad data: {exc!r}", file=sys.stderr)
-    listed = {i["id"] for i in items}
+    listed = covered | {i["id"] for i in items}
     for i in inbox:
         if not isinstance(i, dict) or i.get("status") != "open":
             continue
@@ -188,13 +191,26 @@ def decide(qid, verdict, reason):
     if item is None:
         return 1, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
                              "nothing recorded. cos queue lists the items."] + problems)
-    # Every later ledger and heartbeat call is on this ledger. Its parent is the root the
-    # queue read, so a --serve process reads the same ledgers after.
+    # Every later ledger and heartbeat call is on this ledger; a --serve process then reads
+    # the ledgers it read before.
+    before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
     heartbeat.use_ledger(item["dir"])
+    try:
+        return act(item, qid, verdict, reason, live)
+    finally:
+        heartbeat.LEDGER = before[1]
+        if before[0] is None:
+            os.environ.pop("LEDGER_DIR", None)
+        else:
+            os.environ["LEDGER_DIR"] = before[0]
+
+
+def act(item, qid, verdict, reason, live):
+    """decide's writes and delivery, on the item's ledger."""
     kind, t = item["kind"], item["t"]
     answer = kind in ("ask", "alert") and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]
-    args += ["--reason", reason] if reason else []
+    args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answer else []
     ok, out, err = run(*args)
@@ -213,9 +229,9 @@ def decide(qid, verdict, reason):
         cycle = heartbeat.Cycle()
         cycle.live = live
         text = REJECTED.format(pr=item["pr"], sha=item["sha"][:7], reason=reason)
-        how = cycle.reach(t, text, f"decision:{qid}#{seq}")
-        if how is None:
-            return 1, "\n".join(lines + [f"cos decide: telling {item['lead']} failed; tell it yourself: {reason}"])
+        reached, how = cycle.reach(t, text, f"decision:{qid}#{seq}")
+        if not reached:
+            return 1, "\n".join(lines + [f"cos decide: {item['lead']} was not reached ({how}); tell it yourself: {reason}"])
         lines.append(f"told {item['lead']}: {how}")
     elif kind == "prompt":
         lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
@@ -262,7 +278,7 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;f
 <script>
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = id => document.getElementById(id);
-let items = [], sel = 0;
+let items = [], sel = 0, busy = false;
 function say(text, bad) { $("status").textContent = text; $("status").style.color = bad ? "var(--bad)" : "var(--ok)"; }
 function render() {
   const ol = $("items");
@@ -307,6 +323,11 @@ async function decide(verdict) {
   if (!it) return;
   const reason = $("reason").value.trim();
   if (verdict !== "approve" && !reason) { say("A " + verdict + " needs a reason.", true); $("reason").focus(); return; }
+  if (busy) return;
+  busy = true;
+  try { await send(it, verdict, reason); } finally { busy = false; }
+}
+async function send(it, verdict, reason) {
   const r = await fetch("/decide", {method: "POST", body: JSON.stringify({id: it.id, verdict, reason}),
     headers: {"Content-Type": "application/json", "X-Cos-Token": token}});
   const d = await r.json().catch(() => ({ok: false, message: "HTTP " + r.status}));
@@ -317,7 +338,7 @@ async function decide(verdict) {
 document.querySelectorAll("button[data-v]").forEach(b => b.onclick = () => decide(b.dataset.v));
 document.addEventListener("keydown", e => {
   if (e.target.id === "reason") { if (e.key === "Escape") e.target.blur(); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const acts = {j: () => { sel = Math.min(sel + 1, items.length - 1); render(); },
                 k: () => { sel = Math.max(sel - 1, 0); render(); },
                 a: () => decide("approve"), r: () => decide("reject"), n: () => decide("note"),

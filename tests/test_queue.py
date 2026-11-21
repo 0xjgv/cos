@@ -173,6 +173,19 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decision()["sha"], "1" * 40)
         self.assertEqual(self.log()[-1]["kind"], "decision")
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+        # Decided, ready:r leaves the queue, and so does the pr-ready alert it covered.
+        ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
+        self.assertNotIn("cos-x:ready:r", ids)
+        self.assertNotIn("cos-x:alert:#16", ids)
+        # A second writer that read the queue before is refused under the ledger's lock.
+        r = subprocess.run(["ledger", "decide", "r", "reject", "--id", "cos-x:ready:r", "--kind", "ready",
+                            "--reason", "x", "--sha", "1" * 40, "--as", "human"], capture_output=True, text=True,
+                           env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertIn("was decided at this head already", r.stderr)
+
+    def test_a_reason_may_start_with_a_dash(self):
+        self.decide("cos-x:ask:#13", "reject", "--reason", "--force is wrong here")
+        self.assertEqual(self.decision()["reason"], "--force is wrong here")
 
     def test_reject_reaches_a_live_lead(self):
         out = self.decide("cos-x:ready:r", "reject", "--reason", "split the migration")
@@ -197,9 +210,12 @@ class Queue(unittest.TestCase):
                       self.read("resumed"))
         self.assertEqual(self.read("sent"), "")
 
-    def test_reject_falls_back_to_an_inbox_item(self):
-        out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer")
-        self.assertIn("told s: left as inbox item #19 for s", out)
+    def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
+        # s's pane is live but its worker records no conversation: nothing reaches it.
+        out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
+        self.assertIn("recorded #18", out)
+        self.assertIn("s was not reached (left as inbox item #19, which it reads only when told); "
+                      "tell it yourself: ping the reviewer", out)
         item = self.log()[-1]
         self.assertEqual((item["kind"], item["to"], item["task"]), ("ask", "s", "s"))
         self.assertIn("ping the reviewer", item["text"])
@@ -208,6 +224,7 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:prompt:p", "approve")
         self.assertIn("answer it in its pane: rex block focus -s s1 -b b-p", out)
         self.assertEqual(self.log()[-1]["kind"], "decision")
+        self.decide("cos-x:prompt:p", "reject", "--reason", "a later prompt of p's")  # no head: decided again
         self.decide("cos-x:ready:r", "note", "--reason", "nice tests")
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)  # a note leaves it waiting
         self.decide("cos-x:ask:#13", "note", "--reason", "ask me sooner")
@@ -241,6 +258,8 @@ class Queue(unittest.TestCase):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
                                    "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+        self.addCleanup(server.stderr.close)
+        self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait)
         self.addCleanup(server.terminate)
         line = server.stdout.readline()

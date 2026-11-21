@@ -201,6 +201,12 @@ def cmd_decide(store, a):
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
+        # One approve or reject per item and PR head: a second writer (the page and the CLI) is refused
+        # here. An item with no head (a prompt; an ask, which --answer guards) may be decided again.
+        if a.verdict != "note" and a.sha:
+            need(not any(e.get("kind") == "decision" and e.get("v") == 3 and e.get("item") == a.id
+                         and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
+                 "decided", f"{a.id} was decided at this head already; nothing recorded.")
         e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})

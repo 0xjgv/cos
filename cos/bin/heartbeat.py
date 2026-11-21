@@ -508,16 +508,19 @@ class Cycle:
             f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
 
     def reach(self, t, text, key):
-        """Deliver text to t's lead as a cycle would (cos decide): its live session, else reopen a
-        gone lead with it; when neither goes out (nothing tells where the lead is, the live list
-        unread, a send failed), an inbox item for it, keyed key. How it went, or None."""
+        """Deliver text to t's lead as a cycle would (cos decide): (whether it reached the lead, how).
+        Its live session, else a gone lead reopened with it (a gone solo session gets it as an
+        inbox item and the human the line that reopens it, as a cycle does). When neither goes out
+        (nothing tells where the lead is, the live list unread, a send failed), an inbox item for
+        it, keyed key, which a running lead never reads on its own: not reached."""
         where = self.locate(t)[0] if self.live is not None else "unread"
+        solo = (t.get("fields") or {}).get("kind") == "solo"
         if where == "live" and self.to_lead(t, text):
-            return "sent to its session"
+            return True, "sent to its session"
         if where == "gone" and self.reopen(t, text, key):
-            return "reopened with it"
+            return True, "left in its inbox, and you got the line that reopens it" if solo else "reopened with it"
         n = self.ask(t["id"], text, t.get("lead") or t["id"], key)
-        return None if n is None else f"left as inbox item #{n} for {t.get('lead') or t['id']}"
+        return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
     def show(self, t):
         """Set the live lead's Reason status (who's doing line) to its task and state, from
