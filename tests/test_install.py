@@ -85,6 +85,10 @@ class InstallTests(unittest.TestCase):
     def test_installs_cos_and_ledger(self):
         self.install()
         self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
+        # cos start puts the packaged git shim first on a lead's PATH; it must ship executable.
+        shims = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos/shims/git"))
+        self.assertEqual(len(shims), 1, shims)
+        self.assertTrue(os.access(shims[0], os.X_OK))
 
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
