@@ -1118,6 +1118,8 @@ failed: build https://github.com/o/r/actions/runs/9/job/2"
 # A red rollup with no named failed check ("checks failed") is never the same check.
 pr 2 OPEN sha=9999999cccc ci=FAILURE
 beats "ci rounds: an unnamed failure" ""
+wake_head "ci rounds: an unnamed failure" "me/b-2 WAKE ci-failed · PR #2 @ 9999999
+failed: checks failed"
 pr 2 OPEN sha=aaaaaaa1111 ci=FAILURE
 beats "ci rounds: another unnamed failure" ""
 wake_head "ci rounds: unnamed failures start over" "me/b-2 WAKE ci-failed · PR #2 @ aaaaaaa
