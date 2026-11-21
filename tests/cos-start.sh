@@ -220,6 +220,13 @@ mkdir "$tmp/cwd-git"
 printf '#!/bin/sh\necho cwd git\n' >"$tmp/cwd-git/git"
 chmod +x "$tmp/cwd-git/git"
 [[ $(cd "$tmp/cwd-git" && PATH="$root/shims:" git version 2>&1) == "cwd git" ]] || fail "lead git: lost an empty PATH component"
+# With no other component, no git runs, not even one in the cwd.
+status=0
+err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
+[[ $status -eq 127 && $err == "git: no git on PATH after $root/shims" ]] || fail "lead git: shim-only PATH exited $status: $err"
+# A global --help opens the manual for stash rather than running it: passed through.
+printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
+[[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
