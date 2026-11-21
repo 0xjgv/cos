@@ -94,8 +94,18 @@ def epoch(at):
 
 
 def nonempty(path):
+    """Whether path holds bytes. A missing path holds none; any other stat error (a symlink
+    loop, no permission) raises, so a run input that cannot be read fails the run."""
     try:
         return os.stat(path).st_size > 0
+    except FileNotFoundError:
+        return False
+
+
+def body_file(path):
+    """Whether a body file the session named holds bytes; a stat error refuses its line."""
+    try:
+        return nonempty(path)
     except OSError:
         return False
 
@@ -115,11 +125,7 @@ class Distill:
         self.src = os.environ.get("COS_SRC") or os.path.expanduser("~/Code/cos")
         self.out = out = f"{state}/distill"
         self.cursor = f"{out}/last"
-        try:
-            with open(self.cursor) as f:
-                self.since = f.read().rstrip("\n")
-        except OSError:
-            self.since = time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
+        self.since = None  # read by run(), under main's failed-run handler
         self.now = time.strftime(ISO, time.gmtime())
         day = time.strftime("%Y-%m-%d")
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
@@ -204,15 +210,17 @@ class Distill:
     def refresh_prs(self):
         """Asks gh about each PR whose last row is open, or closed (it may be reopened), and
         appends a merged row, code from the merged PR's files, or a closed row on an open one,
-        code carried over. A failed read or a malformed row appends nothing, so the PR is
-        asked again next run. A failed append raises.
+        code carried over. A failed read appends nothing, so the PR is asked again next run.
+        A malformed row (its cause not a slug, its pr not a pull URL) is never asked: a row
+        it would append could not be written. A failed append raises.
         shortcut: a PR is asked again only for 30 days after distill saw it closed; one
         reopened and merged later needs a claimed-fix line. Widen the window if that happens."""
         last = {key(r.get("cause"), r.get("pr")): r for r in self.outcome_rows("pr")}
         since = epoch(self.now) - WINDOW_S
         asked = sorted((r["cause"], r["pr"], r["code"], r["state"]) for r in last.values()
                        if (r.get("state") == "open" or r.get("state") == "closed" and epoch(r.get("at")) > since)
-                       and isinstance(r.get("cause"), str) and isinstance(r.get("code"), bool)
+                       and isinstance(r.get("cause"), str) and SLUG.fullmatch(r["cause"])
+                       and isinstance(r.get("code"), bool)
                        and isinstance(r.get("pr"), str) and PULL.fullmatch(r["pr"]))
         for cause, pr, code, state in asked:
             view = self.pr_state(pr) or {}
@@ -256,7 +264,7 @@ class Distill:
                 lines.append(f"- {shown}: not opened, a field holds a NUL byte or a lone surrogate")
             elif repo not in (self.src, CLAUDE) or not branch.startswith("distill-"):
                 lines.append(f"- {branch}: not opened, not a distill-* branch of {self.src} or ~/.claude")
-            elif not title or not body.startswith(self.out + "/") or ".." in body or not nonempty(body):
+            elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
                 # A repo with no remote yet: the branch stays for Juan, the run stays good.
@@ -427,6 +435,7 @@ class Distill:
 
     def run(self):
         """The run, in order; the cursor write is its last step. Returns the exit status."""
+        self.since = self.read_cursor()
         if not self.dry:
             if os.path.exists(self.outcomes) and not os.access(self.outcomes, os.R_OK | os.W_OK):
                 notify(f"distill: cannot read or write {self.outcomes}")
@@ -479,9 +488,29 @@ class Distill:
             notify(f"{' '.join(urls) or 'no changes'}{suffix}")
         return 0
 
+    def read_cursor(self):
+        """The last good run's time; seven days back when there is none. A cursor that
+        cannot be read raises: a fallback window would skip tasks once the run moves it."""
+        try:
+            with open(self.cursor) as f:
+                return f.read().rstrip("\n")
+        except FileNotFoundError:
+            return time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
+
     def write_cursor(self):
-        with open(self.cursor, "w") as f:
-            f.write(self.now + "\n")
+        """Moves the cursor: the new time goes to a file beside it, made durable, then renamed
+        over it, so a failed write leaves the old cursor whole. The lease makes the name ours."""
+        tmp = f"{self.cursor}.tmp"
+        try:
+            with open(tmp, "w") as f:
+                f.write(self.now + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.cursor)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
 
 
 def main(argv):
