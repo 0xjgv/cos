@@ -205,16 +205,21 @@ git -C "$repo" worktree add -q -b sib "$sib"
 echo work >"$sib/f"
 git -C "$sib" add f
 git -C "$sib" -c user.name=t -c user.email=t@t stash push -q -m sibling
-for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash clear" "--no-pager stash push"; do
+for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash clear" "--no-pager stash push" "--shallow-file x stash pop"; do
   read -ra argv_ <<<"$args"
   status=0
   err=$(cd "$wt" && PATH=$lead_path git "${argv_[@]}" 2>&1) || status=$?
   [[ $status -eq 1 && $err == "git: cos leads may not run git stash"* ]] || fail "lead git $args: exited $status: $err"
 done
-[[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f ]] ||
+[[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f && ! -e $wt/f ]] ||
   fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
 [[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
 git -C "$repo" worktree remove "$sib"
+# The next git is found on the rest of PATH as written, empty components (the cwd) included.
+mkdir "$tmp/cwd-git"
+printf '#!/bin/sh\necho cwd git\n' >"$tmp/cwd-git/git"
+chmod +x "$tmp/cwd-git/git"
+[[ $(cd "$tmp/cwd-git" && PATH="$root/shims:" git version 2>&1) == "cwd git" ]] || fail "lead git: lost an empty PATH component"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
