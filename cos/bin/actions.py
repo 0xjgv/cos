@@ -288,6 +288,17 @@ def header(w):
     return f"WAKE {'+'.join(w['flags'])} · PR #{w['number']} @ {w['sha'][:7]}"
 
 
+def classify(text, kind, number):
+    """What a prompt is to a window for PR number: "same" (a WAKE for it), "other" (a WAKE
+    for another PR), "end" (the lead's next prompt) or None (a task or heartbeat notice)."""
+    hdr = WAKE.search(text)
+    if hdr:
+        return "same" if int(hdr.group(2)) == number else "other"
+    if kind in ("human", "peer") and not NOTICE.search(text) and not text.startswith("<task-notification>"):
+        return "end"
+    return None
+
+
 def window(recs, w, nth, close):
     """(status, end, labels, Claude Code version) of wake w, the nth (0-based) delivery of
     its header in this transcript's records recs; None while its window is open. close is the task's close
@@ -299,6 +310,12 @@ def window(recs, w, nth, close):
     for r in recs:
         p = prompt(r)
         if receipt is None:
+            # Another PR's wake still open at the receipt shares this window: both are excluded.
+            what = classify(p[0], p[1], w["number"]) if p else None
+            if what == "other":
+                other_pr = True
+            elif what == "end":
+                other_pr = False
             if p and mine in p[0]:
                 msg = MESSAGE_ID.search(p[0])
                 receipt_id = msg.group(1) if msg else None
@@ -317,14 +334,13 @@ def window(recs, w, nth, close):
             msg = MESSAGE_ID.search(text)
             if receipt_id and msg and msg.group(1) == receipt_id:
                 continue  # the receipt delivered again (queued, then shown)
-            hdr = WAKE.search(text)
-            if hdr and int(hdr.group(2)) == w["number"]:
+            what = classify(text, kind, w["number"])
+            if what == "same":
                 end = "next-wake"
                 break
-            if hdr:
+            if what == "other":
                 other_pr = True
-                continue
-            if kind in ("human", "peer") and not NOTICE.search(text) and not text.startswith("<task-notification>"):
+            elif what == "end":
                 end = "prompt"
                 break
             continue
@@ -431,6 +447,12 @@ def append(path, rows):
         os.fsync(fh.fileno())
 
 
+def kept(row, now):
+    """Whether a row is inside the retention window (its wake's time within KEPT_S)."""
+    at = prstate.epoch(row.get("at")) if isinstance(row.get("at"), str) else None
+    return at is not None and at >= now - KEPT_S
+
+
 def prune(path, now):
     """Keeps actions.jsonl within KEPT_S (by the wake's time) and MAX_LINES."""
     try:
@@ -441,10 +463,9 @@ def prune(path, now):
 
     def fresh(line):
         try:
-            at = prstate.epoch(json.loads(line).get("at"))
+            return kept(json.loads(line), now)
         except (ValueError, AttributeError):
             return False
-        return at is not None and at >= now - KEPT_S
 
     keep = [line for line in old if line.endswith(b"\n") and fresh(line)][-MAX_LINES:]
     if keep == old:
@@ -472,7 +493,7 @@ def sync(state, write=True, now=None):
         d = os.path.dirname(events)
         ledger, path = os.path.basename(d), os.path.join(d, "actions.jsonl")
         try:
-            have = {r["wake"]: r for r in lines(path) if isinstance(r.get("wake"), str)}
+            have = {r["wake"]: r for r in lines(path) if isinstance(r.get("wake"), str) and kept(r, now)}
             ws = [w for w in lines(os.path.join(d, "wakes.jsonl")) if w.get("kind") == "wake" and wake_ok(w)]
             closed = closes(events)
         except (OSError, ValueError) as exc:
@@ -485,6 +506,8 @@ def sync(state, write=True, now=None):
             n = nth[k]
             if w.get("via") in ("lead", "resume"):
                 nth[k] += 1
+            if not kept(w, now):
+                continue  # past retention: no row, not counted
             wakes.append((ledger, w["id"]))
             old = have.get(w["id"])
             # A missing transcript is looked for again: a lead's config dir may be found later.
@@ -504,6 +527,7 @@ def sync(state, write=True, now=None):
             except OSError as exc:
                 notes.append(f"- {ledger}: {len(new)} rows not written, {type(exc).__name__}")
                 new = []
+        if write:  # retention runs every sync, so an idle ledger's old rows go too
             try:
                 prune(path, now)
             except OSError as exc:

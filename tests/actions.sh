@@ -159,6 +159,9 @@ prompt "${D5}T10:00:00.000Z" peer "$(msg 01RY3 "WAKE ci-failed · PR #13 @ 13131
 prompt "${D5}T10:00:30.000Z" peer "$(msg 01RY4 "WAKE review-threads · PR #14 @ 1414141")"
 bash_ "${D5}T10:01:00.000Z" "make test"
 prompt "${D5}T10:30:00.000Z" human "ok"
+# cos-y/t14: the second PR's wake in c6, after t3's with no prompt between: excluded too.
+task cos-y t14 "${D20}T09:00:00Z" "${D5}T12:00:00Z"
+wake cos-y w-y14 t14 "${D5}T10:00:30Z" claude-code:c6 14 1414141aaaa review-threads
 task cos-y t8 "${D20}T09:00:00Z" "${D5}T12:00:00Z"
 wake cos-y w-y8 t8 "${D5}T10:00:00Z" claude-code:c8 18 1818181aaaa ci-failed
 task cos-y t9 "${D20}T09:00:00Z" "${D5}T12:00:00Z"
@@ -198,6 +201,10 @@ EOF
 echo \"a <<EOF\"
 make lint"
 prompt "${D8}T11:30:00.000Z" human "ok"
+# An idle ledger's expired row: pruned by the sync and never counted, dry run included.
+mkdir -p "$COS_STATE/cos-z"; : >"$COS_STATE/cos-z/events.jsonl"
+jq -nc --arg at "$(d 100)T10:00:00Z" '{v: 1, wake: "w-z1", at: $at, ledger: "cos-z", task: "t1", flags: ["ci-failed"],
+  status: "labelled", end: "prompt", labels: ["make:test"], counts: {"make:test": 1}}' >"$COS_STATE/cos-z/actions.jsonl"
 # A torn tail on cos-x's actions.jsonl.
 printf '{"v":1,"wake":"w-x2a","status":"CANARY_TORN' >>"$COS_STATE/cos-x/actions.jsonl"
 
@@ -217,7 +224,7 @@ jq -e . "$COS_STATE/cos-x/actions.jsonl" >/dev/null || fail "torn tail: a line d
 status() { jq -r .status <<<"$(row "$1" "$2")"; }
 for want in cos-x/w-x2a/labelled cos-x/w-x2b/labelled cos-x/w-x4/labelled cos-x/w-x6/no-conv cos-x/w-x7/unsupported \
   cos-y/w-y1/labelled cos-y/w-y3/two-prs cos-y/w-y8/no-transcript cos-y/w-y9/unreceived cos-y/w-y11/excluded-via \
-  cos-y/w-y12/empty cos-x/w-x13r/excluded-via; do
+  cos-y/w-y12/empty cos-x/w-x13r/excluded-via cos-y/w-y14/two-prs; do
   IFS=/ read -r l w s <<<"$want"
   [[ $(status "$l" "$w") == "$s" ]] || fail "status of $w: $(row "$l" "$w")"
 done
@@ -227,9 +234,10 @@ done
 [[ $(row cos-x w-x13a | jq -c '[.end, .labels]') == '["next-wake",["git:merge"]]' ]] || fail "w-x13a: $(row cos-x w-x13a)"
 [[ $(row cos-x w-x13b | jq -c '[.end, .labels]') == '["prompt",["make:test","test:run","other","other","lint:run"]]' ]] ||
   fail "w-x13b: $(row cos-x w-x13b)"
+[[ ! -s $COS_STATE/cos-z/actions.jsonl ]] || fail "an expired row is pruned: $(cat "$COS_STATE/cos-z/actions.jsonl")"
 grep -h '"labels"' "$COS_STATE"/cos-?/actions.jsonl | jq -e 'select(.labels | index("git:rebase"))' >/dev/null &&
   fail "a decoy, sidechain or post-close rebase was attributed"
-line="actions: eligible 11, attributed 8, labelled 7, empty 1, unreceived 1, no-transcript 1, unsupported 1, open 1, excluded 4"
+line="actions: eligible 11, attributed 8, labelled 7, empty 1, unreceived 1, no-transcript 1, unsupported 1, open 1, excluded 5"
 grep -qxF "$line" "$counts" || fail "coverage line: $(cat "$counts")"
 grep -qxF -- "- ci-failed: make:test on 3 tasks; on 1 of 4 attributed wakes without ci-failed" "$counts" ||
   fail "make:test on exactly 3 tasks: $(cat "$counts")"

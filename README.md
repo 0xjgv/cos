@@ -239,9 +239,9 @@ Each tool call becomes labels from a fixed table (`git:merge`, `make:test`,
 `edit:python-heredoc`, `edit:tool`, `bookkeeping`, `other`, …; reads none); a row keeps
 labels, counts and `status` (`labelled`, `empty`, `unreceived`, `no-transcript`,
 `unsupported` for Codex, and, not counted, `no-conv`, `excluded-via` for a wake not sent to
-the lead or resumed, `two-prs`), never command text, paths or output. Rows carry the parser
-version `v`; the last row per wake wins, and rows older than 90 days or past 20,000 lines are
-pruned. A wake or ledger that fails to sync is skipped with a report line.
+the lead or resumed, `two-prs` for each of two PRs' wakes sharing a window), never command text, paths or output. Rows carry the parser
+version `v`; the last row per wake wins, and each sync prunes rows older than 90 days or past
+20,000 lines; an expired row is never counted. A wake or ledger that fails to sync is skipped with a report line.
 
 | Field | Meaning |
 |---|---|
