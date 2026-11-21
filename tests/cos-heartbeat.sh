@@ -724,12 +724,21 @@ beats "ended, ring and pop-up fail again: not closed" ""
 closed "ended, ring and pop-up fail again: not closed" ""
 rm "$tmp/send-down"
 beats "ended, ring back: rung and closed" ""
-kill "$holder"; wait "$holder" 2>/dev/null || true
-rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "ended, ring back: asked '$(cat "$tmp/asked")'"
 closed "ended, ring back: rung and closed" "b"
 notified "ended, ring back: rung and closed" "me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
 --notify me cos-x closed b: stub"
+# A failed ask with the chief live: the ring stands for the item, no pop-up.
+healthy
+pr 2 MERGED
+touch "$tmp/ask-down"
+beats "ended, ask fails, chief rung: closed" ""
+rm "$tmp/ask-down"
+closed "ended, ask fails, chief rung: closed" "b"
+notified "ended, ask fails, chief rung: closed" "me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged; its ledger inbox item failed
+--notify me cos-x closed b: stub"
+kill "$holder"; wait "$holder" 2>/dev/null || true
+rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
 
 # An open PR that is not ready, has nothing for its lead and has had no GitHub
 # activity for COS_STALLED_MIN: the human is told once it waits on review. The
