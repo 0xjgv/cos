@@ -63,7 +63,15 @@
 #                           session keeps its own
 # $LEDGER_DIR/heartbeat-sent.json keeps what was sent and done; a cycle reads it
 # once, saves it atomically right after each send or resume, and once at the end
-# for what its checks changed.
+# for what its checks changed. Each delivered wake that changes a PR's wake mark
+# also appends one fsynced line to $LEDGER_DIR/wakes.jsonl (task, recipient,
+# delivery path, head sha, flags, failed checks, open threads), then one outcome
+# line when a later read or the next wake shows what followed. cos retro reads
+# it; the heartbeat reads it to prune it and, before writing an outcome, to find
+# one a crashed cycle already wrote, never to decide a wake; a failed write is one
+# stderr line. At the end of a cycle the file is rewritten
+# (a temp file, then a rename) to its lines of the last 90 days, at most the
+# newest 20,000; an idle ledger, which runs no cycle, keeps its old lines.
 #
 # Alerts are messages, never an exit: each alert new since it last cleared gets
 # one inbox item for the chief (`ledger ask - --to driver`, on no task, keyed

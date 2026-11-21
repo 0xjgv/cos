@@ -81,6 +81,9 @@ cat >"$COS_STATE/cos-x/events.jsonl" <<'JSONL'
 {"at":"2026-11-10T08:00:00Z","kind":"new","task":"a","title":"A"}
 {"at":"2026-11-10T09:00:00Z","kind":"set","task":"a","fields":{"state":"done"}}
 JSONL
+cat >"$COS_STATE/cos-x/wakes.jsonl" <<'JSONL'
+{"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T08:30:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}
+JSONL
 
 out=$("$root/bin/distill" --dry-run)
 grep -q '^# Distill' <<<"$out" || fail "dry run prompt"
@@ -90,6 +93,9 @@ grep -q "^Earlier distill commits:" <<<"$out" || fail "dry run distill commits"
 grep -q "^PR manifest: $COS_STATE/distill/.*\.prs\.jsonl$" <<<"$out" || fail "dry run manifest"
 grep -q "^PR cap: 3 PRs, each at most 150 changed lines$" <<<"$out" || fail "dry run cap"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z && ! -e $tmp/log ]] || fail "dry run moved something"
+# The records carry each task's wakes, and the prompt says how to read them.
+jq -e '.wakes | length == 1' "$COS_STATE"/distill/*.jsonl >/dev/null || fail "records carry wakes"
+grep -q '`wakes`' <<<"$out" || fail "dry run names wakes"
 
 echo 1 >"$tmp/claude-status"
 "$root/bin/distill" >/dev/null 2>&1 && fail "failed claude run exits 0"

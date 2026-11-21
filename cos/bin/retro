@@ -8,9 +8,14 @@
 # (the cos release the lead launched on, cos-<version>, or before cos the ~/.utils
 # revision), outcome, created, closed, hours,
 # blocked (transitions into blocked), asks, lessons (each `lesson:` say, prefix
-# stripped), pr, mode (codemode for a `cos start --code-mode` lead, else
-# default), and from gh pr_commits_after_open, pr_reviews and
-# pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
+# stripped), wakes (each wake the heartbeat delivered for the task, in order, from
+# wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
+# first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
+# and lessons, each lesson written at or after it and before the next wake;
+# a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
+# one stderr line), pr, mode (codemode for a
+# `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
+# pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
 # read. Read-only.
 set -euo pipefail
 
@@ -23,21 +28,47 @@ esac
 state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
 here=$(dirname "$(realpath "$0")")
 
+# tasks <ledger> <events.jsonl>: its closed tasks' records, with the wakes in
+# wakes.jsonl beside it (read raw, so a torn line is skipped, never fatal).
 tasks() {
-  jq -sc --arg ledger "$1" --arg since "$since" '
+  local wakes
+  wakes="$(dirname "$2")/wakes.jsonl"
+  if [[ ! -e $wakes ]]; then
+    wakes=/dev/null
+  elif [[ ! -f $wakes || ! -r $wakes ]]; then
+    # Only the wake history is lost; an unreadable events.jsonl still fails retro.
+    echo "retro: $wakes: cannot read; its wakes are skipped" >&2
+    wakes=/dev/null
+  fi
+  jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" '
+    # A v1 outcome with each field it carries, of its type (heartbeat.py complete_outcome checks the same).
+    def complete: .v == 1 and .kind == "outcome" and all(.wake, .at, .state, .sha; type == "string")
+      and (.after_s | type) == "number" and (.pushed | type) == "boolean" and all(.cleared, .still; type == "array")
+      and ((has("next") | not) or (.next | type) == "string");
+    # Only newline-terminated records: a fragment at the end is a torn write the next append cuts.
+    [$wakes | split("\n") | .[:-1][] | fromjson? | objects] as $lines |
+    # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
+    (reduce ($lines[] | select(complete)) as $o ({}; .[$o.wake] //= $o)) as $out |
+    ($lines | map(select(.kind == "wake")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
     map(select(.task != null)) | group_by(.task)[] |
     (map(select(.kind == "set")) | map(.fields) | add // {}) as $f |
     (map(select(.kind == "set" and .fields.state != null)) | last) as $end |
     select($end.fields.state == "done" or $end.fields.state == "dropped") |
     select($end.at >= $since) |
     (map(select(.kind == "new")) | first) as $new |
+    ($woke[.[0].task | tostring] // []) as $ws |
+    # Each lesson with the index of the latest wake at or before it, null before the first.
+    [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:"))) | .at as $a
+     | {text: (.text | ltrimstr("lesson:") | ltrimstr(" ")), wake: ([$ws[].at <= $a] | indices(true) | last)}] as $ls |
     {ledger: $ledger, task: .[0].task, title: $new.title, repo: $f.repo, sha: $f.sha,
      outcome: $end.fields.state, created: $new.at, closed: $end.at,
      hours: ((($end.at | fromdate) - ($new.at | fromdate)) / 360 | round / 10),
      blocked: map(select(.kind == "set" and .fields.state == "blocked")) | length,
      asks: map(select(.kind == "ask")) | length,
-     lessons: [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:")))
-               | .text | ltrimstr("lesson:") | ltrimstr(" ")],
+     lessons: [$ls[].text],
+     wakes: [range($ws | length) as $i | $ws[$i] | {at, via, sha, flags, failed}
+             + ($out[.id | tostring] // {} | {after_s, pushed, cleared, still, state})
+             + {lessons: [$ls[] | select(.wake == $i) | .text]}],
      pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 

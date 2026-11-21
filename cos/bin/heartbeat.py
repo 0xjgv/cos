@@ -21,6 +21,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -40,6 +41,11 @@ def minutes(name, default):
 SILENT_S = minutes("COS_SILENT_MIN", 90)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
+# shortcut: a ledger's wakes.jsonl is pruned only at the end of a cycle that runs for it, so an
+# idle ledger (which --once --all skips) keeps its old lines, at most WAKES_MAX_LINES; prune
+# the skipped ledgers in the --all loop if idle ledgers matter.
+WAKES_KEPT_S = 90 * 24 * 3600
+WAKES_MAX_LINES = 20000
 HUNG_S = minutes("COS_HUNG_MIN", 30)
 PANE_READ_S = 10  # a pane read that hangs longer must not hold the cycle and its lease
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
@@ -242,11 +248,24 @@ def latest(sessions):
     return max(reversed(sessions), key=lambda s: s.get("since") or 0) if sessions else None
 
 
+def complete_outcome(r):
+    """Whether r is a whole v1 outcome line: each field retro reads, of its type (retro's
+    complete checks the same)."""
+    def num(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return (isinstance(r, dict) and num(r.get("v")) and r["v"] == 1 and r.get("kind") == "outcome"
+            and all(isinstance(r.get(k), str) for k in ("wake", "at", "state", "sha"))
+            and num(r.get("after_s")) and isinstance(r.get("pushed"), bool)
+            and all(isinstance(r.get(k), list) for k in ("cleared", "still"))
+            and isinstance(r.get("next", ""), str))
+
+
 class Cycle:
     """One heartbeat cycle: what it read, what it sent, what it marks."""
 
     def __init__(self):
         self.sent_path = Path(LEDGER) / "heartbeat-sent.json"
+        self.wakes_path = Path(LEDGER) / "wakes.jsonl"
         self.sent = prstate.load(self.sent_path)
         self.changed = False
         self.who = None
@@ -273,10 +292,132 @@ class Cycle:
             self.sent[key] = str(value)
             self.changed = True
 
-    def woke(self, pr, key):
-        """Record the wake, so the same (sha, flags, threads) never wakes twice."""
+    def new_wake(self, pr, key, s):
+        """Whether the PR's wake mark is not this wake. A bare wake_key is a mark from
+        before recipients were recorded: the same wake."""
+        return self.was(f"{pr}:wake") not in (key, s.get("wake_key"))
+
+    def woke(self, pr, key, t, s, via):
+        """Record the wake, so the same (sha, flags, threads) never wakes twice. A new
+        wake gets a line in wakes.jsonl, and <pr>:wake-open names it and its delivery
+        time ("<id> <epoch>"); a wake still open then gets its outcome, naming this one
+        next when its line is on disk."""
+        now = int(time.time())
+        if self.new_wake(pr, key, s):
+            wake = digest(f"{pr} {key} {time.time()}")
+            ok = self.log_wake({
+                "v": 1, "kind": "wake", "id": wake, "at": prstate.now_iso(), "task": t["id"],
+                "lead": t.get("lead") or t["id"], "owner": (t.get("fields") or {}).get("owner") or "",
+                "conv": t.get("conv"), "via": via, "pr": pr, "number": s["number"], "sha": s["sha"],
+                "flags": s["flags"], "failed": [c["name"] for c in s["checks"]["failed"]],
+                "threads": len(s["threads"])})
+            self.observe(pr, s, replaced=True, next_id=wake if ok else None)
+            self.mark(f"{pr}:wake-open", f"{wake} {now}" if ok else "")
         self.mark(f"{pr}:wake", key)
-        self.mark(f"{pr}:woken-at", int(time.time()))
+        self.mark(f"{pr}:woken-at", now)
+
+    def observe(self, pr, s, replaced=False, next_id=None):
+        """Write the open wake's outcome once the head, the flag set or the PR state
+        differs from what it was sent for, or a new wake replaces it (next_id, when that
+        wake's line is on disk). Nothing when the read failed (s is {}). <pr>:wake-open is
+        blanked once the line is on disk, or found there already (one outcome per wake); a
+        mark that does not parse blanks it and writes nothing.
+        shortcut: times are accurate to one cycle (300 s), and cleared means no longer
+        flagged, not fixed; read the PR between cycles if a reader needs either."""
+        wake, _, at = self.was(f"{pr}:wake-open").partition(" ")
+        if not s or not wake:
+            return
+        key = self.was(f"{pr}:wake").split("/")
+        if len(key) < 2 or not at.isdigit():
+            self.mark(f"{pr}:wake-open", "")
+            return
+        sha, flags = key[0], key[1].split("+")
+        if not replaced and (s["sha"], s["flags"], s["state"]) == (sha, flags, "OPEN"):
+            return
+        line = {"v": 1, "kind": "outcome", "wake": wake, "at": prstate.now_iso(),
+                "after_s": int(time.time()) - int(at), "state": s["state"], "sha": s["sha"],
+                "pushed": s["sha"] != sha, "cleared": [f for f in flags if f not in s["flags"]],
+                "still": [f for f in flags if f in s["flags"]]}
+        if next_id:
+            line["next"] = next_id
+        if self.has_outcome(wake) or self.log_wake(line):
+            self.mark(f"{pr}:wake-open", "")
+
+    def has_outcome(self, wake):
+        """Whether wakes.jsonl already holds wake's outcome: a cycle that appended it died,
+        or failed to save, before blanking <pr>:wake-open. Only a complete outcome on a whole
+        line counts: a torn tail is cut by the next append. Read under the ledger's lease,
+        so no other heartbeat appends meanwhile."""
+        try:
+            with open(self.wakes_path, "rb") as fh:
+                for line in fh:
+                    if not line.endswith(b"\n") or wake.encode() not in line:
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if complete_outcome(r) and r["wake"] == wake:
+                        return True
+        except OSError:
+            pass  # no log yet, or none readable: the append says so
+        return False
+
+    def log_wake(self, record):
+        """Append one line to <ledger>/wakes.jsonl and fsync it, cutting a torn tail first
+        (bytes after the last newline). False, with one stderr line, when it cannot be
+        written: the wake stands."""
+        path = self.wakes_path
+        try:
+            with open(path, "a+b") as fh:
+                size = fh.seek(0, os.SEEK_END)
+                if size:
+                    fh.seek(size - 1)
+                    if fh.read(1) != b"\n":
+                        fh.seek(0)
+                        fh.truncate(fh.read().rfind(b"\n") + 1)
+                fh.write(json.dumps(record, sort_keys=True).encode() + b"\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except OSError as exc:
+            print(f"cos-heartbeat: cannot write {path}: {exc}", file=sys.stderr)
+            return False
+        return True
+
+    def prune_wakes(self):
+        """Keep wakes.jsonl within WAKES_KEPT_S and WAKES_MAX_LINES: rewrite the kept lines
+        to a temp file in the ledger's directory and rename it. One stderr line when it fails.
+        It reads the whole file each cycle (about 4 ms at the cap), so a cycle that died
+        between an append and its prune is pruned by the next, quiet or not."""
+        path, cutoff = self.wakes_path, time.time() - WAKES_KEPT_S
+
+        def fresh(line):
+            try:
+                at = prstate.epoch(json.loads(line).get("at"))
+            except (ValueError, AttributeError):
+                return False
+            return at is not None and at >= cutoff
+
+        try:
+            with open(path, "rb") as fh:
+                lines = fh.readlines()
+            if not lines or (fresh(lines[0]) and len(lines) <= WAKES_MAX_LINES):
+                return
+            keep = [line for line in lines if fresh(line)][-WAKES_MAX_LINES:]
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".wakes.")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.writelines(keep)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+            except BaseException:
+                os.unlink(tmp)
+                raise
+        except (FileNotFoundError, IsADirectoryError):  # no log to prune; a failed append already said so
+            return
+        except OSError as exc:
+            print(f"cos-heartbeat: cannot prune {path}: {exc}", file=sys.stderr)
 
     def save(self):
         """Write heartbeat-sent.json once, if the cycle changed it. False when that fails."""
@@ -415,6 +556,7 @@ class Cycle:
         finally:
             # Each send saved its marks at once; this saves the checks', also on SIGTERM.
             saved = self.save()
+        self.prune_wakes()
         if not saved:
             # The release would repeat each cycle unmarked: tell the chief.
             self.alerts.update(f"dependency:{task}" for task in released)
@@ -463,6 +605,7 @@ class Cycle:
             s = {}  # its read failed this cycle
             if pr:
                 self.unread.add(task)
+        self.observe(pr, s)  # before the merged or closed return, so a merge is seen
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
             if solo:  # no worktree or worker to clean: tell the watching session, then end the watch
@@ -597,12 +740,11 @@ class Cycle:
             # The release already asks the lead to check the PR; do not wake it
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
-                self.woke(pr, wake_id)
+                self.woke(pr, wake_id, t, s, "release")
             self.save()
             return True
         # A wake is due when the PR has work for its lead it was not woken for.
-        # A bare wake_key is a mark from before recipients were recorded: the same wake.
-        due = not blind and state == "OPEN" and bool(flags) and self.was(f"{pr}:wake") not in (wake_id, s.get("wake_key"))
+        due = not blind and state == "OPEN" and bool(flags) and self.new_wake(pr, wake_id, s)
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
                 if solo and reminders:  # its resume line went out before these came due
@@ -611,7 +753,7 @@ class Cycle:
             elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
                 if due:
-                    self.woke(pr, wake_id)
+                    self.woke(pr, wake_id, t, s, "ask" if solo else "resume")
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -643,7 +785,7 @@ class Cycle:
             self.rerequest(task, pr, s)
         if due and not gone:
             if self.to_lead(t, self.packet(task, s)):
-                self.woke(pr, wake_id)
+                self.woke(pr, wake_id, t, s, "lead")
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -842,12 +984,21 @@ def use_ledger(ledger):
     os.environ["LEDGER_DIR"] = ledger
 
 
+def sent_bytes(ledger):
+    """The ledger's heartbeat-sent.json as bytes; None when it cannot be read."""
+    try:
+        return (Path(ledger) / "heartbeat-sent.json").read_bytes()
+    except OSError:
+        return None
+
+
 def once_all():
     """One cycle over every ledger with an open task or an open inbox item: the boards and
     workers read once, every open PR in one GraphQL call per repo owner, then each
     ledger's cycle under its own lease (heartbeat.lock), taken without waiting, so an
     overlapping run or a running `cos heartbeat` skips that ledger instead of acting
-    twice. Stateless between runs but for each ledger's heartbeat-sent.json."""
+    twice. A ledger whose heartbeat-sent.json changed after that read reads its own PRs
+    again under the lease. Stateless between runs but for each ledger's heartbeat-sent.json."""
     root, found = ledgers()
     boards = {}
     for ledger in found:
@@ -865,6 +1016,7 @@ def once_all():
         return 1
     urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+    marks = {ledger: sent_bytes(ledger) for ledger in boards}  # before the PR read, checked under each lease
     read = prstate.states(urls)
     for ledger in boards:
         try:
@@ -879,8 +1031,11 @@ def once_all():
                 use_ledger(ledger)
                 print(f"== {Path(ledger).name} {prstate.now_iso()}", flush=True)  # launchd's log has no times of its own
                 # The board again, under the lease: another heartbeat may have acted since
-                # the first read. PRs it now lists that were not read then read here.
-                run_cycle(Cycle(), None, read, live)
+                # the first read. PRs it now lists that were not read then read here. Marks
+                # that changed since the PR read mean another heartbeat acted on this ledger
+                # after it: the read may predate a wake, so this ledger reads its PRs again.
+                fresh = sent_bytes(ledger) == marks[ledger]
+                run_cycle(Cycle(), None, read if fresh else None, live)
         except OSError as exc:  # one bad ledger skips only itself
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
     return 0
