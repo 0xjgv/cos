@@ -278,6 +278,18 @@ moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
 
+**Escalation.** Waking never stops, but two patterns tell the chief (`ops:`
+alerts, one inbox item each). `unresolved:<lead>@<sha7>`: a delivered WAKE is
+still the PR's state (same head, flags and threads) `COS_WAKE_STALE_MIN`
+minutes (120) after delivery, by wall time; it clears on a new key or the PR
+ending. `ci-rounds:<lead>@<sha7>`: a `ci-failed` WAKE delivered to the lead on
+a new head whose failed checks share a name with the last counted round's is
+the next round; from round 2 the packet carries `round <k>: …` (reproduce
+locally before the next push), and round 3 and each further red head raise
+the alert. A green read, another failing check or a new owner starts the
+count over; pending CI holds it; other flags never count. `cos board` adds
+`ci round <k>` and `chief told: …` to the lead's `next:`.
+
 **Re-request.** When a reviewer's latest review commented or requested
 changes on an older head, they have not approved, every thread that reviewer
 opened is resolved, and no request is pending for them by name, the heartbeat re-requests them in one GitHub

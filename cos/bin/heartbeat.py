@@ -47,6 +47,7 @@ WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 WAKES_KEPT_S = 90 * 24 * 3600
 WAKES_MAX_LINES = 20000
 HUNG_S = minutes("COS_HUNG_MIN", 30)
+STALE_S = minutes("COS_WAKE_STALE_MIN", 120)  # a delivered wake still the PR's state this long: unresolved:
 PANE_READ_S = 10  # a pane read that hangs longer must not hold the cycle and its lease
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
@@ -270,6 +271,7 @@ class Cycle:
         self.changed = False
         self.who = None
         self.alerts = set()
+        self.notes = {}  # alert: what its inbox item says before the hint
         self.inbox, self.live = [], []
         self.addresses = {}
         self.pane_reads = {}
@@ -502,6 +504,26 @@ class Cycle:
         return [(r["n"], r["text"]) for r in t.get("reminders") or []
                 if since(r["due"]) >= 0 and not self.was(f"remind:#{r['n']}")]
 
+    def ci_round(self, task, pr, owner, s):
+        """The ci-rounds mark a WAKE on s would leave, None when s has no ci-failed. A new
+        head whose failed checks share a name with the last counted round's is the next
+        round, any other starts at 1, the same head keeps its round. A mark for another
+        owner or PR does not count."""
+        if "ci-failed" not in s["flags"]:
+            return None
+        m = prstate.ci_rounds(self.sent, task, pr)
+        m = m if m and m.get("owner") == owner else None
+        if m and m["sha"] == s["sha"]:
+            return m
+        failed = sorted({c["name"] for c in s["checks"]["failed"]})
+        k = m["round"] + 1 if m and set(m["failed"]) & set(failed) else 1
+        return {"pr": pr, "owner": owner, "sha": s["sha"], "failed": failed, "round": k}
+
+    def counted(self, task, ci):
+        """Record the ci round of a WAKE just delivered to the lead (ci from ci_round)."""
+        if ci:
+            self.mark(f"ci-rounds:{task}", json.dumps(ci, sort_keys=True))
+
     def rerequest(self, task, pr, s):
         """Re-request the reviewers not yet re-requested for this sha, in one GitHub call."""
         m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
@@ -683,6 +705,11 @@ class Cycle:
         # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
         # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
         wake_id = f"{s.get('wake_key')}@{owner}"
+        # ci rounds start over on a green read, a new owner or another PR; pending or unread holds them.
+        rounds = prstate.ci_rounds(self.sent, task, pr)
+        if self.was(f"ci-rounds:{task}") and (not rounds or rounds.get("owner") != owner
+                                              or (s.get("checks") or {}).get("rollup") == "SUCCESS"):
+            self.mark(f"ci-rounds:{task}", "")
 
         reminders = self.due_reminders(t)
 
@@ -750,15 +777,18 @@ class Cycle:
             return True
         # A wake is due when the PR has work for its lead it was not woken for.
         due = not blind and state == "OPEN" and bool(flags) and self.new_wake(pr, wake_id, s)
+        # Only the lead's own WAKE counts a ci round; a release's message is not one.
+        ci = self.ci_round(task, pr, owner, s) if due else None
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
                 if solo and reminders:  # its resume line went out before these came due
                     resume("cos-heartbeat: reminders you set came due while your session was closed.")
                 self.alerts.add(f"no-worker:{task}")
-            elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
+            elif resume(self.packet(task, s, ci) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
                 if due:
                     self.woke(pr, wake_id, t, s, "ask" if solo else "resume")
+                    self.counted(task, ci)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -789,12 +819,25 @@ class Cycle:
         if s["rerequest"]:
             self.rerequest(task, pr, s)
         if due and not gone:
-            if self.to_lead(t, self.packet(task, s)):
+            if self.to_lead(t, self.packet(task, s, ci)):
                 self.woke(pr, wake_id, t, s, "lead")
+                self.counted(task, ci)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
         sha = s["sha"][:7]
+        # Waking never stops; these tell the chief a lead is not getting its PR through.
+        at = self.was(f"{pr}:woken-at")
+        if flags and not self.new_wake(pr, wake_id, s) and at.isdigit() and time.time() - int(at) >= STALE_S:
+            a = f"unresolved:{task}@{sha}"  # the WAKE delivered for this very state, unanswered by a push
+            self.alerts.add(a)
+            self.notes[a] = f"WAKE {flags} · PR #{s['number']} delivered {prstate.ago(time.time() - int(at))} ago"
+        rounds = prstate.ci_rounds(self.sent, task, pr)
+        if rounds and rounds.get("owner") == owner and rounds["round"] >= prstate.CI_ROUNDS_ALERT:
+            a = f"ci-rounds:{task}@{rounds['sha'][:7]}"
+            self.alerts.add(a)
+            self.notes[a] = (f"round {rounds['round']}: {', '.join(rounds['failed'])} failed again on "
+                             f"PR #{s['number']} @ {rounds['sha'][:7]}")
         if s["ready"]:
             if after != "-":
                 pass
@@ -831,14 +874,16 @@ class Cycle:
         return False
 
     @staticmethod
-    def packet(task, s):
-        """The WAKE message for the task's PR, with the work in it; a short one when
-        the packet cannot be built."""
+    def packet(task, s, ci=None):
+        """The WAKE message for the task's PR, with the work in it and its ci round (ci
+        from ci_round); a short one when the packet cannot be built."""
+        k = ci["round"] if ci else 0
         try:
-            return prstate.packet(s)
+            return prstate.packet(s, k)
         except Exception:
             return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
-                    'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+                    + (prstate.round_line(k) + "\n" if k >= 2 else "")
+                    + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
 
 
 HINTS = {
@@ -853,13 +898,17 @@ HINTS = {
     "dependency": "its wait_for is missing, dropped or cyclic: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
+    "unresolved": "a WAKE it was sent is still its PR's state: read the PR (cos pr <lead>) and ledger show <lead>, "
+                  "then re-brief it, take it over or tell the human",
+    "ci-rounds": "the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and "
+                 "ledger show <lead>, then re-brief it, take it over or tell the human",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
                 "and Rex; if they ended, rex-agents resume --name <lead>",
 }
 
 
 # Alerts read from a task's PR: kept while its read fails, since nothing was observed.
-PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed")
+PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds")
 
 
 def alert_line(alerts):
@@ -898,7 +947,8 @@ def deliver(cycle, found):
     waited WAIT_S is rung once the same way (mark driver-wait:#<n>). Prints every alert's line when one is new."""
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
-        if a.split(":", 1)[0] in PR_ALERTS and a.split(":", 1)[1] in cycle.unread:
+        kind, _, subject = a.partition(":")
+        if kind in PR_ALERTS and subject.split("@")[0] in cycle.unread:
             continue
         n = cycle.was(f"alert:{a}")
         if n.isdigit():
@@ -923,7 +973,8 @@ def deliver(cycle, found):
             cycle.mark(f"alert:{a}", "?")  # ? (re)tries the ask, under this occurrence's key
             cycle.save()
         occurrence = cycle.was(f"count:{a}")
-        n = cycle.ask("-", f"{a}: {HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
+        note = f"{cycle.notes[a]}; " if a in cycle.notes else ""
+        n = cycle.ask("-", f"{a}: {note}{HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
         if n is not None:
             cycle.mark(f"alert:{a}", n)
             cycle.save()

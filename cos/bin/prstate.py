@@ -41,6 +41,7 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
 # shortcut: the query reads the last 5 PR conversation comments and review bodies; a
 # person's comment older than all of them is not seen. Raise the counts if that bites.
+CI_ROUNDS_ALERT = 3  # the ci round that tells the chief (heartbeat's ci-rounds: alert)
 LOG_LINES = 15  # log tail lines per packet, across all failed checks
 MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
 SINCE_S = 24 * 3600
@@ -332,9 +333,12 @@ def log_tail(url, check_url, budget):
     return [line for line in lines if line.strip()][-budget:]
 
 
-def packet(s):
-    """The WAKE message: everything the lead would otherwise fetch, then one do: line."""
+def packet(s, ci_round=0):
+    """The WAKE message: everything the lead would otherwise fetch, then one do: line.
+    ci_round (from 2): how many heads in a row the same checks failed on."""
     lines = [f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"]
+    if ci_round >= 2:
+        lines.append(round_line(ci_round))
     todo = []
     if "conflict" in s["flags"]:
         lines.append(f"conflict: {s['branch']} conflicts with {s['base']} @ {s['base_sha'][:7]}")
@@ -362,6 +366,32 @@ def packet(s):
         todo.append("answer each PR comment on the PR")
     lines.append(f"do: {'; '.join(todo)}; push once, then end your turn.")
     return "\n".join(lines)
+
+
+def round_line(k):
+    """The packet's line for ci round k (2 or more)."""
+    return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
+            "the next push" + ("; the chief has been told" if k >= CI_ROUNDS_ALERT else ""))
+
+
+def ci_rounds(sent, task, url):
+    """The task's ci-rounds mark ({pr, owner, sha, failed, round}) when it is one for url, else None."""
+    try:
+        m = json.loads(sent.get(f"ci-rounds:{task}") or "null")
+    except ValueError:
+        return None
+    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("round"), int) \
+        and isinstance(m.get("sha"), str) and isinstance(m.get("failed"), list)
+    return m if ok else None
+
+
+def escalated(s, sent, task, url):
+    """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''."""
+    m, sha = ci_rounds(sent, task, url), s["sha"][:7]
+    told = [kind for kind in ("unresolved", "ci-rounds")
+            if any(k.startswith(f"alert:{kind}:{task}@") and v for k, v in sent.items())]
+    return (f", ci round {m['round']}" if m and m["round"] >= 2 and m["sha"][:7] == sha else "") + \
+        (f", chief told: {' '.join(told)}" if told else "")
 
 
 def wake_key(s):
@@ -449,7 +479,7 @@ def board(snapshot, sent, live, rows, inbox=None, activity=None):
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
                     w = woken(s, sent, url)
-                    nxt += f", {w}" if w else ""
+                    nxt += (f", {w}" if w else "") + escalated(s, sent, t["id"], url)
                 elif nxt == "human merges" and after != "-":
                     nxt += f" after {after}"
                 elif nxt == "waiting on review":
