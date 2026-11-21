@@ -10,7 +10,8 @@
 # blocked (transitions into blocked), asks, lessons (each `lesson:` say: seq, at, text
 # with the prefix stripped, and outcome from distill/outcomes.jsonl: status watching
 # or fixed-by, cause, count, last, and pr or failed_fix with its merged_at), wakes (each wake the heartbeat
-# delivered for the task, in order, from wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
+# delivered to the task's lead, in order (a wake to another session on its branch, via session, is not one),
+# from wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
 # first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
 # and lessons, the text of each lesson written at or after it and before the next wake;
 # a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
@@ -69,7 +70,7 @@ tasks() {
      | from_entries) as $by_cause |
     # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
     (reduce ($lines[] | select(complete)) as $o ({}; .[$o.wake] //= $o)) as $out |
-    ($lines | map(select(.kind == "wake")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
+    ($lines | map(select(.kind == "wake" and .via != "session")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
     map(select(.task != null)) | group_by(.task)[] |
     (map(select(.kind == "set")) | map(.fields) | add // {}) as $f |
     (map(select(.kind == "set" and .fields.state != null)) | last) as $end |
