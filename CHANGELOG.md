@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 - The launchd heartbeat runs every 330 seconds (5½ minutes), not 300, and `COS_HEARTBEAT_INTERVAL` defaults to 330 for `cos heartbeat` in loop mode. Rerun `cos install-launchd` to apply it to an installed job.
 - `cos update` installs from the private release when the active gh account cannot read `0xjgv/cos`. When anonymous curl fails and no `GH_TOKEN` or `GITHUB_TOKEN` is set, `install.sh` now asks `gh auth token --user 0xjgv` and first runs `gh release download` with that token as `GH_TOKEN`; with no such account logged in, or when that download fails, gh runs as before. Before, `cos update` on a Mac whose active account was another one failed with `download failed: .../checksums.txt (the repo is private: ...)`. The checksum check is unchanged.
