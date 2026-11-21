@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `cos update` installs from the private release when the active gh account cannot read `0xjgv/cos`. When anonymous curl fails, `install.sh` now asks `gh auth token --user 0xjgv` and runs `gh release download` with that token as `GH_TOKEN`; with no such account logged in, gh runs as the active account, as before. Before, `cos update` on a Mac whose active account was another one failed with `download failed: .../checksums.txt (the repo is private: ...)`. The checksum check is unchanged.
+- A lead's `gh` runs as the account that owns its repo. `cos start` already put `cos/shims` first on the lead's PATH for the git shim; it now holds a `gh` shim too, which runs gh through `cos-gh` with the worktree's `origin` URL. A `GH_TOKEN` already set is kept, and outside a repo with an origin gh runs as before. Before, a lead's `gh pr create` failed on a private repo the active account cannot read, and the lead had to find `cos/bin/cos-gh` by hand. The shims share `next-path.sh`, which drops their directory from PATH.
+
 ## 0.5.1
 
 - A PR is no longer "ready to merge" while its lead has work: `ready` now also needs no flag set, so an unanswered PR comment or review body (`pr-comments`) holds it back, as a conflict, red checks, requested changes or open threads already did. Before, a green, mergeable, approved PR with a reviewer's comment newer than its head was both woken (`WAKE pr-comments`) and announced to the human as ready to merge in the same cycle; the board said "lead fixing". The PR query now reads each review's `state`, and an APPROVED review's body ("LGTM") no longer counts as an unanswered comment.

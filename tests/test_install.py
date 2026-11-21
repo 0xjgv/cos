@@ -2,8 +2,9 @@
 version, and it uninstalls a standalone `ledger` uv tool, whose receipt would otherwise still claim
 the `ledger` link (a later `uv tool uninstall ledger` would delete cos's link). Every uv call and
 install run goes to temp dirs; none touches the live tools. A release URL is served by stub `curl`
-and `gh` from the built dist/: curl fails as on the private repo, gh downloads, a release already
-installed is not downloaded again, and `cos update` runs the installer bundled in the wheel."""
+and `gh` from the built dist/: curl fails as on the private repo, gh downloads as the repo owner's
+account when the active one cannot read it, a release already installed is not downloaded again,
+and `cos update` runs the installer bundled in the wheel."""
 
 import os
 import shutil
@@ -45,7 +46,7 @@ class InstallTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         self.bin = self.tmp / "bin"
-        skip = ("COS_CHIEF_TOKEN", "LEDGER_AS", "LEDGER_DIR", "COS_VERSION")
+        skip = ("COS_CHIEF_TOKEN", "LEDGER_AS", "LEDGER_DIR", "COS_VERSION", "GH_TOKEN")
         self.env = {k: v for k, v in os.environ.items() if k not in skip}
         self.env.update(COS_DOWNLOAD_BASE=str(self.dist), COS_HOME=str(self.tmp / "home"), COS_BIN_DIR=str(self.bin),
                         UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin))
@@ -63,12 +64,18 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
-    def private_repo(self):
-        """Serve dist/ as the private GitHub release: anonymous curl fails, a logged-in gh downloads."""
+    def private_repo(self, owner_token="owner-tok"):
+        """Serve dist/ as the private GitHub release: anonymous curl fails. gh has two accounts: the
+        active one, and the owner 0xjgv with `owner_token`; only the owner's token reads the release
+        (only the active account when `owner_token` is empty: the owner is not logged in)."""
         stubs, self.log = self.tmp / "stubs", self.tmp / "calls.log"
         stubs.mkdir()
         for name, body in (("curl", f'echo "curl $*" >> {self.log}; exit 22'),
-                           ("gh", f'echo "gh $*" >> {self.log}\n'
+                           ("gh", f'if [ "$1 $2 $3 $4" = "auth token --user 0xjgv" ]; then\n'
+                                  f'  [ -n "{owner_token}" ] && echo "{owner_token}"; exit\n'
+                                  'fi\n'
+                                  f'echo "gh $*" >> {self.log}\n'
+                                  f'[ "${{GH_TOKEN:-}}" = "{owner_token}" ] || {{ echo "HTTP 404: Not Found" >&2; exit 1; }}\n'
                                   'while [ $# -gt 0 ]; do case $1 in -p) f=$2; shift;; -O) o=$2; shift;; esac; shift; done\n'
                                   f'cp "{self.dist}/$f" "$o"')):
             (stubs / name).write_text("#!/bin/sh\n" + body + "\n")
@@ -85,10 +92,13 @@ class InstallTests(unittest.TestCase):
     def test_installs_cos_and_ledger(self):
         self.install()
         self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
-        # cos start puts the packaged git shim first on a lead's PATH; it must ship executable.
-        shims = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos/shims/git"))
-        self.assertEqual(len(shims), 1, shims)
-        self.assertTrue(os.access(shims[0], os.X_OK))
+        # cos start puts the packaged shims first on a lead's PATH; git and gh must ship executable,
+        # beside the next-path.sh they source and the cos-gh gh runs.
+        pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        self.assertEqual(len(pkg), 1, pkg)
+        for name in ("shims/git", "shims/gh", "bin/cos-gh"):
+            self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
+        self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
 
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
@@ -110,6 +120,21 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(all("checksums.txt" in c for c in calls), calls)
             pin = f"v{__version__} " if args else ""
             self.assertTrue(calls[1].startswith(f"gh release download {pin}-R 0xjgv/cos -p checksums.txt -O "), calls)
+        # Not installed: `cos update`, latest and pinned, downloads and installs the wheel as the owner.
+        for args in ([], [f"v{__version__}"]):
+            (self.bin / "ledger").unlink()
+            self.log.write_text("")
+            self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}",
+                          self.install(str(self.bin / "cos"), "update", *args))
+            calls = self.log.read_text().splitlines()
+            self.assertEqual(calls[-1].split()[:4], ["gh", "release", "download", f"v{__version__}"], calls)
+            self.assertIn(wheel, calls[-1])
+            self.assertEqual(self.version("ledger"), __version__)
+
+    def test_private_release_as_the_active_account_without_the_owner(self):
+        self.private_repo(owner_token="")
+        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
+        self.assertEqual([c.split()[0] for c in self.log.read_text().splitlines()], ["curl", "gh", "curl", "gh"])
 
     def test_gh_serves_only_the_default_release_url(self):
         self.private_repo()

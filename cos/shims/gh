@@ -1,0 +1,13 @@
+#!/bin/sh
+# gh for a cos lead: `cos start` puts this directory first on the lead's PATH.
+# The active gh account may not read the lead's repo (a private repo another
+# logged-in account owns), so gh runs through cos-gh with the repo's origin URL,
+# as the account that owns it. A GH_TOKEN already set (by cos-gh or the caller)
+# is kept, and outside a repo with an origin gh runs as before.
+# shortcut: the token is origin's owner's; `-R` or `gh api` on another owner's
+# private repo runs as origin's owner too. Read -R if a lead needs other owners.
+. "${0%/*}/next-path.sh"
+if [ -z "${GH_TOKEN:-}" ] && url=$(git remote get-url origin 2>/dev/null); then
+  exec "${0%/*}/../bin/cos-gh" "$url" "$@"
+fi
+exec gh "$@"

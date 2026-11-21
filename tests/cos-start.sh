@@ -9,7 +9,8 @@
 # PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
 # --recover; the terms in a file passed as --append-system-prompt-file, and at
 # the end of the brief when rex-agents lacks that flag or the brief holds them;
-# the lead's git refusing `git stash` through the shim on its PATH.
+# the lead's git refusing `git stash` through the shim on its PATH, and its gh
+# running as the account that owns the repo's origin.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -227,6 +228,19 @@ err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
 # A global --help opens the manual for stash rather than running it: passed through.
 printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
 [[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
+
+# The lead's gh runs as the account that owns its repo's origin, which only that account reads.
+touch "$tmp/owner-only" "$tmp/owner-login"
+lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
+status=0; out=$(lead_gh) || status=$?
+[[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
+git -C "$wt" remote add origin git@github.com:o/r.git
+[[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
+# A GH_TOKEN the caller set is kept.
+status=0; out=$(cd "$wt" && GH_TOKEN=mine PATH=$lead_path gh pr view 1 2>&1) || status=$?
+[[ $status -ne 0 ]] || fail "lead gh: replaced the caller's GH_TOKEN: $out"
+git -C "$wt" remote remove origin
+rm "$tmp/owner-only" "$tmp/owner-login"
 
 # A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"

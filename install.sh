@@ -5,8 +5,9 @@
 # COS_VERSION        release version, e.g. v0.1.0 (default: latest)
 # COS_DOWNLOAD_BASE  release base URL, or a directory holding the assets (`make install`)
 # A release URL is tried with anonymous curl, then with a logged-in `gh` (the repo is
-# private). From a URL, a release whose version is already installed is not downloaded
-# again; a local directory is always installed (a rebuilt wheel may keep its version).
+# private), as the repo owner's account when gh has it logged in, else the active one.
+# From a URL, a release whose version is already installed is not downloaded again; a
+# local directory is always installed (a rebuilt wheel may keep its version).
 # COS_HOME           where release wheels are kept (default: $HOME/.local/share/cos)
 # COS_BIN_DIR        where uv puts the commands (default: `uv tool dir --bin`, usually $HOME/.local/bin)
 # Installs `cos` and `ledger`, replacing whatever held those names in the bin dir;
@@ -50,6 +51,9 @@ fetch() {
     *)
         curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0
         if [ "$base" = "https://github.com/$REPO/releases" ] && command -v gh >/dev/null 2>&1; then
+            # As the repo owner's account when gh has it: the active account may not read the repo.
+            token=$(gh auth token --user "${REPO%%/*}" 2>/dev/null) || token=
+            [ -z "$token" ] || { GH_TOKEN=$token; export GH_TOKEN; }
             gh release download ${version:+"v$version"} -R "$REPO" -p "$1" -O "$2" --clobber >/dev/null 2>&1 && return 0
         fi
         die "download failed: $release/$1 (the repo is private: log gh in to an account that can read $REPO)" ;;
