@@ -681,7 +681,7 @@ closed "ended, ask and pop-up fail: not closed" ""
 rm "$tmp/send-down"
 beats "ended, ask fails: the human told, closed" ""
 closed "ended, ask fails: the human told, closed" "b"
-notified "ended, ask fails: the human told, closed" "--notify me cos-x the chief was not told: ended:b https://github.com/o/r/pull/2 merged; its ledger inbox item failed
+notified "ended, ask fails: the human told, closed" "--notify me cos-x the chief was not rung: ended:b https://github.com/o/r/pull/2 merged; its ledger inbox item failed
 --notify me cos-x closed b: stub"
 rm "$tmp/ask-down"
 beats "ended, ask back: no item, no second pop-up" ""
@@ -711,7 +711,7 @@ for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 touch "$tmp/ring-down"
 beats "ended, ring fails: the human told, closed" ""
 closed "ended, ring fails: the human told, closed" "b"
-notified "ended, ring fails: the human told, closed" "--notify me cos-x the chief was not told: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
+notified "ended, ring fails: the human told, closed" "--notify me cos-x the chief was not rung: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
 --notify me cos-x closed b: stub"
 beats "ended, ring fails, next cycle: no second pop-up" ""
 notified "ended, ring fails, next cycle: no second pop-up" "--notify me cos-x closed b: stub"

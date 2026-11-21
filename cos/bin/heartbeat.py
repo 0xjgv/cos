@@ -636,7 +636,7 @@ class Cycle:
                     line = f"ended:{task} {pr} {state.lower()}" + \
                         ("; its ledger inbox item failed" if n is None else f" (ledger inbox #{n})")
                     if not ((chief and run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: {line}")[0])
-                            or self.notify(f"the chief was not told: {line}")):
+                            or self.notify(f"the chief was not rung: {line}")):
                         return False
                     if n is None:
                         self.mark(f"{pr}:ended", "-")  # no item: the ring or pop-up stands for it
