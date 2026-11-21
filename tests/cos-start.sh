@@ -86,9 +86,12 @@ done
 echo '{"name": "x"}'
 SH
 # gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
-# `gh auth token --user o` prints it while $tmp/owner-login exists.
+# `gh auth token --user o` prints it while $tmp/owner-login exists. A last
+# argument `tok` prints the GH_TOKEN it runs with.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
+for a; do :; done
+[ "$a" = tok ] && { echo "tok=${GH_TOKEN:-}"; exit; }
 if [ "$1 $2" = "auth token" ]; then
   [ "$3 $4" = "--user o" ] && [ -e "$STUB/owner-login" ] && echo owner-tok
   exit
@@ -236,9 +239,19 @@ status=0; out=$(lead_gh) || status=$?
 [[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
 git -C "$wt" remote add origin git@github.com:o/r.git
 [[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
-# A GH_TOKEN the caller set is kept.
-status=0; out=$(cd "$wt" && GH_TOKEN=mine PATH=$lead_path gh pr view 1 2>&1) || status=$?
-[[ $status -ne 0 ]] || fail "lead gh: replaced the caller's GH_TOKEN: $out"
+# The owner -R/--repo names wins over origin's: x has no login, so gh runs as the active account.
+lead_tok() { (cd "$wt" && PATH=$lead_path "$@" tok 2>&1); }
+for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
+  read -ra argv_ <<<"$args"
+  [[ $(lead_tok gh "${argv_[@]}") == tok= ]] || fail "lead gh $args: $(lead_tok gh "${argv_[@]}")"
+done
+[[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
+# As before: gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
+[[ $(lead_tok gh auth status) == tok= ]] || fail "lead gh auth: $(lead_tok gh auth status)"
+[[ $(lead_tok env GH_TOKEN=mine gh) == tok=mine ]] || fail "lead gh: replaced the caller's GH_TOKEN"
+[[ $(lead_tok env GITHUB_TOKEN=mine gh) == tok= ]] || fail "lead gh: overrode the caller's GITHUB_TOKEN"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/x/y) == tok= ]] || fail "lead cos-gh: rerouted to origin's owner"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/o/y) == tok=owner-tok ]] || fail "lead cos-gh: lost the owner's token"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 

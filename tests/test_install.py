@@ -64,18 +64,19 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
-    def private_repo(self, owner_token="owner-tok"):
-        """Serve dist/ as the private GitHub release: anonymous curl fails. gh has two accounts: the
-        active one, and the owner 0xjgv with `owner_token`; only the owner's token reads the release
-        (only the active account when `owner_token` is empty: the owner is not logged in)."""
+    def private_repo(self, login="owner-tok", reads="owner-tok"):
+        """Serve dist/ as the private GitHub release: anonymous curl fails. gh has the active account
+        and prints `login` as the owner 0xjgv's token (none when empty: not logged in); only the token
+        `reads` downloads (the active account, no GH_TOKEN, when empty). Each gh call is logged with
+        its GH_TOKEN in brackets."""
         stubs, self.log = self.tmp / "stubs", self.tmp / "calls.log"
         stubs.mkdir()
         for name, body in (("curl", f'echo "curl $*" >> {self.log}; exit 22'),
                            ("gh", f'if [ "$1 $2 $3 $4" = "auth token --user 0xjgv" ]; then\n'
-                                  f'  [ -n "{owner_token}" ] && echo "{owner_token}"; exit\n'
+                                  f'  [ -n "{login}" ] && echo "{login}"; exit\n'
                                   'fi\n'
-                                  f'echo "gh $*" >> {self.log}\n'
-                                  f'[ "${{GH_TOKEN:-}}" = "{owner_token}" ] || {{ echo "HTTP 404: Not Found" >&2; exit 1; }}\n'
+                                  f'echo "gh $* [${{GH_TOKEN:-}}]" >> {self.log}\n'
+                                  f'[ "${{GH_TOKEN:-}}" = "{reads}" ] || {{ echo "HTTP 404: Not Found" >&2; exit 1; }}\n'
                                   'while [ $# -gt 0 ]; do case $1 in -p) f=$2; shift;; -O) o=$2; shift;; esac; shift; done\n'
                                   f'cp "{self.dist}/$f" "$o"')):
             (stubs / name).write_text("#!/bin/sh\n" + body + "\n")
@@ -131,10 +132,26 @@ class InstallTests(unittest.TestCase):
             self.assertIn(wheel, calls[-1])
             self.assertEqual(self.version("ledger"), __version__)
 
-    def test_private_release_as_the_active_account_without_the_owner(self):
-        self.private_repo(owner_token="")
+    def private_install(self):
+        """Install from the private release; the gh calls as (file, GH_TOKEN) pairs."""
         self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
-        self.assertEqual([c.split()[0] for c in self.log.read_text().splitlines()], ["curl", "gh", "curl", "gh"])
+        calls = [c.split() for c in self.log.read_text().splitlines() if c.startswith("gh ")]
+        return [(c[c.index("-p") + 1], c[-1]) for c in calls]
+
+    def test_private_release_as_the_active_account_without_the_owner(self):
+        self.private_repo(login="", reads="")
+        self.assertEqual(self.private_install(), [("checksums.txt", "[]"), (f"cos-{__version__}-py3-none-any.whl", "[]")])
+
+    def test_private_release_as_the_active_account_when_the_owner_token_fails(self):
+        self.private_repo(login="stale", reads="")
+        wheel = f"cos-{__version__}-py3-none-any.whl"
+        self.assertEqual(self.private_install(),
+                         [("checksums.txt", "[stale]"), ("checksums.txt", "[]"), (wheel, "[stale]"), (wheel, "[]")])
+
+    def test_private_release_keeps_a_set_gh_token(self):
+        self.private_repo(login="owner-tok", reads="pat")
+        self.env["GH_TOKEN"] = "pat"
+        self.assertEqual(self.private_install(), [("checksums.txt", "[pat]"), (f"cos-{__version__}-py3-none-any.whl", "[pat]")])
 
     def test_gh_serves_only_the_default_release_url(self):
         self.private_repo()

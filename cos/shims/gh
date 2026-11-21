@@ -1,13 +1,23 @@
 #!/bin/sh
 # gh for a cos lead: `cos start` puts this directory first on the lead's PATH.
 # The active gh account may not read the lead's repo (a private repo another
-# logged-in account owns), so gh runs through cos-gh with the repo's origin URL,
-# as the account that owns it. A GH_TOKEN already set (by cos-gh or the caller)
-# is kept, and outside a repo with an origin gh runs as before.
-# shortcut: the token is origin's owner's; `-R` or `gh api` on another owner's
-# private repo runs as origin's owner too. Read -R if a lead needs other owners.
+# logged-in account owns), so gh runs through cos-gh, as the account that owns
+# the repo: the one `-R`/`--repo` names, else the worktree's origin. It runs as
+# before for `gh auth`, under a token the caller set (GH_TOKEN, GITHUB_TOKEN),
+# when cos-gh runs it (COS_GH) and outside a repo with an origin.
+# shortcut: `gh api` on another owner's private repo runs as origin's owner;
+# map api paths to owners if a lead needs them.
 . "${0%/*}/next-path.sh"
-if [ -z "${GH_TOKEN:-}" ] && url=$(git remote get-url origin 2>/dev/null); then
-  exec "${0%/*}/../bin/cos-gh" "$url" "$@"
-fi
-exec gh "$@"
+[ "${1:-}" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec gh "$@"
+repo= next=
+for a in "$@"; do
+  [ -z "$next" ] || { repo=$a; break; }
+  case $a in
+    -R|--repo) next=1 ;;
+    --repo=*) repo=${a#--repo=}; break ;;
+    -R*) repo=${a#-R}; break ;;
+  esac
+done
+if [ -n "$repo" ]; then url=https://github.com/$repo
+else url=$(git remote get-url origin 2>/dev/null) || exec gh "$@"; fi
+exec "${0%/*}/../bin/cos-gh" "$url" "$@"

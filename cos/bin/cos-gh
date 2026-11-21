@@ -18,4 +18,5 @@ if [[ $url =~ github\.com[^:/]*[:/]([^/]+)/ ]] && token=$(gh auth token --user "
   [[ -n $token ]]; then
   export GH_TOKEN=$token
 fi
-exec gh "$@"
+# COS_GH: a lead's gh shim runs this gh as it is, not through cos-gh again.
+COS_GH=1 exec gh "$@"
