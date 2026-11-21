@@ -249,7 +249,8 @@ class DoctorTests(unittest.TestCase):
                            "   22    21 bash /u/.utils/bin/cos-heartbeat --owned\n"
                            "   23    22 bash /u/.utils/bin/cos-heartbeat --owned\n"
                            "   24     1 bash /u/.local/bin/cos-start a\n"
-                           "   25     1 vim distill\n")
+                           "   25     1 vim distill\n"
+                           "   26     1 bash /u/.local/bin/distill\n")  # the Bash distill, still running
         stub(self.bin, "cos-close", "exit 0")  # left by an old install
         stub(self.bin, "distill", "exit 0")  # the Bash distill, before distill.py
         got = self.doctor()
@@ -257,7 +258,7 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
         self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
         self.assertIn(f"warning: {self.bin}/distill is an old cos command; use `cos distill`", got.stdout)
-        for pid in (21, 22, 24):
+        for pid in (21, 22, 24, 26):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
         for pid in (23, 25):  # a subshell of 22, an editor
             self.assertNotIn(f"warning: pid {pid}", got.stdout)

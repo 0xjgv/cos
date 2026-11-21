@@ -11,8 +11,11 @@
 # a second run on the same state refuses while the first holds the lease, and a
 # process the session or a push hook leaves running does not hold it; a merged PR's
 # long file list is read whole; a merged answer with no merge time records nothing; a failed append (a claimed fix's or a refresh's), retro
-# or report step (the records gone, outcomes.jsonl unreadable, the report not writable)
-# fails the run with a notice and keeps the cursor.
+# or report step (the records gone, outcomes.jsonl unreadable, the report not writable, the causes
+# path a symlink loop) fails the run with a notice and keeps the cursor; so does a cursor that
+# cannot be read or written, its bytes kept; a good run's cursor write follows no stray last.tmp
+# symlink and keeps the cursor's mode; a manifest that breaks after distill read it fails nothing;
+# a pr row whose cause is not a slug is skipped.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -368,6 +371,15 @@ causes_run "refresh: closed then merged"
 grep -qF '"cause":"prose","pr":"https://github.com/o/r/pull/4","state":"merged","code":true,"merged_at":"2026-11-14T00:00:00Z"}' "$outcomes" &&
   [[ $("$root/bin/retro" | jq -c '.lessons[] | select(.seq == 6) | .outcome | [.status, .pr]') == '["fixed-by","https://github.com/o/r/pull/4"]' ]] ||
   fail "refresh: a closed PR reopened and merged: $(tail -n +$((n + 1)) "$outcomes")"
+# An open row whose cause is not a slug (a lone surrogate no row can encode) is skipped, not asked;
+# a later open PR still gets its merged row.
+printf '%s\n' '{"v":1,"kind":"pr","cause":"bad-\ud800","pr":"https://github.com/o/r/pull/80","state":"open","code":true}' \
+  '{"v":1,"kind":"pr","cause":"zz-valid","pr":"https://github.com/o/r/pull/81","state":"open","code":true}' >>"$outcomes"
+for i in 80 81; do view $i MERGED 2026-11-14T00:00:00Z 1 b.sh; done
+causes_run "refresh: a malformed cause"
+[[ $(prs | jq -c 'select(.pr == "https://github.com/o/r/pull/81") | [.cause, .state, .code]' | tail -1) == '["zz-valid","merged",true]' ]] &&
+  ! grep -qx https://github.com/o/r/pull/80 "$tmp/view.log" || fail "refresh: a malformed cause: $(prs | tail -3)"
+grep -v '/pull/80"' "$outcomes" >"$tmp/outcomes" && cat "$tmp/outcomes" >"$outcomes"
 # A merged PR whose file list is long (120 paths of 1,250 characters on two pages, the first code) is read whole, never cut by a pipe.
 echo '{"v":1,"kind":"pr","cause":"long","pr":"https://github.com/o/r/pull/74","state":"open","code":false}' >>"$outcomes"
 view 74 MERGED 2026-11-14T00:00:00Z 120
@@ -457,9 +469,11 @@ out=$("$root/bin/distill.py" 2>/dev/null) && fail "a failed final retro exits 0"
 [[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "a failed final retro: $out"
 rm -r "$COS_STATE/cos-bad" "$tmp/session"
 # A report step that fails fails the run and keeps the cursor: the session removes the records,
-# makes outcomes.jsonl write-only (not as root), or puts a directory where the report goes.
+# makes outcomes.jsonl write-only (not as root), puts a directory where the report goes, or makes
+# the causes path a symlink loop (a stat error other than missing is never "no causes").
 for s in 'rm "$COS_STATE"/distill/????-??-??.jsonl' 'chmod 200 "$COS_STATE/distill/outcomes.jsonl"' \
-  'r="$COS_STATE/distill/$(date +%Y-%m-%d).md"; rm -f "$r"; mkdir "$r"'; do
+  'r="$COS_STATE/distill/$(date +%Y-%m-%d).md"; rm -f "$r"; mkdir "$r"' \
+  'c="$(date +%Y-%m-%d).causes.jsonl"; ln -s "$c" "$COS_STATE/distill/$c"'; do
   [[ $s != chmod* || $(id -u) -ne 0 ]] || continue
   echo "$s" >"$tmp/session"
   out=$("$root/bin/distill.py" 2>/dev/null) && fail "report: [$s] exits 0"
@@ -476,6 +490,40 @@ if [[ $(id -u) -ne 0 ]]; then
   chmod 600 "$outcomes"
 fi
 rm "$outcomes"
+# A cursor distill cannot read (write-only, not as root) fails the run with a notice and keeps
+# its bytes; only a missing cursor starts a seven-day window.
+printf '2026-11-01T00:00:00Z\n' >"$cursor"; cp "$cursor" "$tmp/cursor.was"
+if [[ $(id -u) -ne 0 ]]; then
+  chmod 200 "$cursor"
+  out=$("$root/bin/distill.py" 2>/dev/null) && s=0 || s=$?
+  chmod 600 "$cursor"
+  [[ $s -eq 1 && $out == "distill failed; see "* ]] && cmp -s "$cursor" "$tmp/cursor.was" ||
+    fail "unreadable cursor: exit $s: $out / cursor $(od -c "$cursor")"
+fi
+# A cursor write that fails (no file may grow under ulimit -f 0; the empty window writes nothing
+# before it) keeps the old cursor's bytes and fails the run with a notice. Python ignores SIGXFSZ, so
+# the write raises EFBIG; it runs as the real interpreter, since a python3 shim script may write first.
+printf '2099-01-01T00:00:00Z\n' >"$cursor"; cp "$cursor" "$tmp/cursor.was"
+py=$(python3 -c 'import sys; print(sys.executable)')
+out=$(ulimit -f 0; "$py" "$root/bin/distill.py" 2>/dev/null) && s=0 || s=$?
+[[ $s -eq 1 && $out == "distill failed; see "* ]] && cmp -s "$cursor" "$tmp/cursor.was" &&
+  [[ -z $(find "$COS_STATE/distill" -name '.last.*') ]] ||
+  fail "failed cursor write: exit $s: $out / cursor $(od -c "$cursor") / $(ls -A "$COS_STATE/distill")"
+# The new cursor goes to a temp file of distill's own: a last.tmp symlink left beside it is not
+# followed, its target untouched, and the cursor moves.
+echo kept >"$tmp/sentinel"; ln -s "$tmp/sentinel" "$cursor.tmp"; echo "2026-11-01T00:00:00Z" >"$cursor"
+"$root/bin/distill.py" >/dev/null || fail "cursor: a run with a last.tmp symlink fails"
+[[ $(cat "$tmp/sentinel") == kept && ! -L $cursor && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] ||
+  fail "cursor: a last.tmp symlink was followed: sentinel $(cat "$tmp/sentinel") / $(ls -l "$cursor")"
+rm "$cursor.tmp"
+# A good run keeps the cursor's mode, whatever the umask (0640 is neither umask 022's nor a temp file's).
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+for m in 600 640; do
+  echo "2026-11-01T00:00:00Z" >"$cursor"; chmod "$m" "$cursor"
+  (umask 022; "$root/bin/distill.py" >/dev/null) || fail "cursor: a run with a $m cursor fails"
+  [[ $(mode "$cursor") == "$m" && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] ||
+    fail "cursor: a $m cursor is now $(mode "$cursor"): $(cat "$cursor")"
+done
 # A manifest line with a NUL byte in a field is refused and reported; the line after it still opens.
 echo "2026-11-01T00:00:00Z" >"$cursor"; rm -f "$COS_STATE"/distill/????-??-??.md
 { entry "$HOME/.claude" distill-d | jq -c '.body += "\u0000x"'; entry "$HOME/.claude" distill-a; } >"$tmp/manifest"
@@ -492,6 +540,19 @@ report=$(cat "$COS_STATE"/distill/????-??-??.md)
 [[ $out == https://github.com/o/r/pull/* && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] &&
   grep -qxF -- "- distill-e: not opened, a field holds a NUL byte or a lone surrogate" <<<"$report" &&
   grep -q "^- distill-a: https://github.com/o/r/pull/" <<<"$report" || fail "manifest: a lone surrogate: $out $report"
+# A manifest a push hook turns into a symlink loop after distill read it changes nothing: the notice
+# comes from what distill read, so nothing that can fail runs after the cursor moves.
+echo "2026-11-01T00:00:00Z" >"$cursor"
+entry "$HOME/.claude" distill-a >"$tmp/manifest"
+cat >"$HOME/.claude/.git/hooks/pre-push" <<'SH'
+#!/bin/sh
+m="$COS_STATE/distill/$(date +%Y-%m-%d).prs.jsonl"; rm -f "$m"; ln -s "$m" "$m"
+SH
+chmod +x "$HOME/.claude/.git/hooks/pre-push"
+out=$("$root/bin/distill.py" 2>/dev/null) && s=0 || s=$?
+rm "$HOME/.claude/.git/hooks/pre-push"
+[[ $s -eq 0 && $out == https://github.com/o/r/pull/* && -L $COS_STATE/distill/$day.prs.jsonl &&
+  $(cat "$cursor") != 2026-11-01T00:00:00Z ]] || fail "manifest: a loop after distill read it: exit $s: $out / cursor $(cat "$cursor")"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 entry "$HOME/.claude" distill-c >"$tmp/manifest"
 out=$("$root/bin/distill.py")
