@@ -204,8 +204,15 @@ echo "$6" >>"$STUB/rex-calls"
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'
 SH
 # `cos close` logs the task to $tmp/closed; close-down makes it refuse.
+# cos evidence <task> logs to $tmp/evidence-calls and passes, or fails with
+# $tmp/evidence-<task>'s lines on stderr.
 cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
+if [ "$1" = evidence ]; then
+  echo "$2" >>"$STUB/evidence-calls"
+  [ -e "$STUB/evidence-$2" ] || { echo "ok $2: 1 criteria pass at stub"; exit 0; }
+  cat "$STUB/evidence-$2" >&2; exit 1
+fi
 [ "$1" = close ] || exit 2
 [ -e "$STUB/close-down" ] && { echo "cos-close: $2: refused" >&2; exit 1; }
 echo "$2" >>"$STUB/closed"; echo "closed $2: stub"
@@ -870,6 +877,60 @@ notified "held behind an open task" ""
 { task a done 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
 beats "the task it waits on is done" ""
 notified "the task it waits on is done" "--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
+# The ready notice waits on cos evidence passing at the head: checked once per head
+# and evidence file, a failure a decision: alert with its lines and one wake for the lead.
+healthy
+rm -f "$tmp/evidence-calls"
+mkdir -p "$tmp/wt-a/.cos"
+task a review 5 1 | jq -c --arg w "$tmp/wt-a" '.fields += {worktree: $w}' | board
+pr 1 OPEN review=APPROVED
+echo "cos-evidence: a: needs fields pr, worktree and evidence" >"$tmp/evidence-a"
+ev_hint="its PR is ready but cos evidence fails at the head, so the human was not told; the lead has the failing lines: check it fixes them (cos evidence <lead>), or tell the human"
+ev_wake() { printf '%s\n' "me/a cos-heartbeat: PR #1 @ $1 is ready to merge, but cos evidence fails, so the human is not told:" "$2" \
+  'do: fix .cos/evidence.json at the PR head until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.'; }
+beats "evidence: no evidence field, held" "decision: evidence:a"
+sent "evidence: no evidence field, held" "$(ev_wake 1111111 "a: needs fields pr, worktree and evidence")"
+log asked "evidence: no evidence field, one alert" "ask - evidence:a: PR #1 is ready but cos evidence fails at 1111111: a: needs fields pr, worktree and evidence; $ev_hint --to driver --as heartbeat --json --key alert:evidence:a#1"
+bells "evidence: no evidence field, rung" "--notify me cos-x no chief is live: decision: evidence:a; ledger inbox #10"
+beats "evidence: held next cycle" ""
+sent "evidence: held next cycle, the lead told once" ""
+log evidence-calls "evidence: one check per head" "a"
+[[ $("$root/bin/cos-heartbeat" --board | grep -c 'human merges, evidence ✗') == 1 ]] || fail "evidence: board: $("$root/bin/cos-heartbeat" --board)"
+# A stale file at a new head: checked again, held, the lead told again.
+task a review 5 1 | jq -c --arg w "$tmp/wt-a" '.fields += {worktree: $w, evidence: ".cos/evidence.json"}' | board
+echo "{}" >"$tmp/wt-a/.cos/evidence.json"
+pr 1 OPEN review=APPROVED sha=2222222bbbb
+echo "cos-evidence: a: stale: evidence at 1111111, PR head 2222222bbbb" >"$tmp/evidence-a"
+beats "evidence: stale sha, held" ""
+sent "evidence: stale sha, held" "$(ev_wake 2222222 "a: stale: evidence at 1111111, PR head 2222222bbbb")"
+log evidence-calls "evidence: checked at the new head" "a"
+beats "evidence: stale, next cycle" ""
+log evidence-calls "evidence: stale, not checked again" ""
+# An unreadable PR is no verdict: held, the alert kept, asked again next cycle. A failing
+# criterion whose command reads the PR is a verdict.
+pr 1 OPEN review=APPROVED sha=3333333cccc
+echo "cos-evidence: a: gh pr view https://github.com/o/r/pull/1 failed" >"$tmp/evidence-a"
+beats "evidence: gh failed, no verdict" ""
+sent "evidence: gh failed, lead not told" ""
+log answered "evidence: gh failed, alert kept" ""
+beats "evidence: gh failed, next cycle" ""
+log evidence-calls "evidence: gh failed, asked again" "a
+a"
+echo "cos-evidence: a: fails: mergeable (exit 1): gh pr view 1 --json mergeable" >"$tmp/evidence-a"
+beats "evidence: a criterion reading the PR fails" ""
+sent "evidence: a criterion reading the PR fails, lead told" "$(ev_wake 3333333 "a: fails: mergeable (exit 1): gh pr view 1 --json mergeable")"
+beats "evidence: that verdict kept" ""
+log evidence-calls "evidence: that verdict, one check" "a"
+# The lead rewrites the file at the same head: checked again, passes, ready, alert cleared.
+rm "$tmp/evidence-a"
+touch -t 203001010000 "$tmp/wt-a/.cos/evidence.json"
+beats "evidence: passes" ""
+notified "evidence: passes, ready" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+log answered "evidence: passes, alert cleared" "answer 10 cleared --as heartbeat"
+log evidence-calls "evidence: rewritten file checked again" "a"
+beats "evidence: passed, next cycle" ""
+log evidence-calls "evidence: passed, not checked again" ""
+rm -rf "$tmp/wt-a"
 healthy
 pr 1 OPEN review=CHANGES_REQUESTED
 beats "changes requested is not ready" ""
@@ -919,7 +980,9 @@ grep -qxF "thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/2#t0 · latest 
 rm "$tmp/notified"
 pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
 beats "conflict and red: one combined wake" ""
-[[ $(sed -n '1,3p;$p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
+# test failed on the last head too: a ci round 2.
+[[ $(sed -n '1,4p;$p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
+round 2: the same checks failed on your last head too; reproduce the failure locally before the next push
 conflict: feat conflicts with main @ 9c1d2e4
 failed: test https://github.com/o/r/actions/runs/9/job/2
 do: merge main in and resolve the conflicts; fix the failed checks; push once, then end your turn." ]] ||
@@ -932,7 +995,7 @@ beats "same conflict, same base: no wake" ""
 sent "same conflict, same base: no wake" ""
 pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test base=8c09e47ffff
 beats "conflict again after the base moved: wake" ""
-[[ $(sed -n '1,2p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
+[[ $(sed -n '1p;3p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
 conflict: feat conflicts with main @ 8c09e47" ]] || fail "base moved, conflict: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
 pr 2 OPEN sha=3333333cccc
@@ -1006,6 +1069,157 @@ rm "$tmp/notified"
 workers f
 pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
+
+# A WAKE still the PR's state COS_WAKE_STALE_MIN (120) minutes after its delivery,
+# by wall time however few cycles ran, raises one ops: unresolved:<task>@<sha7> for
+# the chief, its item naming the flags and the age. It stays one alert while the
+# wake's key holds or the PR cannot be read; a push or the PR ending clears it.
+# woken_back <pr url> <minutes>: the PR's last wake was delivered that much earlier.
+woken_back() {
+  jq --arg w "$1:woken-at" --argjson d "$(( $2 * 60 ))" '.[$w] |= (tonumber - $d | tostring)' \
+    "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+}
+u2=https://github.com/o/r/pull/2
+unresolved_hint="a WAKE it was sent is still its PR's state: read the PR (cos pr <lead>) and ledger show <lead>, then re-brief it, take it over or tell the human"
+healthy
+pr 2 OPEN failed=test
+beats "unresolved: the wake" ""
+rm "$tmp/notified"
+woken_back "$u2" 119
+beats "unresolved: not before the stale time" ""
+woken_back "$u2" 1
+COS_WAKE_STALE_MIN=180 beats "unresolved: under COS_WAKE_STALE_MIN" ""
+beats "unresolved: after the stale time" "ops: unresolved:b@1111111"
+[[ $(cat "$tmp/asked") == "ask - unresolved:b@1111111: WAKE ci-failed · PR #2 delivered 2h ago; $unresolved_hint --to driver --as heartbeat --json --key alert:unresolved:b@1111111#1" ]] ||
+  fail "unresolved: after the stale time: asked '$(cat "$tmp/asked")'"
+bells "unresolved: after the stale time" "--notify me cos-x no chief is live: ops: unresolved:b@1111111; ledger inbox #10"
+beats "unresolved: once per wake key" ""
+sent "unresolved: once per wake key" ""
+[[ $(grep -c . "$tmp/asked") == 1 ]] || fail "unresolved: once per wake key: asked '$(cat "$tmp/asked")'"
+{ task a active 5 1; task b blocked 50 2 | jq -c '.fields.wait_for = "a"'; task c blocked 90; } | board
+beats "unresolved: a lead waiting on a dependency keeps it" ""
+[[ ! -e $tmp/answered && $(grep -c . "$tmp/asked") == 1 ]] ||
+  fail "unresolved: a waiting lead keeps it: answered '$(cat "$tmp/answered" 2>/dev/null)', asked '$(cat "$tmp/asked")'"
+{ task a active 5 1; task b review 50 2; task c blocked 90; } | board
+mv "$tmp/pr-2" "$tmp/pr-2.kept"
+beats "unresolved: a failed read keeps it" "" 2>/dev/null
+[[ ! -e $tmp/answered ]] || fail "unresolved: a failed read keeps it: answered '$(cat "$tmp/answered")'"
+mv "$tmp/pr-2.kept" "$tmp/pr-2"
+pr 2 OPEN sha=2222222bbbb failed=test
+beats "unresolved: a push clears it" ""
+log answered "unresolved: a push clears it" "answer 10 cleared --as heartbeat"
+split_bells
+[[ $(head -1 "$tmp/notified") == "me/b-2 WAKE ci-failed · PR #2 @ 2222222" ]] ||
+  fail "unresolved: a push wakes the lead: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+woken_back "$u2" 300
+beats "unresolved: one paced cycle hours after the wake" "ops: unresolved:b@2222222"
+grep -qF "ask - unresolved:b@2222222: WAKE ci-failed · PR #2 delivered 5h ago; " "$tmp/asked" ||
+  fail "unresolved: one paced cycle: asked '$(cat "$tmp/asked")'"
+pr 2 MERGED sha=2222222bbbb failed=test
+beats "unresolved: the PR ending clears it" ""
+log answered "unresolved: the PR ending clears it" "answer 11 cleared --as heartbeat"
+closed "unresolved: the PR ending clears it" "b"
+
+# A ci-failed WAKE delivered to the lead on a new head whose failed checks share a
+# name with the last counted round's is the next ci round: from round 2 the packet
+# says so, and round 3 and each further red head raise one ops: ci-rounds:<task>@<sha7>.
+# Waking never stops. Pending CI holds the count; a green read, another failing
+# check or a new owner starts over; other flags never count; a failed send counts nothing.
+# round_mark: task b's ci round and head ("" when none).
+round_mark() {
+  jq -r '."ci-rounds:b" // "" | if . == "" then "" else fromjson | "\(.round) \(.sha[:7])" end' "$LEDGER_DIR/heartbeat-sent.json"
+}
+# wake_head <label> <want>: the first two lines of the one message sent, then clear it.
+wake_head() {
+  split_bells
+  [[ $(sed -n 1,2p "$tmp/notified" 2>/dev/null) == "$2" && $(grep -c '^me/' "$tmp/notified") == 1 ]] ||
+    fail "$1: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+  rm "$tmp/notified"
+}
+again="the same checks failed on your last head too; reproduce the failure locally before the next push"
+rounds_hint="the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and ledger show <lead>, then re-brief it, take it over or tell the human"
+healthy
+rm -f "$tmp/log-2"
+pr 2 OPEN failed=test
+beats "ci rounds: first red head" ""
+wake_head "ci rounds: first red head, no round line" "me/b-2 WAKE ci-failed · PR #2 @ 1111111
+failed: test https://github.com/o/r/actions/runs/9/job/2"
+[[ $(round_mark) == "1 1111111" ]] || fail "ci rounds: first red head: mark '$(round_mark)'"
+pr 2 OPEN sha=2222222bbbb ci=PENDING
+beats "ci rounds: pending on a new head" ""
+pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING ci=PENDING
+beats "ci rounds: a conflict wake" ""
+wake_head "ci rounds: a conflict wake" "me/b-2 WAKE conflict · PR #2 @ 2222222
+conflict: feat conflicts with main @ 9c1d2e4"
+[[ $(round_mark) == "1 1111111" ]] || fail "ci rounds: pending and a conflict count nothing: mark '$(round_mark)'"
+pr 2 OPEN sha=2222222bbbb failed=test
+touch "$tmp/send-down"
+beats "ci rounds: a failed send" "ops: no-worker:b"
+rm "$tmp/send-down"
+[[ $(round_mark) == "1 1111111" ]] || fail "ci rounds: a failed send counts nothing: mark '$(round_mark)'"
+beats "ci rounds: the same check on a new head" ""
+wake_head "ci rounds: round 2 in the packet" "me/b-2 WAKE ci-failed · PR #2 @ 2222222
+round 2: $again"
+pr 2 OPEN sha=2222222bbbb failed=test threads=1
+beats "ci rounds: a thread on the same head" ""
+wake_head "ci rounds: the same head keeps its round" "me/b-2 WAKE ci-failed+review-threads · PR #2 @ 2222222
+round 2: $again"
+[[ $(round_mark) == "2 2222222" ]] || fail "ci rounds: the same head keeps its round: mark '$(round_mark)'"
+rm -f "$tmp/asked" "$tmp/answered" "$tmp/bells"
+pr 2 OPEN sha=3333333cccc failed=test
+beats "ci rounds: round 3 tells the chief" "ops: ci-rounds:b@3333333"
+wake_head "ci rounds: round 3 in the packet" "me/b-2 WAKE ci-failed · PR #2 @ 3333333
+round 3: $again; the chief has been told"
+[[ $(cat "$tmp/asked") == "ask - ci-rounds:b@3333333: round 3: test failed again on PR #2 @ 3333333; $rounds_hint --to driver --as heartbeat --json --key alert:ci-rounds:b@3333333#1" ]] ||
+  fail "ci rounds: round 3 tells the chief: asked '$(cat "$tmp/asked")'"
+beats "ci rounds: told once per head" ""
+sent "ci rounds: told once per head" ""
+pr 2 OPEN sha=4444444dddd failed=test
+beats "ci rounds: each further red head tells the chief" "ops: ci-rounds:b@4444444"
+wake_head "ci rounds: waking goes on" "me/b-2 WAKE ci-failed · PR #2 @ 4444444
+round 4: $again; the chief has been told"
+log answered "ci rounds: the last head's alert cleared" "answer 10 cleared --as heartbeat"
+got=$("$root/bin/cos-heartbeat" --board | grep '^  b ')
+[[ $got == *"next: lead fixing ci-failed, lead woken "*" ago, no push since, ci round 4, chief told: ci-rounds" ]] ||
+  fail "ci rounds: board: got '$got'"
+pr 2 OPEN sha=5555555eeee failed=build
+beats "ci rounds: another failing check starts over" ""
+wake_head "ci rounds: another failing check, no round line" "me/b-2 WAKE ci-failed · PR #2 @ 5555555
+failed: build https://github.com/o/r/actions/runs/9/job/2"
+[[ $(round_mark) == "1 5555555" ]] || fail "ci rounds: another failing check: mark '$(round_mark)'"
+log answered "ci rounds: round 1 clears the alert" "answer 11 cleared --as heartbeat"
+pr 2 OPEN sha=6666666ffff failed=build
+beats "ci rounds: round 2 again" ""
+wake_head "ci rounds: round 2 again" "me/b-2 WAKE ci-failed · PR #2 @ 6666666
+round 2: $again"
+pr 2 OPEN sha=6666666ffff
+beats "ci rounds: green" ""
+[[ $(round_mark) == "" ]] || fail "ci rounds: green starts over: mark '$(round_mark)'"
+pr 2 OPEN sha=7777777aaaa failed=build
+beats "ci rounds: red after green" ""
+wake_head "ci rounds: red after green is round 1" "me/b-2 WAKE ci-failed · PR #2 @ 7777777
+failed: build https://github.com/o/r/actions/runs/9/job/2"
+jq '."ci-rounds:b" |= (fromjson | .owner = "claude-code:chief-0" | tojson)' "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" &&
+  mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
+pr 2 OPEN sha=8888888bbbb failed=build
+beats "ci rounds: a new owner" ""
+wake_head "ci rounds: a new owner starts over" "me/b-2 WAKE ci-failed · PR #2 @ 8888888
+failed: build https://github.com/o/r/actions/runs/9/job/2"
+[[ $(round_mark) == "1 8888888" ]] || fail "ci rounds: a new owner: mark '$(round_mark)'"
+# A red rollup with no named failed check ("checks failed") is never the same check.
+pr 2 OPEN sha=9999999cccc ci=FAILURE
+beats "ci rounds: an unnamed failure" ""
+wake_head "ci rounds: an unnamed failure" "me/b-2 WAKE ci-failed · PR #2 @ 9999999
+failed: checks failed"
+pr 2 OPEN sha=aaaaaaa1111 ci=FAILURE
+beats "ci rounds: another unnamed failure" ""
+wake_head "ci rounds: unnamed failures start over" "me/b-2 WAKE ci-failed · PR #2 @ aaaaaaa
+failed: checks failed"
+[[ $(round_mark) == "1 aaaaaaa" ]] || fail "ci rounds: unnamed failures: mark '$(round_mark)'"
+pr 2 MERGED sha=aaaaaaa1111 ci=FAILURE
+beats "ci rounds: the PR ends" ""
+[[ $(round_mark) == "" ]] || fail "ci rounds: the PR ending drops the mark: '$(round_mark)'"
 
 # Each delivered wake that changes the PR's wake mark leaves one line in the
 # ledger's wakes.jsonl: the task, its recipient, the delivery path, the head,
@@ -2436,6 +2650,18 @@ jq -se 'map(.via) == ["lead", "session"] and .[1].to == "me/r" and .[1].task == 
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
 beats "branch sessions: once per key" ""
 lines "branch sessions: once per key" ""
+# Only the lead's own WAKE counts a ci round: the reviewer's packet neither counts
+# one nor carries the round line.
+[[ $(round_mark) == "1 1111111" ]] || fail "branch sessions: one ci round for two packets: mark '$(round_mark)'"
+pr 2 OPEN head=feat-b sha=2222222bbbb failed=test
+beats "branch sessions: the same check on a new head" ""
+split_bells
+[[ $(grep -c '^round 2: ' "$tmp/notified") == 1 && $(sed -n 2p "$tmp/notified") == "round 2: $again" ]] ||
+  fail "branch sessions: round line for the lead only: notified '$(cat "$tmp/notified")'"
+grep -q '^me/r WAKE ci-failed · PR #2 @ 2222222$' "$tmp/notified" || fail "branch sessions: reviewer woken: '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+[[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: fan-out counts no round: mark '$(round_mark)'"
+jq 'del(."ci-rounds:b")' "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 # A live lead whose conversation cannot be read: no session on its branch is
 # woken, since its own might be one of them.
 pr 2 OPEN head=feat-b failed=test threads=1

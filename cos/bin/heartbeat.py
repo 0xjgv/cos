@@ -48,6 +48,7 @@ WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 WAKES_KEPT_S = 90 * 24 * 3600
 WAKES_MAX_LINES = 20000
 HUNG_S = minutes("COS_HUNG_MIN", 30)
+STALE_S = minutes("COS_WAKE_STALE_MIN", 120)  # a delivered wake still the PR's state this long: unresolved:
 PANE_READ_S = 10  # a pane read that hangs longer must not hold the cycle and its lease
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
@@ -293,6 +294,7 @@ class Cycle:
         self.read = None
         self.name = Path(LEDGER).name or "cos"  # what the human's pop-ups open with
         self.alerts = set()
+        self.notes = {}  # alert: what its inbox item says before the hint
         self.inbox, self.live = [], []
         self.addresses = {}
         self.pane_reads = {}
@@ -337,8 +339,8 @@ class Cycle:
                 "threads": len(s["threads"]), **({"to": to} if to else {})})
             self.observe(at, s, replaced=True, next_id=wake if ok else None)
             self.mark(f"{at}:wake-open", f"{wake} {now}" if ok else "")
+            self.mark(f"{at}:woken-at", now)  # the same key sent again (a release) keeps its age
         self.mark(f"{at}:wake", key)
-        self.mark(f"{at}:woken-at", now)
 
     def observe(self, pr, s, replaced=False, next_id=None):
         """Write the open wake's outcome once the head, the flag set or the PR state
@@ -587,6 +589,80 @@ class Cycle:
         return [(r["n"], r["text"]) for r in t.get("reminders") or []
                 if since(r["due"]) >= 0 and not self.was(f"remind:#{r['n']}")]
 
+    def ci_round(self, task, pr, owner, s):
+        """The ci-rounds mark a WAKE on s would leave, None when s has no ci-failed. A new
+        head whose failed checks share a name with the last counted round's is the next
+        round, any other starts at 1, the same head keeps its round. A mark for another
+        owner or PR does not count."""
+        if "ci-failed" not in s["flags"]:
+            return None
+        m = prstate.ci_rounds(self.sent, task, pr)
+        m = m if m and m.get("owner") == owner else None
+        if m and m["sha"] == s["sha"]:
+            return m
+        failed = sorted({c["name"] for c in s["checks"]["failed"]})
+        # "checks failed" stands for failures GitHub did not name: never the same check.
+        k = m["round"] + 1 if m and (set(m["failed"]) & set(failed)) - {"checks failed"} else 1
+        return {"pr": pr, "owner": owner, "sha": s["sha"], "failed": failed, "round": k}
+
+    def escalate(self, task, pr, owner, s, wake_id):
+        """Raise unresolved: and ci-rounds: for an open PR whose read succeeded. Waking never
+        stops; these tell the chief a lead is not getting its PR through."""
+        at, sha, flags = self.was(f"{pr}:woken-at"), s["sha"][:7], "+".join(s["flags"])
+        if flags and not self.new_wake(pr, wake_id, s) and at.isdigit() and time.time() - int(at) >= STALE_S:
+            a = f"unresolved:{task}@{sha}"  # the WAKE delivered for this very state, unanswered by a push
+            self.alerts.add(a)
+            self.notes[a] = f"WAKE {flags} · PR #{s['number']} delivered {prstate.ago(time.time() - int(at))} ago"
+        rounds = prstate.ci_rounds(self.sent, task, pr)
+        if rounds and rounds.get("owner") == owner and rounds["round"] >= prstate.CI_ROUNDS_ALERT:
+            a = f"ci-rounds:{task}@{rounds['sha'][:7]}"
+            self.alerts.add(a)
+            self.notes[a] = (f"round {rounds['round']}: {', '.join(rounds['failed'])} failed again on "
+                             f"PR #{s['number']} @ {rounds['sha'][:7]}")
+
+    def counted(self, task, ci):
+        """Record the ci round of a WAKE just delivered to the lead (ci from ci_round)."""
+        if ci:
+            self.mark(f"ci-rounds:{task}", json.dumps(ci, sort_keys=True))
+
+    def evidence(self, t, pr, s):
+        """Whether cos evidence passes for the task at the PR head. It runs once per head and
+        evidence file (path and mtime), so a file rewritten at the same head is checked again
+        with no push. A failure raises evidence:<task> naming the failing lines and sends them
+        to the lead once per head; a read of the PR that failed inside it is retried next cycle."""
+        task, f = t["id"], t.get("fields") or {}
+        ev = f.get("evidence") or ""
+        try:
+            stamp = Path(f.get("worktree") or "", ev).stat().st_mtime_ns if ev else "-"
+        except (OSError, TypeError):
+            stamp = "-"
+        key = f"{s['sha']} {ev} {stamp}"
+        m = prstate.evidence(self.sent, pr)
+        if not m or m["key"] != key:
+            ok, out, err = run("cos", "evidence", task, timeout=60)
+            lines = [line[len("cos-evidence: "):] for line in err.splitlines() if line.startswith("cos-evidence: ")][:10]
+            # Not a verdict on the file: a timeout or a missing cos (no cos-evidence line), the
+            # task or the PR unreadable. Held, any alert kept, asked again next cycle.
+            if not ok and (not lines or re.fullmatch(rf"{re.escape(task)}: (no open task|gh pr view \S+ failed)", lines[0])):
+                if self.was(f"alert:evidence:{task}"):
+                    self.alerts.add(f"evidence:{task}")
+                return False
+            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines}
+            self.mark(f"{pr}:evidence", json.dumps(m, sort_keys=True))
+            self.save()
+        if m["ok"]:
+            return True
+        a, sha = f"evidence:{task}", s["sha"][:7]
+        self.alerts.add(a)
+        self.notes[a] = f"PR #{s['number']} is ready but cos evidence fails at {sha}: {'; '.join(m['lines'])}"
+        if self.was(f"{pr}:evidence-told") != s["sha"] and self.to_lead(t, (
+                f"cos-heartbeat: PR #{s['number']} @ {sha} is ready to merge, but cos evidence fails, so the "
+                "human is not told:\n" + "\n".join(m["lines"]) + '\ndo: fix .cos/evidence.json at the PR head '
+                'until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.')):
+            self.mark(f"{pr}:evidence-told", s["sha"])
+            self.save()
+        return False
+
     def rerequest(self, task, pr, s):
         """Re-request the reviewers not yet re-requested for this sha, in one GitHub call."""
         m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
@@ -704,6 +780,8 @@ class Cycle:
         self.observe_all(pr, s)  # before the merged or closed return, so a merge is seen
         state = s.get("state") or ""
         if state in ("MERGED", "CLOSED"):
+            if self.was(f"ci-rounds:{task}"):
+                self.mark(f"ci-rounds:{task}", "")
             # Every live session on its branch hears it once, its lead included, before the
             # close: the close ends the task, after which nothing reads its PR again. While
             # who fails the close waits, at most WHO_HOLD cycles, with no alert; then only
@@ -802,6 +880,11 @@ class Cycle:
         # A wake is sent once per (head, flags, threads) and recipient: a new owner (a lead
         # relaunched by another chief, a session that took a watch over) gets the outstanding work once.
         wake_id = f"{s.get('wake_key')}@{owner}"
+        # ci rounds start over on a green read, a new owner or another PR; pending or unread holds them.
+        rounds = prstate.ci_rounds(self.sent, task, pr)
+        if self.was(f"ci-rounds:{task}") and (not rounds or rounds.get("owner") != owner
+                                              or (s.get("checks") or {}).get("rollup") == "SUCCESS"):
+            self.mark(f"ci-rounds:{task}", "")
 
         reminders = self.due_reminders(t)
 
@@ -830,6 +913,8 @@ class Cycle:
                     self.save()
                 else:
                     self.alerts.add(f"no-worker:{task}")
+        if state == "OPEN" and wait_status in ("waiting", "invalid"):
+            self.escalate(task, pr, owner, s, wake_id)  # a wait does not resolve the PR: keep its alerts
         if wait_status == "waiting":
             if self.was(f"resume:{task}"):
                 self.mark(f"resume:{task}", "")
@@ -865,19 +950,24 @@ class Cycle:
             # again for this same head and flags on the next cycle.
             if state == "OPEN" and flags:
                 self.woke(pr, wake_id, t, s, "release")
+            if state == "OPEN":
+                self.escalate(task, pr, owner, s, wake_id)
             self.save()
             return True
         # A wake is due when the PR has work for its lead it was not woken for.
         due = not blind and state == "OPEN" and bool(flags) and self.new_wake(pr, wake_id, s)
+        # Only the lead's own WAKE counts a ci round; a release's message is not one.
+        ci = self.ci_round(task, pr, owner, s) if due else None
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
                 if solo and reminders:  # its resume line went out before these came due
                     resume("cos-heartbeat: reminders you set came due while your session was closed.")
                 self.alerts.add(f"no-worker:{task}")
-            elif resume(self.packet(task, s) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
+            elif resume(self.packet(task, s, ci) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
                 if due:
                     self.woke(pr, wake_id, t, s, "ask" if solo else "resume")
+                    self.counted(task, ci)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -908,8 +998,9 @@ class Cycle:
         if s["rerequest"]:
             self.rerequest(task, pr, s)
         if due and not gone:
-            if self.to_lead(t, self.packet(task, s)):
+            if self.to_lead(t, self.packet(task, s, ci)):
                 self.woke(pr, wake_id, t, s, "lead")
+                self.counted(task, ci)
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
@@ -920,9 +1011,12 @@ class Cycle:
             if lead_to is not READ_FAILED and not unknown:
                 self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
+        self.escalate(task, pr, owner, s, wake_id)
         if s["ready"]:
             if after != "-":
                 pass
+            elif not solo and not self.evidence(t, pr, s):
+                pass  # held until cos evidence passes at this head
             elif self.was(f"{pr}:ready") != sha and not self.notify(
                     f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, "
                     f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"):
@@ -964,14 +1058,16 @@ class Cycle:
         return False
 
     @staticmethod
-    def packet(task, s):
-        """The WAKE message for the task's PR, with the work in it; a short one when
-        the packet cannot be built."""
+    def packet(task, s, ci=None):
+        """The WAKE message for the task's PR, with the work in it and its ci round (ci
+        from ci_round); a short one when the packet cannot be built."""
+        k = ci["round"] if ci else 0
         try:
-            return prstate.packet(s)
+            return prstate.packet(s, k)
         except Exception:
             return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
-                    'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+                    + (prstate.round_line(k) + "\n" if k >= 2 else "")
+                    + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
 
 
 HINTS = {
@@ -986,17 +1082,23 @@ HINTS = {
     "dependency": "its wait_for is missing, dropped or cyclic: repair it",
     "bad-data": "a field it reads is malformed: ledger show it and fix the field",
     "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
+    "unresolved": "a WAKE it was sent is still its PR's state: read the PR (cos pr <lead>) and ledger show <lead>, "
+                  "then re-brief it, take it over or tell the human",
+    "ci-rounds": "the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and "
+                 "ledger show <lead>, then re-brief it, take it over or tell the human",
+    "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
+                "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
                 "and Rex; if they ended, rex-agents resume --name <lead>",
 }
 
 
 # Alerts read from a task's PR: kept while its read fails, since nothing was observed.
-PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed")
+PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds", "evidence")
 
 
 def alert_line(alerts):
-    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:", "waiting:"))]
+    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "evidence:", "human-wait:", "waiting:"))]
     ops = [a for a in sorted(alerts) if a not in decision]
     return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
                     + ([f"ops: {' '.join(ops)}"] if ops else []))
@@ -1031,7 +1133,8 @@ def deliver(cycle, found):
     waited WAIT_S is rung once the same way (mark driver-wait:#<n>). Prints every alert's line when one is new."""
     held = {k[6:] for k in cycle.sent if k.startswith("alert:")}
     for a in sorted(held - found):
-        if a.split(":", 1)[0] in PR_ALERTS and a.split(":", 1)[1] in cycle.unread:
+        kind, _, subject = a.partition(":")
+        if kind in PR_ALERTS and subject.split("@")[0] in cycle.unread:
             continue
         n = cycle.was(f"alert:{a}")
         if n.isdigit():
@@ -1056,7 +1159,8 @@ def deliver(cycle, found):
             cycle.mark(f"alert:{a}", "?")  # ? (re)tries the ask, under this occurrence's key
             cycle.save()
         occurrence = cycle.was(f"count:{a}")
-        n = cycle.ask("-", f"{a}: {HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
+        note = f"{cycle.notes[a]}; " if a in cycle.notes else ""
+        n = cycle.ask("-", f"{a}: {note}{HINTS.get(a.split(':')[0], '')}", "driver", f"alert:{a}#{occurrence}")
         if n is not None:
             cycle.mark(f"alert:{a}", n)
             cycle.save()
@@ -1299,8 +1403,8 @@ def once_all():
 
 def once_all_read(boards, untracked, started):
     """once_all after its board reads: one PR read for every ledger and untracked branch,
-    each ledger's cycle, then the untracked sessions. A paced ledger's branches stay
-    tracked through its pr-state.json snapshot (Untracked.keys)."""
+    each ledger's cycle (started: the run's start, for cos pace), then the untracked sessions.
+    A paced ledger's branches stay tracked through its pr-state.json snapshot (Untracked.keys)."""
     extra = []
     try:
         extra = untracked.keys(list(boards.values())) if untracked else []

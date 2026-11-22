@@ -321,6 +321,27 @@ moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
 
+**Escalation.** Waking never stops, but two patterns tell the chief (`ops:`
+alerts, one inbox item each). `unresolved:<lead>@<sha7>`: a delivered WAKE is
+still the PR's state (same head, flags and threads) `COS_WAKE_STALE_MIN`
+minutes (120) after delivery, by wall time; it clears on a new key or the PR
+ending. `ci-rounds:<lead>@<sha7>`: a `ci-failed` WAKE delivered to the lead on
+a new head whose failed checks share a name with the last counted round's is
+the next round; from round 2 the packet carries `round <k>: …` (reproduce
+locally before the next push), and round 3 and each further red head raise
+the alert. A green read, another failing check or a new owner starts the
+count over; pending CI holds it; other flags never count. `cos board` adds
+`ci round <k>` and `chief told: …` to the lead's `next:`.
+
+**Evidence before ready.** A lead's ready notice waits on `cos evidence <task>`
+passing at the PR head (a solo watch has no evidence and is not held). The
+heartbeat runs it once per head and evidence file (path and mtime), so a file
+rewritten at the same head is checked again with no push. While it fails the
+human is not told: the chief gets a `decision: evidence:<lead>` alert naming
+the failing lines, the lead gets those lines once per head, and `cos board`
+shows `human merges, evidence ✗`. When it passes the alert clears and the
+ready notice goes out.
+
 **Sessions on the branch.** Every other live Reason session on this machine
 whose repo and branch (`reason-network who`) are the PR's head (a reviewer
 launched with the lead, a session opened by hand) gets the same packet, once
@@ -357,7 +378,7 @@ when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 processes left running in its worktree, worktree, task; it refuses an open PR
 or a dirty worktree). It tells you once
-per push that a PR is ready for you to merge on GitHub (and records it on the
+per push that a PR is ready for you to merge on GitHub once `cos evidence` passes at its head (and records it on the
 task, `ready: #<n> @ <sha7>`, and tells the live chief) (a task with
 `after=<task>` waits for that task to finish), and tells the chief only when
 one of those fails or an ask waits on you and the reminder fails. A lead is

@@ -68,6 +68,8 @@
 #                           then records `ready: #<n> @ <sha7>` on the task and tells
 #                           the live chief;
 #                           a task whose after field names an open task waits for it.
+#                           A lead's notice waits on cos evidence <id> passing at the
+#                           head, run once per head and evidence file (mtime)
 #                           A lead woken on the PR whose task holds no `lesson:` line is
 #                           asked once per head to record them (ledger show)
 #   a PR stalled            open, not ready, nothing for the lead to fix, no GitHub
@@ -105,6 +107,9 @@
 # decision:
 #   pr-ready:<id>          telling the human the PR is ready to merge failed (approved
 #                          or no review required, checks green, mergeable, no open threads)
+#   evidence:<id>          the PR is ready but cos evidence <id> fails at the head: no
+#                          ready notice; the item names the failing lines and the lead
+#                          gets them once per head; a pass clears it
 #   human-wait:#<n>        the reminder for inbox item n failed
 #   waiting:<id>           the lead's pane waits on a prompt (Rex's program_status
 #                          root record is blocked, any kind); it is not chased meanwhile
@@ -121,6 +126,15 @@
 #                          The error goes to stderr
 #   owner:<id>             no owner field, or its lead's name is on another
 #                          conversation's pane or on two of its owner's
+#   unresolved:<id>@<sha7> a delivered WAKE's key (head, flags, threads) is still the PR's
+#                          $COS_WAKE_STALE_MIN minutes (120, wall time) after delivery;
+#                          its item names the flags and the age. Clears on a new key or
+#                          the PR ending
+#   ci-rounds:<id>@<sha7>  the lead's ci-failed WAKE on a new head shares a failed check
+#                          with its last counted round's, 3 or more times in a row (the
+#                          ci-rounds:<id> mark; a green read, another check or a new owner
+#                          resets it, pending holds it); one per red head. The packet
+#                          says round <k> from 2. Waking never stops
 # <handled-line>, an older chief's re-arm, counts its alerts as delivered.
 # A failed ledger or Rex call, or a snapshot that cannot be written (its error
 # goes to stderr), skips the cycle; a failed gh read skips its PRs and keeps
