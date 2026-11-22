@@ -100,9 +100,20 @@ class Queue(unittest.TestCase):
         for task, s in prs.items():
             s.update(task=task, cycle="1")
         (self.ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs}))
+        self.evidence(r=True, g=True, h=True)
         # An empty second ledger: the queue walks every ledger under the state root.
         (t / "state/cos-y").mkdir()
         (t / "state/cos-y/events.jsonl").write_text("")
+
+    def evidence(self, **ok):
+        """The heartbeat's cos evidence verdict per task's PR: True or False at pr(n)'s head, or
+        a sha it passed at."""
+        n = {"r": 1, "g": 2, "s": 3, "h": 4}
+        (self.ledger / "heartbeat-sent.json").write_text(json.dumps({
+            f"https://github.com/o/r/pull/{n[t]}:evidence": json.dumps({
+                "pr": f"https://github.com/o/r/pull/{n[t]}", "key": "k", "ok": v is not False,
+                "sha": v if isinstance(v, str) else f"{n[t]}" * 40,
+                "lines": [] if v is not False else ["criterion 1 fails"]}) for t, v in ok.items()}))
 
     def cos(self, *args):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
@@ -131,6 +142,18 @@ class Queue(unittest.TestCase):
         self.assertEqual(text[0], " 1. cos-x:prompt:p  10m  p  -  prompt: Allow edit of x.py?")
         self.assertEqual(text[3], " 4. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
         self.assertEqual(self.read("sent") + self.read("resumed"), "")  # read-only
+
+    def test_a_ready_pr_waits_for_cos_evidence_at_its_head(self):
+        ids = lambda: [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"]
+        self.evidence(r=True, g=False)  # g's evidence fails
+        self.assertEqual(ids(), ["cos-x:ready:r"])
+        self.evidence(r=True)  # g's not yet checked
+        self.assertEqual(ids(), ["cos-x:ready:r"])
+        self.evidence(r=True, g=True)
+        prs = json.loads((self.ledger / "pr-state.json").read_text())
+        prs["prs"]["g"]["sha"] = "9" * 40  # a new head: the verdict was for the old one
+        (self.ledger / "pr-state.json").write_text(json.dumps(prs))
+        self.assertEqual(ids(), ["cos-x:ready:r"])
 
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")
@@ -201,6 +224,7 @@ class Queue(unittest.TestCase):
         prs = json.loads((self.ledger / "pr-state.json").read_text())
         prs["prs"]["r"]["sha"] = "9" * 40
         (self.ledger / "pr-state.json").write_text(json.dumps(prs))
+        self.evidence(r="9" * 40, g=True, h=True)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
 
     def test_reject_reaches_a_gone_lead_in_its_resume_text(self):

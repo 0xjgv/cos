@@ -13,7 +13,8 @@ snapshot, and the leads' panes from Rex. No gh call and no write. Ranked:
   2. ask      an inbox item open for the human, and alert: a heartbeat alert that needs a
               decision (pr-ready, human-wait, waiting) and no other item covers; oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one held by its after field is not listed
+              nothing open), oldest head first; one the heartbeat holds (by its after field, or
+              until cos evidence passes at its head) is not listed
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
@@ -79,6 +80,7 @@ def ledger_items(ledger, live, reads):
     name, items = Path(ledger).name, []
     prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
     tasks = {t.get("id"): t for t in board["tasks"]}
+    sent = prstate.load(Path(ledger) / "heartbeat-sent.json")
     covered = set()  # decided items: off the queue, and their alerts with them
 
     def add(kind, ref, t, at, ask, **extra):
@@ -108,7 +110,10 @@ def ledger_items(ledger, live, reads):
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
-                if after == "-":  # one held by after waits for its predecessor, as the heartbeat holds it
+                # As the heartbeat holds its ready notice: until its predecessor (after) is done, and
+                # for a lead's PR until the heartbeat's last cos evidence verdict passed at this head.
+                ev = prstate.evidence(sent, url)
+                if after == "-" and (f.get("kind") == "solo" or (ev and ev["ok"] and ev["sha"] == s["sha"])):
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:

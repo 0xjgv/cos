@@ -84,6 +84,9 @@ def pr(n, ready, updated, committed):
             "updated_at": iso(updated), "committed_at": iso(committed), "cycle": "demo"}
 prs = {"r": pr(1, True, 3000, 7200), "g": pr(2, True, 3000, 9000), "s": pr(3, False, 4 * 3600, 4 * 3600)}
 (ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "demo", "checked_at": iso(60), "prs": prs}))
+# The heartbeat's cos evidence verdicts: a ready PR is listed once its evidence passed at the head.
+(ledger / "heartbeat-sent.json").write_text(json.dumps({f"{s['url']}:evidence": json.dumps(
+    {"pr": s["url"], "key": "demo", "sha": s["sha"], "ok": True, "lines": []}) for s in (prs["r"], prs["g"])}))
 PY
 
 cat >&2 <<EOF
