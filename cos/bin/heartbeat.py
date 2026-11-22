@@ -621,6 +621,40 @@ class Cycle:
         if ci:
             self.mark(f"ci-rounds:{task}", json.dumps(ci, sort_keys=True))
 
+    def evidence(self, t, pr, s):
+        """Whether cos evidence passes for the task at the PR head. It runs once per head and
+        evidence file (path and mtime), so a file rewritten at the same head is checked again
+        with no push. A failure raises evidence:<task> naming the failing lines and sends them
+        to the lead once per head; a read of the PR that failed inside it is retried next cycle."""
+        task, f = t["id"], t.get("fields") or {}
+        ev = f.get("evidence") or ""
+        try:
+            stamp = Path(f.get("worktree") or "", ev).stat().st_mtime_ns if ev else "-"
+        except (OSError, TypeError):
+            stamp = "-"
+        key = f"{s['sha']} {ev} {stamp}"
+        m = prstate.evidence(self.sent, pr)
+        if not m or m["key"] != key:
+            ok, out, err = run("cos", "evidence", task, timeout=60)
+            lines = [line.replace("cos-evidence: ", "", 1) for line in err.splitlines() if line.strip()][:10]
+            if not ok and len(lines) == 1 and "gh pr view" in lines[0]:
+                return False  # the PR could not be read: held, no verdict, asked again next cycle
+            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines or ["cos evidence failed"]}
+            self.mark(f"{pr}:evidence", json.dumps(m, sort_keys=True))
+            self.save()
+        if m["ok"]:
+            return True
+        a, sha = f"evidence:{task}", s["sha"][:7]
+        self.alerts.add(a)
+        self.notes[a] = f"PR #{s['number']} is ready but cos evidence fails at {sha}: {'; '.join(m['lines'])}"
+        if self.was(f"{pr}:evidence-told") != s["sha"] and self.to_lead(t, (
+                f"cos-heartbeat: PR #{s['number']} @ {sha} is ready to merge, but cos evidence fails, so the "
+                "human is not told:\n" + "\n".join(m["lines"]) + '\ndo: fix .cos/evidence.json at the PR head '
+                'until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.')):
+            self.mark(f"{pr}:evidence-told", s["sha"])
+            self.save()
+        return False
+
     def rerequest(self, task, pr, s):
         """Re-request the reviewers not yet re-requested for this sha, in one GitHub call."""
         m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
@@ -972,6 +1006,8 @@ class Cycle:
         if s["ready"]:
             if after != "-":
                 pass
+            elif not solo and not self.evidence(t, pr, s):
+                pass  # held until cos evidence passes at this head
             elif self.was(f"{pr}:ready") != sha and not self.notify(
                     f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, "
                     f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"):
@@ -1041,17 +1077,19 @@ HINTS = {
                   "then re-brief it, take it over or tell the human",
     "ci-rounds": "the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and "
                  "ledger show <lead>, then re-brief it, take it over or tell the human",
+    "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
+                "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
                 "and Rex; if they ended, rex-agents resume --name <lead>",
 }
 
 
 # Alerts read from a task's PR: kept while its read fails, since nothing was observed.
-PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds")
+PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds", "evidence")
 
 
 def alert_line(alerts):
-    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "human-wait:", "waiting:"))]
+    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "evidence:", "human-wait:", "waiting:"))]
     ops = [a for a in sorted(alerts) if a not in decision]
     return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
                     + ([f"ops: {' '.join(ops)}"] if ops else []))

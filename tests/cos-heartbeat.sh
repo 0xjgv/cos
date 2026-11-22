@@ -204,8 +204,15 @@ echo "$6" >>"$STUB/rex-calls"
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'
 SH
 # `cos close` logs the task to $tmp/closed; close-down makes it refuse.
+# cos evidence <task> logs to $tmp/evidence-calls and passes, or fails with
+# $tmp/evidence-<task>'s lines on stderr.
 cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
+if [ "$1" = evidence ]; then
+  echo "$2" >>"$STUB/evidence-calls"
+  [ -e "$STUB/evidence-$2" ] || { echo "ok $2: 1 criteria pass at stub"; exit 0; }
+  cat "$STUB/evidence-$2" >&2; exit 1
+fi
 [ "$1" = close ] || exit 2
 [ -e "$STUB/close-down" ] && { echo "cos-close: $2: refused" >&2; exit 1; }
 echo "$2" >>"$STUB/closed"; echo "closed $2: stub"
@@ -870,6 +877,45 @@ notified "held behind an open task" ""
 { task a done 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
 beats "the task it waits on is done" ""
 notified "the task it waits on is done" "--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
+# The ready notice waits on cos evidence passing at the head: checked once per head
+# and evidence file, a failure a decision: alert with its lines and one wake for the lead.
+healthy
+rm -f "$tmp/evidence-calls"
+mkdir -p "$tmp/wt-a/.cos"
+task a review 5 1 | jq -c --arg w "$tmp/wt-a" '.fields += {worktree: $w}' | board
+pr 1 OPEN review=APPROVED
+echo "cos-evidence: a: needs fields pr, worktree and evidence" >"$tmp/evidence-a"
+ev_hint="its PR is ready but cos evidence fails at the head, so the human was not told; the lead has the failing lines: check it fixes them (cos evidence <lead>), or tell the human"
+ev_wake() { printf '%s\n' "me/a cos-heartbeat: PR #1 @ $1 is ready to merge, but cos evidence fails, so the human is not told:" "$2" \
+  'do: fix .cos/evidence.json at the PR head until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.'; }
+beats "evidence: no evidence field, held" "decision: evidence:a"
+sent "evidence: no evidence field, held" "$(ev_wake 1111111 "a: needs fields pr, worktree and evidence")"
+log asked "evidence: no evidence field, one alert" "ask - evidence:a: PR #1 is ready but cos evidence fails at 1111111: a: needs fields pr, worktree and evidence; $ev_hint --to driver --as heartbeat --json --key alert:evidence:a#1"
+bells "evidence: no evidence field, rung" "--notify me cos-x no chief is live: decision: evidence:a; ledger inbox #10"
+beats "evidence: held next cycle" ""
+sent "evidence: held next cycle, the lead told once" ""
+log evidence-calls "evidence: one check per head" "a"
+[[ $("$root/bin/cos-heartbeat" --board | grep -c 'human merges, evidence ✗') == 1 ]] || fail "evidence: board: $("$root/bin/cos-heartbeat" --board)"
+# A stale file at a new head: checked again, held, the lead told again.
+task a review 5 1 | jq -c --arg w "$tmp/wt-a" '.fields += {worktree: $w, evidence: ".cos/evidence.json"}' | board
+echo "{}" >"$tmp/wt-a/.cos/evidence.json"
+pr 1 OPEN review=APPROVED sha=2222222bbbb
+echo "cos-evidence: a: stale: evidence at 1111111, PR head 2222222bbbb" >"$tmp/evidence-a"
+beats "evidence: stale sha, held" ""
+sent "evidence: stale sha, held" "$(ev_wake 2222222 "a: stale: evidence at 1111111, PR head 2222222bbbb")"
+log evidence-calls "evidence: checked at the new head" "a"
+beats "evidence: stale, next cycle" ""
+log evidence-calls "evidence: stale, not checked again" ""
+# The lead rewrites the file at the same head: checked again, passes, ready, alert cleared.
+rm "$tmp/evidence-a"
+touch -t 203001010000 "$tmp/wt-a/.cos/evidence.json"
+beats "evidence: passes" ""
+notified "evidence: passes, ready" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+log answered "evidence: passes, alert cleared" "answer 10 cleared --as heartbeat"
+log evidence-calls "evidence: rewritten file checked again" "a"
+beats "evidence: passed, next cycle" ""
+log evidence-calls "evidence: passed, not checked again" ""
+rm -rf "$tmp/wt-a"
 healthy
 pr 1 OPEN review=CHANGES_REQUESTED
 beats "changes requested is not ready" ""

@@ -408,6 +408,18 @@ def ci_rounds(sent, task, url):
     return m if ok else None
 
 
+def evidence(sent, url):
+    """The PR's evidence mark ({pr, key, sha, ok, lines}: the heartbeat's last cos evidence
+    verdict) when it is one for url, else None."""
+    try:
+        m = json.loads(sent.get(f"{url}:evidence") or "null")
+    except ValueError:
+        return None
+    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("key"), str) \
+        and isinstance(m.get("sha"), str) and isinstance(m.get("ok"), bool) and isinstance(m.get("lines"), list)
+    return m if ok else None
+
+
 def escalated(s, sent, task, url):
     """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''
     (told: the alert's inbox item is open)."""
@@ -506,6 +518,8 @@ def board(snapshot, sent, live, rows, inbox=None, activity=None):
                     nxt += (f", {w}" if w else "") + escalated(s, sent, t["id"], url)
                 elif nxt == "human merges" and after != "-":
                     nxt += f" after {after}"
+                elif nxt == "human merges" and (ev := evidence(sent, url)) and ev["sha"] == s["sha"] and not ev["ok"]:
+                    nxt += ", evidence ✗"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
