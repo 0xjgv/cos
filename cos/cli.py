@@ -317,7 +317,8 @@ def doctor(args):
         if parents.get(pid) not in beats and "--owned" not in argv:
             line(f"heartbeat pid {pid} holds no ledger lease, so it may duplicate another: {' '.join(argv)}",
                  problem=True)
-    names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py"}
+    # distill: the Bash script before distill.py, which a run started before an update still is.
+    names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py", "distill"}
     for pid, ppid, argv in procs:
         # A script run by path (`vim distill` is not one), outside the package.
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)

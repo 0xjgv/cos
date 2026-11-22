@@ -473,9 +473,9 @@ class Cycle:
 
     def locate(self, t):
         """(where t's lead is, its own live panes), from the task's recorded owner, never the name
-        alone: "live" (t["conv"] set to the conversation to send to, None when its worker records
-        none), "gone", or why nothing tells: "owner" (no owner, or the lead's name on another
-        conversation's pane or on two of its owner's), "vanished" (gone with over half the leads
+        alone: "live" or "gone" (t["conv"] set to the conversation its worker records, else None),
+        or why nothing tells: "owner" (no owner, or the lead's name on another conversation's pane
+        or on two of its owner's), "vanished" (gone with over half the leads
         this cycle) or "unread" (a solo session's Reason read failed). A solo task (cos watch)
         is live while its owner's Reason session is."""
         f = t.get("fields") or {}
@@ -492,7 +492,8 @@ class Cycle:
             return "owner", mine
         if t["id"] in self.vanished:
             return "vanished", mine
-        t["conv"] = worker_conversation(owner, t.get("lead") or t["id"]) if mine else None
+        # The worker record outlives its pane: a resumed lead's wake names its conversation too.
+        t["conv"] = worker_conversation(owner, t.get("lead") or t["id"])
         return ("live" if mine else "gone"), mine
 
     def reopen(self, t, text, key):

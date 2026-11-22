@@ -4,6 +4,8 @@
 
   distill.py [--dry-run]
 
+First syncs each ledger's actions.jsonl (actions.py: what leads did after each wake; a
+failure is a report line, never a failed run) and writes the counts to <date>.actions.md.
 Runs `cos retro --since <last good run>` (seven days back on the first run) into
 $COS_STATE/distill/<date>.jsonl. With no closed tasks it records the run and exits.
 Otherwise it runs a headless Claude session on `cos prompt distill`, which writes
@@ -32,9 +34,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 
+import actions
 import prstate
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -94,8 +98,18 @@ def epoch(at):
 
 
 def nonempty(path):
+    """Whether path holds bytes. A missing path holds none; any other stat error (a symlink
+    loop, no permission) raises, so a run input that cannot be read fails the run."""
     try:
         return os.stat(path).st_size > 0
+    except FileNotFoundError:
+        return False
+
+
+def body_file(path):
+    """Whether a body file the session named holds bytes; a stat error refuses its line."""
+    try:
+        return nonempty(path)
     except OSError:
         return False
 
@@ -115,16 +129,13 @@ class Distill:
         self.src = os.environ.get("COS_SRC") or os.path.expanduser("~/Code/cos")
         self.out = out = f"{state}/distill"
         self.cursor = f"{out}/last"
-        try:
-            with open(self.cursor) as f:
-                self.since = f.read().rstrip("\n")
-        except OSError:
-            self.since = time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
+        self.since = None  # read by run(), under main's failed-run handler
         self.now = time.strftime(ISO, time.gmtime())
         day = time.strftime("%Y-%m-%d")
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
+        self.actions = f"{out}/{day}.actions.md"
 
     def append(self, rows):
         """Appends rows to outcomes.jsonl in one write and fsyncs it. A torn last line gets
@@ -204,15 +215,17 @@ class Distill:
     def refresh_prs(self):
         """Asks gh about each PR whose last row is open, or closed (it may be reopened), and
         appends a merged row, code from the merged PR's files, or a closed row on an open one,
-        code carried over. A failed read or a malformed row appends nothing, so the PR is
-        asked again next run. A failed append raises.
+        code carried over. A failed read appends nothing, so the PR is asked again next run.
+        A malformed row (its cause not a slug, its pr not a pull URL) is never asked: a row
+        it would append could not be written. A failed append raises.
         shortcut: a PR is asked again only for 30 days after distill saw it closed; one
         reopened and merged later needs a claimed-fix line. Widen the window if that happens."""
         last = {key(r.get("cause"), r.get("pr")): r for r in self.outcome_rows("pr")}
         since = epoch(self.now) - WINDOW_S
         asked = sorted((r["cause"], r["pr"], r["code"], r["state"]) for r in last.values()
                        if (r.get("state") == "open" or r.get("state") == "closed" and epoch(r.get("at")) > since)
-                       and isinstance(r.get("cause"), str) and isinstance(r.get("code"), bool)
+                       and isinstance(r.get("cause"), str) and SLUG.fullmatch(r["cause"])
+                       and isinstance(r.get("code"), bool)
                        and isinstance(r.get("pr"), str) and PULL.fullmatch(r["pr"]))
         for cause, pr, code, state in asked:
             view = self.pr_state(pr) or {}
@@ -226,12 +239,13 @@ class Distill:
     def open_prs(self):
         """Pushes and opens a draft PR for each manifest line {"repo","branch","title","body",
         "cause"} that passes the checks, appends to the report what it opened and refused,
-        and returns the PR URLs. Raises when the manifest is not JSON objects, or, after every
-        line, when a push, open or pr row failed. A same-day rerun keeps a branch's open PR.
+        and returns whether the manifest held lines, and the PR URLs. Raises when the manifest
+        is not JSON objects, or, after every line, when a push, open or pr row failed. A
+        same-day rerun keeps a branch's open PR.
         shortcut: a retry on a later day names new branches, so a cause opened before the
         failure gets a second draft PR; dedupe by cause if that happens."""
         if not nonempty(self.manifest):
-            return []
+            return False, []
         lines = ["", "## PRs opened by distill", ""]
         bad = f"{self.manifest} is not JSON objects, one per line"
         try:
@@ -256,7 +270,7 @@ class Distill:
                 lines.append(f"- {shown}: not opened, a field holds a NUL byte or a lone surrogate")
             elif repo not in (self.src, CLAUDE) or not branch.startswith("distill-"):
                 lines.append(f"- {branch}: not opened, not a distill-* branch of {self.src} or ~/.claude")
-            elif not title or not body.startswith(self.out + "/") or ".." in body or not nonempty(body):
+            elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
                 # A repo with no remote yet: the branch stays for Juan, the run stays good.
@@ -283,7 +297,7 @@ class Distill:
         self.write_report(lines)
         if failed:
             raise RuntimeError(f"a push, PR open or pr row failed; see {self.report}")
-        return urls
+        return True, urls
 
     @staticmethod
     def git(repo, *args):
@@ -427,17 +441,26 @@ class Distill:
 
     def run(self):
         """The run, in order; the cursor write is its last step. Returns the exit status."""
+        self.since = self.read_cursor()
         if not self.dry:
             if os.path.exists(self.outcomes) and not os.access(self.outcomes, os.R_OK | os.W_OK):
                 notify(f"distill: cannot read or write {self.outcomes}")
                 return 1
             self.refresh_prs()
+        # What leads did after each wake, as labels; a failure costs only a note, never the run.
+        try:
+            rows, wakes, notes = actions.sync(self.state, write=not self.dry)
+            repeated = actions.summary(rows, wakes, notes)
+        except Exception as exc:
+            notes, repeated = [f"- actions sync failed: {type(exc).__name__}"], None
         with open(self.records, "wb") as out:
             subprocess.run([RETRO, "--since", self.since], stdout=out, check=True)
         if not nonempty(self.records):
             if not self.dry:
                 self.write_cursor()
             print(f"distill: no closed tasks since {self.since}")
+            for note in notes:
+                print(f"distill: actions: {note[2:]}", file=sys.stderr)
             return 0
 
         # Earlier distill commits on main in both repos, so the session needs no git log
@@ -449,10 +472,17 @@ class Distill:
             f"Records: {self.records}", f"Report: {self.report}",
             f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
             f"Causes: {self.causes}", f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
+            f"Repeated fixes: {self.actions}",
             "Earlier distill commits:", earlier or "none"])
         if self.dry:
             print(prompt)
+            print(f"\nRepeated fixes (dry run, not written):\n{repeated or 'none, the actions sync failed'}")
             return 0
+        try:
+            with open(self.actions, "w", encoding="utf-8") as f:
+                f.write(repeated or "none, the actions sync failed\n")
+        except OSError as exc:
+            notes.append(f"- {self.actions}: not written, {type(exc).__name__}")
 
         try:
             os.chdir(self.src)
@@ -469,19 +499,57 @@ class Distill:
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if status != 0:
             raise RuntimeError(f"the session exited {status}")
-        urls = self.open_prs()
+        if notes:
+            self.write_report(["", "## Actions sync", "", *notes])
+        listed, urls = self.open_prs()
         self.record_causes()
         suffix = self.failed_fixes()
-        self.write_cursor()
-        if nonempty(self.manifest) and not urls:
-            notify(f"distill opened no PRs; see {self.report}{suffix}")
+        if listed and not urls:
+            notice = f"distill opened no PRs; see {self.report}{suffix}"
         else:
-            notify(f"{' '.join(urls) or 'no changes'}{suffix}")
+            notice = f"{' '.join(urls) or 'no changes'}{suffix}"
+        self.write_cursor()  # the last step; only the notice, built above, comes after it
+        notify(notice)
         return 0
 
+    def read_cursor(self):
+        """The last good run's time; seven days back when there is none. A cursor that
+        cannot be read raises: a fallback window would skip tasks once the run moves it."""
+        try:
+            with open(self.cursor) as f:
+                return f.read().rstrip("\n")
+        except FileNotFoundError:
+            return time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
+
     def write_cursor(self):
-        with open(self.cursor, "w") as f:
-            f.write(self.now + "\n")
+        """Moves the cursor: the new time goes to a new temp file beside it (no name to follow),
+        with the old cursor's mode (0600 for a first one), made durable, then renamed over it and
+        the rename made durable. The rename is the commit point: a failure before it leaves the old
+        cursor whole, removes only the temp file and fails the run; after it, the cursor has moved,
+        so a failed directory fsync is only a warning."""
+        fd, tmp = tempfile.mkstemp(dir=self.out, prefix=".last.")
+        dirfd = None
+        try:
+            with os.fdopen(fd, "w") as f:
+                with contextlib.suppress(FileNotFoundError):
+                    os.fchmod(f.fileno(), os.stat(self.cursor).st_mode & 0o777)
+                f.write(self.now + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            dirfd = os.open(self.out, os.O_RDONLY)
+            os.replace(tmp, self.cursor)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            if dirfd is not None:
+                os.close(dirfd)
+            raise
+        try:
+            os.fsync(dirfd)
+        except OSError as e:
+            print(f"distill: cursor advanced; crash durability unconfirmed: {e}", file=sys.stderr)
+        finally:
+            os.close(dirfd)
 
 
 def main(argv):
