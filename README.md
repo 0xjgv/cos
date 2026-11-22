@@ -70,6 +70,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5½ minutes |
+| `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
 | `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
@@ -178,6 +179,30 @@ finds none. A ledger with no open task prints `no open tasks`. A ledger with
 no `pr-state.json` (its heartbeat is older than 0.2.0 or not running) prints
 one line saying so; the rest still print. It reads snapshots only. `cos board
 --all --live` refreshes every ledger's snapshot first.
+
+**Pace.** When everything open waits hours on review or on the human's merge,
+or the human is asleep with nothing open, the chief can slow its own ledger:
+`cos pace <every> [--for <duration>]`, `every` 6m to 60m, `--for` up to 12h
+(8h by default), writes `$LEDGER_DIR/heartbeat-pace.json` (`{every_s, until,
+last_full, head}`, epoch seconds). `cos heartbeat --once --all` then skips the
+ledger, with one stderr line (`paced: next <HH:MM>`) and no GitHub read, until
+`last_full + every_s`. A ledger event (the board's `head` seq moved: a lead's
+say or set, an ask, an answer, the heartbeat's own writes included) or a due
+reminder with no `remind:#<n>` mark runs it at once; each full cycle records
+`last_full` and `head`. A cycle that leaves an alert held (failed work it retries
+next cycle, a lead on a prompt, `owner:`, one kept through a failed PR read; a
+`human-wait` the human was reminded of aside) or whose PR read failed records no `last_full`, so the ledger runs every launchd run until a
+cycle is clean. An expired or unreadable file is removed with one stderr line,
+and the ledger runs. `cos pace off` (or `normal`) removes it. Every change to
+the file holds `heartbeat-pace.lock`, so `off` and a heartbeat's record never
+undo each other. There is no stop: a lead idle on red CI or an
+unseen review is the failure the heartbeat exists to prevent. Launchd runs every
+5½ minutes, so the real gap rounds up to the next run after it is due. The
+chase, stalled and human-wait timers read wall-clock times, so a paced ledger
+never fires one early; one that came due while skipped fires on the next full
+cycle, up to `every` late, and several may fire in that one cycle. Loop-mode
+`cos heartbeat` ignores the pace. `cos board` (and each `--all` section) starts
+with `paced: every <m>m until <HH:MM> (next <HH:MM>)` while it holds.
 
 `pr-state.json` (other tools may read it; `schema` changes only on an
 incompatible change):
