@@ -1127,7 +1127,8 @@ HINTS = {
 PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds", "evidence")
 
 
-# The alerts that need a judgment, not routine work: alert_line's decision group; cos queue lists them.
+# The alerts that need a judgment, not routine work: alert_line's decision group. cos queue lists those
+# that are the human's (review_queue.COVERS); evidence is the lead's to fix.
 DECISION_ALERTS = ("pr-ready", "evidence", "human-wait", "waiting")
 
 
