@@ -787,12 +787,13 @@ class Cycle:
                 blind = True
             else:
                 gone = not mine
-                t["conv"] = worker_conversation(owner, lead) if mine else None
+                # The worker record outlives its pane: a resumed lead's wake names its conversation too.
+                t["conv"] = worker_conversation(owner, lead)
                 unknown = bool(mine) and not t["conv"]  # live, but where its session is is unknown
                 records = self.records(mine[0]) if mine else None
                 observed = records is not None
                 activity = classify(records) if observed else "unknown"
-                if t["conv"]:
+                if mine and t["conv"]:
                     self.show(t)
         if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
             self.alerts.add(f"waiting:{task}")  # a blind lead or a failed pane read observed nothing: keep it
@@ -914,7 +915,7 @@ class Cycle:
         if flags and not blind:
             # Every other session on its branch gets the packet too: not the lead (one
             # packet, not two; skipped when its address is unknown), nor the chief.
-            lead_to = self.address(t["conv"]) if t.get("conv") else None
+            lead_to = self.address(t["conv"]) if t.get("conv") and not gone else None
             if lead_to is not READ_FAILED and not unknown:
                 self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
