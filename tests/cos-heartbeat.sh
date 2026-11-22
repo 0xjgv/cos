@@ -2721,6 +2721,124 @@ beats "lessons: never woken, not asked" ""
 lines "lessons: never woken, not asked" "--notify me cos-x b: #2 PR"
 [[ ! -e $tmp/shown ]] || fail "lessons: never woken: ledger read '$(cat "$tmp/shown")'"
 
+# cos pace: --once --all skips a paced ledger, with one stderr line and no PR read, until
+# last_full + every_s; a moved head (any ledger event, an ask included) or a due reminder
+# with no remind:#<n> mark runs it at once. A full cycle records last_full and head; one
+# that left an alert records no last_full, so the next run is full too. An expired or
+# unreadable pace file is removed and the ledger runs; an unpaced ledger is untouched.
+healthy
+all=$tmp/paced
+mkdir -p "$all/p" "$all/u"
+for l in p u; do : >"$all/$l/events.jsonl"; done
+task a active 5 1 | jq -s '{tasks: ., inbox: {}, head: 5}' >"$all/p/board.json"
+task b review 5 2 | jq -s '{tasks: ., inbox: {}, head: 3}' >"$all/u/board.json"
+workers a b
+pr 1 OPEN; pr 2 OPEN
+now=$(date +%s)
+# pace_file <last_full> [until] [head]: p's pace, every 10m.
+pace_file() { jq -nc --argjson l "$1" --argjson u "${2:-$((now + 3600))}" --argjson h "${3:-5}" \
+  '{every_s: 600, until: $u, last_full: $l, head: $h}' >"$all/p/heartbeat-pace.json"; }
+# beat_all <label>: one --once --all run over $all; its stderr in $tmp/err.
+beat_all() { rm -f "$tmp/graphql-calls"
+  ( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>"$tmp/err" ) || fail "$1: exited $?"; }
+hhmm() { jq -nr --argjson t "$1" '$t | strflocaltime("%H:%M")'; }
+# calls <label> <want>: the GraphQL calls' PR numbers, one line per call.
+calls() { local got; got=$(sed -E 's/.*-F n0=([0-9]+)( .*-F n1=([0-9]+))?.*/\1 \3/; s/ $//' "$tmp/graphql-calls" 2>/dev/null)
+  [[ $got == "$2" ]] || fail "$1: graphql calls '$got', want '$2'"; }
+pace_file null "" null  # as cos pace writes it
+beat_all "pace, first run"
+calls "pace, no full cycle yet: both ledgers in one call" "1 2"
+jq -e --argjson n "$now" '.last_full >= $n and .head == 5 and .every_s == 600' "$all/p/heartbeat-pace.json" >/dev/null ||
+  fail "pace, first run: not recorded '$(cat "$all/p/heartbeat-pace.json")'"
+[[ ! -e $all/u/heartbeat-pace.json && ! -e $all/u/heartbeat-pace.lock ]] || fail "pace: wrote into the unpaced ledger: $(ls "$all/u")"
+last=$(jq .last_full "$all/p/heartbeat-pace.json")
+beat_all "pace, not due"
+calls "pace, not due: one call, for the unpaced ledger only" "2"
+grep -qE "^cos-heartbeat: $iso $all/p: paced: next $(hhmm $((last + 600)))\$" "$tmp/err" || fail "pace, not due: stderr '$(cat "$tmp/err")'"
+[[ $(jq .last_full "$all/p/heartbeat-pace.json") == "$last" ]] || fail "pace, not due: last_full moved"
+# With nothing open elsewhere, a paced ledger that is not due makes no gh call at all.
+task b done 5 2 | jq -s '{tasks: ., inbox: {}, head: 3}' >"$all/u/board.json"
+beat_all "pace, alone"
+[[ ! -e $tmp/graphql-calls ]] || fail "pace, alone: graphql calls '$(cat "$tmp/graphql-calls")'"
+task b review 5 2 | jq -s '{tasks: ., inbox: {}, head: 3}' >"$all/u/board.json"
+pace_file $((now - 601))
+beat_all "pace, due"
+calls "pace, due" "1 2"
+pace_file "$now"
+jq '.head = 6' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+beat_all "pace, new ledger event"
+calls "pace, new ledger event runs it at once" "1 2"
+jq -e '.head == 6' "$all/p/heartbeat-pace.json" >/dev/null || fail "pace, new event: head not recorded"
+pace_file "$now" "" 6
+jq '.head = 7 | .inbox = {driver: 1}' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+beat_all "pace, new inbox item"
+calls "pace, a new inbox item (an ask event) runs it at once" "1 2"
+pace_file $((now - 120)) "" 7
+jq --arg d "$(due -1)" '.tasks[0].reminders = [{n: 12, due: $d, text: "check"}]' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+beat_all "pace, reminder due"
+calls "pace, a reminder come due runs it at once" "1 2"
+beat_all "pace, reminder already sent"
+calls "pace, a reminder sent (marked remind:#12) does not" "2"
+jq 'del(."remind:#12")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+beat_all "pace, reminder unsent"
+calls "pace, a due reminder with no mark runs it, however old" "1 2"
+jq 'del(.tasks[0].reminders)' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+# A cycle that left an alert (here owner:a, no owner field) records no last_full: the next run is full too.
+pace_file "$now" "" 7
+jq 'del(.tasks[0].fields.owner) | .head = 8' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+beat_all "pace, alert"
+calls "pace, alert: the event runs it" "1 2"
+jq -e '.last_full == null and .head == 8' "$all/p/heartbeat-pace.json" >/dev/null || fail "pace, alert: recorded '$(cat "$all/p/heartbeat-pace.json")'"
+beat_all "pace, alert again"
+calls "pace, the run after an alert is full" "1 2"
+task a active 5 1 | jq -s '{tasks: ., inbox: {}, head: 8}' >"$all/p/board.json"
+beat_all "pace, alert cleared"
+calls "pace, alert cleared" "1 2"
+beat_all "pace, paced again"
+calls "pace, paced again once a cycle is clean" "2"
+# An alert kept through a failed PR read (stalled:a, not in this cycle's findings) is not clean either.
+jq '.head = 9' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
+jq '. + {"alert:stalled:a": "12", "rang:stalled:a": 1}' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+mv "$tmp/pr-1" "$tmp/pr-1.kept"
+beat_all "pace, alert kept through a failed read"
+mv "$tmp/pr-1.kept" "$tmp/pr-1"
+jq -e '.last_full == null and .head == 9' "$all/p/heartbeat-pace.json" >/dev/null ||
+  fail "pace, alert kept through a failed read: recorded '$(cat "$all/p/heartbeat-pace.json")'"
+jq -e 'has("alert:stalled:a")' "$all/p/heartbeat-sent.json" >/dev/null || fail "pace, kept alert: not kept"
+jq 'del(."alert:stalled:a", ."rang:stalled:a")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
+beat_all "pace, after the kept alert"
+calls "pace, the run after a kept alert is full" "1 2"
+# A last_full ahead of the clock (a clock stepped back) runs it.
+pace_file $((now + 1800)) "" 9
+beat_all "pace, last_full ahead"
+calls "pace, last_full ahead runs it" "1 2"
+pace_file "$now" $((now - 1)) 7
+beat_all "pace, expired"
+calls "pace, expired runs it" "1 2"
+[[ ! -e $all/p/heartbeat-pace.json ]] || fail "pace, expired: file kept"
+grep -qE "^cos-heartbeat: $iso $all/p: pace expired; removed, full cycles\$" "$tmp/err" || fail "pace, expired: stderr '$(cat "$tmp/err")'"
+for bad in 'not json' '{"every_s": 600.0, "until": '$((now + 60))', "last_full": null, "head": null}' '{"every_s": 60, "until": 1, "last_full": null, "head": null}' "{\"every_s\": 600, \"until\": $((now + 86400)), \"last_full\": $now, \"head\": 7}"; do
+  echo "$bad" >"$all/p/heartbeat-pace.json"
+  beat_all "pace, unreadable"
+  calls "pace, unreadable runs it: $bad" "1 2"
+  [[ ! -e $all/p/heartbeat-pace.json ]] || fail "pace, unreadable: file kept: $bad"
+  grep -qE "^cos-heartbeat: $iso $all/p: pace unreadable \(.*\); removed, full cycles\$" "$tmp/err" ||
+    fail "pace, unreadable: stderr '$(cat "$tmp/err")'"
+done
+# The board shows the pace first, read-only; an expired file is left for the heartbeat.
+pace_file "$now" $((now + 3600)) 7
+got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board | head -1)
+[[ $got == "paced: every 10m until $(hhmm $((now + 3600))) (next $(hhmm $((now + 600))))" ]] || fail "pace, board: got '$got'"
+got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board --all)
+[[ $got == "== p ($all/p)
+paced: every 10m until $(hhmm $((now + 3600))) (next $(hhmm $((now + 600))))
+snapshot: "*"== u ($all/u)
+snapshot: "* ]] || fail "pace, board --all: got '$got'"
+pace_file "$now" $((now - 1)) 7
+got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board | head -1)
+[[ $got == snapshot:* && -e $all/p/heartbeat-pace.json ]] || fail "pace, board, expired: got '$got'"
+rm "$all/p/heartbeat-pace.json"
+
 # An unknown option is a usage error, not a handled line for a loop that never ends.
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?

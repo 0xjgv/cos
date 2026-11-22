@@ -1,6 +1,6 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos pr` from one GraphQL call,
-`cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill and heartbeat jobs), and `cos update`."""
+`cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill and heartbeat jobs), and `cos update`."""
 
 import fcntl
 import json
@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from unittest import mock
@@ -114,6 +115,55 @@ class PromptTests(unittest.TestCase):
             got = cos(args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos prompt", got.stderr)
+
+
+class PaceTests(unittest.TestCase):
+    """cos pace: writes $LEDGER_DIR/heartbeat-pace.json within the caps; off removes it; bad input writes nothing."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
+        (self.tmp / "events.jsonl").touch()
+        self.file = self.tmp / "heartbeat-pace.json"
+        self.env = dict(os.environ, LEDGER_DIR=str(self.tmp))
+
+    def test_writes_the_pace_within_the_caps(self):
+        for args, every, span in ((["6m"], 360, 8 * 3600), (["60m", "--for", "12h"], 3600, 12 * 3600),
+                                  (["1h", "--for", "90m"], 3600, 5400), (["15m", "--for", "30s"], 900, 30)):
+            before = int(time.time())
+            got = cos(["pace", *args], env=self.env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            pace = json.loads(self.file.read_text())
+            self.assertEqual((pace["every_s"], pace["last_full"], pace["head"]), (every, None, None), args)
+            self.assertTrue(before + span <= pace["until"] <= int(time.time()) + span, args)
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.startswith(".")], [])  # no temp file left
+
+    def test_bad_input_is_refused_and_writes_nothing(self):
+        for args in ([], ["5m"], ["61m"], ["2h"], ["6"], ["0m"], ["390s"], ["x"], ["10m", "--for", "13h"],
+                     ["10m", "--for", "721m"], ["10m", "--for"], ["10m", "--for", "8"], ["10m", "--until", "1h"],
+                     ["10m", "--for", "1h", "x"], ["off", "now"]):
+            got = cos(["pace", *args], env=self.env)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), args)
+            self.assertIn("usage: cos pace", got.stderr, args)
+            self.assertFalse(self.file.exists(), args)
+
+    def test_off_removes_it(self):
+        for word in ("off", "normal"):
+            self.assertEqual(cos(["pace", "10m"], env=self.env).returncode, 0)
+            got = cos(["pace", word], env=self.env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertFalse(self.file.exists())
+        got = cos(["pace", "off"], env=self.env)
+        self.assertEqual(got.returncode, 0)
+        self.assertIn("was not paced", got.stdout)
+
+    def test_refused_outside_a_ledger(self):
+        for env in (dict(os.environ, LEDGER_DIR=str(self.tmp / "none")), {k: v for k, v in os.environ.items()
+                                                                          if k != "LEDGER_DIR"}):
+            got = cos(["pace", "10m"], env=env)
+            self.assertEqual(got.returncode, 2)
+            self.assertIn("is not a ledger", got.stderr)
+        self.assertIn("pace <6m..60m>", cos(["help"]).stdout)
 
 
 class PrTests(unittest.TestCase):
