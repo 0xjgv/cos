@@ -528,16 +528,19 @@ class Cycle:
                 self.save()
 
     def tell_ended(self, pr, s, label, extra, skip):
-        """One line to each live session on the ended PR's branch and in extra (its lead),
-        but those in skip, once per session per PR."""
-        state = s["state"].lower()
-        for to in sorted(((self.on_branch(pr, s) or set()) | extra) - skip):
-            if not isinstance(to, str) or not to or self.was(f"{pr}:ended-told:{to}"):
+        """One line to each live session on the ended PR's branch and in extra (its lead,
+        when known), but those in skip, once per session per PR. Whether every one was told."""
+        state, told = s["state"].lower(), True
+        for to in sorted(((self.on_branch(pr, s) or set()) | {x for x in extra if isinstance(x, str) and x}) - skip):
+            if self.was(f"{pr}:ended-told:{to}"):
                 continue
             if run(REASON, "send", to, f"cos-heartbeat: {label} {pr} {state}; nothing more comes for it. "
                                        "Carry on with what waited on it, if anything.")[0]:
                 self.mark(f"{pr}:ended-told:{to}", 1)
                 self.save()
+            else:
+                told = False
+        return told
 
     def pop_ended(self, pr, s, label, tail=""):
         """The human's one pop-up for an ended PR, none when they merged it themselves
@@ -1004,7 +1007,7 @@ class Cycle:
         if flags and not blind:
             # Every other session on its branch gets the packet too: not the lead (one
             # packet, not two; skipped when its address is unknown), nor the chief.
-            lead_to = self.address(t["conv"]) if t.get("conv") else None
+            lead_to = self.address(t["conv"]) if t.get("conv") and not gone else None
             if lead_to is not READ_FAILED and not unknown:
                 self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
@@ -1197,18 +1200,21 @@ def deliver(cycle, found):
 
 def run_cycle(cycle, *args, untracked=None):
     """One cycle and its deliveries; a bug or odd data skips it, as a failed read does.
-    With untracked, the sessions on untracked branches are served after it. Its alerts;
-    None when it did not run."""
+    Its alerts; None when it did not run. With untracked, the sessions on untracked
+    branches are served after it."""
     try:
         found = cycle.check(*args, untracked=untracked)
         if found is not None:
             deliver(cycle, found)
-        if untracked and cycle.read:
-            untracked.act(cycle.read)
-        return found
     except Exception:
         traceback.print_exc()
         return None
+    if untracked and cycle.read:
+        try:
+            untracked.act(cycle.read)
+        except Exception:
+            traceback.print_exc()
+    return found
 
 
 def state_root():
@@ -1343,9 +1349,9 @@ class Untracked:
                     if s["flags"]:
                         c.wake_sessions(url, t, s, self.leads)
                 elif s["state"] in ("MERGED", "CLOSED"):
-                    c.tell_ended(url, s, label, set(), self.leads)
+                    told = c.tell_ended(url, s, label, set(), self.leads)
                     c.pop_ended(url, s, label)
-                    if c.was(f"{url}:ended-popped"):  # else read again next cycle, to pop it up
+                    if told and c.was(f"{url}:ended-popped"):  # else read again next cycle, to retry
                         self.unwatch(url, True)
             except Exception as exc:  # one odd PR must not stop the others
                 print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
@@ -1397,7 +1403,8 @@ def once_all():
 
 def once_all_read(boards, untracked, started):
     """once_all after its board reads: one PR read for every ledger and untracked branch,
-    each ledger's cycle (started: the run's start, for cos pace), then the untracked sessions."""
+    each ledger's cycle (started: the run's start, for cos pace), then the untracked sessions.
+    A paced ledger's branches stay tracked through its pr-state.json snapshot (Untracked.keys)."""
     extra = []
     try:
         extra = untracked.keys(list(boards.values())) if untracked else []
