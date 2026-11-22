@@ -4,6 +4,8 @@
 
   distill.py [--dry-run]
 
+First syncs each ledger's actions.jsonl (actions.py: what leads did after each wake; a
+failure is a report line, never a failed run) and writes the counts to <date>.actions.md.
 Runs `cos retro --since <last good run>` (seven days back on the first run) into
 $COS_STATE/distill/<date>.jsonl. With no closed tasks it records the run and exits.
 Otherwise it runs a headless Claude session on `cos prompt distill`, which writes
@@ -36,6 +38,7 @@ import tempfile
 import time
 from datetime import datetime
 
+import actions
 import prstate
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -132,6 +135,7 @@ class Distill:
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
+        self.actions = f"{out}/{day}.actions.md"
 
     def append(self, rows):
         """Appends rows to outcomes.jsonl in one write and fsyncs it. A torn last line gets
@@ -443,12 +447,20 @@ class Distill:
                 notify(f"distill: cannot read or write {self.outcomes}")
                 return 1
             self.refresh_prs()
+        # What leads did after each wake, as labels; a failure costs only a note, never the run.
+        try:
+            rows, wakes, notes = actions.sync(self.state, write=not self.dry)
+            repeated = actions.summary(rows, wakes, notes)
+        except Exception as exc:
+            notes, repeated = [f"- actions sync failed: {type(exc).__name__}"], None
         with open(self.records, "wb") as out:
             subprocess.run([RETRO, "--since", self.since], stdout=out, check=True)
         if not nonempty(self.records):
             if not self.dry:
                 self.write_cursor()
             print(f"distill: no closed tasks since {self.since}")
+            for note in notes:
+                print(f"distill: actions: {note[2:]}", file=sys.stderr)
             return 0
 
         # Earlier distill commits on main in both repos, so the session needs no git log
@@ -460,10 +472,17 @@ class Distill:
             f"Records: {self.records}", f"Report: {self.report}",
             f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
             f"Causes: {self.causes}", f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
+            f"Repeated fixes: {self.actions}",
             "Earlier distill commits:", earlier or "none"])
         if self.dry:
             print(prompt)
+            print(f"\nRepeated fixes (dry run, not written):\n{repeated or 'none, the actions sync failed'}")
             return 0
+        try:
+            with open(self.actions, "w", encoding="utf-8") as f:
+                f.write(repeated or "none, the actions sync failed\n")
+        except OSError as exc:
+            notes.append(f"- {self.actions}: not written, {type(exc).__name__}")
 
         try:
             os.chdir(self.src)
@@ -480,6 +499,8 @@ class Distill:
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if status != 0:
             raise RuntimeError(f"the session exited {status}")
+        if notes:
+            self.write_report(["", "## Actions sync", "", *notes])
         listed, urls = self.open_prs()
         self.record_causes()
         suffix = self.failed_fixes()

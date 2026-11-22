@@ -10,9 +10,10 @@
 # blocked (transitions into blocked), asks, lessons (each `lesson:` say: seq, at, text
 # with the prefix stripped, and outcome from distill/outcomes.jsonl: status watching
 # or fixed-by, cause, count, last, and pr or failed_fix with its merged_at), wakes (each wake the heartbeat
-# delivered for the task, in order, from wakes.jsonl beside events.jsonl: at, via, sha, flags, failed, and from its
+# delivered for the task, in order, from wakes.jsonl beside events.jsonl: id, at, via, sha, flags, failed, and from its
 # first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
-# and lessons, the text of each lesson written at or after it and before the next wake;
+# lessons, the text of each lesson written at or after it and before the next wake, and actions, what
+# the lead did after it from actions.jsonl beside it (the last row per wake: labels, status, end; null with none);
 # a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
 # one stderr line), pr, mode (codemode for a
 # `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
@@ -41,10 +42,12 @@ outcomes=$(raw "$state/distill/outcomes.jsonl" "every lesson prints with no caus
 # tasks <ledger> <events.jsonl>: its closed tasks' records, with the wakes in
 # wakes.jsonl beside it and the outcomes (read raw, so a torn line is skipped, never fatal).
 tasks() {
-  local wakes
+  local wakes acts
   # Only the wake history is lost; an unreadable events.jsonl still fails retro.
   wakes=$(raw "$(dirname "$2")/wakes.jsonl" "its wakes are skipped")
-  jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" --rawfile outcomes "$outcomes" '
+  acts=$(raw "$(dirname "$2")/actions.jsonl" "its wakes have no actions")
+  jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" --rawfile outcomes "$outcomes" \
+    --rawfile acts "$acts" '
     # A v1 outcome with each field it carries, of its type (heartbeat.py complete_outcome checks the same).
     def complete: .v == 1 and .kind == "outcome" and all(.wake, .at, .state, .sha; type == "string")
       and (.after_s | type) == "number" and (.pushed | type) == "boolean" and all(.cleared, .still; type == "array")
@@ -52,6 +55,8 @@ tasks() {
     # Only newline-terminated records: a fragment at the end is a torn write the next append cuts.
     def records: split("\n") | .[:-1][] | fromjson? | objects;
     [$wakes | records] as $lines |
+    # What the lead did after each wake (cos/bin/actions.py): the last row per wake wins.
+    (reduce ($acts | records | select(.wake | type == "string")) as $a ({}; .[$a.wake] = $a)) as $act |
     # The cause distill last gave each lesson; per cause its latest merged PR that holds
     # code (the last row per cause and PR), then its outcome: distinct tasks and newest lesson.
     [$outcomes | records | select(.v == 1)] as $rows |
@@ -87,9 +92,10 @@ tasks() {
      asks: map(select(.kind == "ask")) | length,
      lessons: [$ls[] | {seq, at, text, outcome: ($by_cause[$cause_of[[$ledger, .seq] | tojson].cause | strings]
        // {status: "watching", cause: null, count: 1, last: .at})}],
-     wakes: [range($ws | length) as $i | $ws[$i] | {at, via, sha, flags, failed}
+     wakes: [range($ws | length) as $i | $ws[$i] | {id, at, via, sha, flags, failed}
              + ($out[.id | tostring] // {} | {after_s, pushed, cleared, still, state})
-             + {lessons: [$ls[] | select(.wake == $i) | .text]}],
+             + {lessons: [$ls[] | select(.wake == $i) | .text],
+                actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
      pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 
