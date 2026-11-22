@@ -1273,7 +1273,7 @@ pr 2 OPEN failed=test
 beats "wake log: gone lead" ""
 resumed "wake log: gone lead resumed" "b"
 rm -f "$tmp/resume-task"
-wakes "wake log: gone lead, via resume" 'length == 1 and (.[0] | .via == "resume" and .conv == null and .task == "b")'
+wakes "wake log: gone lead, via resume, its conversation from the worker record" 'length == 1 and (.[0] | .via == "resume" and .conv == "claude-code:conv-b" and .task == "b")'
 healthy
 solo s 1 claude-code:conv-gone | board
 workers
