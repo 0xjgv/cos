@@ -79,7 +79,9 @@ rm -r "$COS_STATE/cos-y"
 w1='{"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T10:10:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}'
 w9='{"v":1,"kind":"wake","id":"a00000000009","at":"2026-11-10T10:20:00Z","task":"open","lead":"open","owner":"claude-code:o","conv":"claude-code:p","via":"lead","pr":"https://github.com/o/r/pull/9","number":9,"sha":"9999999999999999999999999999999999999999","flags":["ci-failed"],"failed":["test"],"threads":0}'
 w2='{"v":1,"kind":"wake","id":"a00000000002","at":"2026-11-10T11:00:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":null,"via":"resume","pr":"https://github.com/o/r/pull/1","number":1,"sha":"2222222222222222222222222222222222222222","flags":["ci-failed","review-threads"],"failed":["lint"],"threads":1}'
-printf '%s\n' "$w1" "$w9" "$w2" >"$ledger/wakes.jsonl"
+# A wake to another session on the PR's branch (via session) is not the task's.
+ws='{"v":1,"kind":"wake","id":"a00000000003","at":"2026-11-10T10:30:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":null,"via":"session","to":"me/r","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}'
+printf '%s\n' "$w1" "$w9" "$ws" "$w2" >"$ledger/wakes.jsonl"
 want='[{"at":"2026-11-10T10:10:00Z","via":"lead","sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"]},
 {"at":"2026-11-10T11:00:00Z","via":"resume","sha":"2222222222222222222222222222222222222222","flags":["ci-failed","review-threads"],"failed":["lint"]}]'
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)

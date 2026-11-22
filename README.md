@@ -70,6 +70,7 @@ trial install can go to a throwaway directory. Bump `__version__` in
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
 | `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5½ minutes |
+| `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
 | `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first |
@@ -186,6 +187,30 @@ no `pr-state.json` (its heartbeat is older than 0.2.0 or not running) prints
 one line saying so; the rest still print. It reads snapshots only. `cos board
 --all --live` refreshes every ledger's snapshot first.
 
+**Pace.** When everything open waits hours on review or on the human's merge,
+or the human is asleep with nothing open, the chief can slow its own ledger:
+`cos pace <every> [--for <duration>]`, `every` 6m to 60m, `--for` up to 12h
+(8h by default), writes `$LEDGER_DIR/heartbeat-pace.json` (`{every_s, until,
+last_full, head}`, epoch seconds). `cos heartbeat --once --all` then skips the
+ledger, with one stderr line (`paced: next <HH:MM>`) and no GitHub read, until
+`last_full + every_s`. A ledger event (the board's `head` seq moved: a lead's
+say or set, an ask, an answer, the heartbeat's own writes included) or a due
+reminder with no `remind:#<n>` mark runs it at once; each full cycle records
+`last_full` and `head`. A cycle that leaves an alert held (failed work it retries
+next cycle, a lead on a prompt, `owner:`, one kept through a failed PR read; a
+`human-wait` the human was reminded of aside) or whose PR read failed records no `last_full`, so the ledger runs every launchd run until a
+cycle is clean. An expired or unreadable file is removed with one stderr line,
+and the ledger runs. `cos pace off` (or `normal`) removes it. Every change to
+the file holds `heartbeat-pace.lock`, so `off` and a heartbeat's record never
+undo each other. There is no stop: a lead idle on red CI or an
+unseen review is the failure the heartbeat exists to prevent. Launchd runs every
+5½ minutes, so the real gap rounds up to the next run after it is due. The
+chase, stalled and human-wait timers read wall-clock times, so a paced ledger
+never fires one early; one that came due while skipped fires on the next full
+cycle, up to `every` late, and several may fire in that one cycle. Loop-mode
+`cos heartbeat` ignores the pace. `cos board` (and each `--all` section) starts
+with `paced: every <m>m until <HH:MM> (next <HH:MM>)` while it holds.
+
 `pr-state.json` (other tools may read it; `schema` changes only on an
 incompatible change):
 
@@ -205,6 +230,7 @@ incompatible change):
 | `.checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
 | `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
+| `.head_repo`, `.merged_by`, `.merged_at`, `.viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `.comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment is left out |
 | `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
 | `.ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |
@@ -257,7 +283,8 @@ version `v`; the last row per wake wins, and each sync prunes rows older than 90
 | `at` | UTC time it was delivered, `YYYY-MM-DDTHH:MM:SSZ` |
 | `task`, `lead`, `owner` | The ledger task, its lead and its `owner` field |
 | `conv` | The conversation the wake went to; `null` for a resumed gone lead |
-| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item) or `release` (dependency release) |
+| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item), `release` (dependency release) or `session` (another session on the PR's branch) |
+| `to` | Only for `via: session`: the session's Reason address |
 | `pr`, `number`, `sha` | The PR and the head SHA the wake was sent for |
 | `flags`, `failed` | Its actionable flags and the names of its failed checks |
 | `threads` | Open review threads |
@@ -301,6 +328,50 @@ moved without conflict never wake a lead. A gone lead is resumed with the
 packet (`rex-agents resume --task`). A failed send is retried next cycle and
 reported as `no-worker:<lead>`.
 
+**Escalation.** Waking never stops, but two patterns tell the chief (`ops:`
+alerts, one inbox item each). `unresolved:<lead>@<sha7>`: a delivered WAKE is
+still the PR's state (same head, flags and threads) `COS_WAKE_STALE_MIN`
+minutes (120) after delivery, by wall time; it clears on a new key or the PR
+ending. `ci-rounds:<lead>@<sha7>`: a `ci-failed` WAKE delivered to the lead on
+a new head whose failed checks share a name with the last counted round's is
+the next round; from round 2 the packet carries `round <k>: …` (reproduce
+locally before the next push), and round 3 and each further red head raise
+the alert. A green read, another failing check or a new owner starts the
+count over; pending CI holds it; other flags never count. `cos board` adds
+`ci round <k>` and `chief told: …` to the lead's `next:`.
+
+**Evidence before ready.** A lead's ready notice waits on `cos evidence <task>`
+passing at the PR head (a solo watch has no evidence and is not held). The
+heartbeat runs it once per head and evidence file (path and mtime), so a file
+rewritten at the same head is checked again with no push. While it fails the
+human is not told: the chief gets a `decision: evidence:<lead>` alert naming
+the failing lines, the lead gets those lines once per head, and `cos board`
+shows `human merges, evidence ✗`. When it passes the alert clears and the
+ready notice goes out.
+
+**Sessions on the branch.** Every other live Reason session on this machine
+whose repo and branch (`reason-network who`) are the PR's head (a reviewer
+launched with the lead, a session opened by hand) gets the same packet, once
+per key and session, logged with `via: session`; the lead (by its address) and
+the chief do not, so the lead gets one packet. A session on a branch whose open
+PR no ledger tracks gets the same: the cycle reads that branch's open PR in its
+GraphQL call (`pullRequests(headRefName:)`, the same call per owner) and
+watches it while a session sits on it, with marks and a `wakes.jsonl` in
+`<state root>/.sessions`, served by one heartbeat at a time. A session whose
+Reason status is a cos lead's is skipped. When a PR ends, each session on its
+branch, the lead included, gets one line, once per session; a lead whose
+`cos close` refuses gets the reason once; and the human gets one pop-up,
+`<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`
+succeeds), unless the account the heartbeat reads GitHub as merged it in the
+last 10 minutes. A failed `who` read wakes no session, with no alert; an ended
+PR's close waits for a good read at most 3 cycles, then tells only the lead and
+closes. `cos retro` does not count a
+`via: session` wake as the task's.
+
+**Lessons.** When a PR first turns ready, its lead was woken on it and its
+task holds no `lesson:` line, the lead is asked once per head to record them
+before the merge closes it. The ready notice does not wait for it.
+
 **Re-request.** When a reviewer's latest review commented or requested
 changes on an older head, they have not approved, every thread that reviewer
 opened is resolved, and no request is pending for them by name, the heartbeat re-requests them in one GitHub
@@ -314,7 +385,7 @@ when a PR with nothing for its lead sat quiet two hours waiting on review, and
 closes a lead whose PR merged or closed with `cos close <task>` (lead,
 processes left running in its worktree, worktree, task; it refuses an open PR
 or a dirty worktree). It tells you once
-per push that a PR is ready for you to merge on GitHub (and records it on the
+per push that a PR is ready for you to merge on GitHub once `cos evidence` passes at its head (and records it on the
 task, `ready: #<n> @ <sha7>`, and tells the live chief) (a task with
 `after=<task>` waits for that task to finish), and tells the chief only when
 one of those fails or an ask waits on you and the reminder fails. A lead is

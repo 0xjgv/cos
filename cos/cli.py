@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bin import chiefaddr, prstate
+from .bin import chiefaddr, pace, prstate
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .ledger.cli import main as ledger_main
@@ -36,6 +36,7 @@ USAGE = """usage: cos <command> [args]
   queue --serve [--port N]             the same queue as a page on 127.0.0.1 for batch review (token in its URL)
   decide <id> approve|reject|note [--reason <text>]  record your decision on a queue item as a ledger
                                        event, then act: answer an ask, tell a rejected PR's lead (never merges)
+  pace <6m..60m> [--for <dur>] | off   slow this ledger's heartbeat up to 12h (8h by default); never stops it
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
   watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
   unwatch <PR url>                     stop watching it
@@ -391,7 +392,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
                 "update": update}
     if command in handlers:
         return handlers[command](rest)

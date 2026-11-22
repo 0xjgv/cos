@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 # The fields read for each PR; states() asks for many PRs in one query, one alias each.
 FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
+  headRepository{nameWithOwner} mergedAt mergedBy{login}
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
@@ -41,6 +42,7 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
 # shortcut: the query reads the last 5 PR conversation comments and review bodies; a
 # person's comment older than all of them is not seen. Raise the counts if that bites.
+CI_ROUNDS_ALERT = 3  # the ci round that tells the chief (heartbeat's ci-rounds: alert)
 LOG_LINES = 15  # log tail lines per packet, across all failed checks
 MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
 SINCE_S = 24 * 3600
@@ -50,6 +52,8 @@ NO_CHECKS_S = 120
 ENDED_KEPT_S = 7 * 24 * 3600
 SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incompatible change
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
+# A branch's open PR is read by its tree URL: the open PR whose head is that branch of that repo.
+TREE = re.compile(r"github\.com/([^/]+)/([^/]+)/tree/(.+)$")
 
 
 def gh(url, *args, timeout=60, partial=False):
@@ -129,7 +133,9 @@ def derive(pr):
          "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
          "rerequest": rerequest if pr.get("state") == "OPEN" else [],
          "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
-         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate")}
+         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
+         "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or "",
+         "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or ""}
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
@@ -192,12 +198,15 @@ def first_line(text):
 
 def states(urls):
     """{url: the PR's state, or None when the URL or its read fails}: one gh api graphql
-    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A failed alias fails only
-    its own PR; a call that fails whole is retried one PR per call."""
+    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A tree URL
+    (github.com/<owner>/<repo>/tree/<branch>) reads the open PR whose head is that branch
+    of that repo; None when there is none. Each state carries viewer, the login the call
+    ran as. A failed alias fails only its own PR; a call that fails whole is retried one
+    PR per call."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
-        m = URL.search(url)
+        m = URL.search(url) or TREE.search(url)
         if m:
             owners.setdefault(m[1], []).append((url, m))
     for prs in owners.values():
@@ -205,10 +214,17 @@ def states(urls):
             batch = prs[start:start + CHUNK]
             args, decl, aliases = [], [], []
             for i, (_, m) in enumerate(batch):
-                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}", "-F", f"n{i}={m[3]}"]
-                decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
-                aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
-            query = f"query({','.join(decl)}){{{' '.join(aliases)}}}\n{FRAGMENT}"
+                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}"]
+                if m.re is TREE:
+                    args += ["-f", f"h{i}={m[3]}"]
+                    decl.append(f"$o{i}:String!,$r{i}:String!,$h{i}:String!")
+                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{"
+                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{...pr}}}}}}")
+                else:
+                    args += ["-F", f"n{i}={m[3]}"]
+                    decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
+                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
+            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}\n{FRAGMENT}"
             out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
             try:
                 data = json.loads(out)["data"]
@@ -216,9 +232,16 @@ def states(urls):
                 if len(batch) > 1:  # a batch that times out or fails whole: read each PR alone
                     found.update((url, state(url)) for url, _ in batch)
                 continue
-            for i, (url, _) in enumerate(batch):
+            viewer = ((data or {}).get("v") or {}).get("login") or ""
+            for i, (url, m) in enumerate(batch):
                 try:
-                    pr = data[f"p{i}"]["pullRequest"]
+                    repo = data[f"p{i}"]
+                    if m.re is TREE:  # a fork's PR from a branch of the same name (or a deleted fork's) is not this one
+                        pr = next((n for n in repo["pullRequests"]["nodes"] if isinstance(n, dict) and
+                                   str((n.get("headRepository") or {}).get("nameWithOwner")).lower()
+                                   == f"{m[1]}/{m[2]}".lower()), None)
+                    else:
+                        pr = repo["pullRequest"]
                 except (TypeError, KeyError):
                     continue
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
@@ -229,6 +252,7 @@ def states(urls):
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
                 s["url"] = s["url"] or url
+                s["viewer"] = viewer
                 found[url] = s
     return found
 
@@ -332,9 +356,12 @@ def log_tail(url, check_url, budget):
     return [line for line in lines if line.strip()][-budget:]
 
 
-def packet(s):
-    """The WAKE message: everything the lead would otherwise fetch, then one do: line."""
+def packet(s, ci_round=0):
+    """The WAKE message: everything the lead would otherwise fetch, then one do: line.
+    ci_round (from 2): how many heads in a row the same checks failed on."""
     lines = [f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"]
+    if ci_round >= 2:
+        lines.append(round_line(ci_round))
     todo = []
     if "conflict" in s["flags"]:
         lines.append(f"conflict: {s['branch']} conflicts with {s['base']} @ {s['base_sha'][:7]}")
@@ -362,6 +389,45 @@ def packet(s):
         todo.append("answer each PR comment on the PR")
     lines.append(f"do: {'; '.join(todo)}; push once, then end your turn.")
     return "\n".join(lines)
+
+
+def round_line(k):
+    """The packet's line for ci round k (2 or more)."""
+    return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
+            "the next push" + ("; the chief has been told" if k >= CI_ROUNDS_ALERT else ""))
+
+
+def ci_rounds(sent, task, url):
+    """The task's ci-rounds mark ({pr, owner, sha, failed, round}) when it is one for url, else None."""
+    try:
+        m = json.loads(sent.get(f"ci-rounds:{task}") or "null")
+    except ValueError:
+        return None
+    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("round"), int) \
+        and isinstance(m.get("sha"), str) and isinstance(m.get("failed"), list)
+    return m if ok else None
+
+
+def evidence(sent, url):
+    """The PR's evidence mark ({pr, key, sha, ok, lines}: the heartbeat's last cos evidence
+    verdict) when it is one for url, else None."""
+    try:
+        m = json.loads(sent.get(f"{url}:evidence") or "null")
+    except ValueError:
+        return None
+    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("key"), str) \
+        and isinstance(m.get("sha"), str) and isinstance(m.get("ok"), bool) and isinstance(m.get("lines"), list)
+    return m if ok else None
+
+
+def escalated(s, sent, task, url):
+    """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''
+    (told: the alert's inbox item is open)."""
+    m, sha = ci_rounds(sent, task, url), s["sha"][:7]
+    told = [kind for kind in ("unresolved", "ci-rounds")
+            if any(k.startswith(f"alert:{kind}:{task}@") and str(v).isdigit() for k, v in sent.items())]
+    return (f", ci round {m['round']}" if m and m["round"] >= 2 and m["sha"][:7] == sha else "") + \
+        (f", chief told: {' '.join(told)}" if told else "")
 
 
 def wake_key(s):
@@ -449,9 +515,11 @@ def board(snapshot, sent, live, rows, inbox=None, activity=None):
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
                     w = woken(s, sent, url)
-                    nxt += f", {w}" if w else ""
+                    nxt += (f", {w}" if w else "") + escalated(s, sent, t["id"], url)
                 elif nxt == "human merges" and after != "-":
                     nxt += f" after {after}"
+                elif nxt == "human merges" and (ev := evidence(sent, url)) and ev["sha"] == s["sha"] and not ev["ok"]:
+                    nxt += ", evidence ✗"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""

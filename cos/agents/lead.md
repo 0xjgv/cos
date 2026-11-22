@@ -72,7 +72,7 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
  "open_risks": ["<what remains unproven>"]}
 ```
 
-Give one entry per done criterion in the brief, in its order. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
+Give one entry per done criterion in the brief, in its order. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. The human hears your PR is ready only once it passes at the head; until then the heartbeat sends you its failing lines once per head. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
 
 ## Your PR
 
@@ -90,7 +90,13 @@ thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their 
 do: <what to do>; push once, then end your turn.
 ```
 
-`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again. A PR conversation comment does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+A `round <k>: …` line under the header means the same checks failed on your last head too: this is your k-th red head in a row. Reproduce the failure locally and see it pass before the next push; from round 3 the chief has been told. A wake still unanswered by a push two hours after it was sent tells the chief too.
+
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
+
+Other sessions on your branch (a reviewer launched with you, a session someone opened by hand) get the same packets; you get one, not two. Answer a thread once, whoever reads it first.
+
+When the PR first turns ready and you were woken on it but your task holds no `lesson:` line, the heartbeat asks you once per head to record them. Record one per correction then: the merge closes you. When the PR merges or closes, you and every session on its branch get one line saying so before `cos close` runs; if `cos close` refuses, you get its reason once: fix what it names (often a dirty worktree), and the heartbeat runs it again each cycle.
 
 Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
 
