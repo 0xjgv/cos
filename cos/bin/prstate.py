@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 # The fields read for each PR; states() asks for many PRs in one query, one alias each.
 FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
+  headRepository{nameWithOwner} mergedAt mergedBy{login}
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
@@ -50,6 +51,8 @@ NO_CHECKS_S = 120
 ENDED_KEPT_S = 7 * 24 * 3600
 SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incompatible change
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
+# A branch's open PR is read by its tree URL: the open PR whose head is that branch of that repo.
+TREE = re.compile(r"github\.com/([^/]+)/([^/]+)/tree/(.+)$")
 
 
 def gh(url, *args, timeout=60, partial=False):
@@ -129,7 +132,9 @@ def derive(pr):
          "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
          "rerequest": rerequest if pr.get("state") == "OPEN" else [],
          "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
-         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate")}
+         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
+         "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or "",
+         "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or ""}
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
@@ -192,12 +197,15 @@ def first_line(text):
 
 def states(urls):
     """{url: the PR's state, or None when the URL or its read fails}: one gh api graphql
-    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A failed alias fails only
-    its own PR; a call that fails whole is retried one PR per call."""
+    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A tree URL
+    (github.com/<owner>/<repo>/tree/<branch>) reads the open PR whose head is that branch
+    of that repo; None when there is none. Each state carries viewer, the login the call
+    ran as. A failed alias fails only its own PR; a call that fails whole is retried one
+    PR per call."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
-        m = URL.search(url)
+        m = URL.search(url) or TREE.search(url)
         if m:
             owners.setdefault(m[1], []).append((url, m))
     for prs in owners.values():
@@ -205,10 +213,17 @@ def states(urls):
             batch = prs[start:start + CHUNK]
             args, decl, aliases = [], [], []
             for i, (_, m) in enumerate(batch):
-                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}", "-F", f"n{i}={m[3]}"]
-                decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
-                aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
-            query = f"query({','.join(decl)}){{{' '.join(aliases)}}}\n{FRAGMENT}"
+                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}"]
+                if m.re is TREE:
+                    args += ["-f", f"h{i}={m[3]}"]
+                    decl.append(f"$o{i}:String!,$r{i}:String!,$h{i}:String!")
+                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{"
+                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{...pr}}}}}}")
+                else:
+                    args += ["-F", f"n{i}={m[3]}"]
+                    decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
+                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
+            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}\n{FRAGMENT}"
             out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
             try:
                 data = json.loads(out)["data"]
@@ -216,9 +231,16 @@ def states(urls):
                 if len(batch) > 1:  # a batch that times out or fails whole: read each PR alone
                     found.update((url, state(url)) for url, _ in batch)
                 continue
-            for i, (url, _) in enumerate(batch):
+            viewer = ((data or {}).get("v") or {}).get("login") or ""
+            for i, (url, m) in enumerate(batch):
                 try:
-                    pr = data[f"p{i}"]["pullRequest"]
+                    repo = data[f"p{i}"]
+                    if m.re is TREE:  # a fork's PR from a branch of the same name (or a deleted fork's) is not this one
+                        pr = next((n for n in repo["pullRequests"]["nodes"] if isinstance(n, dict) and
+                                   str((n.get("headRepository") or {}).get("nameWithOwner")).lower()
+                                   == f"{m[1]}/{m[2]}".lower()), None)
+                    else:
+                        pr = repo["pullRequest"]
                 except (TypeError, KeyError):
                     continue
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
@@ -229,6 +251,7 @@ def states(urls):
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
                 s["url"] = s["url"] or url
+                s["viewer"] = viewer
                 found[url] = s
     return found
 
