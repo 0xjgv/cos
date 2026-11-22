@@ -126,8 +126,18 @@ cat >"$ledger/wakes.jsonl" <<'JSONL'
 {"v":1,"kind":"wake","id":"b00000000003","at":"2026-11-10T10:40:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"3333333333333333333333333333333333333333","flags":["review-threads"],"failed":[],"threads":1}
 JSONL
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
-want='{"at":"2026-11-10T10:10:00Z","via":"lead","sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"after_s":600,"pushed":false,"cleared":[],"still":["ci-failed"],"state":"OPEN","lessons":[]}'
+want='{"id":"b00000000001","at":"2026-11-10T10:10:00Z","via":"lead","sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"after_s":600,"pushed":false,"cleared":[],"still":["ci-failed"],"state":"OPEN","lessons":[],"actions":null}'
 [[ $(jq -cS '.wakes[0]' <<<"$out") == "$(jq -cS . <<<"$want")" ]] || fail "wakes: a wake carries its outcome: $out"
+# Each wake carries what the lead did after it, from actions.jsonl beside it: the last
+# row per wake (labels, status, end); a torn last row is skipped; a wake with none is null.
+printf '%s\n' '{"v":1,"wake":"b00000000001","status":"empty","end":"prompt","labels":[]}' \
+  '{"v":1,"wake":"b00000000001","status":"labelled","end":"next-wake","labels":["make:test","git:push"],"counts":{"make:test":1,"git:push":1}}' \
+  >"$ledger/actions.jsonl"
+printf '{"v":1,"wake":"b00000000002","status":"labelled"' >>"$ledger/actions.jsonl"
+acts=$("$root/bin/retro" --since 2026-11-05T00:00:00Z) || fail "wakes: actions: exited $?"
+jq -e '.wakes[0].actions == {labels: ["make:test", "git:push"], status: "labelled", end: "next-wake"}
+  and .wakes[1].actions == null and .wakes[2].actions == null' <<<"$acts" >/dev/null || fail "wakes: actions attached: $acts"
+rm "$ledger/actions.jsonl"
 # A flag's time to clear, as distill reads it: from the first wake carrying it to
 # the outcome that clears it (that wake's at + after_s).
 [[ $(jq '.wakes | (map(select(any(.flags[]; . == "ci-failed"))) | .[0].at | fromdate) as $from
