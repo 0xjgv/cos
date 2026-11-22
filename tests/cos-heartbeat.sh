@@ -906,6 +906,21 @@ sent "evidence: stale sha, held" "$(ev_wake 2222222 "a: stale: evidence at 11111
 log evidence-calls "evidence: checked at the new head" "a"
 beats "evidence: stale, next cycle" ""
 log evidence-calls "evidence: stale, not checked again" ""
+# An unreadable PR is no verdict: held, the alert kept, asked again next cycle. A failing
+# criterion whose command reads the PR is a verdict.
+pr 1 OPEN review=APPROVED sha=3333333cccc
+echo "cos-evidence: a: gh pr view https://github.com/o/r/pull/1 failed" >"$tmp/evidence-a"
+beats "evidence: gh failed, no verdict" ""
+sent "evidence: gh failed, lead not told" ""
+log answered "evidence: gh failed, alert kept" ""
+beats "evidence: gh failed, next cycle" ""
+log evidence-calls "evidence: gh failed, asked again" "a
+a"
+echo "cos-evidence: a: fails: mergeable (exit 1): gh pr view 1 --json mergeable" >"$tmp/evidence-a"
+beats "evidence: a criterion reading the PR fails" ""
+sent "evidence: a criterion reading the PR fails, lead told" "$(ev_wake 3333333 "a: fails: mergeable (exit 1): gh pr view 1 --json mergeable")"
+beats "evidence: that verdict kept" ""
+log evidence-calls "evidence: that verdict, one check" "a"
 # The lead rewrites the file at the same head: checked again, passes, ready, alert cleared.
 rm "$tmp/evidence-a"
 touch -t 203001010000 "$tmp/wt-a/.cos/evidence.json"

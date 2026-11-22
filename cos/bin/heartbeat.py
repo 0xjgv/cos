@@ -636,10 +636,14 @@ class Cycle:
         m = prstate.evidence(self.sent, pr)
         if not m or m["key"] != key:
             ok, out, err = run("cos", "evidence", task, timeout=60)
-            lines = [line.replace("cos-evidence: ", "", 1) for line in err.splitlines() if line.strip()][:10]
-            if not ok and len(lines) == 1 and "gh pr view" in lines[0]:
-                return False  # the PR could not be read: held, no verdict, asked again next cycle
-            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines or ["cos evidence failed"]}
+            lines = [line[len("cos-evidence: "):] for line in err.splitlines() if line.startswith("cos-evidence: ")][:10]
+            # Not a verdict on the file: a timeout or a missing cos (no cos-evidence line), the
+            # task or the PR unreadable. Held, any alert kept, asked again next cycle.
+            if not ok and (not lines or re.fullmatch(rf"{re.escape(task)}: (no open task|gh pr view \S+ failed)", lines[0])):
+                if self.was(f"alert:evidence:{task}"):
+                    self.alerts.add(f"evidence:{task}")
+                return False
+            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines}
             self.mark(f"{pr}:evidence", json.dumps(m, sort_keys=True))
             self.save()
         if m["ok"]:
