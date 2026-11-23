@@ -323,6 +323,8 @@ start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
 grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
+[[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
+grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "profile: no chief in the lead-only terms"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
 grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
@@ -342,7 +344,7 @@ rm "$tmp/no-settings"
 # A user profile names its harness, skills and plugins; --harness overrides the harness for one launch.
 mkdir -p "$HOME/.config/cos/profiles/trial" "$HOME/.claude/skills/craft" "$HOME/.claude/skills/other" "$HOME/.claude/skills/agent-browser"
 touch "$HOME/.claude/skills/craft/SKILL.md" "$HOME/.claude/skills/other/SKILL.md" "$HOME/.claude/skills/agent-browser/SKILL.md"
-printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\nplugins:\n---\n## Profile: trial\n' \
+printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\nplugins:\nmemory: ./memory\n---\n## Profile: trial\n' \
   >"$HOME/.config/cos/profiles/trial/PROFILE.md"
 printf 'Try it.\n' >"$tmp/brief t.md"
 t_args=(t --repo "$repo" --branch feat-t --title "Lead t" --brief "$tmp/brief t.md" --done D)
@@ -350,7 +352,7 @@ refuses "bad harness" "cos-start: unknown harness 'gpt'. Use one of: claude, cod
 refuses "harness, no model" "cos-start: invalid harness spec 'claude': expected harness:model[:effort]" "${t_args[@]}" --harness claude
 rm -f "$tmp/log"
 start t --profile trial >/dev/null || fail "user profile: exited $?"
-tmemory="$HOME/.local/state/cos/profiles/trial/memory"
+tmemory="$HOME/.config/cos/profiles/trial/memory"
 grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
   fail "user profile: not its harness: $(cat "$tmp/log")"
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
@@ -540,6 +542,7 @@ refuses "recover --profile" "cos-start: $usage" --recover r --profile poteto
 recover >/dev/null || fail "profile recover: exited $?"
 terms5="$rbrief.recover-5.terms.md"
 [[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
+[[ $(grep -cxF -- '## Poteto lead terms' "$terms5") == 1 ]] || fail "profile recover: lead-only terms not once"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
 grep -qF -- "--model claude-opus-5-5 --effort medium" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"

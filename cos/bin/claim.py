@@ -148,6 +148,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:]:
+        print("usage: cos claim-hook", file=sys.stderr)
+        sys.exit(2)
     try:
         main()
     except Exception:
