@@ -140,6 +140,9 @@ ENV = """the environment cos reads
                           (default ${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>). Unset: ledger uses the
                           git repo's own ledger; `cos start`, `cos pace` and `cos chief-address` refuse
   LEDGER_AS               who you are in the ledger: `driver` for the chief, the lead's name for a lead
+  COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
+                          COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
+                          for the chief and for a lead with no profile
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles
@@ -227,6 +230,7 @@ def launch_profile(args):
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
             env.pop(key, None)
+        env.update(COS_ROLE="profile", COS_PROFILE=name)
         if "PATH" in env:
             env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
                                           if not part.rstrip("/").endswith("/cos/shims"))

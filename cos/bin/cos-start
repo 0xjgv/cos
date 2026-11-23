@@ -187,7 +187,9 @@ launch_steps() {
   [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
   launch+=(--task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
-  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH")
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH"
+    --env COS_ROLE=lead)
+  [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   if [[ -n $settings_json ]] && (( settings )); then

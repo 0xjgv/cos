@@ -41,7 +41,8 @@ from pathlib import Path
 import subprocess
 import sys
 if "--report" in sys.argv:
-    print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"]]))
+    print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
+                      os.environ["COS_ROLE"], os.environ.get("COS_PROFILE")]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 if "--watch" in sys.argv:
@@ -121,14 +122,16 @@ sys.stdin.readline()
         (repo / "child").mkdir()
         env = dict(self.env, XDG_STATE_HOME=str(self.root / "state"))
         del env["LEDGER_DIR"]
+        env["COS_PROFILE"] = "inherited"
         result = subprocess.run([*CLI, "chief", "--report", "--resume", "a b"],
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 0, result.stderr)
-        args, ledger, actor = json.loads(result.stdout.splitlines()[-1])
+        args, ledger, actor, role, profile = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args[:7], ["--model", "opus", "--name", "cos-myrepo", "--report", "--resume", "a b"])
         self.assertIn("# Chief of staff", args[args.index("--append-system-prompt") + 1])
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
         self.assertEqual(actor, "driver")
+        self.assertEqual((role, profile), ("chief", None))
 
     def test_same_ledger_refuses_second_chief_through_a_symlink(self):
         first = self.start("chief", "--hold")
