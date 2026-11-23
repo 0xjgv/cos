@@ -137,9 +137,10 @@ class PromptTests(unittest.TestCase):
         self.assertIn("trial (user): Try sonnet.\n  harness: claude:sonnet:high\n", got.stdout)
         self.assertIn("poteto (user): My poteto.\n  harness: claude:opus:medium\n", got.stdout)
         listed = json.loads(cos(["profiles", "--json"], env=env).stdout)
-        self.assertEqual([(p["name"], p["user"], p["harness"]) for p in listed],
-                         [("blank", True, "claude:opus:medium"), ("poteto", True, "claude:opus:medium"),
-                          ("trial", True, "claude:sonnet:high")])
+        self.assertEqual([(p["name"], p["harness"]) for p in listed if p["user"]],
+                         [("blank", "claude:opus:medium"), ("poteto", "claude:opus:medium"),
+                          ("trial", "claude:sonnet:high")])
+        self.assertEqual([p["name"] for p in listed], sorted(set(names) | {"blank", "poteto", "trial"}))
         bad = cos(["profiles", "poteto"])
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
         self.assertIn("usage: cos profiles", bad.stderr)
