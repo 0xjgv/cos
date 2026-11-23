@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bin import chiefaddr, pace, prstate
+from .bin import chiefaddr, claim, pace, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -17,7 +17,8 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
-           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py"}
+           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
+           "claim-hook": "claim.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
@@ -98,9 +99,12 @@ HELP = (
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
             "`--take` takes over another session's watch")),
-        ("unwatch", "<PR url>", "stop watching it", "w", ("unwatch <PR url>",), (
+        ("unwatch", "<PR url>", "stop watching it and drop its push claim", "w", ("unwatch <PR url>",), (
             "ends the watch `cos watch` opened",
             "`cos watch` on the same PR later opens a new task")),
+        ("claim-hook", "", "record this session as owner of each branch it pushes", "w", ("claim-hook",), (
+            "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
+            "the heartbeat then sends that branch's PR wake to this session alone")),
         ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
          ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
             "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
@@ -409,10 +413,27 @@ def unwatch(args):
     if not found:
         return 1
     url, env, task, task_id = found
+    released = _release(url)
     if not task:
         print(f"cos unwatch: {url} is not watched")
-        return 0
-    return 0 if _ledger(env, "set", task_id, "state=dropped") else 1
+        return 0 if released else 1
+    return 0 if _ledger(env, "set", task_id, "state=dropped") and released else 1
+
+
+def _release(url):
+    owner, repo, _ = prstate.URL.search(url).groups()
+    root = claim.state_root()
+    if not any(r == f"{owner}/{repo}".lower() for r, _ in claim.read_claims(root)):
+        return True
+    s = prstate.state(url)
+    if s is None:
+        print(f"cos unwatch: gh read of {url} failed; its push claim stays", file=sys.stderr)
+        return False
+    path = claim.claim_path(root, s.get("head_repo") or f"{owner}/{repo}", s["branch"])
+    if path.exists():
+        path.unlink()
+        print(f"released the push claim on {s['branch']}")
+    return True
 
 
 def update(args):
