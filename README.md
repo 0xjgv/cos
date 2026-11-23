@@ -91,7 +91,9 @@ version. Bump `__version__` in
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos profile <name>` | Opens an interactive Claude Code or Codex session in the current directory using the named profile. For example, run `cos profile poteto` to load Poteto's instructions and memory. |
-| `cos profiles [--json]` | Lists user and packaged profiles by name, with their purpose and harness. A profile is a directory holding `PROFILE.md`, in `${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/` (tagged `(user)`, and it wins a name clash) or packaged in `cos/agents/profiles/<name>/`. `PROFILE.md` holds `key: value` frontmatter and terms shared by both launch commands. Put lead-only terms in `LEAD.md` beside it. cos fills in `PLUGIN` in both files and `CHIEF` when starting a lead. Fields: `description`, `use_when`, `avoid_when`; `harness` (`claude:<fable\|opus\|sonnet\|haiku\|claude-*>[:<effort>]` or `codex:<gpt-*>[:<effort>]`, effort low to max, default `claude:opus:medium`); `skills` (comma-separated; every other skill in the lead's `skills/` and the worktree's `.claude/skills/` is turned off, except `agent-browser`; absent keeps them all); `plugins` (comma-separated; every other installed plugin is turned off, `PLUGIN` is the first one's install path; absent keeps the user's); `memory` (absolute path or `./` path relative to a user profile's directory, such as `./memory`. Default `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory`. Both launch commands use the same directory). A codex harness takes no `skills`, `plugins` or `memory`. Skills a plugin brings, and Claude Code's bundled skills, follow only `plugins`. `poteto` works in poteto-mode from the pstack plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install pstack@cursor-plugins`). `tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio plugin (`wio@wio`) installed; `humanlayer` runs the `rpi` or `shipwright` flow inside the lead's worktree, asking the chief at each gate, and needs those skills and their subskills in the lead's `skills/` |
+| `cos profiles [--json]` | Lists user and packaged profiles by name, with their purpose and harness. A profile is a directory holding `PROFILE.md`, in `${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/` (tagged `(user)`, and it wins a name clash) or packaged in `cos/agents/profiles/<name>/`. `PROFILE.md` holds `key: value` frontmatter and terms shared by both launch commands. Put lead-only terms in `LEAD.md` beside it. cos fills in `PLUGIN` in both files and `CHIEF` when starting a lead. Fields: `description`, `use_when`, `avoid_when`; `harness` (`claude:<fable\|opus\|sonnet\|haiku\|claude-*>[:<effort>]` or `codex:<gpt-*>[:<effort>]`, effort low to max, default `claude:opus:medium`); `skills` (comma-separated; every other skill in the lead's `skills/` and the worktree's `.claude/skills/` is turned off, except `agent-browser` and `teammates`; absent keeps them all); `plugins` (comma-separated; every other installed plugin is turned off, `PLUGIN` is the first one's install path; absent keeps the user's); `memory` (absolute path or `./` path relative to a user profile's directory, such as `./memory`. Default `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory`. Both launch commands use the same directory). A codex harness takes no `skills`, `plugins` or `memory`. Skills a plugin brings, and Claude Code's bundled skills, follow only `plugins`. `poteto` works in poteto-mode from the pstack plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install pstack@cursor-plugins`). `tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio plugin (`wio@wio`) installed; `humanlayer` runs the `rpi` or `shipwright` flow inside the lead's worktree, asking the chief at each gate, and needs those skills and their subskills in the lead's `skills/` |
+| `cos teammate start\|stop\|serve <name>` | Serves the repo's `teammates/<name>/PROFILE.md` behind the Reason mailbox `<person>/<name>-inbox`: `start` runs `serve` in the background (one loop per name on this machine), `stop` ends it, and a question in flight gets a `FAILED` reply. See [Teammates](#teammates) |
+| `cos teammates [--json]` | Each teammate served on this machine: name, description, address, `serving` or `down`. Exits 1 when a record or its profile cannot be read |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
@@ -150,6 +152,41 @@ lead's worker, so `cos close` and the heartbeat act as it, even after that chief
 is gone. A task with no owner field (started before it) is never resumed, woken
 or closed by name: `cos close` refuses it and the heartbeat raises `owner:<task>`
 until the chief sets it.
+
+## Teammates
+
+A teammate is a long-lived expert agent that other agents ask over Reason
+Network, with access they lack (a database, logs, a long memory of one
+system). It runs once per question, with a clean context each time; only its
+`memory/` carries over.
+
+- Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the
+  role. `description` (what it answers) is required; `harness` defaults to
+  `claude:opus:medium`. Permissions and MCP servers stay in the files Claude
+  Code reads beside it: `.claude/settings.json` and `.mcp.json`. Commit
+  `memory/` beside it.
+- Serve: `cos teammate start <name>` in the repo, a worktree included (the
+  role and memory come from the main checkout). Each message gets a fresh
+  `claude -p` in the teammate's directory with the profile's model and effort,
+  `cos/agents/teammate.md` then the role as its appended system prompt, its
+  auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
+  The final message goes back to the sender. `PROFILE.md` is read for each
+  question, so an edited role needs no restart. A redelivered message is
+  answered once.
+- Find: `cos teammates` lists each teammate served on this machine with its
+  address; send it one question and the reply arrives as a Reason message.
+- Tell: the skill `skills/teammates/` tells an agent to do that before it
+  guesses. cos does not install it. Link it into each skills directory your
+  agents load: `ln -s <cos checkout>/skills/teammates ~/.claude/skills/teammates`,
+  the same under any other `CLAUDE_CONFIG_DIR`, and under `~/.codex/skills/`.
+  A profile's `skills` list never turns it off.
+
+State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
+`serve.lock` (the loop's pid), `serving.json` (the profile it serves and its
+address), `serve.log` and `requests.jsonl` (one line per question: sender,
+outcome, turnaround, cost). Teammates run on Claude Code only for now; a
+`codex:` harness is refused. A running loop keeps the code it started with:
+after `cos update`, `cos teammate stop <name>`, then `start`.
 
 ## ledger
 
@@ -586,7 +623,8 @@ rows, with its rate on wakes without the flag. In v1 it proposes no change from 
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
 | `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
-| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
+| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows) |
+| `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
 | `tests/` | Bash tests per tool, `test_cli.py` for the command and `test_ledger.py` for ledger |
