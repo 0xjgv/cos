@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # cos start — start a chief of staff's lead in one step.
 # Usage: cos start <lead> --repo <dir> --branch <branch> --title <title>
-#                  --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
+#                  --brief <file> --done <text> [--session <name>] [--profile <name>]
+#                  [--code-mode] [--dry-run]
 #        cos start --recover <lead> [--session <name>] [--dry-run]
 #
 # Adds task <lead> to $LEDGER_DIR (`ledger new`, state todo), creates or reuses
@@ -22,6 +23,12 @@
 # --code-mode pilots Claude Code's Code Mode on this lead: it sets the task's
 # mode=codemode, adds the code-mode terms (`cos prompt lead-codemode`) after
 # the lead terms, and launches with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
+# --profile <name> starts the lead with a packaged profile (`cos profiles` lists
+# them): it sets the task's profile=<name> and adds the terms of
+# cos/agents/profile-<name>.md, its frontmatter dropped, after the lead terms and
+# before the code-mode ones. A profile whose frontmatter names a plugin needs it
+# installed at user scope in the lead's Claude Code ($COS_LEAD_CONFIG, else this
+# one's config); its install path replaces PLUGIN in the terms.
 # <session> defaults to the chief's: `ses cos` names $LEDGER_DIR after it.
 # Each command prints before it runs; --dry-run prints them and runs none.
 #
@@ -43,6 +50,8 @@
 # `recovered: <new brief>`. A rerun before that line writes the same brief
 # again. Tasks done or dropped are refused. A task with mode=codemode is
 # relaunched in Code Mode with both terms; --recover takes no --code-mode.
+# A task with a profile field is relaunched with that profile's terms;
+# --recover takes no --profile.
 set -u
 
 argv=("$@")
@@ -51,7 +60,7 @@ argv=("$@")
 self=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra self <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--profile <name>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--session <name>] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 # q <words>: the words quoted for the shell, space-separated.
@@ -68,12 +77,12 @@ if [[ $lead == --recover ]]; then
   recover=1 lead=${1-}
   (( $# )) && shift
 fi
-repo="" branch="" title="" brief="" done_text="" session="" dry=0 mode=""
+repo="" branch="" title="" brief="" done_text="" session="" dry=0 mode="" profile="" plugin_dir=""
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
     --code-mode) mode=codemode; shift; continue ;;
-    --repo|--branch|--title|--brief|--done|--session) (( $# >= 2 )) || die "$usage" ;;
+    --repo|--branch|--title|--brief|--done|--session|--profile) (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
   case $1 in
@@ -83,6 +92,7 @@ while (( $# )); do
     --brief) brief=$2 ;;
     --done) done_text=$2 ;;
     --session) session=$2 ;;
+    --profile) profile=$2 ;;
   esac
   shift 2
 done
@@ -90,7 +100,7 @@ done
 [[ -n $lead ]] || die "$usage"
 [[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
 if (( recover )); then
-  [[ -z $repo$branch$title$brief$done_text$mode ]] || die "$usage"
+  [[ -z $repo$branch$title$brief$done_text$mode$profile ]] || die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
 fi
@@ -115,6 +125,26 @@ marker=${marker%%CHIEF*}
 codemode_terms=$pkg/agents/lead-codemode.md
 codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 [[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
+# set_profile: checks $profile, when one is set, and sets $profile_terms (its file),
+# $profile_marker (the first line of its terms) and $plugin_dir (where the plugin its
+# frontmatter names is installed for the lead's Claude Code).
+set_profile() {
+  [[ -n $profile ]] || return 0
+  profile_terms=$pkg/agents/profile-$profile.md
+  [[ $profile =~ ^[a-z0-9][a-z0-9-]*$ && -f $profile_terms ]] || die "no profile '$profile': cos profiles lists them"
+  profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
+  [[ -n $profile_marker ]] || die "no terms in $profile_terms"
+  local plugin
+  plugin=$(sed -n '2,/^---$/s/^plugin: //p' "$profile_terms")
+  [[ -n $plugin ]] || return 0
+  # shortcut: a plugin installed but disabled in settings passes; read enabledPlugins if a lead starts without it.
+  plugin_dir=$(jq -er --arg p "$plugin" '[.plugins[$p][]? | select(.scope == "user") | .installPath][0] // empty' \
+    "${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/installed_plugins.json" 2>/dev/null) || plugin_dir=""
+  # The path goes into a sed replacement, where # ends it and & and \ are read.
+  [[ -d $plugin_dir && $plugin_dir != *[#\&\\]* ]] ||
+    die "profile $profile needs the Claude Code plugin $plugin: claude plugin install $plugin"
+}
+set_profile
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
@@ -196,8 +226,8 @@ fail() {
   ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
-# terms_steps <brief>: adds the lead terms, and with --code-mode the code-mode
-# terms, to <brief without .md>.terms.md, or to the brief when rex-agents lacks
+# terms_steps <brief>: adds the lead terms, then a profile's, then with --code-mode
+# the code-mode terms, to <brief without .md>.terms.md, or to the brief when rex-agents lacks
 # --append-system-prompt-file or the brief already holds them. Sets $terms_file
 # to the terms file, or "" for the brief. Terms already in place are kept; a
 # recovery brief was just written without them, though its ledger lines may
@@ -210,6 +240,8 @@ terms_steps() {
   fi
   (( recover )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
+  [[ -z $profile ]] || { (( had )) && grep -qxF -- "$profile_marker" "$dest"; } ||
+    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#$chief#g" -e "s#PLUGIN#$plugin_dir#g" "$profile_terms") >> $(q "$dest")"
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
 }
@@ -233,6 +265,7 @@ launch_step() {
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
+  profile=$(field profile)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
@@ -271,6 +304,7 @@ if (( recover )); then
   fi
   check_sysprompt
   check_terms_file "$new"
+  set_profile
 
   # listing <label> <lines>: "<label>: none." or the lines fenced under it.
   listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }
@@ -355,6 +389,7 @@ else
 fi
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha")
 [[ -z $mode ]] || fields+=("mode=$mode")
+[[ -z $profile ]] || fields+=("profile=$profile")
 [[ -z $owner ]] || fields+=("owner=$owner")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"

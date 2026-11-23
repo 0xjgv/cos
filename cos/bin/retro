@@ -18,7 +18,7 @@
 # a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
 # one stderr line), decisions (each decision the human recorded on the task's queue items with cos decide:
 # item, verdict, reason, at and sha, the PR head it was made on; a v2 log's decision events are not these), pr, mode (codemode for a
-# `cos start --code-mode` lead, else default), and from gh pr_commits_after_open,
+# `cos start --code-mode` lead, else default), profile (the `cos start --profile` name, else default), and from gh pr_commits_after_open,
 # pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
 # read. Read-only.
 set -euo pipefail
@@ -99,7 +99,7 @@ tasks() {
              + {lessons: [$ls[] | select(.wake == $i) | .text],
                 actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
      decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
-     pr: $f.pr, mode: ($f.mode // "default")}' "$2"
+     pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default")}' "$2"
 }
 
 # pr_counts <record>: the record with its gh counts, null where gh fails. gh

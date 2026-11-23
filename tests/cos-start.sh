@@ -11,7 +11,9 @@
 # the end of the brief when rex-agents lacks that flag or the brief holds them;
 # the lead's git refusing `git stash` through the shim on its PATH, and its gh
 # running as the account that owns the repo's origin; no other task's lesson,
-# from any ledger or distill's outcomes, in a lead's brief or terms.
+# from any ledger or distill's outcomes, in a lead's brief or terms; --profile
+# on a fresh start, a rerun and --recover, refused for an unknown profile and
+# for one whose plugin the lead's Claude Code has not installed.
 set -euo pipefail
 # A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
@@ -115,7 +117,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CODEX_THREAD_ID COS_CHIEF_TOKEN
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN
 # The task's owner field records the conversation that launched the lead.
 export CLAUDE_CODE_SESSION_ID=chief-conv
 
@@ -340,6 +342,45 @@ ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
 cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
 
+# --profile records profile=<name> and adds the packaged profile's terms, its frontmatter
+# dropped and its plugin's path filled in, to the terms file once, through a failed launch
+# and its rerun. An unknown profile, and one whose plugin the lead's Claude Code has not
+# installed at user scope, are refused before any change.
+profile_heading='## Profile: poteto'
+needs_plugin="cos-start: profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
+printf 'Settle the design.\n' >"$tmp/brief p.md"
+p_args=(p --repo "$repo" --branch feat-p --title "Lead p" --brief "$tmp/brief p.md" --done D)
+refuses "unknown profile" "cos-start: no profile 'nope': cos profiles lists them" "${p_args[@]}" --profile nope
+refuses "profile path" "cos-start: no profile '../lead': cos profiles lists them" "${p_args[@]}" --profile ../lead
+refuses "profile, no plugin" "$needs_plugin" "${p_args[@]}" --profile poteto
+pstack="$tmp/plug ins/pstack/1.0"
+mkdir -p "$pstack" "$HOME/.claude/plugins"
+jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
+  {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+# The lead's Claude Code is the one COS_LEAD_CONFIG names.
+export COS_LEAD_CONFIG="$tmp/work config"
+refuses "profile, no plugin in the lead's config" "$needs_plugin" "${p_args[@]}" --profile poteto
+unset COS_LEAD_CONFIG
+grep -qxF -- "$profile_heading" "$tmp/brief a.terms.md" "$tmp/brief c.terms.md" && fail "a start with no profile appended one"
+rm -f "$tmp/log"
+dry=$(start p --profile poteto --dry-run) || fail "profile dry run: exited $?"
+[[ ! -e $tmp/log && ! -e $tmp/tasks/p ]] || fail "profile dry run: changed state"
+touch "$tmp/launch-down"
+out=$(start p --profile poteto 2>/dev/null) && fail "profile launch down: exited 0"
+[[ $out == "$dry" ]] || fail "profile dry run printed
+$dry
+but the start ran
+$out"
+rm "$tmp/launch-down"
+start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto owner=claude-code:chief-conv" "$tmp/log" ||
+  fail "profile: no profile field: $(cat "$tmp/log")"
+[[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
+grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
+grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
+cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
+
 # Without the flag in rex-agents, the terms go at the end of the brief, once
 # through a rerun, and the launch passes no system prompt file.
 touch "$tmp/old-rex" "$tmp/launch-down"
@@ -508,4 +549,14 @@ new4="$rbrief.recover-4.md"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
 [[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
 ends_with_addendum "$new4" || fail "old rex recover: brief $(cat "$new4")"
+# --recover takes the profile from the task too, before the code-mode terms, and refuses --profile.
+rm "$tmp/old-rex"
+jq '.fields.profile = "poteto"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+refuses "recover --profile" "cos-start: $usage" --recover r --profile poteto
+: >"$tmp/workers"
+recover >/dev/null || fail "profile recover: exited $?"
+terms5="$rbrief.recover-5.terms.md"
+[[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
+grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
+ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
 echo "cos-start: ok"
