@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -87,6 +88,8 @@ class HandledTest(unittest.TestCase):
             log.write_text(json.dumps({"id": "01ABC", "outcome": "answered"}) + "\n")
             self.assertTrue(teammate.handled(log, "01ABC"))
             self.assertFalse(teammate.handled(log, "01XYZ"))
+            log.write_text(json.dumps({"id": "01ABC", "outcome": "undelivered"}) + "\n")
+            self.assertFalse(teammate.handled(log, "01ABC"))
 
 
 class AnswerTest(unittest.TestCase):
@@ -192,6 +195,26 @@ class ServeTest(StateTest):
         log = json.loads((self.tmp / "state/teammates/ds/requests.jsonl").read_text())
         self.assertEqual(log["outcome"], "error")
 
+    def test_an_unsent_reply_is_logged_undelivered_and_its_redelivery_answered_again(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        listens, send_codes, answers = [LISTEN_OUTPUT, LISTEN_OUTPUT], [1, 0], []
+
+        def run(command, **kwargs):
+            if command[1] == "listen":
+                if not listens:
+                    raise StopIteration
+                return mock.Mock(stdout=listens.pop(0), stderr="", returncode=0)
+            return mock.Mock(returncode=send_codes.pop(0))
+
+        with mock.patch.object(teammate, "locate", return_value=profile), \
+                mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
+                mock.patch.object(teammate, "answer", side_effect=lambda *a: answers.append(a) or ("ANSWER", 0.25)), \
+                mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stderr"):
+            self.serve("ds")
+        self.assertEqual(len(answers), 2)
+        log = (self.tmp / "state/teammates/ds/requests.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(line)["outcome"] for line in log], ["undelivered", "answered"])
+
 
 class RepoTest(StateTest):
     """A temp git repo as the working directory."""
@@ -247,6 +270,33 @@ class StartTest(RepoTest):
         self.assertIn("echo already serving from /other/repo/teammates/echo/PROFILE.md", printed)
         record.write_text(json.dumps({"profile": str(path)}))
         self.assertEqual(teammate.start("echo"), 0)
+
+
+LOOP_WITH_A_TOOL_CHILD = """import signal, subprocess, sys, time
+from cos import teammate
+lock = teammate.acquire("echo")
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+print(subprocess.Popen(["sleep", "60"]).pid, flush=True)
+time.sleep(60)
+"""
+
+
+class StopTest(StateTest):
+    def test_stop_ends_the_tool_processes_the_loop_left_behind(self):
+        loop = subprocess.Popen([sys.executable, "-c", LOOP_WITH_A_TOOL_CHILD], stdout=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        self.addCleanup(loop.wait)
+        tool = int(loop.stdout.readline())
+        loop.stdout.close()
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(tool)], capture_output=True))
+        with mock.patch("sys.stdout"):
+            self.assertEqual(teammate.stop("echo"), 0)
+        for _ in range(50):
+            if subprocess.run(["kill", "-0", str(tool)], capture_output=True).returncode:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail(f"tool process {tool} outlived stop")
 
 
 class ListingTest(StateTest):

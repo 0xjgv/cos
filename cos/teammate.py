@@ -137,7 +137,8 @@ def mailbox(name):
 def handled(log, msg_id):
     if not log.exists():
         return False
-    return any(json.loads(line).get("id") == msg_id for line in log.read_text().splitlines() if line.strip())
+    entries = (json.loads(line) for line in log.read_text().splitlines() if line.strip())
+    return any(e.get("id") == msg_id and e.get("outcome") != "undelivered" for e in entries)
 
 
 def answer(home, terms, harness, sender, body):
@@ -194,7 +195,11 @@ def serve(name):
             stopping = not isinstance(err, Exception)
             why = "it was stopped" if stopping else err
             reply, cost, outcome = f"FAILED: {name} could not answer ({why}). Ask again later.", None, "error"
-        subprocess.run([REASON, "send", sender, "--reply-to", msg_id, "--from", inbox, "-"], input=reply, text=True)
+        sent = subprocess.run([REASON, "send", sender, "--reply-to", msg_id, "--from", inbox, "-"], input=reply, text=True)
+        if sent.returncode:
+            # Not handled: a redelivery of this id is answered again.
+            outcome = "undelivered"
+            print(f"cos teammate: reply to {msg_id} not sent: send exit {sent.returncode}", file=sys.stderr, flush=True)
         entry = {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "id": msg_id, "from": sender,
             "question": " ".join(body.split())[:160], "outcome": outcome,
@@ -242,14 +247,23 @@ def stop(name):
     if not pid:
         print(f"cos teammate: {name} not running")
         return 0
+    group = os.getpgid(pid)
     os.kill(pid, signal.SIGTERM)
+    how = "killed after 10 s"
     for _ in range(100):
         if not pid_of(name):
-            print(f"cos teammate: {name} stopped (pid {pid})")
-            return 0
+            how = "stopped"
+            break
         time.sleep(0.1)
-    os.killpg(os.getpgid(pid), signal.SIGKILL)
-    print(f"cos teammate: {name} killed (pid {pid}) after 10 s")
+    # Claude's tool processes outlive it in the loop's group: end them however the loop went.
+    try:
+        if group != os.getpgrp():
+            os.killpg(group, signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    print(f"cos teammate: {name} {how} (pid {pid})")
     return 0
 
 
