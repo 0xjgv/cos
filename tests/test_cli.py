@@ -89,11 +89,59 @@ class DispatchTests(unittest.TestCase):
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
-        self.assertIn("prompt <cos|lead|lead-codemode|distill>", cos(["help"]).stdout)
+        self.assertIn("prompt <cos|lead|lead-codemode|distill>", cos(["help", "prompt"]).stdout)
         for args in ([], ["bogus"]):
             got = cos(args)
             self.assertEqual(got.returncode, 2)
             self.assertIn("usage: cos <command>", got.stderr)
+
+
+class HelpTests(unittest.TestCase):
+    def test_the_index_groups_every_command_by_stage_with_its_tags(self):
+        got = cos(["help"])
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        stages = ["SET UP", "RUN", "OBSERVE", "STEER", "FINISH", "LEARN", "RECORDS"]
+        self.assertEqual([line for line in got.stdout.splitlines() if line in stages], stages)
+        rows = [line.split() for line in got.stdout.splitlines() if line[:2] == "  " and line[2:3].strip()]
+        self.assertEqual(sorted(row[0] for row in rows), sorted(cli.COMMANDS))
+        for row in rows:
+            self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
+        tagged = {row[0] for row in rows if row[-1] == "[LEDGER_DIR]"}
+        self.assertLessEqual({"start", "pace", "chief-address", "close"}, tagged)
+        self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
+        self.assertEqual(cos(["--help"]).stdout, got.stdout)
+
+    def test_every_dispatched_command_has_help_and_no_other(self):
+        self.assertEqual(set(cli.COMMANDS),
+                         set(cli.SCRIPTS) | set(cli.HANDLERS) | {"board", "queue", "decide", "version"})
+
+    def test_help_for_a_command_prints_its_usage_and_hints(self):
+        for name in cli.COMMANDS:
+            got = cos(["help", name])
+            self.assertEqual((got.returncode, got.stderr), (0, ""), name)
+            self.assertTrue(got.stdout.startswith(f"usage: cos {name}"), name)
+            self.assertGreaterEqual(sum(line.startswith("  - ") for line in got.stdout.splitlines()), 2, name)
+        start = cos(["help", "start"]).stdout
+        for flag in ("--repo", "--branch", "--title", "--brief", "--done", "--recover", "--dry-run"):
+            self.assertIn(flag, start)
+
+    def test_help_env_and_an_unknown_topic(self):
+        env = cos(["help", "env"])
+        self.assertEqual(env.returncode, 0)
+        for name in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE"):
+            self.assertIn(name, env.stdout)
+        for args in (["help", "bogus"], ["help", "start", "extra"]):
+            bad = cos(args)
+            self.assertEqual((bad.returncode, bad.stdout), (2, ""), args)
+            self.assertIn("cos help", bad.stderr)
+
+    def test_script_usage_matches_the_scripts_own(self):
+        for name, script in cli.SCRIPTS.items():
+            source = (cli.PKG / "bin" / script).read_text()
+            if name == "heartbeat":
+                source = (cli.PKG / "bin" / "heartbeat.py").read_text()
+            first = cli.usage(name).splitlines()[0]
+            self.assertIn(first, source, name)
 
 
 class PromptTests(unittest.TestCase):

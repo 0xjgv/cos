@@ -96,6 +96,7 @@ version. Bump `__version__` in
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
 | `cos ledger <verb> [args]` | Runs [ledger](#ledger): the same code and output as `ledger <verb>` |
+| `cos help [<command>\|env]` | The commands grouped by stage of work (set up, run, observe, steer, finish, learn, records), each tagged `[read]` or `[writes]`, and `[LEDGER_DIR]` when it acts on the ledger `$LEDGER_DIR` names. `cos help <command>` prints its usage and hints; `cos help env` the environment cos reads |
 | `cos version` | Prints the version |
 
 Exit Claude or close only its Rex pane to release chief ownership. The

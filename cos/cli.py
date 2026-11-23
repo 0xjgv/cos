@@ -21,39 +21,175 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
-USAGE = """usage: cos <command> [args]
-  chief [<claude args>]                 launch the only chief for this ledger
-  heartbeat [--once] [<handled-line>]  watch the ledger board and wake the chief
-  heartbeat --once --all               one cycle over every ledger with open work (launchd runs it)
-  board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
-  board --all [--live]                 print every chief's board: one section per ledger beside this one
-  directory [target] [--all] [--archive] [--json]
-                                       find a task, PR, lead, or chief from recorded ownership
-  queue [--json]                       what needs you across every ledger, ranked: leads waiting on a prompt,
-                                       asks oldest first, PRs ready to merge, stalled PRs (no gh call)
-  queue --serve [--port N]             the same queue as a page on 127.0.0.1 for batch review (token in its URL)
-  decide <id> approve|reject|note [--reason <text>]  record your decision on a queue item as a ledger
-                                       event, then act: answer an ask, tell a rejected PR's lead (never merges)
-  pace <6m..60m> [--for <dur>] | off   slow this ledger's heartbeat up to 12h (8h by default); never stops it
-  pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
-  watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
-  unwatch <PR url>                     stop watching it
-  chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
-  start <lead> ...                     start a lead; --profile <name> gives it a profile, --harness <spec> its model
-                                       and effort; --recover <lead> relaunches one
-  profile <name>                       open an interactive session with a profile in the current directory
-  profiles [--json]                    list user and packaged profiles with their settings and when to use them
-  close <task>                         close a lead whose PR merged or closed
-  revive [--all] [--dry-run]           reopen the leads a Rex kill or restart halted; print dead chiefs' resume lines
-  evidence <task>                      check a lead's evidence file against its PR head
-  retro [--since <time>]               one JSON line per closed task
-  distill [--dry-run]                  turn the week's retros into draft PRs
-  prompt <cos|lead|lead-codemode|distill> [--chief ADDR]  print a packaged prompt
-  doctor                               check this machine's cos setup (read-only)
-  install-launchd                      install the launchd jobs: the heartbeat every 5½ minutes, distill weekly
-  ledger <verb> [args]                 run ledger: the same command as `ledger <verb>`
-  update [vX.Y.Z]                      install the latest release, or that one, with this version's install.sh
-  version                              print the cos version"""
+# The help, one entry per command under the stage of work it serves:
+# (name, arguments shown in the index, summary, tags, usage lines, hints).
+# Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
+HELP = (
+    ("SET UP", (
+        ("doctor", "", "check this machine's cos setup", "r", ("doctor",), (
+            "run it after every install or update",
+            "exits 1 on a problem: a missing rex, reason-network or gh login, an unloaded heartbeat job")),
+        ("install-launchd", "", "install the launchd jobs: heartbeat and distill", "w", ("install-launchd",), (
+            "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00",
+            "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values")),
+        ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
+            "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
+            "does nothing when that version is already installed; needs a gh login that can read the repo")),
+        ("version", "", "print the cos version", "r", ("version",), (
+            "`cos --version` prints the same",
+            "`cos doctor` prints it with the install path")),
+    )),
+    ("RUN", (
+        ("chief", "[<claude args>]", "launch the only chief for this ledger", "w", ("chief [<claude args>]",), (
+            "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
+            "a second chief on the ledger is refused; exit Claude or close its Rex pane to release it",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
+        ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
+            "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
+            "[--session <name>] [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]",
+            "start --recover <lead> [--session <name>] [--dry-run]"), (
+            "safe to run again; `--dry-run` shows what a start would do",
+            "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
+            "`--recover <lead>` relaunches a lead whose conversation is lost")),
+        ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
+            "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
+            "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
+        ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
+         ("profiles [--json]",), (
+            "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
+            "`--json` prints the same list for scripts")),
+        ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
+         ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
+            '`cos prompt lead --chief "$(cos chief-address)"` fills in CHIEF',
+            "without `--chief` it prints the prompt as packaged")),
+    )),
+    ("OBSERVE", (
+        ("board", "[--live] [--all]", "print the board from the heartbeat's snapshot", "rL",
+         ("board [--live]", "board --all [--live]"), (
+            "no GitHub call; `--live` reads GitHub and refreshes the snapshot first",
+            "`--all` prints every chief's board, one section per ledger, and needs no LEDGER_DIR")),
+        ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",
+         ("queue [--json]", "queue --serve [--port N]"), (
+            "order: leads waiting on a prompt, asks oldest first, PRs ready to merge, stalled PRs; no gh call",
+            "each line carries the id `cos decide` takes",
+            "`--serve` opens the same queue as a page on 127.0.0.1 (token in its URL); "
+            "its decisions are recorded like `cos decide`")),
+        ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
+            "checks, review, open threads, flags and the last wake, from one GraphQL call",
+            "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
+        ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
+         ("directory [target] [--all] [--archive] [--json]",), (
+            "`cos directory <PR url>` names its owner; the target is a task ID, a lead name, a PR URL or `chief`",
+            "`--all` searches every ledger; `--archive` shows only PRs last confirmed closed or merged")),
+        ("chief-address", "", "print the live chief's Reason address", "rL", ("chief-address",), (
+            "the address `cos prompt lead --chief` takes",
+            "exits 1 when no chief holds the ledger or the chief is offline")),
+    )),
+    ("STEER", (
+        ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
+         ("decide <id> approve|reject|note [--reason <text>]",), (
+            '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`',
+            "an ask is answered and a rejected PR's lead is told; it never merges")),
+        ("pace", "<6m..60m> | off", "slow this ledger's heartbeat; never stops it", "wL",
+         ("pace <every: 6m..60m> [--for <duration: up to 12h, default 8h>] | cos pace off",), (
+            "`cos pace 30m --for 4h` runs a full cycle at most every 30 minutes for 4 hours",
+            "`cos pace off` restores the normal pace; run it from the chief's shell")),
+        ("watch", "<PR url> [--take]", "have the heartbeat wake this session for its PR", "w",
+         ("watch <PR url> [--take]",), (
+            "run it from the agent session that owns the PR: it needs no chief",
+            "`--take` takes over another session's watch")),
+        ("unwatch", "<PR url>", "stop watching it", "w", ("unwatch <PR url>",), (
+            "ends the watch `cos watch` opened",
+            "`cos watch` on the same PR later opens a new task")),
+        ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
+         ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
+            "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
+            "`cos heartbeat --once` runs one cycle on this ledger; a second heartbeat on a ledger is refused",
+            "`<handled-line>` names alerts already handled, so they are not raised again")),
+    )),
+    ("FINISH", (
+        ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
+            "run it before you approve: it fails on a stale SHA or a failing criterion",
+            "the task needs the fields pr, worktree and evidence")),
+        ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
+            "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
+            "safe to run again after a close that failed halfway")),
+        ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
+         ("revive [--all] [--dry-run]",), (
+            "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
+            "prints the `cos chief --resume <id>` line for each dead chief")),
+    )),
+    ("LEARN", (
+        ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
+            "`--since <time>` keeps the tasks closed after it",
+            "`cos distill` reads these records")),
+        ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
+            "`cos distill --dry-run` previews the run and opens nothing",
+            "launchd runs it at the weekend; it needs the cos source repo at COS_SRC (~/Code/cos)")),
+    )),
+    ("RECORDS", (
+        ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
+         ("ledger <verb> [args]",), (
+            "`cos ledger -h` lists the verbs: new set say ask remind answer decide inbox board show stats recall",
+            "without LEDGER_DIR it uses the ledger of the git repo you are in")),
+    )),
+)
+COMMANDS = {entry[0]: entry for _, group in HELP for entry in group}
+ENV = """the environment cos reads
+  LEDGER_DIR              the ledger a [LEDGER_DIR] command acts on. `cos chief` sets it for its session
+                          (default ${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>). Unset: ledger uses the
+                          git repo's own ledger; `cos start`, `cos pace` and `cos chief-address` refuse
+  LEDGER_AS               who you are in the ledger: `driver` for the chief, the lead's name for a lead
+  COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
+                          `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory
+  XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles
+  COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
+                          (default $CLAUDE_CONFIG_DIR, then ~/.claude)
+  REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
+  REX_SERVER              `cos install-launchd` copies it, with PATH, into the heartbeat job
+  COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
+  COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
+  COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
+                          the heartbeat's thresholds in minutes: see Heartbeat in the README"""
+
+
+def tags(marks):
+    return ["[read]" if "r" in marks else "[writes]"] + ["[LEDGER_DIR]"] * ("L" in marks)
+
+
+def usage(name):
+    return "usage: cos " + "\n       cos ".join(COMMANDS[name][4])
+
+
+def index():
+    width = max(len(f"{name} {args}") for name, args, *_ in COMMANDS.values()) + 2
+    lines = ["usage: cos <command> [args]",
+             "       cos help <command>   its usage and hints",
+             "       cos help env         the environment cos reads",
+             "",
+             "[read]        reports only, or refreshes its own snapshot",
+             "[writes]      changes a ledger, a file, a session or GitHub",
+             "[LEDGER_DIR]  acts on the ledger $LEDGER_DIR names: run it in a chief's or a lead's shell"]
+    for stage, group in HELP:
+        lines += ["", stage]
+        for name, args, summary, marks, _, _ in group:
+            access, *ledger = tags(marks)
+            lines.append("  ".join([f"  {f'{name} {args}'.rstrip():<{width}}{access:<8}", summary, *ledger]))
+    return "\n".join(lines)
+
+
+def show_help(args):
+    if not args:
+        print(index())
+    elif args == ["env"]:
+        print(ENV)
+    elif len(args) == 1 and args[0] in COMMANDS:
+        _, _, summary, marks, _, hints = COMMANDS[args[0]]
+        print("\n".join([usage(args[0]), "", "  ".join([summary, *tags(marks)]), *(f"  - {hint}" for hint in hints)]))
+    else:
+        print(f"cos help: no command {' '.join(args)}; `cos help` lists them", file=sys.stderr)
+        return 2
+    return 0
 
 
 def run(script, args, invoked_as):
@@ -64,7 +200,7 @@ def run(script, args, invoked_as):
 
 def prompt(args):
     if len(args) not in (1, 3) or args[0] not in PROMPTS or (len(args) == 3 and args[1] != "--chief"):
-        print("usage: cos prompt <cos|lead|lead-codemode|distill> [--chief ADDR]", file=sys.stderr)
+        print(usage("prompt"), file=sys.stderr)
         return 2
     text = (PKG / "agents" / f"{args[0]}.md").read_text()
     if len(args) == 3:
@@ -74,12 +210,11 @@ def prompt(args):
 
 
 def launch_profile(args):
-    usage = "usage: cos profile <name>"
     if args in (["-h"], ["--help"]):
-        print(usage)
+        print(usage("profile"))
         return 0
     if len(args) != 1 or not args[0] or args[0].startswith("-"):
-        print(usage, file=sys.stderr)
+        print(usage("profile"), file=sys.stderr)
         return 2
     name = args[0]
     try:
@@ -119,7 +254,7 @@ def launch_profile(args):
 
 def profiles(args):
     if args not in ([], ["--json"]):
-        print("usage: cos profiles [--json]", file=sys.stderr)
+        print(usage("profiles"), file=sys.stderr)
         return 2
     found, rc = [], 0
     for entry in profile_config.listing():
@@ -149,14 +284,14 @@ def profiles(args):
 
 def chief_address(args):
     if args:
-        print("usage: cos chief-address", file=sys.stderr)
+        print(usage("chief-address"), file=sys.stderr)
         return 2
     return chiefaddr.lookup(args)
 
 
 def pr(args):
     if len(args) != 1:
-        print("usage: cos pr <lead|number|PR url>", file=sys.stderr)
+        print(usage("pr"), file=sys.stderr)
         return 2
     target, task, url = args[0], None, ""
     if prstate.URL.search(target):
@@ -225,7 +360,7 @@ def _ledger(env, *argv):
 
 def watch(args):
     if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not prstate.URL.search(args[0]):
-        print("usage: cos watch <PR url> [--take]", file=sys.stderr)
+        print(usage("watch"), file=sys.stderr)
         return 2
     found = _solo(args[0])
     if not found:
@@ -268,7 +403,7 @@ def watch(args):
 
 def unwatch(args):
     if len(args) != 1 or not prstate.URL.search(args[0]):
-        print("usage: cos unwatch <PR url>", file=sys.stderr)
+        print(usage("unwatch"), file=sys.stderr)
         return 2
     found = _solo(args[0])
     if not found:
@@ -282,7 +417,7 @@ def unwatch(args):
 
 def update(args):
     if len(args) > 1 or (args and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
-        print("usage: cos update [vX.Y.Z]", file=sys.stderr)
+        print(usage("update"), file=sys.stderr)
         return 2
     env = dict(os.environ)
     env.pop("COS_VERSION", None)
@@ -311,7 +446,7 @@ def _processes():
 
 def doctor(args):
     if args:
-        print("usage: cos doctor", file=sys.stderr)
+        print(usage("doctor"), file=sys.stderr)
         return 2
     problems = []
 
@@ -392,7 +527,7 @@ def doctor(args):
 
 def install_launchd(args):
     if args:
-        print("usage: cos install-launchd", file=sys.stderr)
+        print(usage("install-launchd"), file=sys.stderr)
         return 2
     if platform.system() != "Darwin":
         print("cos install-launchd: launchd is macOS only", file=sys.stderr)
@@ -421,6 +556,12 @@ def install_launchd(args):
     return 0
 
 
+HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
+            "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
+            "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+            "update": update}
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
@@ -433,14 +574,11 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
-                "update": update}
-    if command in handlers:
-        return handlers[command](rest)
+    if command in HANDLERS:
+        return HANDLERS[command](rest)
     if command in ("help", "-h", "--help"):
-        print(USAGE)
-        return 0
-    print(USAGE, file=sys.stderr)
+        return show_help(rest)
+    print(index(), file=sys.stderr)
     return 2
 
 
