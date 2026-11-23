@@ -1,5 +1,5 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
-and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos pr` from one GraphQL call,
+and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
 `cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill and heartbeat jobs), and `cos update`."""
 
 import ast
@@ -115,6 +115,18 @@ class PromptTests(unittest.TestCase):
             got = cos(args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos prompt", got.stderr)
+
+    def test_profiles_lists_each_packaged_profile_with_when_to_use_it(self):
+        got = cos(["profiles"])
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  use when: .+\n  avoid when: .+$")
+        names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
+        self.assertEqual(names, sorted(p.stem[len("profile-"):] for p in (ROOT / "cos/agents").glob("profile-*.md")))
+        self.assertNotIn("---", got.stdout)
+        self.assertIn("profiles ", cos(["help"]).stdout)
+        bad = cos(["profiles", "poteto"])
+        self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+        self.assertIn("usage: cos profiles", bad.stderr)
 
 
 class PaceTests(unittest.TestCase):
