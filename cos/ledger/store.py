@@ -1,4 +1,3 @@
-"""Append-only JSONL log with one lock file, fsync, and torn-tail repair."""
 import contextlib
 import fcntl
 import json
@@ -27,11 +26,10 @@ class Store:
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
     def read(self):
-        """(events, torn_tail_bytes). Raises Corrupt on a bad interior line or a sequence gap."""
         if not self.log.exists():
             return [], 0
         lines = self.log.read_bytes().split(b"\n")
-        tail = lines.pop()  # bytes after the last newline; empty when the file ends cleanly
+        tail = lines.pop()
         events = []
         for n, line in enumerate(lines, 1):
             try:
@@ -44,7 +42,6 @@ class Store:
         return events, len(tail)
 
     def append(self, events, torn, event):
-        """Under the lock: drop a torn tail, then write one event with the next seq. Returns the event."""
         if torn:
             with open(self.log, "r+b") as fh:
                 fh.truncate(self.log.stat().st_size - torn)

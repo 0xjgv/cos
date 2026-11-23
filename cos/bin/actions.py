@@ -1,18 +1,3 @@
-"""What a lead did after each WAKE, as labels, for cos distill (v1: report only).
-
-sync(state, write) joins every ledger's wakes.jsonl with the lead's Claude Code
-transcript (~/.claude/projects/*/<uuid>.jsonl, the wake's `conv`) and appends one row per
-wake whose window has closed to <ledger>/actions.jsonl. The window opens at the receipt,
-the first transcript record, in file order, that holds the wake's `WAKE <flags> · PR #<n> @ <sha7>`
-header (a prompt or a queued attachment; their timestamps can be older than the work
-before them), and ends at the lead's next prompt that is not a task or heartbeat
-notification ("prompt"), the next WAKE for the same PR ("next-wake"), or the task's close
-("close"). Each tool call in it becomes labels from a fixed table (bash_labels, LABELS);
-a row holds labels and counts, never command text, paths or output. summary(rows, wakes)
-counts each label once per (ledger, task) per flag and lists those on at least
-MIN_TASKS tasks. Runs under the system python3 (3.9); stdlib only.
-"""
-
 import glob
 import json
 import os
@@ -24,8 +9,9 @@ from collections import Counter
 
 import prstate
 
-V = 1  # parser version: a row from an older one is synced again while its transcript exists
-KEPT_S, MAX_LINES = 90 * 86400, 20000  # as wakes.jsonl (heartbeat.py WAKES_KEPT_S, WAKES_MAX_LINES)
+PARSER_VERSION = 1
+TO_LEAD = ("lead", "resume")
+KEPT_S, MAX_LINES = 90 * 86400, 20000
 MIN_TASKS = 3
 UNCOUNTED = {"bookkeeping", "git:push", "git:commit", "other"}
 ATTRIBUTED = ("labelled", "empty")
@@ -46,7 +32,6 @@ RUNNERS = {"npm", "pnpm", "yarn", "bun"}
 
 
 def unquoted(line, at):
-    """Whether position at of line is outside quotes (a one-line scan)."""
     quote, i = None, 0
     while i < at:
         c = line[i]
@@ -61,9 +46,6 @@ def unquoted(line, at):
 
 
 def segments(command):
-    """The simple commands of a Bash command line: heredoc bodies, $(…), `…`, <(…) and
-    (…) subshells dropped; split on unquoted &&, ||, ;, |, & and newlines. Quoted text
-    stays inside its segment, so a quoted command is never a segment of its own."""
     kept, ends = [], []
     for line in command.split("\n"):
         if ends:
@@ -76,7 +58,6 @@ def segments(command):
     text, out, cur, i, quote = "\n".join(kept), [], [], 0, None
 
     def skip_group(j, close):
-        """The index after the group that opens before j and ends at close, quotes respected."""
         depth, q = 1, None
         while j < len(text):
             c = text[j]
@@ -146,8 +127,6 @@ def segments(command):
 
 
 def words(segment):
-    """A segment's words with redirects and their targets dropped, and whether it feeds a
-    heredoc. shlex, falling back to a whitespace split on bad quoting."""
     try:
         raw = shlex.split(segment)
     except ValueError:
@@ -168,7 +147,6 @@ def words(segment):
 
 
 def label(segment):
-    """One label for a simple command, or None for one that does nothing countable (cd)."""
     w, heredoc = words(segment)
     while w and (ASSIGN.match(w[0]) or w[0] in KEYWORDS):
         w = w[1:]
@@ -234,25 +212,21 @@ def label(segment):
     return "other"
 
 
-def bash_labels(command):
-    return [x for x in (label(s) for s in segments(command)) if x]
-
-
 def tool_labels(block):
-    """The labels of one tool_use block; reads give none."""
     name, inp = block.get("name"), block.get("input")
     if name == "Bash":
         cmd = inp.get("command") if isinstance(inp, dict) else None
-        return bash_labels(cmd) if isinstance(cmd, str) else ["other"]
+        if not isinstance(cmd, str):
+            return ["other"]
+        return [x for x in (label(s) for s in segments(cmd)) if x]
     if name in EDITS:
         return ["edit:tool"]
     if name in READS:
         return []
-    return ["other"]  # MCP, Agent and the rest
+    return ["other"]
 
 
 def records(path):
-    """The transcript's main-thread records, in file order; a torn or bad line is skipped."""
     with open(path, "rb") as fh:
         data = fh.read()
     for line in data.split(b"\n")[:-1]:
@@ -265,7 +239,6 @@ def records(path):
 
 
 def prompt(r):
-    """(text, origin kind) of a record that is a prompt or a queued one, else None."""
     if r.get("type") == "attachment" and isinstance(r.get("attachment"), dict):
         a = r["attachment"]
         if a.get("type") == "queued_command" and isinstance(a.get("prompt"), str):
@@ -284,33 +257,23 @@ def prompt(r):
     return c, origin.get("kind") if isinstance(origin, dict) else None
 
 
-def header(w):
-    return f"WAKE {'+'.join(w['flags'])} · PR #{w['number']} @ {w['sha'][:7]}"
-
-
 def classify(text, kind, number):
-    """What a prompt is to a window for PR number: "same" (a WAKE for it), "other" (a WAKE
-    for another PR), "end" (the lead's next prompt) or None (a task or heartbeat notice)."""
     hdr = WAKE.search(text)
     if hdr:
         return "same" if int(hdr.group(2)) == number else "other"
     if kind in ("human", "peer") and not NOTICE.search(text) and not text.startswith("<task-notification>"):
         return "end"
-    return None
+    return "notice"
 
 
+# shortcut: only human and peer prompts end a window; a Claude Code that records no
+# origin ends none. Classify by content if one does.
 def window(recs, w, nth, close):
-    """(status, end, labels, Claude Code version) of wake w, the nth (0-based) delivery of
-    its header in this transcript's records recs; None while its window is open. close is the task's close
-    time in seconds, or None while it is open.
-    shortcut: only human and peer prompts end a window; a Claude Code that records no
-    origin ends none. Classify by content if one does."""
-    mine, seen, receipt = header(w), set(), None
+    mine, seen, receipt = prstate.wake_header(w), set(), None
     labels, other_pr, end = [], False, None
     for r in recs:
         p = prompt(r)
         if receipt is None:
-            # Another PR's wake still open at the receipt shares this window: both are excluded.
             what = classify(p[0], p[1], w["number"]) if p else None
             if what == "other":
                 other_pr = True
@@ -320,7 +283,7 @@ def window(recs, w, nth, close):
                 msg = MESSAGE_ID.search(p[0])
                 receipt_id = msg.group(1) if msg else None
                 if receipt_id is not None and receipt_id in seen:
-                    continue  # one delivery recorded twice (queued, then shown)
+                    continue
                 if len(seen) == nth:
                     receipt = r
                 seen.add(receipt_id if receipt_id is not None else len(seen))
@@ -333,7 +296,7 @@ def window(recs, w, nth, close):
             text, kind = p
             msg = MESSAGE_ID.search(text)
             if receipt_id and msg and msg.group(1) == receipt_id:
-                continue  # the receipt delivered again (queued, then shown)
+                continue
             what = classify(text, kind, w["number"])
             if what == "same":
                 end = "next-wake"
@@ -360,8 +323,6 @@ def window(recs, w, nth, close):
 
 
 def transcript(conv):
-    """The transcript path of a claude-code conversation, the newest when several match, or None.
-    Searched under distill's Claude config dir and COS_LEAD_CONFIG (cos start's lead account)."""
     m = CONV.fullmatch(conv)
     if not m:
         return None
@@ -372,7 +333,6 @@ def transcript(conv):
 
 
 def lines(path):
-    """The JSON objects on path's newline-terminated lines; a missing file has none."""
     try:
         with open(path, "rb") as fh:
             data = fh.read()
@@ -390,7 +350,6 @@ def lines(path):
 
 
 def closes(events):
-    """{task: close time in seconds} for each task whose last state is done or dropped."""
     last = {}
     for e in lines(events):
         if e.get("kind") == "set" and isinstance(e.get("fields"), dict) and e["fields"].get("state") is not None:
@@ -406,13 +365,11 @@ def wake_ok(w):
 
 
 def row_for(ledger, w, nth, close, cache):
-    """The row for wake w, or None while its window is open or (an older row standing)
-    when its transcript is gone."""
-    base = {"v": V, "wake": w["id"], "at": w["at"], "ledger": ledger, "task": w["task"], "flags": w["flags"],
+    base = {"v": PARSER_VERSION, "wake": w["id"], "at": w["at"], "ledger": ledger, "task": w["task"], "flags": w["flags"],
             "failed": [f for f in w.get("failed") or [] if isinstance(f, str)], "via": w.get("via")}
     conv = w.get("conv")
     found = (("no-conv" if not isinstance(conv, str) or not conv else "unsupported" if conv.startswith("codex:")
-              else "excluded-via" if w.get("via") not in ("lead", "resume") else None), None, [], None)
+              else "excluded-via" if w.get("via") not in TO_LEAD else None), None, [], None)
     if found[0] is None:
         path = transcript(conv)
         if path is None:
@@ -421,7 +378,7 @@ def row_for(ledger, w, nth, close, cache):
             found = ("no-transcript", None, [], None)
         else:
             if path not in cache:
-                cache.clear()  # one transcript in memory at a time; a conversation's wakes are adjacent
+                cache.clear()
                 cache[path] = list(records(path))
             found = window(cache[path], w, nth, close)
             if found is None:
@@ -432,7 +389,6 @@ def row_for(ledger, w, nth, close, cache):
 
 
 def append(path, rows):
-    """Appends rows in one write and fsyncs, cutting a torn tail first."""
     data = b"".join(json.dumps(r, sort_keys=True).encode() + b"\n" for r in rows)
     with open(path, "a+b") as fh:
         size = fh.seek(0, os.SEEK_END)
@@ -448,13 +404,11 @@ def append(path, rows):
 
 
 def kept(row, now):
-    """Whether a row is inside the retention window (its wake's time within KEPT_S)."""
     at = prstate.epoch(row.get("at")) if isinstance(row.get("at"), str) else None
     return at is not None and at >= now - KEPT_S
 
 
 def prune(path, now):
-    """Keeps actions.jsonl within KEPT_S (by the wake's time) and MAX_LINES."""
     try:
         with open(path, "rb") as fh:
             old = fh.readlines()
@@ -483,10 +437,6 @@ def prune(path, now):
 
 
 def sync(state, write=True, now=None):
-    """Writes a row for each wake whose window closed and that has no row of version V,
-    in every ledger under state. Returns (rows: the last row per (ledger, wake), wakes:
-    (ledger, wake) of every wake line, notes: a line per wake or ledger it skipped). Never
-    raises for one wake or ledger; write=False computes the rows and writes nothing."""
     now = time.time() if now is None else now
     rows, wakes, notes = {}, [], []
     for events in sorted(glob.glob(os.path.join(glob.escape(state), "*", "events.jsonl"))):
@@ -500,26 +450,24 @@ def sync(state, write=True, now=None):
             notes.append(f"- {ledger}: skipped, {type(exc).__name__}")
             continue
         new, nth, cache = [], Counter(), {}
-        for w in sorted(ws, key=lambda w: str(w.get("conv"))):  # stable: each conversation's wakes in order
-            # Only a wake whose header reached the lead's transcript takes a delivery index.
-            k = (w.get("conv"), header(w))
+        for w in sorted(ws, key=lambda w: str(w.get("conv"))):
+            k = (w.get("conv"), prstate.wake_header(w))
             n = nth[k]
-            if w.get("via") in ("lead", "resume"):
+            if w.get("via") in TO_LEAD:
                 nth[k] += 1
             if not kept(w, now):
-                continue  # past retention: no row, not counted
+                continue
             wakes.append((ledger, w["id"]))
             old = have.get(w["id"])
-            # A missing transcript is looked for again: a lead's config dir may be found later.
-            if old is not None and old.get("v") == V and old.get("status") != "no-transcript":
+            if old is not None and old.get("v") == PARSER_VERSION and old.get("status") != "no-transcript":
                 continue
             try:
                 r = row_for(ledger, w, n, closed.get(w["task"]), cache)
-            except Exception as exc:  # one wake's failure skips that wake only
+            except Exception as exc:
                 notes.append(f"- {ledger}/{w['task']} wake {w['id']}: skipped, {type(exc).__name__}")
                 continue
             if r is None or old is not None and r["status"] == "no-transcript":
-                continue  # an older row stands while its transcript is gone
+                continue
             new.append(r)
         if write and new:
             try:
@@ -527,7 +475,7 @@ def sync(state, write=True, now=None):
             except OSError as exc:
                 notes.append(f"- {ledger}: {len(new)} rows not written, {type(exc).__name__}")
                 new = []
-        if write:  # retention runs every sync, so an idle ledger's old rows go too
+        if write:
             try:
                 prune(path, now)
             except OSError as exc:
@@ -538,7 +486,6 @@ def sync(state, write=True, now=None):
 
 
 def summary(rows, wakes, notes=()):
-    """The coverage line and each flag's labels on at least MIN_TASKS distinct tasks."""
     by = Counter(r.get("status") for r in rows.values())
     open_n = sum(1 for k in set(wakes) if k not in rows)
     att = [r for r in rows.values() if r.get("status") in ATTRIBUTED]

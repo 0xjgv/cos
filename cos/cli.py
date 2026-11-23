@@ -1,9 +1,3 @@
-"""cos: one command for the chief of staff's tools.
-
-The tools stay Bash scripts in cos/bin; this module only finds them inside the
-installed package and runs them.
-"""
-
 import json
 import os
 import platform
@@ -51,18 +45,14 @@ USAGE = """usage: cos <command> [args]
 
 
 def run(script, args, invoked_as):
-    """Replace this process with a packaged script; $0 stays inside the package."""
     path = PKG / "bin" / script
-    # The heartbeat lease records it, so doctor can name heartbeats started by an old
-    # install's command; cos start prints it in its rerun hint.
     os.environ["COS_INVOKED_AS"] = invoked_as
     os.execv(path, [str(path), *args])
 
 
 def prompt(args):
-    usage = "usage: cos prompt <cos|lead|lead-codemode|distill> [--chief ADDR]"
     if len(args) not in (1, 3) or args[0] not in PROMPTS or (len(args) == 3 and args[1] != "--chief"):
-        print(usage, file=sys.stderr)
+        print("usage: cos prompt <cos|lead|lead-codemode|distill> [--chief ADDR]", file=sys.stderr)
         return 2
     text = (PKG / "agents" / f"{args[0]}.md").read_text()
     if len(args) == 3:
@@ -118,13 +108,8 @@ def _state_root():
                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
-def _solo(args, usage):
-    """(canonical PR url, solo ledger env, open task or None, its id) for cos watch and unwatch; None on bad args."""
-    match = prstate.URL.search(args[0]) if args else None
-    if not match:
-        print(usage, file=sys.stderr)
-        return None
-    owner, repo, number = match.groups()
+def _solo(target):
+    owner, repo, number = prstate.URL.search(target).groups()
     url = f"https://github.com/{owner}/{repo}/pull/{number}".lower()
     ledger_dir = _state_root() / "solo"
     ledger_dir.mkdir(parents=True, exist_ok=True)
@@ -135,14 +120,12 @@ def _solo(args, usage):
     except (ValueError, KeyError, TypeError):
         print(f"cos watch: ledger board failed in {ledger_dir}", file=sys.stderr)
         return None
-    # A PR is watched by the one open task whose pr field is its canonical URL;
-    # a PR watched before and dropped gets a new task, <id>-<n>.
     task = next((t for t in tasks if t.get("state") not in ("done", "dropped")
                  and (t.get("fields") or {}).get("pr") == url), None)
     base = re.sub(r"[^a-z0-9-]", "-", f"{owner}-{repo}-{number}".lower())
     ids = {t.get("id") for t in tasks}
-    task_id = task["id"] if task else next(f"{base}-{n}" if n > 1 else base for n in range(1, len(ids) + 2)
-                                           if (f"{base}-{n}" if n > 1 else base) not in ids)
+    names = (f"{base}-{n}" if n > 1 else base for n in range(1, len(ids) + 2))
+    task_id = task["id"] if task else next(name for name in names if name not in ids)
     return url, env, task, task_id
 
 
@@ -155,20 +138,12 @@ def _ledger(env, *argv):
 
 
 def watch(args):
-    """Have the heartbeat watch this session's PR from the shared solo ledger.
-
-    The PR's open task (keyed by its canonical URL) records lead = this
-    session's Reason name, owner = its conversation, cwd. A rerun by the same
-    conversation changes nothing; another conversation watching it is refused
-    unless --take.
-    """
-    usage = "usage: cos watch <PR url> [--take]"
-    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]):
-        print(usage, file=sys.stderr)
+    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not prstate.URL.search(args[0]):
+        print("usage: cos watch <PR url> [--take]", file=sys.stderr)
         return 2
-    found = _solo(args, usage)
+    found = _solo(args[0])
     if not found:
-        return 2 if not prstate.URL.search(args[0]) else 1
+        return 1
     url, env, task, task_id = found
     owner = (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
              f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
@@ -206,14 +181,12 @@ def watch(args):
 
 
 def unwatch(args):
-    """Stop watching a PR: drop its open solo task."""
-    usage = "usage: cos unwatch <PR url>"
-    if len(args) != 1:
-        print(usage, file=sys.stderr)
+    if len(args) != 1 or not prstate.URL.search(args[0]):
+        print("usage: cos unwatch <PR url>", file=sys.stderr)
         return 2
-    found = _solo(args, usage)
+    found = _solo(args[0])
     if not found:
-        return 2 if not prstate.URL.search(args[0]) else 1
+        return 1
     url, env, task, task_id = found
     if not task:
         print(f"cos unwatch: {url} is not watched")
@@ -222,7 +195,6 @@ def unwatch(args):
 
 
 def update(args):
-    """Run the installer bundled with this version; COS_VERSION pins the release."""
     if len(args) > 1 or (args and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
         print("usage: cos update [vX.Y.Z]", file=sys.stderr)
         return 2
@@ -234,7 +206,6 @@ def update(args):
 
 
 def _output(*command):
-    """The command's stdout and stderr, or None when it is missing or fails."""
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
@@ -243,7 +214,6 @@ def _output(*command):
 
 
 def _processes():
-    """[(pid, ppid, argv)] of every process, split on spaces (no cos path holds one)."""
     out = _output("ps", "-axww", "-o", "pid=,ppid=,command=") or ""
     procs = []
     for line in out.splitlines():
@@ -265,7 +235,6 @@ def doctor(args):
             problems.append(text)
 
     def on_path(name, want, other):
-        """`name` on PATH is want, the file this install put there."""
         found = shutil.which(name)
         if found and os.path.realpath(found) == want:
             line(f"{name}: {found}")
@@ -274,14 +243,11 @@ def doctor(args):
 
     installed = os.path.realpath(sys.argv[0])
     line(f"cos {__version__} ({PKG})")
-    # The ledger on PATH is the one this install put beside cos.
     on_path("ledger", os.path.join(os.path.dirname(installed), "ledger"), "not this install's")
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    state = Path(os.environ.get("COS_STATE") or
-                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
-    ledgers = {p.resolve() for p in state.glob("*")
+    ledgers = {p.resolve() for p in _state_root().glob("*")
                if any((p / name).exists() for name in ("events.jsonl", "heartbeat.lock", "chief.lock"))}
     if selected := os.environ.get("LEDGER_DIR"):
         ledgers.add(Path(selected).resolve())
@@ -295,17 +261,16 @@ def doctor(args):
         if managed:
             line(f"chief {ledger_dir.name}: pid {chief.get('pid')} "
                  f"({chief.get('session')}, {chief.get('block')})")
-        detail = f" (pid {owner.get('pid')}, started as {owner.get('invoked_as', 'cos-heartbeat')})" if running else ""
+        invoked = owner.get("invoked_as", "cos-heartbeat")
+        detail = f" (pid {owner.get('pid')}, started as {invoked})" if running else ""
         line(f"heartbeat {ledger_dir.name}: {int(running)}{detail}")
-        if running and owner.get("invoked_as", "cos-heartbeat") not in ("cos heartbeat", "cos heartbeat --once --all"):
-            print(f"warning: heartbeat {ledger_dir.name} was started as {owner.get('invoked_as', 'cos-heartbeat')}; "
-                  "re-arm it as `cos heartbeat`")
+        if running and invoked not in ("cos heartbeat", "cos heartbeat --once --all"):
+            print(f"warning: heartbeat {ledger_dir.name} was started as {invoked}; re-arm it as `cos heartbeat`")
 
     procs = _processes()
     beats = {pid: argv for pid, _, argv in procs
              if len(argv) > 1 and Path(argv[0]).name in ("bash", "sh") and Path(argv[1]).name == "cos-heartbeat"
              and "--board" not in argv and "--owner" not in argv
-             # launchd's --once --all takes each ledger's lease itself.
              and not {"--once", "--all"} <= set(argv)}
     parents = {pid: ppid for pid, ppid, _ in procs}
     for pid, argv in beats.items():
@@ -313,10 +278,8 @@ def doctor(args):
         if parents.get(pid) not in beats and "--owned" not in argv:
             line(f"heartbeat pid {pid} holds no ledger lease, so it may duplicate another: {' '.join(argv)}",
                  problem=True)
-    # distill: the Bash script before distill.py, which a run started before an update still is.
     names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py", "distill"}
     for pid, ppid, argv in procs:
-        # A script run by path (`vim distill` is not one), outside the package.
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
         if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
@@ -324,8 +287,7 @@ def doctor(args):
     gh = _output("gh", "auth", "status") or ""
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
-    if shutil.which("launchctl"):  # launchd hosts only
-        # Every ledger's heartbeat is launchd's job: without it nothing watches the leads.
+    if shutil.which("launchctl"):
         loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{HEARTBEAT_LABEL}") is not None
         line(f"launchd {HEARTBEAT_LABEL}: loaded" if loaded else
              f"launchd {HEARTBEAT_LABEL}: not loaded; run `cos install-launchd`", problem=not loaded)
@@ -335,9 +297,7 @@ def doctor(args):
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
 
-    # The cos this doctor runs from is the installed one.
     on_path("cos", installed, "not the installed cos")
-    # An old install left its commands beside cos.
     for sub, name in SCRIPTS.items():
         if (old := Path(sys.argv[0]).parent / Path(name).stem).exists():
             print(f"warning: {old} is an old cos command; use `cos {sub}`")

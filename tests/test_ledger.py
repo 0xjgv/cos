@@ -112,13 +112,11 @@ class Ledger(unittest.TestCase):
         self.run_l("set", "x", "state=active", "wait_for=y")
         self.run_l("set", "x", "state=blocked")
         before = len(self.log())
-        # Every condition holds: state, lead, title and a field. An empty value means unset.
         self.run_l("set", "x", "--if", "wait_for=y", "--if", "state=blocked", "--if", "lead=ana",
                    "--if", "title=X", "--if", "pr=", "state=active", "wait_for=")
         t = self.json("show", "x")
         self.assertEqual((t["state"], t["fields"]), ("active", {}))
         self.assertEqual(len(self.log()), before + 1)
-        # One that fails refuses with condition_failed and writes nothing, even when others hold.
         for cond in ("wait_for=y", "state=blocked", "lead=bob", "title=Y"):
             r = self.run_l("set", "x", "--if", "state=active", "--if", cond, "pr=1", ok=False)
             self.assertEqual(r.returncode, 1)
@@ -174,7 +172,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual(set(rows["x"]["reminders"][0]), {"n", "due", "text"})
         self.assertEqual(rows["y"]["reminders"], [])
         self.assertIn("remind", self.run_l("show", "x").stdout)
-        # ending the task drops them, and it takes no more
         self.run_l("set", "x", "state=dropped")
         self.assertEqual(self.json("board", "--all")["tasks"][0]["reminders"], [])
         self.assertIn("is dropped", self.run_l("remind", "x", "--in", "5m", "late", ok=False).stderr)
@@ -375,7 +372,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual([e["kind"] for e in self.log()], ["new", "ask"])
 
     def test_update_points_at_cos(self):
-        # A dead proxy: an update that reached for the network would fail differently.
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
         for argv in (("update",), ("update", "v0.6.0")):
             r = self.run_l(*argv, ok=False)

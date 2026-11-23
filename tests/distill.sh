@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# Covers: distill recording a run with no closed tasks without calling claude;
-# --dry-run printing the prompt with the records, report and window paths and
-# moving nothing; a claude run that succeeds moving the cursor and one that
-# fails leaving it, so the next weekend run retries the same window; the
-# session gets no push or PR command, and distill itself opens the manifest's
-# PRs: at most 3, each under 150 changed lines, only distill-* branches of
-# ~/.claude or the cos source repo ($COS_SRC); a branch of a repo with no origin
-# stays local, is reported, and the run stays good; each opened PR is recorded
-# on its manifest cause in outcomes.jsonl, and a line with no cause, a NUL byte or a lone surrogate is not opened;
-# a second run on the same state refuses while the first holds the lease, and a
-# process the session or a push hook leaves running does not hold it; a merged PR's
-# long file list is read whole; a merged answer with no merge time records nothing; a failed append (a claimed fix's or a refresh's), retro
-# or report step (the records gone, outcomes.jsonl unreadable, the report not writable, the causes
-# path a symlink loop) fails the run with a notice and keeps the cursor; so does a cursor that
-# cannot be read or written, its bytes kept; a good run's cursor write follows no stray last.tmp
-# symlink and keeps the cursor's mode; a manifest that breaks after distill read it fails nothing;
-# a pr row whose cause is not a slug is skipped.
 set -euo pipefail
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -27,12 +9,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# claude logs its call, copies $STUB/manifest and $STUB/causes to the prompt's
-# manifest and causes paths, runs $STUB/session and exits with $STUB/claude-status; gh logs and answers a PR URL per call
-# (`gh pr list` prints $STUB/open-pr, `gh pr view <url>` drains stdin, logs <url>, chmods outcomes.jsonl to
-# $STUB/mode.<number> and prints $STUB/pr-view.<number>; `gh api --paginate repos/o/r/pulls/<number>/files?per_page=100` drains
-# stdin, logs the path to $STUB/api.log and prints $STUB/pr-files.<number>, one JSON array per page, or fails when
-# there is none; `gh pr create` drains stdin; other calls fail); osascript is silent.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/claude" <<'SH'
 #!/bin/bash
@@ -70,9 +46,6 @@ export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home" C
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git_q() { git -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 
-# $HOME/.claude is a clone of a bare origin; its origin URL (through an ssh
-# host alias) names the GitHub owner 0xjgv, whose token gh gets, and pushes go to the bare repo. branch
-# <name> <lines> [ext] commits a file of that many lines on a branch off origin/main.
 git init -q --bare -b main "$tmp/origin.git"
 git_q clone "$tmp/origin.git" "$HOME/.claude"
 git_q -C "$HOME/.claude" commit --allow-empty -m init
@@ -87,7 +60,6 @@ branch() {
   git_q -C "$HOME/.claude" switch main
   printf 'Task t1: "lesson: x"\n' >"$COS_STATE/distill/$1.body.md"
 }
-# view <number> <STATE> <mergedAt|null> <changedFiles> [<file>...]: gh's answer on PR <number>, its files one page.
 view() {
   local n=$1
   jq -nc --arg s "$2" --arg m "$3" --argjson c "$4" '{state: $s, mergedAt: (if $m == "null" then null else $m end), changedFiles: $c}' >"$tmp/pr-view.$n"
@@ -95,12 +67,10 @@ view() {
 entry() { jq -nc --arg r "$1" --arg b "$2" --arg f "${3:-$COS_STATE/distill/$2.body.md}" '{repo:$r,branch:$b,title:("distill: "+$b),body:$f,cause:($b | ltrimstr("distill-"))}'; }
 cursor="$COS_STATE/distill/last"
 
-# No ledgers: the run is recorded and claude never runs.
 out=$("$root/bin/distill.py")
 [[ $out == "distill: no closed tasks since "* ]] || fail "empty week: $out"
 [[ -s $cursor && ! -e $tmp/log ]] || fail "empty week moves the cursor without claude"
 
-# One task closed after the cursor, with two lessons, and one closed before it.
 echo "2026-11-01T00:00:00Z" >"$cursor"
 mkdir -p "$COS_STATE/cos-x"
 cat >"$COS_STATE/cos-x/events.jsonl" <<'JSONL'
@@ -126,9 +96,7 @@ grep -q "^PR cap: 3 PRs, each at most 150 changed lines$" <<<"$out" || fail "dry
 grep -q "^Outcomes: $COS_STATE/distill/outcomes\.jsonl$" <<<"$out" || fail "dry run outcomes"
 grep -q "^Causes: $COS_STATE/distill/.*\.causes\.jsonl$" <<<"$out" || fail "dry run causes"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z && ! -e $tmp/log ]] || fail "dry run moved something"
-# The prompt names the records by path; no lesson text ("a one-off" is the prompt's own).
 grep -qE 'a two|a one($|[^-])' <<<"$out" && fail "dry run: the prompt holds lesson text"
-# The records carry each task's wakes, and the prompt says how to read them.
 jq -e '.wakes | length == 1' "$COS_STATE"/distill/*.jsonl >/dev/null || fail "records carry wakes"
 grep -q '`wakes`' <<<"$out" || fail "dry run names wakes"
 
@@ -148,12 +116,10 @@ for a in --dry-run ""; do
 done
 exec 8>&-
 rm "$COS_STATE/distill/$day.prs.jsonl" "$COS_STATE/distill/$day.causes.jsonl"
-# distill holds the lease for its whole run: a run started from inside its session refuses.
 printf 'rm "$STUB/session"; %q/bin/distill.py >"$STUB/nested"\n' "$root" >"$tmp/session"
 "$root/bin/distill.py" >/dev/null || fail "lease: a run with a nested run fails"
 grep -qxF "distill: another run holds $COS_STATE/distill/distill.lock" "$tmp/nested" || fail "lease: a nested run: $(cat "$tmp/nested")"
 rm "$tmp/nested"; echo "2026-11-01T00:00:00Z" >"$cursor"
-# The session gets no lease fd: a process it leaves running does not hold the lease after distill exits.
 echo 'rm "$STUB/session"; sleep 30 & echo $! >"$STUB/sleeper"' >"$tmp/session"
 "$root/bin/distill.py" >/dev/null || fail "lease: a run whose session leaves a process fails"
 "$root/bin/distill.py" --dry-run >/dev/null && s=0 || s=$?
@@ -182,13 +148,8 @@ for c in "make test" "bash tests/retro.sh" "cos retro --since x" "git commit -m 
   allows "$c" || fail "the session cannot run: $c"
 done
 
-# The session's causes file: distill appends a lesson row to outcomes.jsonl for
-# each line naming a lesson retro printed (task, created and said from retro), with
-# a slug or null, refuses the rest without failing the run, and reports the
-# window's lessons that have no row.
 outcomes="$COS_STATE/distill/outcomes.jsonl"
 echo 0 >"$tmp/claude-status"
-# causes_run <label> [<cursor>]: one good run from the old cursor; $out is its notice, $report its report.
 causes_run() { rm -f "$COS_STATE"/distill/????-??-??.md; echo "${2:-2026-11-01T00:00:00Z}" >"$cursor"
   out=$("$root/bin/distill.py") || fail "$1: the run failed"; report=$(cat "$COS_STATE"/distill/????-??-??.md 2>/dev/null) || :; }
 causes_run "causes: unassigned count"
@@ -208,14 +169,11 @@ causes_run "causes: a row per lesson line"
   $("$root/bin/retro" --since 2026-11-01T00:00:00Z | jq -c '[.lessons[].outcome.cause]') == '["port-choice",null]' ]] ||
   fail "causes: a row per lesson line: $(cat "$outcomes")"
 grep -qxF -- "- lessons left unassigned: 1 of 2" <<<"$report" || fail "causes: unassigned count: $report"
-# A lesson line with no cause key is refused; only an explicit null clears a cause.
 echo '{"ledger":"cos-x","seq":5}' >"$tmp/causes"
 causes_run "causes: a line with no cause key"
 grep -qxF -- "- cause lines refused: 1" <<<"$report" &&
   [[ $("$root/bin/retro" --since 2026-11-01T00:00:00Z | jq -c '[.lessons[].outcome.cause]') == '["port-choice",null]' ]] ||
   fail "causes: a line with no cause key is refused: $report $(cat "$outcomes")"
-# An older lesson the session counted is checked against every closed task. A torn
-# last line in the file is ended first, so it never swallows a row.
 printf '%s' '{"v":1,"kind":"le' >>"$outcomes"
 printf '%s\n' '{"ledger":"cos-x","seq":2,"cause":"port-choice"}' '{"ledger":"cos-x","seq":6,"cause":null}' >"$tmp/causes"
 causes_run "causes: an older lesson is recorded"
@@ -230,8 +188,6 @@ causes_run "causes: a rerun changes nothing"
 rm "$tmp/causes"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 
-# Five causes: a, b, d small; c over 150 lines; e past the cap of 3; plus a
-# branch outside distill-* and a repo outside the two.
 branch distill-a 10; branch distill-b 149; branch distill-c 151
 branch distill-d 1; branch distill-e 1; branch distill-f 1; branch other 1
 git_q -C "$HOME/.claude" branch distill-empty origin/main
@@ -270,7 +226,6 @@ grep -q "distill-e: not opened, over the cap of 3 PRs" <<<"$report" || fail "ove
   || fail "outside body files not refused"
 grep -q "distill-empty: not opened, missing or no diff against origin/main" <<<"$report" || fail "empty branch not refused"
 grep -q "distill-a: https://github.com/o/r/pull/1" <<<"$report" || fail "opened PR not reported"
-# Each opened PR is a pr row on its manifest cause; a .txt file is code.
 prs() { jq -cR 'fromjson? | objects | select(.kind == "pr")' "$outcomes"; }
 a='{"v":1,"kind":"pr","cause":"a","pr":"https://github.com/o/r/pull/1","state":"open","code":true}'
 [[ $(prs | jq -c 'del(.at)') == "$a"'
@@ -281,11 +236,9 @@ grep -qxF -- "- distill-f: not opened, no cause slug" <<<"$report" && ! grep -q 
   ! git -C "$tmp/origin.git" rev-parse -q --verify distill-f >/dev/null && [[ $(prs | wc -l) -eq 3 ]] ||
   fail "prs: a line with no cause is not opened: $report"
 
-# A same-day rerun keeps the open PR of a branch; refusing every branch says so.
 echo "2026-11-01T00:00:00Z" >"$cursor"
 echo "https://github.com/o/r/pull/1" >"$tmp/open-pr"
 entry "$HOME/.claude" distill-a >"$tmp/manifest"
-# A process a push hook leaves running (the push is up to date, the hook still runs) does not hold the lease.
 printf '#!/bin/sh\nsleep 30 & echo $! >"$STUB/sleeper"\n' >"$HOME/.claude/.git/hooks/pre-push"
 chmod +x "$HOME/.claude/.git/hooks/pre-push"
 out=$("$root/bin/distill.py")
@@ -295,16 +248,11 @@ kill "$(cat "$tmp/sleeper" 2>/dev/null)" 2>/dev/null || :; rm -f "$tmp/sleeper" 
 [[ $out == "https://github.com/o/r/pull/1" && $(wc -l <"$tmp/gh.log") -eq 3 &&
   $(prs | jq -c 'select(.pr == "https://github.com/o/r/pull/1") | del(.at)') == "$a"$'\n'"$a" ]] || fail "rerun reopened: $out $(prs)"
 rm "$tmp/open-pr"
-# A branch that changes only Markdown is prose: its row says code false.
 branch distill-prose 1 md
 entry "$HOME/.claude" distill-prose >"$tmp/manifest"
 causes_run "prs: a Markdown-only branch is recorded as prose"
 [[ $(prs | tail -1 | jq -c 'del(.at)') == '{"v":1,"kind":"pr","cause":"prose","pr":"https://github.com/o/r/pull/4","state":"open","code":false}' ]] ||
   fail "prs: a Markdown-only branch is recorded as prose: $(prs)"
-# Each PR whose last row is open is asked again: merged gets a row with code from its
-# files as merged (b opened with code merges prose, late-code the reverse), closed a row;
-# gh down, a dry run or a malformed row records nothing, and a PR closed over 30 days ago is
-# not asked. A claimed fix in the causes file is recorded only when merged, code from its files.
 rm "$tmp/manifest"
 printf '%s\n' '{"v":1,"at":"2026-11-01T00:00:00Z","kind":"pr","cause":"late-code","pr":"https://github.com/o/r/pull/50","state":"open","code":false}' \
   '{"v":1,"at":"2026-01-01T00:00:00Z","kind":"pr","cause":"stale","pr":"https://github.com/o/r/pull/51","state":"closed","code":true}' >>"$outcomes"
@@ -340,11 +288,9 @@ grep -qxF -- "- claimed fix https://github.com/o/r/pull/40 for claimed: not reco
 grep -qE 'help|evil|/41$|^x/' "$tmp/view.log" && fail "refresh: a forged PR is asked: $(cat "$tmp/view.log")"
 grep -q /51 "$tmp/view.log" && fail "refresh: a PR closed over 30 days ago is asked"
 grep -qs /pulls/38/ "$tmp/api.log" && fail "files: an unmerged PR's files are asked: $(cat "$tmp/api.log")"
-# A closed PR asked again: still closed adds no row; reopened and merged with code, a merged row fixes its cause.
 n=$(wc -l <"$outcomes"); rm "$tmp/causes"
 causes_run "refresh: still closed"
 [[ $(wc -l <"$outcomes") -eq $n ]] || fail "refresh: a PR still closed adds a row: $(tail -n +$((n + 1)) "$outcomes")"
-# A merged answer with no files list records nothing; the PR stays open and is asked again.
 echo '{"v":1,"kind":"pr","cause":"no-files","pr":"https://github.com/o/r/pull/64","state":"open","code":true}' >>"$outcomes"
 echo '{"state":"MERGED","mergedAt":"2026-11-13T00:00:00Z"}' >"$tmp/pr-view.64"
 n=$(wc -l <"$outcomes")
@@ -353,7 +299,6 @@ for i in 1 2; do
   [[ $(wc -l <"$outcomes") -eq $n && $(grep -cx 'https://github.com/o/r/pull/64' "$tmp/view.log") -eq $i ]] ||
     fail "refresh: merged with no files, run $i: $(tail -n +$((n + 1)) "$outcomes")"
 done
-# A merged answer with no merge time is unreadable: a refresh records nothing and asks again, a claim is reported.
 echo '{"v":1,"kind":"pr","cause":"no-time","pr":"https://github.com/o/r/pull/65","state":"open","code":true}' >>"$outcomes"
 for i in 65 66; do view $i MERGED null 1 b.sh; done
 echo '{"cause":"claimed-no-time","pr":"https://github.com/o/r/pull/66"}' >"$tmp/causes"
@@ -371,8 +316,6 @@ causes_run "refresh: closed then merged"
 grep -qF '"cause":"prose","pr":"https://github.com/o/r/pull/4","state":"merged","code":true,"merged_at":"2026-11-14T00:00:00Z"}' "$outcomes" &&
   [[ $("$root/bin/retro" | jq -c '.lessons[] | select(.seq == 6) | .outcome | [.status, .pr]') == '["fixed-by","https://github.com/o/r/pull/4"]' ]] ||
   fail "refresh: a closed PR reopened and merged: $(tail -n +$((n + 1)) "$outcomes")"
-# An open row whose cause is not a slug (a lone surrogate no row can encode) is skipped, not asked;
-# a later open PR still gets its merged row.
 printf '%s\n' '{"v":1,"kind":"pr","cause":"bad-\ud800","pr":"https://github.com/o/r/pull/80","state":"open","code":true}' \
   '{"v":1,"kind":"pr","cause":"zz-valid","pr":"https://github.com/o/r/pull/81","state":"open","code":true}' >>"$outcomes"
 for i in 80 81; do view $i MERGED 2026-11-14T00:00:00Z 1 b.sh; done
@@ -380,15 +323,12 @@ causes_run "refresh: a malformed cause"
 [[ $(prs | jq -c 'select(.pr == "https://github.com/o/r/pull/81") | [.cause, .state, .code]' | tail -1) == '["zz-valid","merged",true]' ]] &&
   ! grep -qx https://github.com/o/r/pull/80 "$tmp/view.log" || fail "refresh: a malformed cause: $(prs | tail -3)"
 grep -v '/pull/80"' "$outcomes" >"$tmp/outcomes" && cat "$tmp/outcomes" >"$outcomes"
-# A merged PR whose file list is long (120 paths of 1,250 characters on two pages, the first code) is read whole, never cut by a pipe.
 echo '{"v":1,"kind":"pr","cause":"long","pr":"https://github.com/o/r/pull/74","state":"open","code":false}' >>"$outcomes"
 view 74 MERGED 2026-11-14T00:00:00Z 120
 for p in 0 1; do jq -nc --argjson p "$p" '[range(60) as $i | {filename: ("d/" * 620 + "f\($p)-\($i)" + if $p + $i == 0 then ".sh" else ".md" end)}]'; done >"$tmp/pr-files.74"
 causes_run "files: a long list never settles"
 last=$(prs | jq -c 'select(.pr == "https://github.com/o/r/pull/74") | [.cause, .state, .code]' | tail -1)
 [[ $last == '["long","merged",true]' ]] || fail "files: a long list never settles: $last"
-# A merged PR's files come from every page, each name from the JSON. Code on any page makes it a fix;
-# code false needs a list as long as the PR's changedFiles, else no row and the PR is asked again.
 for c in big:70 nl:71 short-code:72 short-prose:73; do
   jq -nc --arg c "${c%:*}" --arg p "https://github.com/o/r/pull/${c#*:}" '{v: 1, kind: "pr", cause: $c, pr: $p, state: "open", code: true}' >>"$outcomes"
 done
@@ -412,8 +352,6 @@ last=$(jq -c 'select(.cause == "short-code") | [.cause, .state, .code]' <<<"$new
 asked=$(grep -cx https://github.com/o/r/pull/73 "$tmp/view.log"); rm "$tmp/causes"
 causes_run "files: the next run"
 [[ $(grep -cx https://github.com/o/r/pull/73 "$tmp/view.log") -eq $((asked + 1)) ]] || fail "files: a short list is not asked again"
-# A cause back after its merged fix: the report names the PR and each window task it
-# was seen on, the notice the PR; a run with none has no section.
 grep -q "Failed fixes" <<<"$report" && fail "failed fix: a section with none: $report"
 view 39 MERGED 2026-11-01T00:00:00Z 1 b.sh
 cat >>"$COS_STATE/cos-x/events.jsonl" <<'JSONL'
@@ -427,12 +365,9 @@ grep -qxF -- "- port-choice: https://github.com/o/r/pull/39 did not remove it; s
   fail "failed fix: the report names the PR and the task: $report"
 grep -q "cos-x/before" <<<"$report" && fail "failed fix: names a task created before the merge: $report"
 [[ $out == "no changes; failed fix: https://github.com/o/r/pull/39" ]] || fail "failed fix: the notice names the PR: $out"
-# A window whose only task with the cause was created before the merge still names the PR.
 causes_run "failed fix: no task after the merge" 2026-11-11T00:00:00Z
 grep -qxF -- "- port-choice: https://github.com/o/r/pull/39 did not remove it" <<<"$report" &&
   [[ $out == "no changes; failed fix: https://github.com/o/r/pull/39" ]] || fail "failed fix: no task after the merge: $out $report"
-# Two claimed fixes whose first append fails (the gh stub makes outcomes.jsonl
-# read-only while answering the first, writable again for the second): the run fails.
 if [[ $(id -u) -ne 0 ]]; then
   for i in 60 61; do view $i MERGED 2026-11-13T00:00:00Z 1 b.sh; done
   echo 444 >"$tmp/mode.60"; echo 644 >"$tmp/mode.61"
@@ -441,7 +376,6 @@ if [[ $(id -u) -ne 0 ]]; then
   out=$("$root/bin/distill.py" 2>/dev/null) && fail "claimed: a failed first append exits 0"
   [[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "claimed: a failed first append: $out"
   rm "$tmp/mode.60" "$tmp/mode.61" "$tmp/causes"
-  # The same for the refresh: the first of two open PRs that merged fails its append.
   for i in 62 63; do
     jq -nc --arg i "$i" '{v: 1, kind: "pr", cause: "r\($i)", pr: "https://github.com/o/r/pull/\($i)", state: "open", code: true}' >>"$outcomes"
     view "$i" MERGED 2026-11-13T00:00:00Z 1 b.sh
@@ -453,9 +387,6 @@ if [[ $(id -u) -ne 0 ]]; then
     fail "refresh: a failed first append: $out"
   chmod 644 "$outcomes"; rm "$tmp/mode.62" "$tmp/mode.63"
 fi
-# A retro that fails fails the run, with a notice, and keeps the cursor: the full retro
-# for an older lesson (a ledger whose old task has a bad time breaks only that one) and
-# the retro behind Failed fixes (the session breaks a ledger after the first retro).
 mkdir -p "$COS_STATE/cos-old"
 printf '%s\n' '{"seq":1,"at":"bad","kind":"new","task":"o"}' '{"seq":2,"at":"2026-10-01T00:00:00Z","kind":"set","task":"o","fields":{"state":"done"}}' \
   >"$COS_STATE/cos-old/events.jsonl"
@@ -468,9 +399,6 @@ echo 'mkdir -p "$COS_STATE/cos-bad" && echo "{\"kind\":\"new\"," >"$COS_STATE/co
 out=$("$root/bin/distill.py" 2>/dev/null) && fail "a failed final retro exits 0"
 [[ $out == "distill failed; see "* && $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "a failed final retro: $out"
 rm -r "$COS_STATE/cos-bad" "$tmp/session"
-# A report step that fails fails the run and keeps the cursor: the session removes the records,
-# makes outcomes.jsonl write-only (not as root), puts a directory where the report goes, or makes
-# the causes path a symlink loop (a stat error other than missing is never "no causes").
 for s in 'rm "$COS_STATE"/distill/????-??-??.jsonl' 'chmod 200 "$COS_STATE/distill/outcomes.jsonl"' \
   'r="$COS_STATE/distill/$(date +%Y-%m-%d).md"; rm -f "$r"; mkdir "$r"' \
   'c="$(date +%Y-%m-%d).causes.jsonl"; ln -s "$c" "$COS_STATE/distill/$c"'; do
@@ -481,7 +409,6 @@ for s in 'rm "$COS_STATE"/distill/????-??-??.jsonl' 'chmod 200 "$COS_STATE/disti
   chmod 600 "$outcomes"; rm -rf "$COS_STATE/distill/$day.md"; echo "2026-11-01T00:00:00Z" >"$cursor"
 done
 rm "$tmp/session"
-# An outcomes file distill cannot read fails the run with a notice and keeps the cursor.
 if [[ $(id -u) -ne 0 ]]; then
   chmod 000 "$outcomes"; echo "2026-11-01T00:00:00Z" >"$cursor"
   out=$("$root/bin/distill.py" 2>/dev/null) && fail "unreadable outcomes exits 0"
@@ -490,8 +417,6 @@ if [[ $(id -u) -ne 0 ]]; then
   chmod 600 "$outcomes"
 fi
 rm "$outcomes"
-# A cursor distill cannot read (write-only, not as root) fails the run with a notice and keeps
-# its bytes; only a missing cursor starts a seven-day window.
 printf '2026-11-01T00:00:00Z\n' >"$cursor"; cp "$cursor" "$tmp/cursor.was"
 if [[ $(id -u) -ne 0 ]]; then
   chmod 200 "$cursor"
@@ -509,14 +434,11 @@ out=$(ulimit -f 0; "$py" "$root/bin/distill.py" 2>/dev/null) && s=0 || s=$?
 [[ $s -eq 1 && $out == "distill failed; see "* ]] && cmp -s "$cursor" "$tmp/cursor.was" &&
   [[ -z $(find "$COS_STATE/distill" -name '.last.*') ]] ||
   fail "failed cursor write: exit $s: $out / cursor $(od -c "$cursor") / $(ls -A "$COS_STATE/distill")"
-# The new cursor goes to a temp file of distill's own: a last.tmp symlink left beside it is not
-# followed, its target untouched, and the cursor moves.
 echo kept >"$tmp/sentinel"; ln -s "$tmp/sentinel" "$cursor.tmp"; echo "2026-11-01T00:00:00Z" >"$cursor"
 "$root/bin/distill.py" >/dev/null || fail "cursor: a run with a last.tmp symlink fails"
 [[ $(cat "$tmp/sentinel") == kept && ! -L $cursor && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] ||
   fail "cursor: a last.tmp symlink was followed: sentinel $(cat "$tmp/sentinel") / $(ls -l "$cursor")"
 rm "$cursor.tmp"
-# A good run keeps the cursor's mode, whatever the umask (0640 is neither umask 022's nor a temp file's).
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 for m in 600 640; do
   echo "2026-11-01T00:00:00Z" >"$cursor"; chmod "$m" "$cursor"
@@ -524,9 +446,6 @@ for m in 600 640; do
   [[ $(mode "$cursor") == "$m" && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] ||
     fail "cursor: a $m cursor is now $(mode "$cursor"): $(cat "$cursor")"
 done
-# The rename is the commit point. A directory distill cannot open (0300) fails the run before it,
-# the old cursor's bytes kept; a directory fsync that fails after it is a warning, and the run, whose
-# cursor has moved, succeeds. Both runs take the empty window, which writes nothing else that reads.
 if [[ $(id -u) != 0 ]]; then
   printf '2099-01-01T00:00:00Z\n' >"$cursor"; cp "$cursor" "$tmp/cursor.was"
   chmod 300 "$COS_STATE/distill"
@@ -550,7 +469,6 @@ out=$(PYTHONPATH="$tmp/dirsync" "$root/bin/distill.py" 2>"$tmp/dirsync.err") && 
 [[ $s -eq 0 && $out == "distill: no closed tasks since 2099-01-01T00:00:00Z" && $(cat "$cursor") != 2099-01-01T00:00:00Z ]] &&
   grep -q "cursor advanced; crash durability unconfirmed" "$tmp/dirsync.err" ||
   fail "cursor: a failed directory fsync: exit $s: $out / cursor $(cat "$cursor") / $(cat "$tmp/dirsync.err")"
-# A manifest line with a NUL byte in a field is refused and reported; the line after it still opens.
 echo "2026-11-01T00:00:00Z" >"$cursor"; rm -f "$COS_STATE"/distill/????-??-??.md
 { entry "$HOME/.claude" distill-d | jq -c '.body += "\u0000x"'; entry "$HOME/.claude" distill-a; } >"$tmp/manifest"
 out=$("$root/bin/distill.py" 2>/dev/null) || fail "manifest: a NUL byte fails the run: $out"
@@ -558,7 +476,6 @@ report=$(cat "$COS_STATE"/distill/????-??-??.md)
 [[ $out == https://github.com/o/r/pull/* && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] &&
   grep -qxF -- "- distill-d: not opened, a field holds a NUL byte or a lone surrogate" <<<"$report" && grep -q "^- distill-a: https://github.com/o/r/pull/" <<<"$report" ||
   fail "manifest: a NUL byte: $out $report"
-# So is one with a lone surrogate (\ud800), which no path or argument can encode.
 echo "2026-11-01T00:00:00Z" >"$cursor"; rm -f "$COS_STATE"/distill/????-??-??.md
 { entry "$HOME/.claude" distill-e | sed 's/"body":"\([^"]*\)"/"body":"\1\\ud800"/'; entry "$HOME/.claude" distill-a; } >"$tmp/manifest"
 out=$("$root/bin/distill.py" 2>/dev/null) || fail "manifest: a lone surrogate fails the run: $out"
@@ -566,8 +483,6 @@ report=$(cat "$COS_STATE"/distill/????-??-??.md)
 [[ $out == https://github.com/o/r/pull/* && $(cat "$cursor") != 2026-11-01T00:00:00Z ]] &&
   grep -qxF -- "- distill-e: not opened, a field holds a NUL byte or a lone surrogate" <<<"$report" &&
   grep -q "^- distill-a: https://github.com/o/r/pull/" <<<"$report" || fail "manifest: a lone surrogate: $out $report"
-# A manifest a push hook turns into a symlink loop after distill read it changes nothing: the notice
-# comes from what distill read, so nothing that can fail runs after the cursor moves.
 echo "2026-11-01T00:00:00Z" >"$cursor"
 entry "$HOME/.claude" distill-a >"$tmp/manifest"
 cat >"$HOME/.claude/.git/hooks/pre-push" <<'SH'
@@ -584,20 +499,16 @@ entry "$HOME/.claude" distill-c >"$tmp/manifest"
 out=$("$root/bin/distill.py")
 [[ $out == "distill opened no PRs; see "* ]] || fail "all refused notice: $out"
 
-# A PR that fails to open fails the run and keeps the cursor.
 echo "2026-11-01T00:00:00Z" >"$cursor"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/gh"
 entry "$HOME/.claude" distill-a >"$tmp/manifest"
 "$root/bin/distill.py" >/dev/null 2>&1 && fail "failed PR open exits 0"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "failed PR open moved the cursor"
 
-# A manifest with a line that is not a JSON object fails the run.
 { entry "$HOME/.claude" distill-a; echo '"oops"'; } >"$tmp/manifest"
 "$root/bin/distill.py" >/dev/null 2>&1 && fail "bad manifest exits 0"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z ]] || fail "bad manifest moved the cursor"
 
-# A branch of a repo with no origin remote stays local, is listed in the
-# report, and the run still counts as good.
 git_q -C "$COS_SRC" commit --allow-empty -m init
 git_q -C "$COS_SRC" switch -c distill-local
 echo x >"$COS_SRC/x.txt" && git_q -C "$COS_SRC" add . && git_q -C "$COS_SRC" commit -m "distill: local"
@@ -611,7 +522,6 @@ grep -qxF -- "- local only, no remote: $COS_SRC distill-local" "$COS_STATE"/dist
   fail "no-remote branch not reported: $(cat "$COS_STATE"/distill/????-??-??.md)"
 git -C "$COS_SRC" rev-parse -q --verify distill-local >/dev/null || fail "no-remote branch removed"
 
-# No manifest: a good run with no changes.
 echo "2026-11-01T00:00:00Z" >"$cursor"
 rm "$tmp/manifest"
 out=$("$root/bin/distill.py")

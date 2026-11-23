@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
-# cos evidence — check a lead's evidence file before the chief trusts its DONE.
-# Usage: cos evidence <task>
-#
-# Reads the open task (not done or dropped) from `ledger show --json` (fields pr, worktree and
-# evidence, a path relative to the worktree or absolute) and the PR head from
-# `gh pr view`, as the PR owner's gh account when logged in. Re-runs nothing. A short sha of 7 or more characters matches. Prints `ok <task>: <n> criteria pass at <sha>`
-# when the file parses, has the schema in `cos prompt lead`, names the task's PR,
-# was written at the PR head and every criterion passed. Otherwise exit 1 with
-# one stderr line per problem: a stale sha, then each failing criterion.
 set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
 [[ $# -eq 1 ]] || die "usage: cos evidence <task>"
 id=$1
-# ledger show reads an all-digit ref as an inbox item, so the id must match.
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
   die "$id: no open task"

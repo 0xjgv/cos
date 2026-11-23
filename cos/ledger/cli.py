@@ -7,6 +7,7 @@ import statistics
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -50,7 +51,6 @@ def load(store):
 
 
 def write(store, actor, build):
-    """Lock, fold, check via build(state) -> event fields, append. build returning None appends nothing."""
     with store.lock():
         s, events, torn = load(store)
         fields = build(s)
@@ -68,7 +68,6 @@ def item_of(s, n):
 
 
 def parse_pairs(pairs):
-    """[(key, value)] in order; repeats kept."""
     out = []
     for pair in pairs:
         key, eq, value = pair.partition("=")
@@ -82,13 +81,10 @@ def value_of(t, key):
 
 
 def mark_seen(store, actor, items):
-    """Record that actor has read the answers to its own asks among items."""
     ns = [i["n"] for i in items if i["status"] == "answered" and i["from"] == actor and not i["seen"]]
     if ns:
         write(store, actor, lambda s: {"kind": "seen", "items": ns})
 
-
-# --- commands: each returns (data, text)
 
 def cmd_new(store, a):
     need(NAME.match(a.task), "bad_id", "Task IDs are lowercase letters, digits, - and _.")
@@ -109,7 +105,7 @@ def cmd_set(store, a):
 
     def build(s):
         t = task_of(s, a.task)
-        for k, v in conds:  # empty value: unset
+        for k, v in conds:
             need((value_of(t, k) or "") == v, "condition_failed",
                  f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
@@ -163,11 +159,11 @@ def cmd_ask(store, a):
             need((i["task"], i["to"]) == (task, a.to), "key_conflict",
                  f"Key {a.key} is on open item #{i['n']} for task {i['task'] or '-'} to {i['to']}.")
             found.append(i["n"])
-            return None  # already open: append nothing
+            return None
         return {"kind": "ask", "task": task, "to": a.to, "text": a.text, "options": a.option,
                 **({"key": a.key} if a.key else {})}
     e = write(store, a.actor, build)
-    if found:  # the open item's ask event; Store.read guarantees events[seq - 1] has that seq
+    if found:
         e = {**load(store)[1][found[0] - 1], "existing": True}
     elif a.key:
         e = {**e, "existing": False}
@@ -197,9 +193,7 @@ def cmd_board(store, a):
     s = load(store)[0]
     tasks = [t for t in s.tasks.values() if a.all or t["state"] not in model.ENDED]
     rows = [{**t, "asks": sum(1 for i in s.inbox() if i["task"] == t["id"])} for t in tasks]
-    counts = {}
-    for i in s.inbox():
-        counts[i["to"]] = counts.get(i["to"], 0) + 1
+    counts = Counter(i["to"] for i in s.inbox())
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
     lines += [f"{r['id']:<24} {r['state']:<8} {r['lead'] or '-':<16} {r['asks']:<4} {r['updated']:<20} {r['title']}"
               for r in rows]
@@ -233,7 +227,7 @@ def cmd_stats(store, a):
     for t in s.tasks.values():
         if any(value(t, k) != v for k, v in where):
             continue
-        moves = s.moves[t["id"]]  # starts with the task's creation
+        moves = s.moves[t["id"]]
         ended = moves[-1][0] if t["state"] in model.ENDED else None
         end = secs(ended) if ended else now
         in_state = dict.fromkeys(model.STATES, 0)
@@ -271,7 +265,6 @@ def cmd_stats(store, a):
 
 
 def cmd_recall(store, a):
-    """Tagged notes (decisions, lessons, assumptions by default), grouped by task; untagged narration is left out."""
     s, events, _ = load(store)
     tags, words = set(a.tag or model.RECALL_TAGS), (a.text or "").lower()
     notes = []
@@ -296,8 +289,6 @@ def cmd_recall(store, a):
 def cmd_version(store, a):
     return {"version": __version__}, __version__
 
-
-# --- rendering
 
 def render_item(i):
     task = f" [{i['task']}]" if i["task"] else ""
@@ -333,10 +324,7 @@ def render_event(e):
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
 
-# --- hook
-
 def hook_session_start():
-    """SessionStart hook: remind an agent named by LEDGER_AS of its tasks and inbox. Never fails."""
     try:
         name = os.environ.get("LEDGER_AS")
         if not name:
@@ -351,12 +339,10 @@ def hook_session_start():
         text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
                 f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
-    except Exception:  # a hook must never break a session
+    except Exception:
         pass
     return 0
 
-
-# --- argv
 
 def parser():
     p = argparse.ArgumentParser(prog="ledger", description=__doc__)

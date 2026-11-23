@@ -1,5 +1,3 @@
-"""Read owner metadata under the same file lock used to acquire ownership."""
-
 import fcntl
 import json
 
