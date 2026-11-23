@@ -15,8 +15,9 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # shortcut: hand map, update when a model ships.
 CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
                  "haiku": "claude-haiku-5-5"}
-# The skills the lead terms (agents/lead.md) tell every lead to load: a profile's skills list never turns them off.
-BASE_SKILLS = ("agent-browser", "agent-browser-core")
+# Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
+# and `teammates`. A profile's skills list never turns them off.
+BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
 CLAUDE_ONLY = ("skills", "plugins", "memory")
 
 
@@ -89,6 +90,11 @@ def parse_harness(spec):
     return {"harness": f"{harness}:{model}:{effort}", "kind": harness, "model": model_id, "effort": effort}
 
 
+def state_root():
+    return Path(os.environ.get("COS_STATE") or
+                Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+
+
 def config_dir():
     return Path(os.environ.get("COS_LEAD_CONFIG") or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
@@ -118,9 +124,7 @@ def settings(meta, name, path, worktree):
         out["skillOverrides"] = {s: "off" for s in sorted(found - keep)}
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
-    memory = Path(meta["memory"]).expanduser() if meta.get("memory") else Path(
-        os.environ.get("COS_STATE") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos"
-    ) / "profiles" / name / "memory"
+    memory = Path(meta["memory"]).expanduser() if meta.get("memory") else state_root() / "profiles" / name / "memory"
     if meta.get("memory", "").startswith("./") and path.parent.parent == roots()[0][0]:
         memory = path.absolute().parent / memory
     if not memory.is_absolute():

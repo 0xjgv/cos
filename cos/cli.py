@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from . import teammate as teammate_loop
 from .bin import chiefaddr, claim, pace, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
@@ -58,6 +59,16 @@ HELP = (
         ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
          ("profiles [--json]",), (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
+            "`--json` prints the same list for scripts")),
+        ("teammate", "start|stop <name>", "serve a repo's teammate behind its Reason mailbox", "w",
+         ("teammate start|stop|serve <name>",), (
+            "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too",
+            "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
+            "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
+        ("teammates", "[--json]", "list the teammates served on this machine and their addresses", "r",
+         ("teammates [--json]",), (
+            "send one question to the address; the reply comes back as a Reason message",
+            "`down`: no loop listens; run `cos teammate start <name>` in its repo",
             "`--json` prints the same list for scripts")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
          ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
@@ -148,7 +159,8 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief and for a lead with no profile
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory
+                          `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory,
+                          each teammate's loop (teammates/<name>: serving.json, serve.log, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
@@ -290,6 +302,28 @@ def profiles(args):
     return rc
 
 
+def teammate(args):
+    if len(args) != 2 or args[0] not in ("start", "stop", "serve") or not profile_config.NAME.fullmatch(args[1]):
+        print(usage("teammate"), file=sys.stderr)
+        return 2
+    return getattr(teammate_loop, args[0])(args[1])
+
+
+def teammates(args):
+    if args not in ([], ["--json"]):
+        print(usage("teammates"), file=sys.stderr)
+        return 2
+    found, rc = teammate_loop.listing()
+    if args:
+        print(json.dumps(found))
+        return rc
+    for t in found:
+        print(f"{t['name']}: {t['description']}")
+        print(f"  address: {t['address']}")
+        print(f"  {t['status']}")
+    return rc
+
+
 def chief_address(args):
     if args:
         print(usage("chief-address"), file=sys.stderr)
@@ -332,15 +366,10 @@ def pr(args):
     return 0
 
 
-def _state_root():
-    return Path(os.environ.get("COS_STATE") or
-                Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
-
-
 def _solo(target):
     owner, repo, number = prstate.URL.search(target).groups()
     url = f"https://github.com/{owner}/{repo}/pull/{number}".lower()
-    ledger_dir = _state_root() / "solo"
+    ledger_dir = profile_config.state_root() / "solo"
     ledger_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, LEDGER_DIR=str(ledger_dir))
     done = subprocess.run(["ledger", "board", "--all", "--json"], env=env, capture_output=True, text=True)
@@ -493,7 +522,7 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    ledgers = {p.resolve() for p in _state_root().glob("*")
+    ledgers = {p.resolve() for p in profile_config.state_root().glob("*")
                if any((p / name).exists() for name in ("events.jsonl", "heartbeat.lock", "chief.lock"))}
     if selected := os.environ.get("LEDGER_DIR"):
         ledgers.add(Path(selected).resolve())
@@ -583,8 +612,8 @@ def install_launchd(args):
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
             "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
-            "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
-            "update": update}
+            "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
+            "install-launchd": install_launchd, "ledger": ledger_main, "update": update}
 
 
 def main(argv=None):
