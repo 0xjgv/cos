@@ -403,10 +403,12 @@ ready notice goes out.
 
 1. A ledger task, a cos lead's or a `cos watch` session's: its lead alone.
 2. A push claim. `cos claim-hook` writes `<state root>/.sessions/claims/<name>.json`
-   (`repo`, `branch`, `conv`, `worktree`, `sha`, `at`) when a Claude Code session
+   (`repo`, `branch`, `conv`, `worktree`, `sha`, `pushed`, `at`) when a Claude Code session
    pushes a branch, through `cd <dir> &&` or `git -C <dir>` too; git must show the
    push (the remote-tracking ref's newest reflog entry is `update by push`, under 10
-   minutes old, at the pushed commit). The last push wins. The heartbeat reads the
+   minutes old, at the pushed commit). The last push wins, and each push is claimed
+   once: a hook that sees a reflog entry already claimed (`pushed`, its time) leaves
+   the claim alone, so a later no-op or failed push of the same commit cannot take it. The heartbeat reads the
    branch's open PR in its GraphQL call (`pullRequests(headRefName:)`, the same call
    per owner) even when no session sits on the branch, and sends the packet to the
    claim's conversation once per key, logged in `.sessions/wakes.jsonl` with

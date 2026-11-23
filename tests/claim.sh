@@ -37,7 +37,7 @@ hook "cd, then push, from another cwd" s-1 "$tmp/elsewhere" "echo canary-7f3 && 
 jq -e --arg wt "$tmp/wt" --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
   '.v == 1 and .repo == "o/r" and .branch == "juan/Feat-1" and .conv == "claude-code:s-1"
    and .worktree == $wt and .sha == $sha and .via == "push"
-   and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")) and (keys | length) == 8' "$claim" >/dev/null ||
+   and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")) and (keys | length) == 9 and (.pushed | type) == "number"' "$claim" >/dev/null ||
   fail "cd then push: claim $(cat "$claim")"
 ! grep -rq canary-7f3 "$tmp/state" || fail "the command text was stored"
 
@@ -72,6 +72,11 @@ cmp -s "$tmp/kept" "$claim" || fail "stale reflog: claim changed: $(cat "$claim"
 git -C "$tmp/wt" commit -q --allow-empty -m four
 hook "push HEAD:refs/heads/<branch> with options" s-6 "$tmp/wt" "git -c core.x=1 push --force-with-lease -o ci.skip origin HEAD:refs/heads/$branch"
 [[ $(field conv) == claude-code:s-6 ]] || fail "refspec with dst: claim $(cat "$claim")"
+cp "$claim" "$tmp/kept"
+hook "another session's no-op push of the same commit" s-8 "$tmp/wt" "git push origin $branch; true"
+cmp -s "$tmp/kept" "$claim" || fail "no-op push of a pushed commit: claim changed: $(cat "$claim")"
+hook "another session's failed push of the same commit" s-8 "$tmp/wt" "git push nowhere-remote $branch; git push origin $branch; true"
+cmp -s "$tmp/kept" "$claim" || fail "failed push of a pushed commit: claim changed: $(cat "$claim")"
 
 for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input": {"command": "git push"}}' \
            '{"session_id": "bad id", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "git push origin HEAD"}}' \

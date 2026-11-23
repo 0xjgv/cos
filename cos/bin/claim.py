@@ -127,7 +127,7 @@ def proven(here, remote, refspecs):
         shas = (at and time.time() - int(at[1]) < FRESH_S
                 and (git(here, "rev-parse", tracking, f"{src}^{{commit}}") or "").split())
         if shas and len(shas) == 2 and shas[0] == shas[1]:
-            found.append((repo, dst, shas[0]))
+            found.append((repo, dst, shas[0], int(at[1])))
     return found
 
 
@@ -142,9 +142,16 @@ def main():
     root = state_root()
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
-        for repo, branch, sha in proven(here, remote, refspecs) if worktree else []:
-            save(claim_path(root, repo, branch), {"v": 1, "repo": repo, "branch": branch, "conv": conv,
-                                                  "worktree": worktree, "sha": sha, "at": now_iso(), "via": "push"})
+        for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
+            # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
+            # its push to the next session that runs `git push` here within FRESH_S; snapshot the
+            # reflog in a PreToolUse hook if that happens.
+            path = claim_path(root, repo, branch)
+            held = read_claims(root).get((repo, branch)) or {}
+            if (held.get("sha"), held.get("pushed")) == (sha, pushed):
+                continue
+            save(path, {"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": worktree,
+                        "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push"})
 
 
 if __name__ == "__main__":
