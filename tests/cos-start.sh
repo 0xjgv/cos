@@ -92,7 +92,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN COS_STATE XDG_STATE_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv
 
 repo="$tmp/my repo"
