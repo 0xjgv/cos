@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pace
 import prstate
+from claim import claim_path, read_claims, state_root
 from identities import OWNER, as_conversation, owner_hash, remember_worker, worker_conversation
 from leases import lease_status, write_owner
 
@@ -439,17 +440,9 @@ class Cycle:
         repo = (s.get("head_repo") or (f"{m[1]}/{m[2]}" if m else "")).lower()
         return {x["address"] for x in sessions if isinstance(x, dict) and x.get("address")
                 and x.get("machine") == self.who.get("machine") and x.get("status") != "offline"
-                and s.get("branch") and x.get("branch") == s["branch"] and str(x.get("repo") or "").lower() == repo}
-
-    def wake_sessions(self, pr, t, s, skip):
-        packet = None
-        for to in sorted((self.on_branch(pr, s) or set()) - skip):
-            if not self.new_wake(f"{pr} {to}", s["wake_key"], s):
-                continue
-            packet = packet or self.packet(s)
-            if run(REASON, "send", to, packet)[0]:
-                self.woke(pr, s["wake_key"], t, s, "session", to=to)
-                self.save()
+                and s.get("branch") and x.get("branch") == s["branch"] and str(x.get("repo") or "").lower() == repo
+                and isinstance(x.get("cwd"), str) and x["cwd"]
+                and run("git", "-C", x["cwd"], "symbolic-ref", "--short", "-q", "HEAD")[1].strip() == s["branch"]}
 
     def tell_ended(self, pr, s, label, recipients):
         state, told = s["state"].lower(), True
@@ -725,6 +718,7 @@ class Cycle:
                 ok, out, err = run("cos", "close", task)
             if ok:
                 self.pop_ended(pr, s, task, f"; {out.strip()}")
+                release(pr, s)
             else:
                 self.alerts.add(f"close-failed:{task}")
                 if isinstance(lead_to, str) and lead_to and not self.was(f"{pr}:close-told") and run(
@@ -1017,10 +1011,12 @@ def run_cycle(cycle, *args, untracked=None):
     return found
 
 
-def state_root():
-    if os.environ.get("LEDGER_DIR"):
-        return os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
-    return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+def release(pr, s):
+    m = prstate.URL.search(pr)
+    try:
+        claim_path(state_root(), s.get("head_repo") or f"{m[1]}/{m[2]}", s["branch"]).unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"cos-heartbeat: {pr}: cannot remove its push claim: {exc}", file=sys.stderr)
 
 
 def ledgers():
@@ -1031,6 +1027,8 @@ def ledgers():
 
 
 LEAD_STATUS = re.compile(r"cos \S+ \(\w+\): ")
+OFFER_TEXT = ("cos-heartbeat: PR {url} has new review or CI activity and no owner. If it is yours, run "
+              "`cos watch {url}`; otherwise ignore this, you will not be asked again.")
 
 
 # shortcut: a fork's PR is matched by the session's own repo only, so a session on a
@@ -1039,7 +1037,7 @@ class Untracked:
     def __init__(self, lease, home):
         self.lease, self.cycle = lease, Cycle(home)
         self.cycle.name = "cos"
-        self.tracked, self.keys_read, self.leads = set(), [], set()
+        self.tracked, self.keys_read, self.leads, self.claims = set(), [], set(), {}
 
     @classmethod
     def take(cls):
@@ -1099,6 +1097,11 @@ class Untracked:
                     or (repo.lower(), branch) in pairs):
                 continue
             keys.add(f"https://github.com/{repo}/tree/{branch}")
+        # shortcut: a claim whose branch never shows an open PR (none opened yet, or merged before a
+        # cycle read it) stays and is read every cycle; expire claims by `at` if they pile up.
+        self.claims = read_claims(state_root())
+        keys.update(f"https://github.com/{repo}/tree/{branch}" for repo, branch in self.claims
+                    if (repo, branch) not in pairs)
         watched = {k[len("watch:"):] for k in self.cycle.sent if k.startswith("watch:")}
         self.keys_read = sorted(keys | watched)
         return self.keys_read
@@ -1122,23 +1125,57 @@ class Untracked:
                     continue
                 m = prstate.URL.search(url)
                 label = f"{m[1]}/{m[2]}#{s['number']}"
-                t = {"id": label, "lead": "-"}
+                claim = self.claims.get(((s.get("head_repo") or f"{m[1]}/{m[2]}").lower(), s["branch"]))
+                to = c.address(claim["conv"]) if claim else None
+                if to is READ_FAILED:
+                    continue
+                conv = claim["conv"] if claim else ""
+                t = {"id": label, "lead": "-", "conv": conv or None, "fields": {"owner": conv}}
                 c.observe_all(url, s)
                 if s["state"] == "OPEN":
-                    if not c.on_branch(url, s):
+                    near = set() if claim else (c.on_branch(url, s) or set()) - self.leads
+                    if not (claim or near):
                         self.unwatch(url, False)  # shortcut: its wake marks stay until it ends
                         continue
                     c.mark(f"watch:{url}", 1)
-                    if s["flags"]:
-                        c.wake_sessions(url, t, s, self.leads)
+                    if s["flags"] and claim:
+                        self.wake_owner(url, t, s, claim, to)
+                    elif s["flags"]:
+                        self.offer(url, label, s, near)
                 elif s["state"] in ("MERGED", "CLOSED"):
-                    told = c.tell_ended(url, s, label, (c.on_branch(url, s) or set()) - self.leads)
+                    told = c.tell_ended(url, s, label, {to})
                     c.pop_ended(url, s, label)
                     if told and c.was(f"{url}:ended-popped"):
+                        release(url, s)
                         self.unwatch(url, True)
             except Exception as exc:
                 print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
         c.save()
+
+    def wake_owner(self, url, t, s, claim, to):
+        c = self.cycle
+        if not to:
+            hint = resume_hint({"fields": {"owner": claim["conv"], "cwd": claim["worktree"]}})
+            if c.was(f"{url}:owner-gone") != s["sha"] and c.notify(
+                    f"{t['id']} needs {'+'.join(s['flags'])} and the session that pushed it is gone: {url}. "
+                    f"Reopen it with: {hint}"):
+                c.save_mark(f"{url}:owner-gone", s["sha"])
+        elif c.new_wake(f"{url} {to}", s["wake_key"], s) and run(REASON, "send", to, c.packet(s))[0]:
+            c.woke(url, s["wake_key"], t, s, "claim", to=to)
+            c.save()
+
+    def offer(self, url, label, s, near):
+        c, first = self.cycle, self.cycle.was(f"{url}:offered")
+        if first and first != s["wake_key"] and c.was(f"{url}:unowned") != s["sha"] and c.notify(
+                f"{label} needs {'+'.join(s['flags'])} and no session owns it: {url}. The sessions in its "
+                f"worktree were asked once to run cos watch {url}."):
+            c.save_mark(f"{url}:unowned", s["sha"])
+        for to in sorted(near):
+            if not c.was(f"{url}:offered:{to}") and run(REASON, "send", to, OFFER_TEXT.format(url=url))[0]:
+                c.save_mark(f"{url}:offered:{to}", 1)
+                if not first:
+                    first = s["wake_key"]
+                    c.save_mark(f"{url}:offered", first)
 
 
 def use_ledger(ledger):
