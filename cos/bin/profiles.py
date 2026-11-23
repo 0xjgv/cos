@@ -1,0 +1,179 @@
+"""Lead profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
+
+`profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>]` prints the launch cos start needs, as JSON.
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+PKG = Path(__file__).resolve().parent.parent
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+DEFAULT_HARNESS = "claude:opus:medium"
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# shortcut: hand map, update when a model ships.
+CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+                 "haiku": "claude-haiku-5-5"}
+# The skills the lead terms (agents/lead.md) tell every lead to load: a profile's skills list never turns them off.
+BASE_SKILLS = ("agent-browser", "agent-browser-core")
+CLAUDE_ONLY = ("skills", "plugins", "memory")
+
+
+class Error(Exception):
+    pass
+
+
+def roots():
+    """The profile directories, the user's first: a user profile wins on a name clash."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return [(config / "cos/profiles", True), (PKG / "agents/profiles", False)]
+
+
+def find(name):
+    if NAME.fullmatch(name):
+        for root, _ in roots():
+            if (root / name / "PROFILE.md").is_file():
+                return root / name / "PROFILE.md"
+    raise Error(f"no profile '{name}': cos profiles lists them")
+
+
+def parse(path):
+    """The frontmatter's `key: value` lines as a dict, `skills` and `plugins` split on commas."""
+    text = path.read_text()
+    head, sep, body = text.partition("\n---\n")
+    if not text.startswith("---\n") or not sep:
+        raise Error(f"no frontmatter between --- lines in {path}")
+    meta = {}
+    for line in head.splitlines()[1:]:
+        key, sep, value = line.partition(":")
+        if not sep:
+            raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
+        meta[key.strip()] = value.strip()
+    for key in ("skills", "plugins"):
+        if key in meta:
+            meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
+    if not body.strip():
+        raise Error(f"no terms in {path}")
+    return meta
+
+
+def listing():
+    """Every profile, sorted by name; a user profile hides a packaged one of the same name."""
+    seen = {}
+    for root, user in roots():
+        for path in sorted(root.glob("*/PROFILE.md")) if root.is_dir() else ():
+            name = path.parent.name
+            if NAME.fullmatch(name) and name not in seen:
+                seen[name] = {"name": name, "path": str(path), "user": user}
+    return [seen[n] for n in sorted(seen)]
+
+
+def parse_harness(spec):
+    """`harness:model[:effort]`, as dx-go's agent specs without the `@`; effort defaults to medium."""
+    parts = [p.strip() for p in spec.split(":")]
+    if not 2 <= len(parts) <= 3:
+        raise Error(f"invalid harness spec '{spec}': expected harness:model[:effort]")
+    if "" in parts:
+        raise Error(f"invalid harness spec '{spec}': empty segment")
+    harness, model, effort = parts[0].lower(), parts[1], parts[2] if len(parts) == 3 else "medium"
+    if harness not in ("claude", "codex"):
+        raise Error(f"unknown harness '{parts[0]}'. Use one of: claude, codex")
+    if effort not in EFFORTS:
+        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(EFFORTS)}")
+    model_id = CLAUDE_MODELS.get(model, model) if harness == "claude" else model
+    if harness == "claude" and not model_id.startswith("claude-"):
+        raise Error(f"unknown claude model '{model}': use {', '.join(CLAUDE_MODELS)} or a claude-* ID")
+    if harness == "codex" and not model_id.startswith("gpt-"):
+        raise Error(f"unknown codex model '{model}': use a gpt-* ID")
+    return {"harness": f"{harness}:{model}:{effort}", "kind": harness, "model": model_id, "effort": effort}
+
+
+def config_dir():
+    return Path(os.environ.get("COS_LEAD_CONFIG") or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def installed_plugins():
+    try:
+        return json.loads((config_dir() / "plugins/installed_plugins.json").read_text()).get("plugins") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def settings(meta, name, worktree):
+    """The Claude Code settings that scope a lead to its profile; rex-agents launch --settings merges them over the user's."""
+    out = {}
+    if "skills" in meta:
+        keep = set(meta["skills"]) | set(BASE_SKILLS)
+        found = set()
+        for root in (config_dir() / "skills", worktree and Path(worktree) / ".claude/skills"):
+            if root and root.is_dir():
+                found |= {p.name for p in root.iterdir() if (p / "SKILL.md").is_file()}
+        out["skillOverrides"] = {s: "off" for s in sorted(found - keep)}
+    if "plugins" in meta:
+        out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
+    memory = Path(meta["memory"]).expanduser() if meta.get("memory") else Path(
+        os.environ.get("COS_STATE") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos"
+    ) / "profiles" / name / "memory"
+    if not memory.is_absolute():
+        raise Error(f"profile {name}: memory must be an absolute path: {meta['memory']}")
+    # shortcut: leads of one profile running at once write this memory unlocked; add a lock if their writes collide.
+    out["autoMemoryDirectory"] = str(memory)
+    return out
+
+
+def plugin_dir(name, plugins):
+    """The first plugin's user-scope install path, for the terms' PLUGIN; every plugin must be installed."""
+    installed, first = installed_plugins(), ""
+    for plugin in plugins:
+        found = [i.get("installPath") for i in installed.get(plugin) or () if isinstance(i, dict) and i.get("scope") == "user"]
+        # The path goes into a sed replacement, where # ends it and & and \ are read.
+        if not found or not found[0] or not Path(found[0]).is_dir() or re.search(r"[#&\\]", found[0]):
+            raise Error(f"profile {name} needs the Claude Code plugin {plugin}: claude plugin install {plugin}")
+        first = first or found[0]
+    return first
+
+
+def resolve(name="", harness=None, worktree=None):
+    meta, path = {}, None
+    if name:
+        path = find(name)
+        meta = parse(path)
+    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
+    out.update(name=name, path=str(path or ""), plugin_dir="", settings={})
+    if not name:
+        return out
+    if out["kind"] != "claude":
+        given = [k for k in CLAUDE_ONLY if k in meta]
+        if given:
+            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
+        return out
+    out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
+    out["settings"] = settings(meta, name, worktree)
+    return out
+
+
+def main(argv):
+    usage = "usage: profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>]"
+    if not argv or argv[0] != "resolve":
+        print(usage, file=sys.stderr)
+        return 2
+    name, opts, rest = "", {}, argv[1:]
+    while rest:
+        if rest[0] in ("--harness", "--worktree") and len(rest) >= 2:
+            opts[rest[0][2:]], rest = rest[1], rest[2:]
+        elif not name and not rest[0].startswith("-"):
+            name, rest = rest[0], rest[1:]
+        else:
+            print(usage, file=sys.stderr)
+            return 2
+    try:
+        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"))))
+    except (Error, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
