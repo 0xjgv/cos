@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bin import chiefaddr, pace, prstate
+from .bin import chiefaddr, claim, pace, prstate
 from .bin import profiles as lead_profiles
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -232,10 +232,28 @@ def unwatch(args):
     if not found:
         return 1
     url, env, task, task_id = found
+    released = _release(url)
     if not task:
         print(f"cos unwatch: {url} is not watched")
-        return 0
-    return 0 if _ledger(env, "set", task_id, "state=dropped") else 1
+        return 0 if released else 1
+    return 0 if _ledger(env, "set", task_id, "state=dropped") and released else 1
+
+
+def _release(url):
+    """Remove the PR's push claim, so the heartbeat stops waking the session that pushed it."""
+    owner, repo, _ = prstate.URL.search(url).groups()
+    root = claim.state_root()
+    if not any(r == f"{owner}/{repo}".lower() for r, _ in claim.read_claims(root)):
+        return True
+    s = prstate.state(url)
+    if s is None:
+        print(f"cos unwatch: gh read of {url} failed; its push claim stays", file=sys.stderr)
+        return False
+    path = claim.claim_path(root, s.get("head_repo") or f"{owner}/{repo}", s["branch"])
+    if path.exists():
+        path.unlink()
+        print(f"released the push claim on {s['branch']}")
+    return True
 
 
 def update(args):
