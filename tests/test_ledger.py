@@ -370,7 +370,6 @@ class Ledger(unittest.TestCase):
         item = self.json("show", "#2")
         self.assertEqual((item["status"], item["answer"], item["by"]), ("answered", "reject: split it", "human"))
         self.assertIn("decision reject l:ask:#2 @ abc1234: split it", self.run_l("show", "x").stdout)
-        # A closed item, a missing reason, an unknown task or verdict: refused, nothing written.
         refusals = ((("x", "approve", "--answer", "2"), "item_closed"), (("x", "note"), "no_reason"),
                     (("x", "reject"), "no_reason"), (("nope", "approve"), "unknown_task"),
                     (("x", "maybe"), "invalid choice"))
@@ -379,7 +378,6 @@ class Ledger(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn(want, r.stderr)
         self.assertEqual(len(self.log()), 4)
-        # Only the human decides: inside a lead, a chief or an agent session it is refused.
         clean = self.env
         for key in ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID"):
             self.env = dict(clean, **{key: "1"})
@@ -390,7 +388,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(len(self.log()), 4)
         e = self.json("decide", "-", "note", "--id", "l:alert:#9", "--kind", "alert", "--reason", "noise")
         self.assertEqual((e["task"], e["sha"], "n" in e), (None, "", False))
-        self.assertEqual(self.json("show", "x")["state"], "todo")  # a decision moves no state
+        self.assertEqual(self.json("show", "x")["state"], "todo")
 
     def test_ask_without_key_is_unchanged(self):
         self.run_l("new", "x", "X")

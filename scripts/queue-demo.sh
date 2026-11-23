@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# queue-demo.sh — a throwaway state root with one queue item of each kind, to try cos queue,
-# cos decide and cos queue --serve from this checkout without touching ~/.local/state/cos.
-#
-#   eval "$(scripts/queue-demo.sh)"     # prints what to run on stderr
-#
-# It writes a temp dir with: cos and ledger shims running this checkout (python3.13), stubs for
-# rex, rex-agents and reason-network (sends and resumes are logged to $COS_DEMO/sent and
-# $COS_DEMO/resumed; nothing leaves the machine), and ledger cos-demo: a lead waiting on a prompt
-# (p), an ask for the human, a heartbeat alert, a ready PR whose lead is live (r), a ready PR whose
-# lead is gone (g) and a stalled PR (s). The PRs are fixtures in pr-state.json; no gh call is made.
 set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 demo=$(mktemp -d "${TMPDIR:-/tmp}/cos-queue-demo.XXXXXX")
