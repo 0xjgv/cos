@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+- `cos directory` finds a task, PR, lead, or chief from recorded ownership across ledgers.
 
 - Two packaged profiles. `tester` (Opus, high effort) proves behavior: it picks tests with the wio plugin, keeps only tests it saw fail, and matches evidence to each claim (a command at the PR head for behavior, before-and-after captures for UI), with only wio enabled. `humanlayer` runs the `rpi` or `shipwright` flow as a lead: in the cos worktree, with `.humanlayer/tasks/<task>/` kept out of git, each user question sent to the chief as a `QUESTION:`, and stacked slices tracked by moving the task's `pr=` to the newest slice and running `cos watch` on the earlier ones; no plugin enabled.
 - Directory profiles. A profile is now `<name>/PROFILE.md`, in `~/.config/cos/profiles/` (no cos release needed; it wins a name clash) or packaged in `cos/agents/profiles/`. Its frontmatter can name a `harness` (`claude:fable:high`, dx-go's spec), the `skills` and `plugins` the lead gets (every other one turned off through `--settings` `skillOverrides` and `enabledPlugins`), and its `memory` directory. `cos start --harness <spec>` overrides the model and effort for one launch; the task records `harness=`, `--recover` keeps it, and `cos retro` reports it. `cos profiles` shows each profile's harness, tags user profiles and takes `--json`. The poteto profile's `plugin:` is now `plugins:`, so a poteto lead runs with pstack and no other user plugin.
