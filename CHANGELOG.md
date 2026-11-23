@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Lead profiles. `cos start --profile <name>` starts a lead with a packaged profile: the terms of `cos/agents/profile-<name>.md` go after the lead terms in its system prompt, the task records `profile=<name>`, `--recover` keeps it, and `cos retro` prints it (`default` with none), so outcomes can be compared by profile. `cos profiles` lists each profile with what it does, when to use it and when not, and the chief's prompt tells it to pick from that list. The first profile, `poteto`, works in poteto-mode from the pstack plugin with every subagent on Opus at high effort; the lead terms win where the two differ (no PR polling, no merge, no worktree removal). A profile that names a plugin is refused before any change unless the lead's Claude Code has it installed at user scope.
 - `cos queue [--json]` lists everything that needs the human across every ledger, ranked: leads waiting on a prompt, then asks for `human` (and decision alerts no other item covers) oldest first, then PRs ready to merge (once the heartbeat's `cos evidence` passed at the head, as its ready notice waits), then stalled PRs; each with a stable id `<ledger>:<kind>:<task or #n>`. It reads the ledgers, their snapshots and Rex, with no `gh` call and no write. Until now each item reached the human on its own (a pop-up, an inbox item, a ready notice, a board line), unranked.
