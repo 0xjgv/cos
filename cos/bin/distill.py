@@ -1,31 +1,4 @@
 #!/usr/bin/env python3
-"""cos distill: turn the week's closed-task retros into draft PRs on the cos source repo
-($COS_SRC, default ~/Code/cos) and ~/.claude.
-
-  distill.py [--dry-run]
-
-First syncs each ledger's actions.jsonl (actions.py: what leads did after each wake; a
-failure is a report line, never a failed run) and writes the counts to <date>.actions.md.
-Runs `cos retro --since <last good run>` (seven days back on the first run) into
-$COS_STATE/distill/<date>.jsonl. With no closed tasks it records the run and exits.
-Otherwise it runs a headless Claude session on `cos prompt distill`, which writes
-<date>.md, commits one distill-* branch per cause and lists them in <date>.prs.jsonl;
-the session log is <date>.log. The session gets only the tools in ALLOWED below: no
-merge, no push, no PR, no other repos. distill then pushes and opens a draft PR for each
-listed branch of $COS_SRC or ~/.claude, at most MAX_PRS per run and each at most
-MAX_LINES changed lines, and appends to the report every branch it did not open and why.
-It records in outcomes.jsonl each PR it opens and each lesson cause the session names,
-merges first, and reports unassigned lessons and failed fixes. A branch of a repo with no
-origin remote stays local and is listed as such. Only a run whose session, PRs, outcome
-rows and report all succeed moves the cursor, so a failed Saturday run is retried on
-Sunday: a local step that fails (a file read or written, a row appended, a retro, a push,
-a PR opened) fails the run with a notice; a GitHub read that fails is asked again next
-run. A second run on the same state, dry or not, refuses while one holds the lease; no
-child of distill holds it. Ends with a macOS notification of the PR links.
---dry-run prints the prompt instead of running it.
-`cos install-launchd` installs the launchd job that runs it.
-Runs under the system python3 (3.9); stdlib only.
-"""
 
 import contextlib
 import fcntl
@@ -46,7 +19,7 @@ RETRO = os.path.join(HERE, "retro")
 CLAUDE = os.path.expanduser("~/.claude")
 ISO = "%Y-%m-%dT%H:%M:%SZ"
 MAX_PRS, MAX_LINES = 3, 150
-WINDOW_S = 30 * 86400  # a closed PR is asked again for this long
+CLOSED_RECHECK_S = 30 * 86400
 SLUG = re.compile(r"[a-z0-9-]+")
 PULL = re.compile(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)")
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write", "Skill",
@@ -63,7 +36,6 @@ def notify(text):
 
 
 def json_stream(text):
-    """Every top-level JSON value in text, as `jq -s` reads a file. Raises ValueError."""
     decoder, values, i = json.JSONDecoder(), [], 0
     space = re.compile(r"[ \t\n\r]*")
     while True:
@@ -85,12 +57,10 @@ def key(*values):
 
 
 def raw(value):
-    """jq's text of a value inside a string: a string as is, anything else as JSON."""
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
 def epoch(at):
-    """Seconds of an ISO time, or 0 when it is not one (jq's `fromdate? // 0`)."""
     try:
         return (datetime.strptime(at, ISO) - datetime(1970, 1, 1)).total_seconds()
     except (TypeError, ValueError):
@@ -98,8 +68,6 @@ def epoch(at):
 
 
 def nonempty(path):
-    """Whether path holds bytes. A missing path holds none; any other stat error (a symlink
-    loop, no permission) raises, so a run input that cannot be read fails the run."""
     try:
         return os.stat(path).st_size > 0
     except FileNotFoundError:
@@ -107,7 +75,6 @@ def nonempty(path):
 
 
 def body_file(path):
-    """Whether a body file the session named holds bytes; a stat error refuses its line."""
     try:
         return nonempty(path)
     except OSError:
@@ -115,7 +82,6 @@ def body_file(path):
 
 
 def utf8(text):
-    """True when text encodes as UTF-8; a lone surrogate (JSON "\\ud800") does not."""
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -129,7 +95,6 @@ class Distill:
         self.src = os.environ.get("COS_SRC") or os.path.expanduser("~/Code/cos")
         self.out = out = f"{state}/distill"
         self.cursor = f"{out}/last"
-        self.since = None  # read by run(), under main's failed-run handler
         self.now = time.strftime(ISO, time.gmtime())
         day = time.strftime("%Y-%m-%d")
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
@@ -138,8 +103,6 @@ class Distill:
         self.actions = f"{out}/{day}.actions.md"
 
     def append(self, rows):
-        """Appends rows to outcomes.jsonl in one write and fsyncs it. A torn last line gets
-        its newline first, so it stays its own (skipped) line and never swallows a row."""
         if not rows:
             return
         data = "".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n" for r in rows).encode()
@@ -154,8 +117,6 @@ class Distill:
             os.fsync(fh.fileno())
 
     def outcome_rows(self, kind):
-        """outcomes.jsonl's v1 rows of kind, skipping a torn last line and lines that do not
-        parse. A missing file has none; one that cannot be read raises."""
         try:
             with open(self.outcomes, "rb") as fh:
                 data = fh.read()
@@ -178,7 +139,6 @@ class Distill:
         self.append([row])
 
     def pr_state(self, pr):
-        """gh's answer on pr as a dict, or None when gh fails or it is not a JSON object."""
         try:
             view = json.loads(prstate.gh(pr, "pr", "view", pr, "--json", "state,mergedAt,changedFiles") or "null")
         except ValueError:
@@ -187,12 +147,8 @@ class Distill:
 
     @staticmethod
     def merged_code(pr, view):
-        """Whether merged PR pr holds code, from every page of its files: True when a name does
-        not end .md (prose is never fixed-by), False only when no name does and the list is as
-        long as the view's changedFiles, None (no list) otherwise, when the read fails or when
-        the view has no mergedAt (a merged row needs its time).
-        shortcut: GitHub lists at most 3,000 files; a PR past that with no code in them stays
-        None and its cause watching. Read the PR's tree diff if that happens."""
+        # shortcut: GitHub lists at most 3,000 files; a PR past that with no code in them stays
+        # None and its cause watching. Read the PR's tree diff if that happens.
         count = view.get("changedFiles")
         if not isinstance(count, int) or isinstance(count, bool) or not isinstance(view.get("mergedAt"), str) \
                 or not view["mergedAt"]:
@@ -213,15 +169,10 @@ class Distill:
         return False if len(files) == count else None
 
     def refresh_prs(self):
-        """Asks gh about each PR whose last row is open, or closed (it may be reopened), and
-        appends a merged row, code from the merged PR's files, or a closed row on an open one,
-        code carried over. A failed read appends nothing, so the PR is asked again next run.
-        A malformed row (its cause not a slug, its pr not a pull URL) is never asked: a row
-        it would append could not be written. A failed append raises.
-        shortcut: a PR is asked again only for 30 days after distill saw it closed; one
-        reopened and merged later needs a claimed-fix line. Widen the window if that happens."""
+        # shortcut: a PR is asked again only for 30 days after distill saw it closed; one
+        # reopened and merged later needs a claimed-fix line. Widen the window if that happens.
         last = {key(r.get("cause"), r.get("pr")): r for r in self.outcome_rows("pr")}
-        since = epoch(self.now) - WINDOW_S
+        since = epoch(self.now) - CLOSED_RECHECK_S
         asked = sorted((r["cause"], r["pr"], r["code"], r["state"]) for r in last.values()
                        if (r.get("state") == "open" or r.get("state") == "closed" and epoch(r.get("at")) > since)
                        and isinstance(r.get("cause"), str) and SLUG.fullmatch(r["cause"])
@@ -237,13 +188,8 @@ class Distill:
                 self.pr_row(cause, pr, "closed", code)
 
     def open_prs(self):
-        """Pushes and opens a draft PR for each manifest line {"repo","branch","title","body",
-        "cause"} that passes the checks, appends to the report what it opened and refused,
-        and returns whether the manifest held lines, and the PR URLs. Raises when the manifest
-        is not JSON objects, or, after every line, when a push, open or pr row failed. A
-        same-day rerun keeps a branch's open PR.
-        shortcut: a retry on a later day names new branches, so a cause opened before the
-        failure gets a second draft PR; dedupe by cause if that happens."""
+        # shortcut: a retry on a later day names new branches, so a cause opened before the
+        # failure gets a second draft PR; dedupe by cause if that happens.
         if not nonempty(self.manifest):
             return False, []
         lines = ["", "## PRs opened by distill", ""]
@@ -273,7 +219,6 @@ class Distill:
             elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
-                # A repo with no remote yet: the branch stays for Juan, the run stays good.
                 lines.append(f"- local only, no remote: {repo} {branch}")
             elif not (diff := self.diff(repo, branch))[0]:
                 lines.append(f"- {branch}: not opened, missing or no diff against origin/main")
@@ -301,24 +246,18 @@ class Distill:
 
     @staticmethod
     def git(repo, *args):
-        """git's stdout, or None when it fails."""
         done = subprocess.run(["git", "-C", repo, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         return done.stdout if done.returncode == 0 else None
 
     def diff(self, repo, branch):
-        """(changed lines, whether a path does not end .md) of branch against origin/main;
-        0 lines when the diff fails or is empty. A binary file counts a million lines. Paths
-        are split on NUL, never on lines."""
         out = self.git(repo, "diff", "--numstat", "-z", "--no-renames", f"origin/main...{branch}") or ""
         files = [f.split("\t", 2) for f in out.split("\0") if f]
         return (sum(10 ** 6 if a == "-" else int(a) + int(d) for a, d, _ in files),
                 any(not name.endswith(".md") for _, _, name in files))
 
     def push_and_open(self, repo, origin, branch, title, body):
-        """Pushes branch and returns the URL of its open PR, opened as a draft when there is
-        none, or None when the push or the open fails. The push's output, and a process a
-        hook leaves, go to the log, never a pipe."""
+        # The push's output, and a process a hook leaves, go to the log, never a pipe.
         with open(self.log, "ab") as log:
             if subprocess.run(["git", "-C", repo, "push", "-q", "-u", "origin", branch],
                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode != 0:
@@ -341,10 +280,6 @@ class Distill:
             f.write("\n".join(lines) + "\n")
 
     def cause_rows(self, tasks):
-        """Per causes line: its lesson row; "unknown" when tasks lack the lesson; False when
-        it is not an object, lacks a ledger, seq or cause key, or the cause is neither null
-        nor a slug; for a claimed fix (a line with pr naming no lesson) (cause, pr), or False
-        unless its cause is a slug and its pr a GitHub pull URL."""
         ids = {key(t.get("ledger"), lesson.get("seq")): {"task": t.get("task"), "created": t.get("created"),
                                                           "said": lesson.get("at")}
                for t in tasks for lesson in t["lessons"]}
@@ -374,9 +309,6 @@ class Distill:
         return out
 
     def record_causes(self):
-        """Appends the causes file's rows to outcomes.jsonl and reports the window's lessons
-        left with no row, the lines refused, and each claimed fix not recorded. A refused
-        line never fails the run; a failed claim append raises after the others."""
         tasks = json_stream(read(self.records))
         new = []
         if nonempty(self.causes):
@@ -396,7 +328,6 @@ class Distill:
         if refused:
             lines.append(f"- cause lines refused: {refused}")
         failed = None
-        # Each claimed fix accepted: a merged PR distill did not open, code from its files.
         for cause, pr in (r for r in new if isinstance(r, tuple)):
             view = self.pr_state(pr)
             code = self.merged_code(pr, view) if view is not None and view.get("state") == "MERGED" else None
@@ -414,10 +345,7 @@ class Distill:
             raise failed
 
     def failed_fixes(self):
-        """Adds to the report each cause a fresh retro shows back after its merged fix, with
-        each window task created at or after the merge (merged_at from retro), or none when
-        every window task with it is older, and returns the notice's suffix naming those PRs.
-        shortcut: a second retro costs two gh calls per task in the window; split the join out when that is slow."""
+        # shortcut: a second retro costs two gh calls per task in the window; split the join out when that is slow.
         with open(self.log, "ab") as log:
             done = subprocess.run([RETRO, "--since", self.since], stdout=subprocess.PIPE, stderr=log, check=True)
         seen = {}
@@ -440,14 +368,12 @@ class Distill:
         return "; failed fix: " + " ".join(sorted({line.split()[2] for line in found}))
 
     def run(self):
-        """The run, in order; the cursor write is its last step. Returns the exit status."""
         self.since = self.read_cursor()
         if not self.dry:
             if os.path.exists(self.outcomes) and not os.access(self.outcomes, os.R_OK | os.W_OK):
                 notify(f"distill: cannot read or write {self.outcomes}")
                 return 1
             self.refresh_prs()
-        # What leads did after each wake, as labels; a failure costs only a note, never the run.
         try:
             rows, wakes, notes = actions.sync(self.state, write=not self.dry)
             repeated = actions.summary(rows, wakes, notes)
@@ -463,8 +389,6 @@ class Distill:
                 print(f"distill: actions: {note[2:]}", file=sys.stderr)
             return 0
 
-        # Earlier distill commits on main in both repos, so the session needs no git log
-        # outside a worktree to find the lines it may retire.
         earlier = "".join(self.git(repo, "log", "main", "--grep=^distill:", f"--format={repo} %h %ad %s",
                                    "--date=short") or "" for repo in (self.src, CLAUDE)).rstrip("\n")
         prompt = "\n".join([
@@ -508,13 +432,11 @@ class Distill:
             notice = f"distill opened no PRs; see {self.report}{suffix}"
         else:
             notice = f"{' '.join(urls) or 'no changes'}{suffix}"
-        self.write_cursor()  # the last step; only the notice, built above, comes after it
+        self.write_cursor()
         notify(notice)
         return 0
 
     def read_cursor(self):
-        """The last good run's time; seven days back when there is none. A cursor that
-        cannot be read raises: a fallback window would skip tasks once the run moves it."""
         try:
             with open(self.cursor) as f:
                 return f.read().rstrip("\n")
@@ -522,11 +444,6 @@ class Distill:
             return time.strftime(ISO, time.gmtime(time.time() - 7 * 86400))
 
     def write_cursor(self):
-        """Moves the cursor: the new time goes to a new temp file beside it (no name to follow),
-        with the old cursor's mode (0600 for a first one), made durable, then renamed over it and
-        the rename made durable. The rename is the commit point: a failure before it leaves the old
-        cursor whole, removes only the temp file and fails the run; after it, the cursor has moved,
-        so a failed directory fsync is only a warning."""
         fd, tmp = tempfile.mkstemp(dir=self.out, prefix=".last.")
         dirfd = None
         try:
@@ -559,21 +476,19 @@ def main(argv):
         return 2
     state = os.environ.get("COS_STATE") or \
         f"{os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~') + '/.local/state'}/cos"
-    out = f"{state}/distill"
-    os.makedirs(out, exist_ok=True)
-    # One run per state: a second run, dry or not, would share the run files and the cursor.
+    run = Distill(state, arg == "--dry-run")
+    os.makedirs(run.out, exist_ok=True)
     # The lease is this process's own open file; no child inherits it.
-    lock = f"{out}/distill.lock"
+    lock = f"{run.out}/distill.lock"
     lease = open(lock, "a")
     try:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         notify(f"distill: another run holds {lock}")
         return 1
-    run = Distill(state, arg == "--dry-run")
     try:
         return run.run()
-    except Exception as exc:  # any local failure: the run fails and the cursor stays
+    except Exception as exc:
         text = f"distill: {type(exc).__name__}: {exc}\n"
         sys.stderr.write(text)
         with contextlib.suppress(OSError), open(run.log, "a") as f:

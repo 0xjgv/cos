@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# cos-gh — run gh as the account that owns a GitHub URL's repo.
-# Usage: cos-gh <github url> <gh args...>
-# The url may be https (github.com/<owner>/...) or scp-style (git@github.com:<owner>/...,
-# or an ssh host alias such as git@github.com-work:<owner>/...).
-#
-# The active gh account may not see a private repo; its owner's account can.
-# When `gh auth token --user <owner>` prints a token, gh runs with it as
-# GH_TOKEN; otherwise gh runs as before, with any inherited GH_TOKEN or the
-# active account. cos heartbeat, cos close, cos start --recover, cos evidence,
-# cos retro and cos distill run gh through it, as their sibling, so
-# ~/.local/bin need not link it; a lead's gh shim (cos/shims/gh) runs it with
-# the worktree's origin URL.
 set -u
 [[ $# -ge 2 ]] || { echo "usage: cos-gh <github url> <gh args...>" >&2; exit 2; }
 url=$1; shift
@@ -18,5 +6,4 @@ if [[ $url =~ github\.com[^:/]*[:/]([^/]+)/ ]] && token=$(gh auth token --user "
   [[ -n $token ]]; then
   export GH_TOKEN=$token
 fi
-# COS_GH: a lead's gh shim runs this gh as it is, not through cos-gh again.
 COS_GH=1 exec gh "$@"

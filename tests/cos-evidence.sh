@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Covers: cos-evidence accepting a valid evidence file at the PR head (full or
-# short sha, PR as url or number), and refusing with exit 1 and one stderr line
-# per problem a stale or too short sha, a failing criterion, a missing file,
-# malformed JSON, two objects, a schema gap, another PR, a task without the
-# evidence field and a failed gh call. gh runs as the PR owner's account.
-# Paths contain spaces.
 set -euo pipefail
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -16,7 +9,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve the task in $tmp/task.json (`ledger show --json`) and the PR head in $tmp/head (absent: gh fails).
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
@@ -38,13 +30,11 @@ ev="$wt/.cos/evidence.json"
 mkdir -p "$wt/.cos"
 echo "$sha" >"$tmp/head"
 
-# task [evidence path] [ledger pr] [state]: task a, its PR and worktree.
 task() {
   jq -n --arg wt "$wt" --arg ev "${1-.cos/evidence.json}" --arg pr "${2:-$pr}" \
     --arg s "${3:-review}" '{id: "a", state: $s, fields: ({pr: $pr, worktree: $wt} + if $ev == "" then {} else {evidence: $ev} end)}' \
     >"$tmp/task.json"
 }
-# evidence [jq filter]: write a valid file with two passing criteria, then apply the filter.
 evidence() {
   jq -n --arg pr "$pr" --arg sha "$sha" "{pr: \$pr, sha: \$sha,
     criteria: [
@@ -52,7 +42,6 @@ evidence() {
       {criterion: \"syntax\", command: \"bash -n bin/x\", exit_code: 0, output_tail: \"\", pass: true}],
     assumptions: [\"none\"], open_risks: []} | ${1:-.}" >"$ev"
 }
-# refuses <label> <stderr>: exit 1 with exactly that stderr and no stdout.
 refuses() {
   local out err status=0
   out=$("$root/bin/cos-evidence" a 2>"$tmp/err") || status=$?

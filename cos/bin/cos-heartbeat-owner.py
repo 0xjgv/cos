@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Hold a per-ledger lease while the heartbeat runs.
-
-The lease belongs to the ledger, not to a chief: a heartbeat runs whether or not
-a chief is live. `cos heartbeat --once --all` (launchd's job) takes each
-ledger's lease itself, for one cycle.
-"""
-
 import fcntl
 import json
 import os
@@ -39,7 +32,6 @@ def main():
         write_owner(lease, {"pid": os.getpid(), "ledger": str(ledger),
                             "session": os.environ.get("REX_SESSION"),
                             "block": os.environ.get("REX_BLOCK"),
-                            # `cos doctor` warns when a heartbeat was started by an old name.
                             "invoked_as": os.environ.get("COS_INVOKED_AS", "cos-heartbeat"),
                             "started_at": datetime.now(timezone.utc).isoformat()})
         process = pending_signal = None

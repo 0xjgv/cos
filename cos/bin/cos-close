@@ -1,30 +1,9 @@
 #!/usr/bin/env bash
-# cos close — close a chief of staff's lead whose PR has ended.
-# Usage: cos close <task>
-#
-# Reads the open task (not done or dropped) from `ledger show --json` (fields pr, branch, worktree)
-# and refuses, with one stderr line and exit 1, unless `gh pr view`, as the PR
-# owner's gh account when one is logged in, says the PR is MERGED or CLOSED and
-# `git -C <worktree> status --porcelain` prints nothing.
-# It also refuses a task with no valid owner field (claude-code:<id> or
-# codex:<id>, the conversation that launched the lead, set by cos start) and a
-# live worker named <lead> launched by another conversation, or more than one
-# of the owner's
-# (`rex-agents status --all`). Then it runs `rex-agents cleanup --name <lead>`
-# as that owner, which may be gone, checks that no worker named <lead> is left,
-# stops the processes whose working directory is inside the worktree (TERM,
-# then KILL; never this script or the shell that runs it), `wt-impl rm <branch>`
-# from the repo root (never -f), and `ledger set <task> state=done` for a merge
-# or `state=dropped` for a close, and prints one line (with how many processes
-# it stopped, if any). Any failed step stops it
-# with one stderr line. A worktree already gone is skipped, so a close that
-# failed after removing it can run again. cos heartbeat runs it.
 set -u
 
 die() { echo "cos-close: $*" >&2; exit 1; }
 [[ $# -eq 1 ]] || die "usage: cos close <task>"
 id=$1
-# ledger show reads an all-digit ref as an inbox item, so the id must match.
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
   die "$id: no open task"
@@ -35,7 +14,6 @@ pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktre
 # shortcut: acts as that conversation through its id variable; switch to
 # `rex-agents cleanup --owner` once rex-agents has it.
 as_owner=()
-# The same shape the heartbeat accepts: <kind>:<id>, the id with no space or colon.
 if [[ $owner =~ ^claude-code:[^[:space:]:]+$ ]]; then
   as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${owner#claude-code:}")
 elif [[ $owner =~ ^codex:[^[:space:]:]+$ ]]; then
@@ -44,19 +22,13 @@ fi
 [[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
 [[ -n ${as_owner[*]-} ]] ||
   die "$id: no owner field; record the conversation that launched $lead: ledger set $id owner=claude-code:<id>"
-# The rex-agents owner of a worker: sha256 of "<kind>:<id>", 16 hex digits.
-hash=$(printf '%s' "$owner" | shasum -a 256 | cut -c 1-16)
-# workers: the owners of every live worker named <lead>, one per line.
-workers() {
+rex_owner=$(printf '%s' "$owner" | shasum -a 256 | cut -c 1-16)
+worker_owners() {
   local all
   all=$(rex-agents status --all 2>/dev/null </dev/null) || return 1
   jq -r --arg n "$lead" '.workers | if type == "array" then .[] | select(.name == $n) | .owner
       else error("no workers list") end' <<<"$all" 2>/dev/null
 }
-# in_worktree: sets pids to the processes whose working directory is $wt or
-# below it, one per line, except this script and its ancestors (a shell that
-# runs close from inside the worktree). It runs in this shell, not in $(...),
-# and lsof from /, so no helper of this script is listed.
 in_worktree() {
   local real out p=$$ skip=" "
   real=$(cd "$wt" && pwd -P) || return 1
@@ -68,10 +40,6 @@ in_worktree() {
   pids=$(awk -v d="$real" -v skip="$skip" '/^p/ { p = substr($0, 2) }
     /^n/ { n = substr($0, 2); if ((n == d || index(n, d "/") == 1) && index(skip, " " p " ") == 0) print p }' <<<"$out")
 }
-# stop_processes: TERM what the lead left running in its worktree (test servers,
-# watchers), KILL what is still there after 3 s, and die if any survives. Only
-# a pid listed again is signalled, so a pid reused outside the worktree is not.
-# Sets stopped to how many it found.
 stop_processes() {
   local pids n=0
   in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
@@ -90,11 +58,10 @@ stop_processes() {
   [[ -z $pids ]] || die "$id: processes $(echo $pids) still run in $wt; its worktree stays"
 }
 
-found=$(workers) || die "$id: rex-agents status --all failed"
-others=$(grep -vxF "$hash" <<<"$found")
+found=$(worker_owners) || die "$id: rex-agents status --all failed"
+others=$(grep -vxF "$rex_owner" <<<"$found")
 [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
-# Two panes of the owner with one name: which is the lead's is unknown, so close neither.
-[[ $(grep -cxF "$hash" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
+[[ $(grep -cxF "$rex_owner" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
 
 pr_state=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
   die "$id: gh pr view $pr failed"
@@ -111,7 +78,7 @@ if [[ -d $wt ]]; then
 fi
 
 "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
-left=$(workers) || die "$id: rex-agents status --all failed after cleanup"
+left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
 [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
 stopped=""
 if [[ -d $wt ]]; then

@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# Covers: cos-close refusing an open PR, a dirty worktree, an unknown task and
-# missing fields with one stderr line and no action; closing a merged PR as done
-# and a closed one as dropped (cleanup by name, wt-impl rm from the repo root,
-# never -f); a blocked task closed straight to done; a worktree already gone;
-# stopping before the ledger when cleanup or wt-impl fails; reading the PR
-# with its owner's gh token when that account is logged in; and cleanup run as
-# the task's owner conversation, whichever conversation runs cos close;
-# refusing a task with no owner or whose lead name is another conversation's
-# live worker; keeping the worktree while the worker is still open; and
-# stopping the processes left running in the worktree, and only those.
 set -euo pipefail
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -21,8 +10,6 @@ trap 'kill -KILL "${pids[@]-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve the task in $tmp/task.json (`ledger show --json`) and $tmp/pr-state, and log every action to
-# $tmp/log. cleanup-down and wt-down make those actions fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
@@ -33,8 +20,6 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
-# gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads the PR;
-# `gh auth token --user o` prints it while $tmp/owner-login exists.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 if [ "$1 $2" = "auth token" ]; then
@@ -44,8 +29,6 @@ fi
 [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ] && exit 1
 [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-state" ] && cat "$STUB/pr-state"
 SH
-# rex-agents status --all lists $tmp/panes ("<name> <owner hash>" lines);
-# cleanup closes the panes of the owner it runs as, unless $tmp/pane-sticks.
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 if [ "$1 $2" = "status --all" ]; then
@@ -67,7 +50,6 @@ SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp"
 hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
-# lead-a is live, launched by chief-1.
 echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CLAUDECODE
@@ -78,7 +60,6 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$repo" worktree add -q -b feat-a "$wt"
 
-# task <state> [extra jq on the task]: task a on feat-a.
 task() {
   jq -n --arg s "$1" --arg wt "$wt" "{id: \"a\", state: \$s, lead: \"lead-a\",
     fields: {branch: \"feat-a\", worktree: \$wt, pr: \"https://github.com/o/r/pull/1\",
@@ -86,7 +67,6 @@ task() {
     >"$tmp/task.json"
 }
 
-# refuses <label> <stderr>: exit 1, exactly that stderr line, nothing run.
 refuses() {
   local got status=0
   rm -f "$tmp/log"
@@ -95,7 +75,6 @@ refuses() {
   [[ $got == "$2" ]] || fail "$1: stderr '$got', want '$2'"
   [[ ! -e $tmp/log ]] || fail "$1: ran $(cat "$tmp/log")"
 }
-# closes <label> <stdout> <log>: exit 0 with that line, having run exactly log.
 closes() {
   local got status=0
   rm -f "$tmp/log"
@@ -151,9 +130,6 @@ task blocked
 closes "blocked, merged" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
 ledger set a state=done"
-# Background processes the lead left in its worktree outlive its pane: close
-# stops them (KILL for one that ignores TERM) before removing the worktree, and
-# spares a process outside it and the shell that runs close from inside it.
 task review
 mkdir -p "$wt/sub"
 (cd "$wt/sub" && exec sleep 300) & inside=$!
@@ -170,12 +146,9 @@ ledger set a state=done" && echo survived)
 ! alive "$stubborn" || fail "processes: $stubborn ignoring TERM still runs"
 alive "$outside" || fail "processes: $outside outside the worktree was killed"
 kill "$outside"
-# A private repo only its owner's logged-in account reads: no login refuses,
-# a login closes.
 touch "$tmp/owner-only"
 task review
 refuses "owner not logged in" "cos-close: a: gh pr view $pr failed"
-# With no login for the owner, an inherited GH_TOKEN still reads it.
 GH_TOKEN=owner-tok closes "inherited token" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
 ledger set a state=done"
@@ -184,36 +157,29 @@ closes "owner's token" "closed a: $pr MERGED, state=done" "rex-agents cleanup --
 wt-impl rm feat-a in $repo
 ledger set a state=done"
 rm "$tmp/owner-only" "$tmp/owner-login"
-# A close that failed after wt-impl rm runs again without the worktree.
 task review '.fields.worktree += " gone"'
 closes "worktree gone" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 ledger set a state=done"
-# Cleanup runs as the conversation that launched the lead, not the caller's:
-# only then does the stub close the pane.
 task review '.fields.owner = "codex:thread-1"'
 echo "lead-a $(hash codex:thread-1)" >"$tmp/panes"
 CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "codex owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
 ledger set a state=done"
 [[ ! -s $tmp/panes ]] || fail "codex owner: pane left: $(cat "$tmp/panes")"
-# No owner, or a malformed one, is refused before anything runs.
 task review 'del(.fields.owner)'
 refuses "no owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 task review '.fields.owner = "chief-1"'
 refuses "bad owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 task review '.fields.owner = "claude-code:bad id"'
 refuses "owner id with a space" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
-# Another conversation's live worker with the lead's name is not ours to close.
 task review
 echo "lead-a $(hash claude-code:other)" >"$tmp/panes"
 refuses "other owner's pane" "cos-close: a: a live worker lead-a belongs to another conversation ($(hash claude-code:other)), not claude-code:chief-1"
-# Two live panes of the owner with the lead's name: ambiguous, nothing closed.
 printf 'lead-a %s\nlead-a %s\n' "$(hash claude-code:chief-1)" "$(hash claude-code:chief-1)" >"$tmp/panes"
 refuses "two panes of the owner" "cos-close: a: claude-code:chief-1 has more than one live worker named lead-a"
 touch "$tmp/status-down"
 refuses "status down" "cos-close: a: rex-agents status --all failed"
 rm "$tmp/status-down"
-# A pane cleanup did not close keeps the worktree and the task.
 echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 touch "$tmp/pane-sticks"
 rm -f "$tmp/log"

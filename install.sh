@@ -1,20 +1,4 @@
 #!/bin/sh
-# Install or update cos from a checksummed release: `make install` installs the
-# release just built in dist/; `cos update` runs the copy bundled in the installed
-# wheel; it is also a release asset of https://github.com/0xjgv/cos/releases.
-# COS_VERSION        release version, e.g. v0.1.0 (default: latest)
-# COS_DOWNLOAD_BASE  release base URL, or a directory holding the assets (`make install`)
-# A release URL is tried with anonymous curl, then with a logged-in `gh` (the repo is
-# private), first as the repo owner's account when gh has it logged in, then as before.
-# From a URL, a release whose version is already installed is not downloaded again; a
-# local directory is always installed (a rebuilt wheel may keep its version).
-# COS_HOME           where release wheels are kept (default: $HOME/.local/share/cos)
-# COS_BIN_DIR        where uv puts the commands (default: `uv tool dir --bin`, usually $HOME/.local/bin)
-# Installs `cos` and `ledger`, replacing whatever held those names in the bin dir;
-# a reinstall over an older cos removes its old commands (cos-heartbeat, cos-close,
-# cos-start, cos-evidence, retro, distill). ledger ships with cos: a standalone
-# `ledger` uv tool is uninstalled. uv installs the wheel as a tool and downloads
-# Python 3.11+ when none is present.
 set -eu
 
 REPO=0xjgv/cos
@@ -46,15 +30,12 @@ esac
 
 gh_download() { gh release download ${version:+"v$version"} -R "$REPO" -p "$1" -O "$2" --clobber >/dev/null 2>&1; }
 
-# fetch <file> <dest>: local directory, anonymous curl, then the GitHub CLI.
 fetch() {
     case $release in
     /*) cp "$release/$1" "$2" 2>/dev/null && return 0 ;;
     *)
         curl -fsSL "$release/$1" -o "$2" 2>/dev/null && return 0
         if [ "$base" = "https://github.com/$REPO/releases" ] && command -v gh >/dev/null 2>&1; then
-            # First as the repo owner's account when gh has it logged in (the active account
-            # may not read the repo) and no GH_TOKEN or GITHUB_TOKEN is set; then as before.
             token=
             [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || token=$(gh auth token --user "${REPO%%/*}" 2>/dev/null) || token=
             [ -n "$token" ] && (GH_TOKEN=$token; export GH_TOKEN; gh_download "$@") && return 0
@@ -76,7 +57,6 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
-# at_version <cmd>: true when <cmd> in the bin dir reports the release's version.
 at_version() { [ "$("$bin_dir/$1" version 2>/dev/null)" = "$wheel_version" ]; }
 case $release in
 /*) ;;
@@ -84,7 +64,6 @@ case $release in
        echo "$bin_dir/cos is already up to date: $wheel_version"
        exit 0
    fi
-   # Fetch the wheel from the release checksums.txt came from, even if a newer one appears meanwhile.
    version=$wheel_version
    release=$base/download/v$version ;;
 esac
@@ -98,7 +77,6 @@ home=${COS_HOME:-$HOME/.local/share/cos}
 mkdir -p "$home/releases"
 cp "$tmp/$wheel" "$home/releases/$wheel"
 
-# --force replaces what held the names and reinstalls a rebuilt wheel of the same version.
 install_wheel() {
     uv tool install --quiet --force --python '>=3.11' "$home/releases/$wheel" || die "uv tool install failed for $wheel"
 }

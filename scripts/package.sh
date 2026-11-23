@@ -1,5 +1,4 @@
 #!/bin/sh
-# Build release assets in $1 (default dist/): cos-<version>-py3-none-any.whl, install.sh, checksums.txt.
 set -eu
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cos/__init__.py)

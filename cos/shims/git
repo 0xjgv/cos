@@ -1,8 +1,4 @@
 #!/bin/sh
-# git for a cos lead: `cos start` puts this directory first on the lead's PATH.
-# It refuses `git stash`, since the stash is one stack shared by every worktree
-# of a repository: a lead's pop or drop can take a sibling worktree's work.
-# Every other command runs with the next git on PATH.
 # shortcut: only a direct `git stash` is refused; git found by absolute path or
 # without this directory on PATH, git aliases, hooks and --autostash reach the
 # stash unchecked. Move this into a git hook if git ever gains a pre-command one.
@@ -10,9 +6,7 @@ skip=0
 for a in "$@"; do
   if [ "$skip" = 1 ]; then skip=0; continue; fi
   case $a in
-    # Global options whose value is the next argument.
     -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--shallow-file) skip=1 ;;
-    # git --help <command> opens the manual; it runs nothing.
     --help) break ;;
     -*) ;;
     stash)

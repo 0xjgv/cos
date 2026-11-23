@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# Covers: what cos-heartbeat handles without waking the chief and the alert it
-# raises when that fails (resuming a gone lead, chasing a silent one unless its
-# pane reports it working or waiting on a prompt, alerting waiting: from the
-# pane's Rex program_status and showing it on the board, closing a
-# task whose PR ended, waking a lead with a WAKE work packet when its PR's
-# actionable flags change, once per (sha, flags, threads), telling the human a
-# quiet PR waits on review, telling the human once per head sha that a PR is
-# ready to merge, held behind the task named in its after field), the reminder
-# it sends the human for a stale inbox item, staying silent while healthy and
-# when a ledger, Rex or gh call fails, the handled-line skip, the loop exiting
-# on its first alert, the --board groups read from the snapshot, and
-# --board --all: a section per ledger, no gh call or write.
 set -euo pipefail
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -22,9 +9,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs serve fixtures from $tmp: board.json (or $LEDGER_DIR/board.json),
-# inbox.json, workers.json and pr-<number> (the PR's GraphQL answer). A missing
-# fixture makes that call fail.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
@@ -74,11 +58,6 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
-# workers.json lists the live workers with their rex-agents owner hash (the
-# workers helper hashes the launching conversation). rex-agents status --all
-# serves them, then promotes workers.json.1, .2 for the next reads.
-# rex-agents resume logs the lead to $tmp/resumed and its task text to
-# $tmp/resume-task; resume-down makes it fail.
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 if [ "$1 $2" = "status --all" ]; then
@@ -95,17 +74,6 @@ if [ "$1 $2" = "resume --name" ] && [ "$4" = --task ] && [ -n "$5" ]; then
 fi
 exit 1
 SH
-# gh serves pr-<number>, and log-<job> as the failed log of Actions job <job>.
-# api graphql answers one alias p<i> per PR asked (-f o<i>=<owner>, -F n<i>=<number>)
-# and logs the call to $tmp/graphql-calls; a PR with no fixture answers null and
-# fails the call, as GitHub does, with the other PRs' data on stdout. A branch's
-# open PRs (-f h<i>=<branch>) are served from branch-<branch> (a pr fixture), else
-# none; the viewer (alias v) is "me".
-# With $tmp/token-<owner>, gh auth token --user <owner> prints it and that
-# owner's PRs read only with it as GH_TOKEN. A POST is logged to $tmp/posted;
-# post-down makes it fail. gh-down makes every call fail and
-# logs it to $tmp/gh-called. With $tmp/gh-hold, the next graphql call takes it,
-# reads its PRs, then waits until $tmp/gh-held is gone before it answers.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ -e "$STUB/gh-down" ] && { echo "$*" >>"$STUB/gh-called"; exit 1; }
@@ -135,18 +103,6 @@ fi
 printf '{"data": %s}\n' "$data"
 exit $status
 SH
-# reason-network logs each send to $tmp/notified, each who to $tmp/who-calls,
-# and at each send heartbeat-sent.json's keys (none when absent) to
-# $tmp/sent-seen; reason-down makes it fail, send-down only its sends, ring-down
-# only its sends to a session (not the human's --notify pop-ups); with
-# $tmp/kill-at-send holding n, its n-th send SIGKILLs the heartbeat. Each lead
-# has a session on this machine, b an offline one and a newer live one; c-2 is
-# another lead's, named like c. who marks is_me the sessions of the conversation in
-# CLAUDE_CODE_SESSION_ID (lead x's is conv-x), as Reason does, and logs "who"
-# for a plain read, "who <conversation>" for one conversation's. status logs
-# "<conversation> <doing>" to $tmp/status-calls; status-down makes it fail.
-# who-more.json (an array of sessions) adds sessions or sets fields (repo,
-# branch, doing) on those with its address; who-down fails a plain who.
 cat >"$tmp/bin/reason-network" <<SH
 #!/bin/sh
 STUB=\${STUB:-$tmp}
@@ -188,9 +144,6 @@ case "$1" in
   *) exit 2 ;;
 esac
 SH
-# rex block call program_status serves $tmp/status-<block>.json (the state the
-# pane's agent reported), else no record, and logs the block to $tmp/rex-calls;
-# status-down makes it fail; status-slow makes it hang for 30 s first.
 cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
 [ "$1" = --autostart=false ] || exit 2
@@ -203,9 +156,6 @@ echo "$6" >>"$STUB/rex-calls"
 [ -e "$STUB/status-slow" ] && sleep 30
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'
 SH
-# `cos close` logs the task to $tmp/closed; close-down makes it refuse.
-# cos evidence <task> logs to $tmp/evidence-calls and passes, or fails with
-# $tmp/evidence-<task>'s lines on stderr.
 cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
 if [ "$1" = evidence ]; then
@@ -221,30 +171,21 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_HEARTBEAT_INTERVAL=0
 export REASON_NETWORK="$tmp/bin/reason-network" LEDGER_DIR="$tmp/state/cos-x"
 export CLAUDE_CODE_SESSION_ID=chief-1 XDG_STATE_HOME="$tmp/xdg"
-# A chief's shell exports its ledger, task id and (before 0.3) its chief token:
-# none of them may reach the heartbeat under test.
 unset COS_SILENT_MIN COS_HUMAN_WAIT_MIN COS_HUNG_MIN COS_STALLED_MIN COS_CHIEF_TOKEN LEDGER_AS
 
-# ago <minutes>: an ISO timestamp that many minutes back.
 ago() { jq -nr "now - $1 * 60 | todate"; }
-# task <id> <state> <minutes since update> [pr number]: on branch feat-<id>.
 task() {
   jq -nc --arg id "$1" --arg s "$2" --arg u "$(ago "$3")" --arg pr "${4-}" \
     '{id: $id, title: $id, state: $s, lead: $id, created: $u, updated: $u, asks: 0,
       fields: ({branch: "feat-\($id)", owner: "claude-code:chief-1"}
         + if $pr == "" then {} else {pr: "https://github.com/o/r/pull/\($pr)"} end)}'
 }
-# solo <id> <pr number> <owner>: a cos watch task, lead fix, in /w.
 solo() {
   task "$1" review 5 "$2" | jq -c --arg o "$3" '.lead = "fix" | .fields += {kind: "solo", owner: $o, cwd: "/w"}'
 }
 board() { jq -s '{tasks: ., inbox: {}, head: 1}' >"$tmp/board.json"; }
 owner_hint="no owner field, or its lead's pane is another conversation's or not one: ledger show it"
-# hash <owner>: rex-agents' owner hash of a conversation.
 hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
-# workers <name>[@<conversation>]...: the live worker panes, launched by
-# claude-code:chief-1 unless named. Each of chief-1's workers has a rex-agents
-# record naming its own conversation, conv-<name>.
 workers() {
   local w n c rows=()
   for w in "$@"; do
@@ -258,21 +199,6 @@ mkdir -p "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)"
 for n in a b c other; do
   echo "{\"kind\": \"claude\", \"id\": \"conv-$n\"}" >"$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/$n.json"
 done
-# pr <number> <state> [key=value...]: the PR's GraphQL answer. Keys: sha,
-# base (the base branch's sha), mergeable, review, ci (the check rollup; none: no checks),
-# failed (a failed check, Actions job <number>), threads (unresolved count,
-# t0..t<n-1> on a.py opened by <by>), quiet (minutes since its last GitHub
-# activity), pushed (minutes since the head commit), reply (the login that
-# last commented in each thread; the PR's author is me), reviews (login:STATE[:sha]
-# latest reviews, sha 0000000old by default; all but COMMENTED are also the
-# latest opinionated ones), approved (users whose latest opinionated review is
-# APPROVED), requested (pending reviewers, comma-separated; team:<slug> for a
-# team), comments and rbodies (PR conversation comments and review bodies,
-# login:minutes ago:id[:state], comma-separated; a review's state defaults to
-# COMMENTED; [bot] logins are bots; an id starting "empty" has no body), head (the
-# head branch), merger (who merged it, merged minutes ago, login:minutes). Defaults: an open, mergeable, green PR titled
-# "PR <number>" on feat into main, awaiting review, active 5 minutes ago,
-# committed 3 hours ago.
 pr() {
   local n=$1 s=$2; shift 2
   jq -n --arg s "$s" '($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {}) as $o
@@ -315,13 +241,11 @@ pr() {
                 detailsUrl: "https://github.com/o/r/actions/runs/9/job/\($n)"}] else [] end)}} end)}}]}}}}}' \
     --arg n "$n" --args "$@" >"$tmp/pr-$n"
 }
-# item <n> <status> <minutes open>
 item() { jq -nc --argjson n "$1" --arg st "$2" --arg at "$(ago "$3")" \
   '{n: $n, task: null, from: "driver", to: "human", text: "Merge?", options: ["merge", "hold"],
     at: $at, status: $st, answer: null, by: null, seen: false}'; }
 inbox() { jq -s . >"$tmp/inbox.json"; }
 
-# beats <label> <expected line> [args]: one cycle must print exactly that.
 beats() {
   local label=$1 want=$2 got status=0; shift 2
   got=$("$root/bin/cos-heartbeat" --once "$@") || status=$?
@@ -329,8 +253,6 @@ beats() {
   [[ $got == "$want" ]] || fail "$label: got '$got', want '$want'"
 }
 
-# Healthy: live leads, recent events, open PR, a fresh merge question, and
-# ended tasks whose PRs ended too.
 healthy() {
   { task a active 5 1; task b review 50 2; task c blocked 90; task d done 99 3; task e dropped 99 4; } | board
   workers a b c other
@@ -342,9 +264,7 @@ healthy() {
   rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down" "$tmp/state/.sessions"/*
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
-# log <file> <label> <want>: the stub log holds exactly want; then clear it.
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
-# Bells for alerts (no chief is live here, so the human's pop-up) go to $tmp/bells.
 split_bells() {
   [[ -e $tmp/notified ]] || return 0
   grep -F 'no chief is live: ' "$tmp/notified" >>"$tmp/bells" || true
@@ -356,9 +276,6 @@ sent() { split_bells; log notified "$@"; }
 bells() { split_bells; log bells "$@"; }
 resumed() { log resumed "$@"; }
 closed() { log closed "$@"; }
-# Each cycle sets every live lead's Reason status to its task and state, as the
-# lead's own conversation; a gone lead and a solo session get none. A failed set
-# raises no alert and is set again next cycle.
 healthy
 rm -f "$tmp/status-calls"
 beats "status: live leads" ""
@@ -375,15 +292,11 @@ rm "$tmp/status-down"
 beats "status: set again" ""
 log status-calls "status: set again" "conv-a cos a (active): a"
 
-# A chief token leaked from a chief's shell does not stop the heartbeat: it
-# belongs to the ledger, not to a chief.
 healthy
 COS_CHIEF_TOKEN=leaked beats "chief token in the environment" ""
 healthy
 beats "healthy" ""
 
-# A gone lead is resumed once; the chief wakes if it is still gone next cycle,
-# or if resume fails. The mark clears once the lead is back.
 workers a c other
 beats "review lead gone: resumed" ""
 resumed "review lead gone: resumed" "b"
@@ -397,9 +310,6 @@ resumed "gone again: resumed again" "b"
 workers a b
 touch "$tmp/resume-down"
 beats "blocked lead gone, resume fails" "ops: no-worker:c"
-# A pane counts only for the conversation the task records as its owner: a
-# pane with the lead's name from another conversation is not resumed, woken or
-# read as live; the chief is told.
 healthy
 workers a@chief-0 b@chief-0 c other
 beats "leads' names on another conversation's panes" "ops: owner:a owner:b"
@@ -407,21 +317,17 @@ resumed "leads' names on another conversation's panes" ""
 bells "leads' names on another conversation's panes" "--notify me cos-x no chief is live: ops: owner:a owner:b; ledger inbox #10 #11"
 [[ $(cat "$tmp/asked") == "ask - owner:a: ${owner_hint} --to driver --as heartbeat --json --key alert:owner:a#1
 ask - owner:b: ${owner_hint} --to driver --as heartbeat --json --key alert:owner:b#1" ]] || fail "owner alerts: asked '$(cat "$tmp/asked")'"
-# A task with no owner field is never resumed by name; neither is it closed.
 { task a active 5 1 | jq -c 'del(.fields.owner)'; task b review 50 2; } | board
 workers b
 beats "an alert still open is not delivered again" ""
 rm "$LEDGER_DIR/heartbeat-sent.json"
 beats "no owner field" "ops: owner:a"
 resumed "no owner field" ""
-# Resuming runs as the conversation that launched the lead, not the heartbeat's.
 healthy
 workers a c
 CLAUDE_CODE_SESSION_ID=heartbeat-own beats "resumed as its owner" ""
 resumed "resumed as its owner" "b"
 
-# A silent lead gets one chase; the chief wakes if it is still silent three
-# cycles later, or if the chase cannot be sent. Its ledger say clears it.
 chase="me/a cos-heartbeat: no ledger event from you for 90 minutes. Record where you are with ledger say \"\$LEDGER_AS\" \"<status>\"; do not answer this message."
 healthy
 { task a active 91 1; task b review 50 2; } | board
@@ -446,10 +352,6 @@ beats "a gone lead is resumed, not chased" ""
 resumed "a gone lead is resumed, not chased" "a"
 sent "a gone lead is resumed, not chased" ""
 
-# pane <lead> <state> [minutes since its report] [kind] [msg] [app] [child minutes]:
-# the root record of the lead's pane (Rex's program_status, as its agent reported it)
-# and one child record, of the root's age unless given, in $tmp/status-p-<lead>.json.
-# No kind or msg: no such key.
 pane() {
   jq -nc --arg s "$2" --arg at "$(ago "${3:-0}")" --arg k "${4-}" --arg m "${5-}" --arg app "${6:-claude-code}" \
     --arg sub "$(ago "${7:-${3:-0}}")" \
@@ -457,9 +359,6 @@ pane() {
         + (if $k == "" then {} else {kind: $k} end) + (if $m == "" then {} else {msg: $m} end),
       {id: "sub", state: "working", app: $app, updated_at: $sub}]}' >"$tmp/status-p-$1.json"
 }
-# A lead whose pane waits on a prompt raises waiting:<lead> under decision: on the
-# first cycle that reads it, and is not chased. Its item and bell name the lead,
-# never the prompt's text.
 waiting_hint="its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt"
 healthy
 { task a active 91 1; task b review 50 2; } | board
@@ -473,14 +372,12 @@ bells "waiting: alerted in one cycle" "--notify me cos-x no chief is live: decis
 beats "waiting: alerted in one cycle, next cycle" ""
 log asked "waiting: alerted in one cycle, next cycle" ""
 sent "waiting: alerted in one cycle, next cycle" ""
-# The kind is never read: a question from a Codex pane, or a prompt with no kind, waits the same.
 healthy
 pane a blocked 0 question "Ship it? (Yes · No)" codex
 beats "waiting: kind=question" "decision: waiting:a"
 healthy
 pane a blocked 0 "" "approve Bash: touch probe2.txt"
 beats "waiting: no kind" "decision: waiting:a"
-# Once the pane no longer waits, the alert clears: its item is answered, no bell rings.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "waiting: answered clears, raised" "decision: waiting:a"
@@ -489,8 +386,6 @@ pane a working
 beats "waiting: answered clears" ""
 log answered "waiting: answered clears" "answer 10 cleared --as heartbeat"
 bells "waiting: answered clears" ""
-# Only a task's lead's own pane is read, once a cycle: never a pane that is no
-# task's lead, nor the lead's name on another conversation's pane.
 healthy
 pane other blocked 0 permission "approve Bash: touch probe2.txt"
 beats "waiting: only lead panes are read" ""
@@ -501,25 +396,18 @@ workers a@chief-0 b c other
 beats "waiting: only lead panes are read, another's pane" "ops: owner:a"
 log rex-calls "waiting: only lead panes are read, another's pane" "p-b
 p-c"
-# chase_mark: the chase count heartbeat-sent.json holds for task a ("" when none).
 chase_mark() { jq -r '."chase:a" // ""' "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || true; }
-# A lead whose pane reports working is not chased, however long since its last
-# ledger event: the chase is for a lead that stopped.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 1
 beats "working: silent 91 minutes, not chased" ""
 sent "working: silent 91 minutes, not chased" ""
 [[ $(chase_mark) == "" ]] || fail "working: silent 91 minutes, not chased: chase:a '$(chase_mark)'"
-# A working pane with no report (root or child) for COS_HUNG_MIN is chased as before:
-# a record's stamp does not track progress, so a lead that quiet gets the ordinary
-# nudge, with no alert of its own.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 31
 beats "working past COS_HUNG_MIN: chased as before" ""
 sent "working past COS_HUNG_MIN: chased as before" "$chase"
-# The clock is the newest record, root or child: a subagent still reporting is work.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 40 "" "" "" 2
@@ -530,20 +418,17 @@ healthy
 pane a working 31
 COS_HUNG_MIN=60 beats "working: under COS_HUNG_MIN, not chased" ""
 sent "working: under COS_HUNG_MIN, not chased" ""
-# Rex trims trailing zeros from a stamp's fraction (12:29:11.28277+01:00): it still reads.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 jq -nc '{records: [{state: "working", app: "claude-code",
   updated_at: (now - 60 + 3600 | strftime("%Y-%m-%dT%H:%M:%S.28277+01:00"))}]}' >"$tmp/status-p-a.json"
 beats "working: trimmed fraction, not chased" ""
 sent "working: trimmed fraction, not chased" ""
-# A prompt left for hours still waits on the human, and is never chased.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a blocked 120 permission "approve Bash: touch probe2.txt"
 beats "waiting: a long prompt still waits" "decision: waiting:a"
 sent "waiting: a long prompt still waits" ""
-# A pane that finished its turn, sits idle or errored is chased as today.
 for st in done idle error; do
   healthy
   { task a active 91 1; task b review 50 2; } | board
@@ -551,7 +436,6 @@ for st in done idle error; do
   beats "idle: chased as today, $st" ""
   sent "idle: chased as today, $st" "$chase"
 done
-# A pane whose state cannot be read is chased as today, with no alert.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 1
@@ -563,14 +447,11 @@ healthy
 pane a napping 1
 beats "unknown: state not known" ""
 sent "unknown: state not known" "$chase"
-# A state that is not text (malformed data) is unknown too, not bad data.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 jq -nc --arg at "$(ago 1)" '{records: [{state: ["working"], updated_at: $at}]}' >"$tmp/status-p-a.json"
 beats "unknown: state not text" ""
 sent "unknown: state not text" "$chase"
-# A chase already sent is held while the lead works: its count neither grows nor
-# clears, and counts on once the pane stops.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a done 1
@@ -585,14 +466,11 @@ beats "chase held while working, done 1" ""
 beats "chase held while working, done 2" ""
 beats "chase held while working, done 3" "ops: silent:a"
 sent "chase held while working, done 3" ""
-# The app is never read: a Codex pane at work is not chased either.
 healthy
 { task a active 91 1; task b review 50 2; } | board
 pane a working 1 "" "" codex
 beats "codex: classed the same" ""
 sent "codex: classed the same" ""
-# A failed pane read observes nothing: a held waiting:<lead> stands as it is, with no
-# cleared answer, no new item and no new bell, and the next good read finds it held.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: failed pane read keeps waiting:a, raised" "decision: waiting:a"
@@ -605,8 +483,6 @@ rm "$tmp/status-down"
 beats "held: failed pane read keeps waiting:a, read back" ""
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "held: failed pane read keeps waiting:a, read back: asked '$(cat "$tmp/asked")'"
 bells "held: failed pane read keeps waiting:a, read back" ""
-# A blind lead (two panes with its name) observes nothing either: waiting:a stands
-# beside owner:a, and once the lead is found again only owner:a clears.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: blind cycle keeps waiting:a, raised" "decision: waiting:a"
@@ -616,9 +492,6 @@ log answered "held: blind cycle keeps waiting:a" ""
 workers a b c other
 beats "held: blind cycle keeps waiting:a, found again" ""
 log answered "held: blind cycle keeps waiting:a, found again" "answer 11 cleared --as heartbeat"
-# A reply that is not Rex's record shape (a record that is not an object, or has no
-# state, no stamp that parses or an id that is not text) observes nothing either:
-# the alert stands.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: malformed reply keeps waiting:a, raised" "decision: waiting:a"
@@ -637,7 +510,6 @@ beats "held: id not text keeps waiting:a, raised" "decision: waiting:a"
 jq -nc --arg at "$(ago 0)" '{records: [{id: 1, state: "blocked", updated_at: $at}]}' >"$tmp/status-p-a.json"
 beats "held: id not text keeps waiting:a" ""
 log answered "held: id not text keeps waiting:a" ""
-# A read that hangs is cut off and observes nothing: the cycle goes on, the alert stands.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: hung read keeps waiting:a, raised" "decision: waiting:a"
@@ -646,15 +518,12 @@ touch "$tmp/status-slow"
 beats "held: hung read keeps waiting:a" ""
 log answered "held: hung read keeps waiting:a" ""
 rm "$tmp/status-slow"
-# A read that succeeds observes the pane, even with no root record (the prompt is
-# gone): the held alert clears.
 healthy
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
 beats "held: no root record clears, raised" "decision: waiting:a"
 echo '{"records": []}' >"$tmp/status-p-a.json"
 beats "held: no root record clears" ""
 log answered "held: no root record clears" "answer 10 cleared --as heartbeat"
-# A pane that is gone is observed too: the held alert clears and the lead is resumed.
 healthy
 { task a active 5 1; task b review 50 2; } | board
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
@@ -664,8 +533,6 @@ beats "held: pane gone clears" ""
 log answered "held: pane gone clears" "answer 10 cleared --as heartbeat"
 resumed "held: pane gone clears" "a"
 
-# A task whose PR ended is closed by cos-close and the human told in one pop-up,
-# its lead in one line before; the chief wakes only when cos-close refuses.
 ended_b="me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing more comes for it. Carry on with what waited on it, if anything."
 popped_b="--notify me cos-x b merged: https://github.com/o/r/pull/2; closed b: stub"
 healthy
@@ -674,7 +541,6 @@ beats "PR merged: closed" ""
 closed "PR merged: closed" "b"
 notified "PR merged: closed" "$ended_b
 $popped_b"
-# A repo whose owner has a logged-in gh account is read with its token.
 healthy
 pr 2 MERGED
 echo tok-o >"$tmp/token-o"
@@ -691,10 +557,6 @@ rm "$tmp/notified"
 touch "$tmp/close-down"
 beats "close refused" "ops: close-failed:a close-failed:b"
 notified "close refused" ""
-# The chief hears an ended PR too: one inbox item, on no task, keyed by the PR,
-# opened before the close. A failed ask falls back to the human's pop-up; only
-# when that fails too is the close held to the next cycle. A refused close
-# never opens a second item.
 healthy
 pr 2 MERGED; pr 1 CLOSED
 beats "ended: the chief's item" ""
@@ -726,10 +588,6 @@ beats "ended, close refused" "ops: close-failed:b"
 beats "ended, close refused again" ""
 [[ $(grep -c 'pull/2:ended$' "$tmp/asked") == 1 ]] || fail "ended, close refused: asked '$(cat "$tmp/asked")'"
 rm "$tmp/close-down"
-# With a chief live (cos chief-address: its chief.lock held with the record's
-# token), the item also rings it over Reason; a failed ring falls back to the
-# human's pop-up, once. When both fail the close is held and retried without a
-# second item.
 healthy
 pr 2 MERGED
 echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
@@ -760,7 +618,6 @@ closed "ended, ring back: rung and closed" "b"
 notified "ended, ring back: rung and closed" "$ended_b
 me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged (ledger inbox #10)
 $popped_b"
-# A failed ask with the chief live: the ring stands for the item, no pop-up.
 healthy
 pr 2 MERGED
 touch "$tmp/ask-down"
@@ -773,10 +630,6 @@ $popped_b"
 kill "$holder"; wait "$holder" 2>/dev/null || true
 rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
 
-# An open PR that is not ready, has nothing for its lead and has had no GitHub
-# activity for COS_STALLED_MIN: the human is told once it waits on review. The
-# chief wakes only when that send fails. Work for the lead is a wake, never
-# a stall.
 healthy
 pr 2 OPEN quiet=121
 beats "PR quiet, awaiting review: human told" ""
@@ -799,7 +652,6 @@ sent "woken once per sha and flags" ""
 pr 2 OPEN quiet=121 review=APPROVED
 beats "a ready PR is not stalled" ""
 ready="--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
-# The lead was woken and recorded no lesson: it is asked for them once the PR is ready.
 nudge='me/b-2 cos-heartbeat: your PR is ready to merge and your task has no lesson: line, though it was woken. Record one per correction you took (a review thread, a red CI run, an overruled assumption, a blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>". The merge closes you.'
 notified "a ready PR is not stalled" "$ready
 $nudge"
@@ -809,8 +661,6 @@ closed "a merged PR is not stalled" "b"
 
 healthy
 { item 3 open 61; item 4 answered 120; } | inbox
-# A stale ask is the human's to answer: the heartbeat reminds them and the
-# chief sleeps on. The reminder is sent once, also across a re-arm.
 COS_HUMAN_WAIT_MIN=90 beats "wait under COS_HUMAN_WAIT_MIN" ""
 notified "wait under COS_HUMAN_WAIT_MIN" ""
 beats "human waiting" ""
@@ -836,9 +686,6 @@ kill "$pid" 2>/dev/null || fail "reminder loop: exited with '$(cat "$tmp/out")'"
 wait "$pid" 2>/dev/null || true
 notified "reminder loop" "--notify me cos-x #3 waits on you: Merge?"
 
-# A ready PR is the human's to merge on GitHub: they are told once per head
-# sha, and the chief wakes only when that fails. A task with after=<task> is
-# held until that task is done.
 ready="--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge"
 healthy
 pr 1 OPEN review=APPROVED
@@ -849,8 +696,6 @@ notified "ready, told once per sha" ""
 pr 1 OPEN review=null sha=2222222bbbb
 beats "no review required, green, mergeable, new push" ""
 notified "no review required, green, mergeable, new push" "$ready (review NONE, checks green)"
-# No checks on the head yet (a fresh push before CI registers) is not green:
-# ready only once the head has had no checks for two minutes (NO_CHECKS_S).
 pr 1 OPEN review=APPROVED sha=4444444dddd ci=none
 beats "approved, no checks yet: not ready" ""
 notified "approved, no checks yet: not ready" ""
@@ -877,8 +722,6 @@ notified "held behind an open task" ""
 { task a done 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
 beats "the task it waits on is done" ""
 notified "the task it waits on is done" "--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
-# The ready notice waits on cos evidence passing at the head: checked once per head
-# and evidence file, a failure a decision: alert with its lines and one wake for the lead.
 healthy
 rm -f "$tmp/evidence-calls"
 mkdir -p "$tmp/wt-a/.cos"
@@ -896,7 +739,6 @@ beats "evidence: held next cycle" ""
 sent "evidence: held next cycle, the lead told once" ""
 log evidence-calls "evidence: one check per head" "a"
 [[ $("$root/bin/cos-heartbeat" --board | grep -c 'human merges, evidence ✗') == 1 ]] || fail "evidence: board: $("$root/bin/cos-heartbeat" --board)"
-# A stale file at a new head: checked again, held, the lead told again.
 task a review 5 1 | jq -c --arg w "$tmp/wt-a" '.fields += {worktree: $w, evidence: ".cos/evidence.json"}' | board
 echo "{}" >"$tmp/wt-a/.cos/evidence.json"
 pr 1 OPEN review=APPROVED sha=2222222bbbb
@@ -906,8 +748,6 @@ sent "evidence: stale sha, held" "$(ev_wake 2222222 "a: stale: evidence at 11111
 log evidence-calls "evidence: checked at the new head" "a"
 beats "evidence: stale, next cycle" ""
 log evidence-calls "evidence: stale, not checked again" ""
-# An unreadable PR is no verdict: held, the alert kept, asked again next cycle. A failing
-# criterion whose command reads the PR is a verdict.
 pr 1 OPEN review=APPROVED sha=3333333cccc
 echo "cos-evidence: a: gh pr view https://github.com/o/r/pull/1 failed" >"$tmp/evidence-a"
 beats "evidence: gh failed, no verdict" ""
@@ -921,7 +761,6 @@ beats "evidence: a criterion reading the PR fails" ""
 sent "evidence: a criterion reading the PR fails, lead told" "$(ev_wake 3333333 "a: fails: mergeable (exit 1): gh pr view 1 --json mergeable")"
 beats "evidence: that verdict kept" ""
 log evidence-calls "evidence: that verdict, one check" "a"
-# The lead rewrites the file at the same head: checked again, passes, ready, alert cleared.
 rm "$tmp/evidence-a"
 touch -t 203001010000 "$tmp/wt-a/.cos/evidence.json"
 beats "evidence: passes" ""
@@ -942,9 +781,6 @@ beats "approved, thread open" ""
 sent "approved, thread open: a wake, not a ready notice" "me/a WAKE review-threads · PR #1 @ 1111111
 thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/1#t0
 do: reply to and resolve each thread; push once, then end your turn."
-# The heartbeat is the one poller: it wakes the lead when the actionable flags
-# for its PR's head sha change to something non-empty, once per (sha, flags,
-# open threads), with the work in one message.
 healthy
 for i in $(seq 1 20); do printf 'tests\trun\t2026-11-19T10:00:%02d.0000000Z log line %s\n' "$i" "$i"; done >"$tmp/log-2"
 pr 2 OPEN failed=test
@@ -980,7 +816,6 @@ grep -qxF "thread: a.py:1 rev: fix 0 https://github.com/o/r/pull/2#t0 · latest 
 rm "$tmp/notified"
 pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
 beats "conflict and red: one combined wake" ""
-# test failed on the last head too: a ci round 2.
 [[ $(sed -n '1,4p;$p' "$tmp/notified") == "me/b-2 WAKE conflict+ci-failed · PR #2 @ 2222222
 round 2: the same checks failed on your last head too; reproduce the failure locally before the next push
 conflict: feat conflicts with main @ 9c1d2e4
@@ -988,8 +823,6 @@ failed: test https://github.com/o/r/actions/runs/9/job/2
 do: merge main in and resolve the conflicts; fix the failed checks; push once, then end your turn." ]] ||
   fail "conflict and red: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
-# Same head, still conflicting, but the base moved: the lead merged the old base
-# and the new one conflicts again, so it is woken again; the same base is not.
 pr 2 OPEN sha=2222222bbbb mergeable=CONFLICTING failed=test
 beats "same conflict, same base: no wake" ""
 sent "same conflict, same base: no wake" ""
@@ -1017,7 +850,6 @@ beats "fixed: no wake" ""
 pr 2 OPEN sha=3333333cccc review=CHANGES_REQUESTED
 beats "the same flags come back on the same sha: no second wake" ""
 sent "the same flags come back on the same sha: no second wake" ""
-# A gone lead is resumed with the packet itself, once.
 workers a c other
 pr 2 OPEN sha=5555555eeee failed=test
 beats "lead gone: resumed with the packet" ""
@@ -1037,7 +869,6 @@ beats "merged: close path unchanged" ""
 closed "merged: close path unchanged" "b"
 notified "merged: close path unchanged" "$ended_b
 $popped_b"
-# A failed log read still wakes the lead, without the tail.
 healthy
 rm "$tmp/log-2"
 pr 2 OPEN failed=test
@@ -1048,7 +879,6 @@ do: fix the failed checks; push once, then end your turn."
 pr 2 OPEN quiet=121 sha=7777777aaaa ci=PENDING
 beats "checks never settle, nothing open: human told" ""
 notified "checks never settle, nothing open: human told" "--notify me cos-x PR https://github.com/o/r/pull/2 has had no GitHub activity for 120 minutes: checks PENDING, review REVIEW_REQUIRED"
-# c's session is c, not the newer c-2 (another lead's name).
 { task c review 5 6; } | board
 workers c
 pr 6 OPEN failed=test
@@ -1070,11 +900,6 @@ workers f
 pr 5 OPEN failed=test
 beats "lead with no session: wake the chief" "ops: no-worker:f"
 
-# A WAKE still the PR's state COS_WAKE_STALE_MIN (120) minutes after its delivery,
-# by wall time however few cycles ran, raises one ops: unresolved:<task>@<sha7> for
-# the chief, its item naming the flags and the age. It stays one alert while the
-# wake's key holds or the PR cannot be read; a push or the PR ending clears it.
-# woken_back <pr url> <minutes>: the PR's last wake was delivered that much earlier.
 woken_back() {
   jq --arg w "$1:woken-at" --argjson d "$(( $2 * 60 ))" '.[$w] |= (tonumber - $d | tostring)' \
     "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
@@ -1121,16 +946,9 @@ beats "unresolved: the PR ending clears it" ""
 log answered "unresolved: the PR ending clears it" "answer 11 cleared --as heartbeat"
 closed "unresolved: the PR ending clears it" "b"
 
-# A ci-failed WAKE delivered to the lead on a new head whose failed checks share a
-# name with the last counted round's is the next ci round: from round 2 the packet
-# says so, and round 3 and each further red head raise one ops: ci-rounds:<task>@<sha7>.
-# Waking never stops. Pending CI holds the count; a green read, another failing
-# check or a new owner starts over; other flags never count; a failed send counts nothing.
-# round_mark: task b's ci round and head ("" when none).
 round_mark() {
   jq -r '."ci-rounds:b" // "" | if . == "" then "" else fromjson | "\(.round) \(.sha[:7])" end' "$LEDGER_DIR/heartbeat-sent.json"
 }
-# wake_head <label> <want>: the first two lines of the one message sent, then clear it.
 wake_head() {
   split_bells
   [[ $(sed -n 1,2p "$tmp/notified" 2>/dev/null) == "$2" && $(grep -c '^me/' "$tmp/notified") == 1 ]] ||
@@ -1207,7 +1025,6 @@ beats "ci rounds: a new owner" ""
 wake_head "ci rounds: a new owner starts over" "me/b-2 WAKE ci-failed · PR #2 @ 8888888
 failed: build https://github.com/o/r/actions/runs/9/job/2"
 [[ $(round_mark) == "1 8888888" ]] || fail "ci rounds: a new owner: mark '$(round_mark)'"
-# A red rollup with no named failed check ("checks failed") is never the same check.
 pr 2 OPEN sha=9999999cccc ci=FAILURE
 beats "ci rounds: an unnamed failure" ""
 wake_head "ci rounds: an unnamed failure" "me/b-2 WAKE ci-failed · PR #2 @ 9999999
@@ -1221,23 +1038,16 @@ pr 2 MERGED sha=aaaaaaa1111 ci=FAILURE
 beats "ci rounds: the PR ends" ""
 [[ $(round_mark) == "" ]] || fail "ci rounds: the PR ending drops the mark: '$(round_mark)'"
 
-# Each delivered wake that changes the PR's wake mark leaves one line in the
-# ledger's wakes.jsonl: the task, its recipient, the delivery path, the head,
-# the flags, the failed check names and the open thread count.
-# wakes <label> <jq filter>: the log, read as a list of lines, passes the filter.
 wakes() {
   jq -se "$2" "$LEDGER_DIR/wakes.jsonl" >/dev/null 2>&1 ||
     fail "$1: wakes.jsonl '$(cat "$LEDGER_DIR/wakes.jsonl" 2>/dev/null)'"
 }
 u=https://github.com/o/r/pull/2
-# open_mark <label> <id>: PR 2's wake-open mark names the wake id and its epoch ("" for none).
 open_mark() {
   [[ $(jq -r --arg k "$u:wake-open" '.[$k] | if . == "" then . else capture("^(?<id>[0-9a-f]{12}) [0-9]+$").id end' \
     "$LEDGER_DIR/heartbeat-sent.json") == "$2" ]] ||
     fail "$1: marks '$(cat "$LEDGER_DIR/heartbeat-sent.json")'"
 }
-# back_wake <pr url> <seconds>: the PR's open wake was delivered seconds earlier
-# (its woken-at mark and the time in its wake-open mark).
 back_wake() {
   jq --arg w "$1:woken-at" --arg o "$1:wake-open" --argjson d "$2" '.[$w] |= (tonumber - $d | tostring)
     | .[$o] |= (split(" ") | "\(.[0]) \(.[1] | tonumber - $d)")' \
@@ -1282,7 +1092,6 @@ beats "wake log: gone solo session" ""
 rm -f "$tmp/notified" "$tmp/asked"
 wakes "wake log: gone solo session, via ask" 'length == 1 and (.[0] | .via == "ask" and .task == "s"
   and .lead == "fix" and .owner == "claude-code:conv-gone" and .conv == "claude-code:conv-gone")'
-# A log that cannot be written costs one stderr line, never the wake or its marks.
 healthy
 mkdir "$LEDGER_DIR/wakes.jsonl"
 pr 2 OPEN failed=test
@@ -1297,15 +1106,12 @@ jq -e '(."https://github.com/o/r/pull/2:wake" | startswith("1111111aaaa/ci-faile
 beats "wake log: unwritable log, no second wake" ""
 sent "wake log: unwritable log, no second wake" ""
 rmdir "$LEDGER_DIR/wakes.jsonl"
-# A torn last line (a crash mid-append) is cut before the next line is appended.
 healthy
 printf '{"v":1,"kind":"wake","id":"old","at":"%s"}\n{"v":1,"kind":"wa' "$(ago 60)" >"$LEDGER_DIR/wakes.jsonl"
 pr 2 OPEN failed=test
 beats "wake log: torn tail" ""
 rm "$tmp/notified"
 wakes "wake log: torn tail repaired" 'length == 2 and .[0].id == "old" and .[1].task == "b"'
-# The first good read whose head, flag set or PR state differs from what a wake
-# was sent for writes the wake's one outcome line; so does the next wake for the PR.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: outcome, the wake" ""
@@ -1322,8 +1128,6 @@ wakes "wake log: outcome when the flag clears" 'length == 2 and .[0].kind == "wa
 open_mark "wake log: outcome when the flag clears" ""
 beats "wake log: one outcome per wake" ""
 wakes "wake log: one outcome per wake" 'length == 2'
-# A crash after the outcome's append, before its mark's save: the next cycle finds
-# the outcome on disk, writes no second one and clears the mark.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: crash after the outcome, the wake" ""
@@ -1339,8 +1143,6 @@ beats "wake log: crash after the outcome, the next read" ""
 wakes "wake log: crash after the outcome, one outcome" 'length == 2 and (.[1] | .kind == "outcome"
   and .sha == "2222222bbbb" and .after_s >= 1200 and .after_s < 1260)'
 open_mark "wake log: crash after the outcome, mark cleared" ""
-# An outcome torn at EOF (a crash mid-append) is not on disk: the next cycle cuts it,
-# writes the whole line, and only then clears the mark.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: torn outcome, the wake" ""
@@ -1353,8 +1155,6 @@ beats "wake log: torn outcome" ""
 wakes "wake log: torn outcome, one outcome" 'length == 2 and .[1].wake == .[0].id and (.[1] | .kind == "outcome"
   and .sha == "2222222bbbb" and .pushed and .cleared == ["ci-failed"])'
 open_mark "wake log: torn outcome, mark cleared" ""
-# An outcome line missing a field or of the wrong type (pushed a string here) is no
-# outcome: the next cycle writes a complete one.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: incomplete outcome, the wake" ""
@@ -1366,8 +1166,6 @@ beats "wake log: incomplete outcome" ""
 wakes "wake log: incomplete outcome, a complete one follows" 'length == 3 and .[2].wake == .[0].id
   and (.[2] | .kind == "outcome" and .pushed == true and .cleared == ["ci-failed"] and .still == [])'
 open_mark "wake log: incomplete outcome, mark cleared" ""
-# Two --once --all runs overlap on ledger y: race_ledger seeds it; overlap <label>
-# <pr args> holds A's PR read, sets PR 2 to the args, runs B to its end, then lets A go on.
 race=$tmp/race
 race_ledger() {
   rm -rf "$race"; mkdir -p "$race/y"
@@ -1387,9 +1185,6 @@ overlap() {
   rm "$tmp/gh-held"
   wait "$racer" || fail "$label, A: exited $?: $(cat "$tmp/race-a")"
 }
-# A reads the PR green; B reads it red and wakes the lead. B's wake changed y's marks
-# after A's read, so A reads the PR again under y's lease: no outcome, no second
-# wake. The next run's read writes the outcome.
 healthy
 race_ledger
 pr 2 OPEN
@@ -1408,8 +1203,6 @@ pr 2 OPEN sha=3333333cccc
 LEDGER_DIR=$race/y wakes "wake log: overlapping runs, a fresh read writes the outcome" 'length == 2 and .[1].wake == .[0].id
   and (.[1] | .kind == "outcome" and .sha == "3333333cccc" and .pushed and .cleared == ["ci-failed"]
   and .after_s >= 600 and .after_s < 660)'
-# A's held read has work on the old head (an open thread); B reads the new head red and
-# wakes. A reads again under the lease: no wake for the old head, no outcome from it.
 healthy
 race_ledger
 pr 2 OPEN threads=1
@@ -1419,8 +1212,6 @@ overlap "wake log: overlapping runs, old head with work" OPEN sha=2222222bbbb fa
 rm "$tmp/notified"
 LEDGER_DIR=$race/y wakes "wake log: overlapping runs, nothing from the old head" 'length == 1
   and all(.[]; .sha == "2222222bbbb")'
-# Both heads red: A's held read has the old head failing, B wakes on the new head.
-# A must not wake on the old head, nor close B's wake with it.
 healthy
 race_ledger
 pr 2 OPEN failed=test
@@ -1431,7 +1222,6 @@ rm "$tmp/notified"
 LEDGER_DIR=$race/y wakes "wake log: overlapping runs, both heads red, nothing from the old head" 'length == 1
   and all(.[]; .sha == "2222222bbbb")'
 rm -rf "$race" "$tmp/race-a"
-# A cycle whose read of the PR failed observed nothing.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: read failed, the wake" ""
@@ -1442,8 +1232,6 @@ wakes "wake log: PR read failed, no outcome" 'length == 1'
 pr 2 OPEN sha=2222222bbbb
 beats "wake log: PR read again" ""
 wakes "wake log: PR read failed, no outcome" 'length == 2 and .[1].kind == "outcome" and .[1].pushed == true'
-# A merge read in the wake's own second still writes the outcome. Both cycles run on
-# one frozen clock (a sitecustomize on PYTHONPATH sets time.time), so after_s is 0.
 mkdir -p "$tmp/clock"
 cat >"$tmp/clock/sitecustomize.py" <<'PY'
 import os
@@ -1462,7 +1250,6 @@ closed "wake log: outcome on merge, the task closes" "b"
 rm -f "$tmp/notified"
 wakes "wake log: outcome on merge" 'length == 2 and (.[1] | .kind == "outcome" and .state == "MERGED"
   and .after_s == 0 and .pushed == false and .cleared == ["ci-failed"] and .still == [])'
-# Flags that change and remain: the old wake's outcome, then the new wake, in one cycle.
 healthy
 pr 2 OPEN failed=test
 beats "wake log: flag set changes, the wake" ""
@@ -1473,8 +1260,6 @@ rm "$tmp/notified"
 wakes "wake log: flag set changes: outcome, then a new wake" 'length == 3 and .[1].wake == .[0].id and (.[1] |
   .kind == "outcome" and .pushed == false and .cleared == [] and .still == ["ci-failed"] and (has("next") | not))
   and (.[2] | .kind == "wake" and .flags == ["ci-failed", "review-threads"] and .threads == 1)'
-# A wake on the same head and flags (another thread) closes the one before, naming
-# it: the new wake's line first, so next never names a wake missing from the log.
 pr 2 OPEN failed=test threads=2
 beats "wake log: another thread" ""
 rm "$tmp/notified"
@@ -1482,7 +1267,6 @@ wakes "wake log: next wake closes the last" 'length == 5 and .[4].wake == .[2].i
   and (.[4] | .kind == "outcome" and .pushed == false and .cleared == [] and .still == ["ci-failed", "review-threads"])
   and .[3].kind == "wake" and .[3].threads == 2'
 open_mark "wake log: next wake closes the last" "$(jq -sr '.[3].id' "$LEDGER_DIR/wakes.jsonl")"
-# A watch taken over: the new owner's wake closes the old owner's.
 healthy
 solo s 1 claude-code:conv-s | board
 workers
@@ -1495,14 +1279,12 @@ rm "$tmp/notified"
 wakes "wake log: a new owner gets its own line" 'length == 3 and .[2].kind == "outcome" and .[2].wake == .[0].id
   and .[2].next == .[1].id and .[2].still == ["ci-failed"]
   and (.[1] | .kind == "wake" and .owner == "claude-code:conv-a" and .conv == "claude-code:conv-a" and .via == "lead")'
-# The log keeps 90 days and at most 20,000 lines, rewritten whole by a rename.
 healthy
 { jq -nc --arg at "$(ago $((91 * 1440)))" '{v: 1, kind: "wake", id: ("old" + (range(2) | tostring)), at: $at}'
   jq -nc --arg at "$(ago 1440)" '{v: 1, kind: "wake", id: "recent", at: $at}'; } >"$LEDGER_DIR/wakes.jsonl"
 beats "wake log: old lines" ""
 wakes "wake log: lines older than 90 days pruned" 'length == 1 and .[0].id == "recent"'
 [[ -z $(find "$LEDGER_DIR" -name '.wakes.*') ]] || fail "wake log: lines older than 90 days pruned: $(ls -a "$LEDGER_DIR")"
-# The inode catches a rewrite to the same bytes, which cksum alone would not.
 before="$(ls -i "$LEDGER_DIR/wakes.jsonl") $(cksum <"$LEDGER_DIR/wakes.jsonl")"
 beats "wake log: fresh log" ""
 [[ "$(ls -i "$LEDGER_DIR/wakes.jsonl") $(cksum <"$LEDGER_DIR/wakes.jsonl")" == "$before" ]] ||
@@ -1513,15 +1295,10 @@ pr 2 OPEN failed=test
 beats "wake log: one wake past the cap" ""
 rm "$tmp/notified"
 wakes "wake log: capped at 20,000 lines" 'length == 20000 and .[0].id == "seed-3" and (.[-1] | .kind == "wake" and .task == "b")'
-# A cycle that died between an append and its prune: the next cycle prunes even
-# when it appends nothing.
 healthy
 jq -nc --arg at "$(ago 60)" 'range(1; 20002) | {v: 1, kind: "wake", id: "seed-\(.)", at: $at}' >"$LEDGER_DIR/wakes.jsonl"
 beats "wake log: over the cap, a quiet cycle" ""
 wakes "wake log: over the cap, a quiet cycle prunes" 'length == 20000 and .[0].id == "seed-2" and .[-1].id == "seed-20001"'
-# A PR conversation comment or a review body from someone but the PR's author
-# wakes the lead once, until the lead answers (a comment of its own) or pushes.
-# A bot's conversation comment (coverage, CI) never wakes; a bot's review does.
 healthy
 pr 2 OPEN comments=bob:10:c1
 beats "a comment on the PR: wake" ""
@@ -1571,8 +1348,6 @@ beats "a comment with red checks: one combined wake" ""
 do: fix the failed checks; answer each PR comment on the PR; push once, then end your turn." ]] ||
   fail "comment and red: notified '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
-# Ready means nothing is left for the lead: an unanswered comment holds the
-# ready notice back; an approval's body and an answered comment do not.
 ready="--notify me cos-x b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
 healthy
 pr 2 OPEN review=APPROVED comments=bob:10:c1
@@ -1589,9 +1364,6 @@ pr 2 OPEN review=APPROVED rbodies=alice:10:r1:APPROVED
 beats "approved with an LGTM body: ready, no wake" ""
 notified "approved with an LGTM body: ready, no wake" "$ready"
 
-# A reviewer whose latest review commented or requested changes on an older
-# head is re-requested once per (sha, reviewer) when every thread they opened
-# is resolved and no request is pending for them.
 posted() { log posted "$@"; }
 healthy
 pr 2 OPEN requested= reviews=alice:CHANGES_REQUESTED,carol:COMMENTED threads=1 by=alice
@@ -1637,9 +1409,6 @@ got=$("$root/bin/cos-heartbeat" --board | sed -n '/^since last look/,$p')
   b [#2 PR 2](https://github.com/o/r/pull/2) re-requested review from alice, bob, carol, dave" ]] ||
   fail "board lists the re-requests: got '$got'"
 
-# --board --live reads every open PR into the snapshot and prints the board
-# from it: its age, then one line per open task in its group. Plain --board
-# prints the same from the snapshot with no gh call. Neither sends nor marks.
 board_is() {
   local got status=0 again
   got=$("$root/bin/cos-heartbeat" --board --live) || status=$?
@@ -1668,8 +1437,6 @@ board_is "board, healthy" "needs the human:
   b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
 leads working:
   c feat-c blocked no PR worker=live (rex pane) next: lead working"
-# Read from a plain shell: a lead on its owner's pane reads live, a lead with no
-# pane gone, and a PR whose owner has a logged-in gh account reads with its token.
 echo tok-o >"$tmp/token-o"
 workers a other
 ( unset CLAUDE_CODE_SESSION_ID
@@ -1698,8 +1465,6 @@ leads working:
 quiet:
   h feat-h review [#7 PR 7]($url/7) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: close
   i feat-i active $url/8 (gh read failed) worker=gone (no rex pane) next: resume"
-# After a cycle, a woken lead shows when it was woken and whether it pushed
-# since, and what the heartbeat closed shows as ended.
 rm -f "$LEDGER_DIR/pr-state.json"
 { task a active 5 1; task b review 50 2; } | board
 pr 1 OPEN threads=1
@@ -1722,9 +1487,6 @@ got=$("$root/bin/cos-heartbeat" --board | sed -n '4s/woken [0-9]*s ago/woken Ns 
 [[ $got == *"next: lead fixing review-threads, lead woken Ns ago, pushed since" ]] || fail "board, pushed: got '$got'"
 rm "$tmp/board.json"
 "$root/bin/cos-heartbeat" --board >/dev/null 2>&1 && fail "board, failed ledger: exited 0"
-# The worker column is each live lead's activity state, read from its pane and
-# stored nowhere. A lead waiting on a prompt sits under needs the human, its
-# prompt on one line at the end of its row; a pane it cannot read prints as before.
 healthy
 { task a active 5 1; task b review 50 2; task c blocked 90; task g review 5 6; task h active 5; task i active 5
   task j active 5; } | board
@@ -1745,9 +1507,6 @@ leads working:
   h feat-h active no PR worker=working (no Rex status update for 30+ min) next: lead working
   i feat-i active no PR worker=error next: lead working
   j feat-j active no PR worker=live (rex pane) next: lead working"
-# Pane text is one line on the board: terminal escape sequences (CSI, 7- and 8-bit,
-# colon parameters included; OSC ended by BEL or ESC \) and other control
-# characters are dropped, whitespace runs become one space, and it is cut to 200.
 healthy_board="needs the human:
   a feat-a active [#1 PR 1]($url/1) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)
   b feat-b review [#2 PR 2]($url/2) ci=SUCCESS review=REVIEW_REQUIRED threads=0 worker=live (rex pane) next: waiting on review (head 3h old)"
@@ -1756,8 +1515,6 @@ healthy
 pane c blocked 0 question "$(printf 'Ship it? \033 now\n\t\033[31m\033[38:2::255:0:0m\302\2331;31m\033]0;title\007\033]2;t2\033\\')$xs"
 board_is "board, prompt is one line" "$healthy_board
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: Ship it? now ${xs:0:187}"
-# An OSC in 8-bit form (U+009D ... U+009C) goes too, and one with no terminator
-# runs to the end of the text.
 healthy
 pane c blocked 0 permission "$(printf 'dev\302\2350;title\302\234\033]0;unterminated')"
 board_is "board, unterminated OSC" "$healthy_board
@@ -1766,19 +1523,16 @@ healthy
 pane c blocked 0
 board_is "board, empty msg" "$healthy_board
   c feat-c blocked no PR worker=waiting_input next: human answers prompt: -"
-# Once the prompt is answered the row is back where it was, with no prompt.
 pane c working 0
 board_is "board, prompt answered" "$healthy_board
 leads working:
   c feat-c blocked no PR worker=working next: lead working"
-# A pane read that fails prints the row as before.
 pane c blocked 0 permission "approve Bash: touch probe2.txt"
 touch "$tmp/status-down"
 board_is "board, failed pane read" "$healthy_board
 leads working:
   c feat-c blocked no PR worker=live (rex pane) next: lead working"
 rm "$tmp/status-down"
-# Two open tasks with one lead share its pane: one board reads it once.
 healthy
 { task a active 5 1; task a2 active 5 | jq -c '.lead = "a"'; } | board
 pane a blocked 0 permission "approve Bash: touch probe2.txt"
@@ -1786,10 +1540,6 @@ pane a blocked 0 permission "approve Bash: touch probe2.txt"
 log rex-calls "board, shared pane read once" "p-a"
 rm -f "$tmp"/status-*.json
 
-# --board --all prints a section per ledger (a directory with events.jsonl)
-# beside $LEDGER_DIR, else under $XDG_STATE_HOME/cos: its name, then its board
-# from its snapshot, with no gh call and no write. A ledger with no snapshot or
-# no open task prints one line. --all --live refreshes every ledger first.
 all=$tmp/xdg/cos
 mkdir -p "$all"/{alpha,beta,delta,gamma,notes}
 for l in alpha beta delta gamma; do : >"$all/$l/events.jsonl"; done
@@ -1848,7 +1598,6 @@ snapshot: S
 inbox: human 1
 needs the human:
   c feat-c active [#3 PR 3]($url/3) ci=SUCCESS"* ]] || fail "board --all --live: got '$got'"
-# A ledger whose read fails prints its error; the rest still print; it exits 1.
 echo '{}' >"$all/beta/board.json"
 status=0
 got=$(LEDGER_DIR=$all/alpha "$root/bin/cos-heartbeat" --board --all 2>"$tmp/err") || status=$?
@@ -1861,8 +1610,6 @@ no open tasks"* && $got == *"  a feat-a active"* ]] || fail "board --all, failed
 got=$(COS_STATE=$tmp/none LEDGER_DIR= "$root/bin/cos-heartbeat" --board --all)
 [[ $got == "no ledgers under $tmp/none" ]] || fail "board --all, no ledgers: got '$got'"
 
-# A known dependency parks the lead, even when its PR is red or its worker
-# has ended. after remains only a merge-order constraint.
 waiting() {
   healthy
   { task a blocked 100 1 | jq -c '.fields.wait_for = "b"'; task b active 5 2; } | board
@@ -1885,9 +1632,6 @@ board_is "board, waiting" "needs the human:
 quiet:
   a feat-a blocked [#1 PR 1]($url/1) ci=SUCCESS review=APPROVED threads=0 worker=live (rex pane) next: waiting on b"
 
-# A released wait is cleared by the heartbeat, under the ledger's condition
-# (still blocked on that dependency), then the lead hears it once. A failed send
-# parks the lead again, so the release retries.
 release='me/a cos-heartbeat: dependency b is done; cos-heartbeat set you active and cleared wait_for. Verify its result; if it does not unblock you, set state=blocked wait_for=b again.'
 waiting
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
@@ -1907,12 +1651,10 @@ wakes "wake log: release, via release" 'length == 1 and (.[0] | .via == "release
 jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$tmp/board.json" >/dev/null || fail "release did not set the lead active and clear wait_for"
 [[ $(cat "$tmp/set") == "set a --if wait_for=b --if state=blocked state=active wait_for= --as heartbeat" ]] || fail "release: set calls '$(cat "$tmp/set")'"
 rm -f "$tmp/set"
-# The lead is active now: no redelivery, no chase, no alert, however many cycles pass.
 for i in 1 2 3 4; do beats "release: quiet cycle $i" ""; done
 sent "release: do not redeliver" ""
 [[ ! -e $tmp/set ]] || fail "release: set again '$(cat "$tmp/set")'"
 
-# A failed set (ledger down) sends nothing; the release retries when it works.
 waiting
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
@@ -1922,8 +1664,6 @@ sent "release: set fails" ""
 rm "$tmp/set-down"
 beats "release: set works again" ""
 sent "release: set works again" "$release"
-# A release to a lead whose wake mark is a bare key from before recipients were
-# recorded is the same wake: no second line.
 waiting
 jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
@@ -1935,8 +1675,6 @@ jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else
 beats "wake log: release on an old bare mark" ""
 sent "wake log: release on an old bare mark: delivered" "$release"
 wakes "wake log: release on an old bare mark, no line" 'length == 1 and .[0].via == "lead"'
-# A release on the open wake's key writes no line and does not restart its clock:
-# the outcome's after_s counts from the wake.
 waiting
 jq '.tasks[0] |= (.state = "active" | del(.fields.wait_for) | .updated = (now | todate))' "$tmp/board.json" >"$tmp/board.next"
 mv "$tmp/board.next" "$tmp/board.json"
@@ -1952,7 +1690,6 @@ wakes "wake log: after_s counts from the wake, not the release" 'length == 2 and
   and (.[1] | .kind == "outcome" and .cleared == ["ci-failed"] and .after_s >= 1200 and .after_s < 1260)'
 rm -f "$tmp/set"
 
-# Empty-string acknowledgements must keep the PR column in both consumers.
 healthy
 task a active 5 1 | jq -c '.fields.wait_for = ""' | board
 board_is "board, empty wait" "needs the human:
@@ -1975,8 +1712,6 @@ jq -e '.tasks[0] | .state == "active" and (.fields | has("wait_for") | not)' "$t
 beats "release: still gone is an error, not another resume" "ops: no-worker:a"
 resumed "release: no duplicate resume" ""
 
-# An absent, cancelled or cyclic dependency is a decision, never permission
-# to resume. Independent work and PR cleanup continue.
 for dependency in missing dropped self cycle; do
   waiting
   case $dependency in
@@ -1996,9 +1731,6 @@ pr 1 MERGED
 beats "waiting: merged PR still closes" ""
 closed "waiting: merged PR still closes" "a"
 
-# The lead may record a new dependency between the heartbeat's read of the
-# board and its set. The condition fails: the new wait stands and nothing is
-# sent, to a live lead or a gone one.
 for lead in live gone; do
   waiting
   [[ $lead == gone ]] && workers b
@@ -2012,20 +1744,15 @@ for lead in live gone; do
   resumed "release: $lead lead's new wait resumes nothing" ""
 done
 
-# One cycle reads every open PR of one owner in one GraphQL call, reads
-# `reason-network who` once for its pop-ups and once per lead it sends to, and saves
-# heartbeat-sent.json right after each send, so a SIGKILL repeats none.
 healthy
 { task a active 91 1; task b review 50 2; task c review 5 3; } | board
 workers a b c
 pr 1 OPEN failed=test; pr 2 OPEN review=APPROVED; pr 3 OPEN quiet=121
-# A session on a branch no ledger tracks: its branch is read in the same call.
 echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
 rm -f "$tmp/graphql-calls" "$tmp/who-calls" "$tmp/sent-seen"
 beats "one cycle, several sends" ""
 [[ $(grep -c . "$tmp/graphql-calls") == 1 && $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f o3=o -f r3=r -f h3=side -f query="* ]] ||
   fail "one cycle: graphql calls '$(cat "$tmp/graphql-calls")'"
-# One plain who for every pop-up, one per lead conversation for its sends.
 [[ $(grep -c . "$tmp/notified") -ge 4 && $(sort "$tmp/who-calls") == "who
 who conv-a" ]] ||
   fail "one cycle: who read $(grep -c . "$tmp/who-calls") times for sends '$(cat "$tmp/notified")'"
@@ -2034,8 +1761,6 @@ who conv-a" ]] ||
 jq -e --arg u "$url" '[(("chase:a"), "\($u)/1:wake", "\($u)/1:woken-at", "\($u)/2:ready", "\($u)/3:stalled") as $k | has($k)] | all' \
   "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "one cycle: marks $(cat "$LEDGER_DIR/heartbeat-sent.json")"
 rm -f "$tmp/notified"
-# SIGKILL at the second send: the first send's mark is on disk, so the next
-# cycle does not repeat it.
 healthy
 { task a active 91 1; task b review 50 2; task c review 5 3; } | board
 workers a b c
@@ -2049,7 +1774,6 @@ rm -f "$tmp/notified"
 beats "after the kill: no second chase" ""
 grep -q "no ledger event" "$tmp/notified" && fail "after the kill: chased again: $(cat "$tmp/notified")"
 rm -f "$tmp/notified"
-# Bad data in one task or inbox item skips only it, with bad-data:<id>.
 healthy
 { task b review 50 2; task x active 5 | jq -c '.updated = "garbage"'; } | board
 { item 3 open 10; item 7 open 70 | jq -c '.at = "junk"'; } | inbox
@@ -2060,7 +1784,6 @@ closed "bad data: the merged PR still closes" "b"
 grep -q "cos-heartbeat: x: skipped, bad data" "$tmp/err" || fail "bad data: stderr '$(cat "$tmp/err")'"
 beats "bad data, handled" "" "ops: bad-data:#7 bad-data:x" 2>/dev/null
 rm -f "$tmp/notified"
-# A batch call that fails whole is retried one PR per call.
 healthy
 pr 2 MERGED
 touch "$tmp/batch-down"
@@ -2070,7 +1793,6 @@ rm "$tmp/batch-down"
 closed "batch fails whole: each PR read alone" "b"
 [[ $(grep -c . "$tmp/graphql-calls") == 3 ]] || fail "batch fails whole: calls '$(cat "$tmp/graphql-calls")'"
 rm -f "$tmp/notified"
-# A gone lead outside active, review and blocked is neither resumed nor sent its wake.
 healthy
 { task f todo 5 5; } | board
 workers a
@@ -2079,8 +1801,6 @@ beats "gone lead in todo: no wake, no alert" ""
 sent "gone lead in todo: nothing sent" ""
 resumed "gone lead in todo: not resumed" ""
 
-# Failed calls are not empty data: nothing fires, even though every lead
-# would read as gone.
 healthy
 rm "$tmp/pr-2"
 pr 1 MERGED
@@ -2098,11 +1818,6 @@ echo '{"error": "Rex unavailable"}' >"$tmp/workers.json"
 beats "Rex without worker panes stays silent" ""
 rm "$tmp/workers.json"
 beats "failed Rex read stays silent" ""
-# A Rex read that succeeds with no workers (rex-agents on another Rex server) is
-# not every lead ending at once: when two or more of the leads it would resume
-# are gone and they are over half of them, none is resumed and each gets a
-# vanished:<task> alert. A PR that ended is still closed. Once Rex lists the
-# leads again the alerts clear, and a lead gone alone is resumed.
 healthy
 workers
 beats "every lead vanished at once: none resumed" "ops: vanished:a vanished:b vanished:c"
@@ -2127,7 +1842,6 @@ healthy
 rm "$tmp/board.json"
 beats "failed ledger stays silent" ""
 
-# The handled line stays quiet while it persists; a new alert fires the whole set.
 healthy
 { task a active 100 1; task b review 50 2; } | board
 touch "$tmp/send-down" "$tmp/resume-down"
@@ -2136,10 +1850,6 @@ workers a
 beats "new alert beside a handled one" "ops: no-worker:b silent:a" "silent:a"
 beats "both handled" "" "ops: no-worker:b silent:a"
 
-# Without --once it never exits on an alert: it delivers each one once, as an
-# inbox item for the chief and a bell (a pop-up here: no chief is live), and
-# polls on. A handled alert that clears is delivered when it comes back: c's
-# lead is gone (handled), back, then gone again.
 healthy
 touch "$tmp/resume-down"
 workers a b
@@ -2163,7 +1873,6 @@ no_worker_hint="resume failed or its live pane has no Reason session: rex-agents
   fail "loop: asked '$(cat "$tmp/asked")'"
 bells "loop: one bell" "--notify me cos-x no chief is live: ops: no-worker:c; ledger inbox #10"
 
-# An alert that clears answers its item; when it comes back it is a new item.
 healthy
 { task a active 5 1; } | board
 workers
@@ -2179,8 +1888,6 @@ beats "alert back" "ops: no-worker:a"
   fail "back: asked '$(cat "$tmp/asked")'"
 bells "raised and back: one bell each" "--notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #10
 --notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #11"
-# A failed ask is retried next cycle without a second bell, under the same key: the
-# ledger dedupes by alert and occurrence.
 healthy
 { task a active 5 1; } | board
 workers
@@ -2192,7 +1899,6 @@ beats "ask retried" ""
 [[ $(cat "$tmp/asked") == "ask - no-worker:a: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:a#1" ]] ||
   fail "ask retried: asked '$(cat "$tmp/asked")'"
 bells "ask retried: no second bell" ""
-# A bell that fails rings again next cycle, without a second item.
 healthy
 { task a active 5 1; } | board
 workers
@@ -2202,8 +1908,6 @@ rm "$tmp/send-down"
 beats "bell retried" ""
 bells "bell retried" "--notify me cos-x no chief is live: ops: no-worker:a; ledger inbox #10"
 [[ $(grep -c . "$tmp/asked") == 1 ]] || fail "bell retried: asked '$(cat "$tmp/asked")'"
-# An item someone else answered (the chief, once it acted) still clears its alert,
-# so the alert is delivered again when it comes back.
 healthy
 { task a active 5 1; } | board
 workers
@@ -2216,7 +1920,6 @@ rm "$tmp/answer-taken"
 jq -e 'has("alert:no-worker:a") | not' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "taken: alert still held"
 workers
 beats "taken: back, delivered again" "ops: no-worker:a"
-# A task with no owner keeps its PR's other work: the human still hears a PR is ready.
 healthy
 { task a active 5 1 | jq -c 'del(.fields.owner)'; } | board
 workers
@@ -2224,9 +1927,6 @@ pr 1 OPEN review=APPROVED
 beats "no owner, ready PR" "ops: owner:a"
 notified "no owner, ready PR" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
 resumed "no owner, ready PR: not resumed" ""
-# A solo task (cos watch) is live while its conversation's Reason session is:
-# its wake goes there. Gone, it cannot be reopened: the wake waits in the
-# ledger for it and the human gets the line that reopens it, Claude or Codex.
 healthy
 solo s 1 claude-code:conv-s | board
 workers
@@ -2237,8 +1937,6 @@ rm "$tmp/notified"
 resumed "solo, live: not resumed by rex-agents" ""
 beats "solo, same watch: woken once" ""
 sent "solo, same watch: woken once" ""
-# Another session takes the watch over (cos watch --take): it gets the
-# outstanding work once, though the head, flags and threads did not change.
 solo s 1 claude-code:conv-a | board
 beats "solo, taken over: the new owner is woken" ""
 [[ $(head -1 "$tmp/notified") == "me/a WAKE ci-failed · PR #1 @ 1111111" ]] || fail "solo takeover: notified '$(cat "$tmp/notified")'"
@@ -2260,18 +1958,14 @@ solo s 1 codex:thread-9 | board
 workers
 beats "solo codex, gone" ""
 [[ $(cat "$tmp/notified") == *"Reopen it with: cd /w && codex resume thread-9;"* ]] || fail "solo codex: '$(cat "$tmp/notified")'"
-# Nothing to fix: the wake says the session ended while it watched, not that a pane was reopened.
 [[ $(cat "$tmp/asked") == 'ask s cos-heartbeat: your session ended while it watched https://github.com/o/r/pull/1. Check your worktree and the PR (cos pr https://github.com/o/r/pull/1), then carry on; cos unwatch https://github.com/o/r/pull/1 stops the watch. --to fix --as heartbeat --json'* ]] || fail "solo codex: asked '$(cat "$tmp/asked")'"
 rm "$tmp/notified"
-# A watch taken over (cos watch --take) by a session that is gone too: the new
-# owner gets its own wake and resume line, not the old owner's suppression.
 solo s 1 claude-code:conv-new | board
 rm -f "$tmp/asked" "$tmp/notified"
 beats "solo, taken over while gone: the new owner's resume" ""
 [[ $(tail -1 "$tmp/asked") =~ " --to fix --as heartbeat --json --key wake:s:"[0-9a-f]{12}$ ]] || fail "solo takeover gone: asked '$(cat "$tmp/asked" 2>/dev/null)'"
 [[ $(cat "$tmp/notified") == *"claude --resume conv-new;"* ]] || fail "solo takeover gone: notified '$(cat "$tmp/notified" 2>/dev/null)'"
 rm -f "$tmp/notified"
-# A directory with spaces is quoted, so the resume line runs as pasted.
 healthy
 solo s 1 claude-code:conv-gone | jq -c '.fields.cwd = "/w x"' | board
 workers
@@ -2288,7 +1982,6 @@ closed "solo, merged: no cos close" ""
 [[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged: set '$(cat "$tmp/set" 2>/dev/null)'"
 notified "solo, merged" "me/fix cos-heartbeat: https://github.com/o/r/pull/1 merged; its watch is closed. Carry on with what waited on it, if anything.
 --notify me cos-x s merged: https://github.com/o/r/pull/1; closed s: https://github.com/o/r/pull/1 MERGED, state=done"
-# Closed unmerged with its session gone: nothing to send to, the human hears.
 healthy
 solo s 1 claude-code:conv-gone | board
 pr 1 CLOSED
@@ -2296,7 +1989,6 @@ rm -f "$tmp/set"
 beats "solo, closed, gone" ""
 [[ $(cat "$tmp/set") == "set s state=dropped" ]] || fail "solo closed gone: set '$(cat "$tmp/set" 2>/dev/null)'"
 notified "solo, closed, gone: only the human" "--notify me cos-x s closed: https://github.com/o/r/pull/1; closed s: https://github.com/o/r/pull/1 CLOSED, state=dropped"
-# A failed Reason read leaves the watch open, so the session hears next cycle.
 healthy
 solo s 1 claude-code:conv-s | board
 pr 1 MERGED
@@ -2309,7 +2001,6 @@ beats "solo, merged, Reason back" ""
 [[ $(cat "$tmp/set") == "set s state=done" ]] || fail "solo merged read back: set '$(cat "$tmp/set" 2>/dev/null)'"
 [[ $(head -1 "$tmp/notified") == "me/fix cos-heartbeat: https://github.com/o/r/pull/1 merged;"* ]] || fail "solo merged read back: notified '$(cat "$tmp/notified")'"
 rm -f "$tmp/notified"
-# A failed Reason read for a solo task's conversation is not "gone".
 healthy
 solo s 1 claude-code:conv-s | board
 workers
@@ -2318,8 +2009,6 @@ touch "$tmp/conv-who-down"
 beats "solo, Reason read fails" ""
 rm "$tmp/conv-who-down"
 [[ ! -e $tmp/asked && ! -e $tmp/notified ]] || fail "solo read fails: asked '$(cat "$tmp/asked" 2>/dev/null)', notified '$(cat "$tmp/notified" 2>/dev/null)'"
-# A chief that holds the ledger's chief.lock is live though its address is
-# unknown: its mailbox is read, so a lead's item is not popped up, and the bell says so.
 healthy
 { task a active 5 1; } | board
 workers
@@ -2334,9 +2023,6 @@ beats "chief holds the lease, no address" "ops: no-worker:a"
 kill "$holder"; wait "$holder" 2>/dev/null || true
 notified "chief holds the lease, no address" "--notify me cos-x the chief has no Reason address: ops: no-worker:a; ledger inbox #10
 --notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: DONE: x"
-# A ready PR the human was told about is recorded for the chief too: a ledger
-# say on its task, and a doorbell line when a chief is live (cos chief-address:
-# its chief.lock held with the record's token, its session live on Reason).
 healthy
 { task a active 5 1; } | board
 pr 1 OPEN review=APPROVED
@@ -2358,8 +2044,6 @@ rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
 [[ $(cat "$tmp/said") == "say a ready: #1 @ 1111111" ]] || fail "ready, chief: said '$(cat "$tmp/said" 2>/dev/null)'"
 notified "ready, chief live: the human and the chief" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)
 me/cos-x cos-heartbeat cos-x: ready to merge, told the human: a #1 https://github.com/o/r/pull/1 @ 1111111"
-# A PR held by after= whose hold clears and that merges before a ready notice
-# is closed and listed on the board as merged, though no notice went out.
 healthy
 { task a active 5 1; task b review 50 2 | jq -c '.fields.after = "a"'; } | board
 pr 2 OPEN review=APPROVED
@@ -2372,9 +2056,6 @@ closed "hold cleared and merged in one cycle" "b"
 jq '.tasks[1].state = "done"' "$tmp/board.json" >"$tmp/board.next" && mv "$tmp/board.next" "$tmp/board.json"
 got=$("$root/bin/cos-heartbeat" --board) || fail "board after an unseen merge: exited $?"
 [[ $got == *"  b [#2 PR 2](https://github.com/o/r/pull/2) merged"* ]] || fail "board after an unseen merge: '$got'"
-# --once --all: one cycle over every ledger with open work, every open PR in one
-# GraphQL call per owner, each ledger under its own lease: a ledger whose lease
-# another heartbeat holds is skipped, the rest act.
 healthy
 all=$tmp/once-all
 mkdir -p "$all/x" "$all/y" "$all/z" "$all/w"
@@ -2392,17 +2073,13 @@ got=$( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all 2
   fail "once --all: graphql calls '$(cat "$tmp/graphql-calls")'"
 [[ -e $all/x/pr-state.json && -e $all/y/pr-state.json && ! -e $all/z/pr-state.json ]] ||
   fail "once --all: snapshots $(ls "$all"/*/pr-state.json)"
-# w has no open task but an open inbox item: it gets its cycle too.
 [[ $got == *"== w"* && $got == *"== x"* && $got == *"== y"* && $got != *"== z"* ]] || fail "once --all: ledgers '$got'"
-# The launchd log has no timestamps of its own: each ledger's header carries the cycle's UTC time.
 iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 grep -qE "^== x $iso\$" <<<"$got" || fail "once --all: header has no time '$got'"
 notified "once --all: each ledger acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)
 --notify me y b: #2 PR 2 https://github.com/o/r/pull/2 is ready to merge (review APPROVED, checks green)"
-# A second run repeats nothing: what each ledger sent persists in its own heartbeat-sent.json.
 ( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>&1 ) || fail "once --all again: exited $?"
 notified "once --all again: nothing repeated" ""
-# y's lease is held by another heartbeat: y is skipped, x still acts.
 rm "$all/x/heartbeat-sent.json" "$all/y/heartbeat-sent.json"
 python3 -c 'import fcntl, sys, time
 f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); time.sleep(30)' "$all/y/heartbeat.lock" >"$tmp/held" &
@@ -2412,8 +2089,6 @@ for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 kill "$holder"; wait "$holder" 2>/dev/null || true
 grep -qE "^cos-heartbeat: $iso $all/y: another heartbeat holds it; skipped\$" "$tmp/err" || fail "once --all, held: stderr '$(cat "$tmp/err")'"
 notified "once --all, held: only x acts" "--notify me x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
-# With no chief live, a lead's message left for the chief pops up for the human
-# once it has waited COS_HUMAN_WAIT_MIN; the heartbeat's own items do not.
 healthy
 { item 3 open 10; jq -nc --arg at "$(ago 61)" '{n: 5, task: null, from: "lead-x", to: "driver",
   text: "lead-x: QUESTION: which base?", at: $at, status: "open"}';
@@ -2422,9 +2097,6 @@ beats "lead's ask waits, no chief" ""
 bells "lead's ask waits, no chief" "--notify me cos-x no chief is live: #5 from lead-x waits: lead-x: QUESTION: which base?"
 beats "popped up once" ""
 bells "popped up once" ""
-# With a chief live, the same item is a Reason line to the chief, once, marked
-# driver-wait like the pop-up; the human hears nothing. A live chief with no
-# address (it holds chief.lock only) gets the human's pop-up instead.
 hold_chief() {  # hold_chief [address]: chief.lock held as a live chief's, in the background
   rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
   [[ -z ${1-} ]] || echo '{"session_id": "chief-1", "token": "tk", "address": "'"$1"'", "recorded_at": "2026-01-01T00:00:00Z"}' \
@@ -2451,8 +2123,6 @@ hold_chief
 beats "lead's ask waits, chief live, no address" ""
 release_chief
 notified "lead's ask waits, chief live, no address: the human" "--notify me cos-x the chief has no Reason address: #5 from lead-x waits: lead-x: QUESTION: which base?"
-# A ready notice's ledger say that fails is retried next cycle, once; the human
-# is not told twice.
 healthy
 { task a active 5 1; } | board
 pr 1 OPEN review=APPROVED
@@ -2466,13 +2136,11 @@ beats "ready, say retried" ""
 beats "ready, said once" ""
 [[ $(cat "$tmp/said") == "say a ready: #1 @ 1111111" ]] || fail "ready, say retried: said '$(cat "$tmp/said" 2>/dev/null)'"
 notified "ready, the human told once" ""
-# A notice from before the chief's marks existed owes nothing: no say on upgrade.
 rm -f "$tmp/said"
 jq 'with_entries(select(.key | endswith(":ready-said") or endswith(":ready-told") | not))' \
   "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 beats "ready, marked before upgrade" ""
 [[ ! -e $tmp/said ]] || fail "ready, upgrade: said '$(cat "$tmp/said")'"
-# A PR alert stays open while its PR cannot be read; a lead alert does not wait on GitHub.
 healthy
 { task a active 5 1; } | board
 workers a
@@ -2485,7 +2153,6 @@ beats "gh down: the close alert is kept" ""
 [[ ! -e $tmp/answered ]] || fail "gh down: answered '$(cat "$tmp/answered")'"
 rm "$tmp/gh-down" "$tmp/close-down"
 beats "gh back: closed" ""
-# A wake mark from before recipients were recorded counts as sent.
 healthy
 { task b review 5 2; } | board
 pr 2 OPEN failed=test
@@ -2495,9 +2162,6 @@ jq 'with_entries(if .key | endswith(":wake") then .value |= sub("@.*$"; "") else
   "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 beats "old bare wake mark: not woken again" ""
 notified "old bare wake mark: not woken again" ""
-# A due reminder (ledger remind) goes once to its task's live lead, marked remind:#<n>; one
-# not yet due waits. A gone lead's due reminder rides its resume text. A failed send leaves
-# the mark off, alerts, and retries.
 due() { jq -nr "now + $1 * 60 | todate"; }
 healthy
 { task a active 5 1 | jq -c --arg d "$(due -1)" --arg e "$(due 60)" \
@@ -2526,8 +2190,6 @@ jq -e 'has("remind:#9")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "r
 workers a b c other
 beats "reminder for a gone lead, once" ""
 sent "reminder for a gone lead, once" ""
-# A solo session already given its resume line: a reminder that comes due later is
-# left in its inbox, and the human hears, instead of waiting for the session to return.
 healthy
 solo s 1 claude-code:conv-gone | board
 workers
@@ -2544,13 +2206,7 @@ jq -e 'has("remind:#11")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "
 rm -f "$tmp/asked" "$tmp/notified"
 beats "solo gone, reminder once" ""
 [[ ! -s $tmp/asked ]] || fail "solo reminder once: asked '$(cat "$tmp/asked")'"
-# Sessions on a PR's branch (who's repo and branch, this machine, not offline) get
-# what a lead gets. A branch no ledger tracks is read by its tree URL in the
-# cycle's GraphQL call, its open PR watched; each session there but a cos lead
-# gets each WAKE once per key, logged in <state>/.sessions/wakes.jsonl. A session
-# on another branch, repo or machine gets nothing.
 swakes="$tmp/state/.sessions/wakes.jsonl"
-# lines <label> <want>: the sends (one line per message, by its address) are exactly want.
 lines() { split_bells; [[ $(grep -E '^(me|you)/|^--notify' "$tmp/notified" 2>/dev/null | cut -d' ' -f1-6) == "$2" ]] ||
   fail "$1: sent '$(cat "$tmp/notified" 2>/dev/null)', want '$2'"; rm -f "$tmp/notified"; }
 healthy
@@ -2572,9 +2228,6 @@ beats "untracked branch: a new key wakes again" ""
 lines "untracked branch: a new key wakes again" "me/u WAKE ci-failed+review-threads · PR #5"
 jq -se 'length == 3 and .[1].kind == "outcome" and .[2].via == "session"' "$swakes" >/dev/null ||
   fail "untracked branch: wake log after a new key '$(cat "$swakes")'"
-# A failed who read changes nothing: no send, no session mark, no alert, and an
-# ended PR's close waits for a good read (the close ends the task, so nothing
-# would tell its sessions later); the next good read does it all.
 pr 2 MERGED
 pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
 cp "$tmp/state/.sessions/heartbeat-sent.json" "$tmp/ssent"
@@ -2589,8 +2242,6 @@ lines "who back" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; 
 --notify me cos-x b merged: https://github.com/o/r/pull/2;
 me/u WAKE ci-failed+review-threads · PR #5"
 closed "who back" "b"
-# Reason down for good never stalls a close: after 3 held cycles only the lead
-# hears (by its conversation) and the close goes on.
 healthy
 pr 2 MERGED
 touch "$tmp/who-down"
@@ -2603,8 +2254,6 @@ healthy
 echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
 pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "untracked branch: watched again" ""
-# The untracked PR merges: its session hears once, the human gets one pop-up. A
-# failed send to the session keeps the watch, so it is told next cycle.
 pr 5 MERGED head=side; rm "$tmp/branch-side"
 touch "$tmp/ring-down"
 beats "untracked PR merged, session send fails" ""
@@ -2616,7 +2265,6 @@ beats "untracked PR merged: told once" ""
 lines "untracked PR merged: told once" ""
 jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
   fail "untracked PR merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
-# The human merged it themselves moments ago: no pop-up; long ago, or someone else: one.
 for m in me:3 me:30 other:3; do
   healthy
   echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
@@ -2629,9 +2277,6 @@ for m in me:3 me:30 other:3; do
   lines "merged by $m" "$want"
 done
 
-# A tracked task's branch: its lead gets one packet, not two; another session
-# there (a reviewer, a session started by hand) gets its own, logged in the
-# ledger's wakes.jsonl as via session; the chief's session none.
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}, {"address": "me/cos-x", "repo": "o/r", "branch": "feat-b"},
   {"address": "me/r", "name": "r", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b"}]' >"$tmp/who-more.json"
@@ -2650,8 +2295,6 @@ jq -se 'map(.via) == ["lead", "session"] and .[1].to == "me/r" and .[1].task == 
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
 beats "branch sessions: once per key" ""
 lines "branch sessions: once per key" ""
-# Only the lead's own WAKE counts a ci round: the reviewer's packet neither counts
-# one nor carries the round line.
 [[ $(round_mark) == "1 1111111" ]] || fail "branch sessions: one ci round for two packets: mark '$(round_mark)'"
 pr 2 OPEN head=feat-b sha=2222222bbbb failed=test
 beats "branch sessions: the same check on a new head" ""
@@ -2662,8 +2305,6 @@ grep -q '^me/r WAKE ci-failed · PR #2 @ 2222222$' "$tmp/notified" || fail "bran
 rm "$tmp/notified"
 [[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: fan-out counts no round: mark '$(round_mark)'"
 jq 'del(."ci-rounds:b")' "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
-# A live lead whose conversation cannot be read: no session on its branch is
-# woken, since its own might be one of them.
 pr 2 OPEN head=feat-b failed=test threads=1
 mv "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json" "$tmp/b.json"
 beats "branch sessions: lead's conversation unknown" "ops: no-worker:b"
@@ -2672,8 +2313,6 @@ mv "$tmp/b.json" "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json
 beats "branch sessions: lead's conversation back" ""
 lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2
 me/r WAKE ci-failed+review-threads · PR #2"
-# Merged: the lead and the reviewer hear once each, the human gets one pop-up,
-# the chief its ring.
 pr 2 MERGED head=feat-b
 beats "branch sessions: merged" ""
 lines "branch sessions: merged" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
@@ -2682,8 +2321,6 @@ me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
 beats "branch sessions: merged, told once" ""
 lines "branch sessions: merged, told once" ""
-# Its lead's pane gone, with the chief live: the sessions still on the branch
-# hear and the lead closes (an unknown lead address once crashed the sort).
 rm -f "$LEDGER_DIR/heartbeat-sent.json" "$tmp/closed"
 workers a c
 beats "branch sessions: merged, lead gone" ""
@@ -2694,7 +2331,6 @@ me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 closed "branch sessions: merged, lead gone" "b"
 kill "$holder"; wait "$holder" 2>/dev/null || true
 rm -f "$LEDGER_DIR/chief-address.json" "$tmp/held"
-# A refused close: its lead hears the PR ended and, once, why the close is held.
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}]' >"$tmp/who-more.json"
 pr 2 CLOSED head=feat-b
@@ -2705,12 +2341,9 @@ me/b-2 cos-heartbeat: cos close b refused:"
 beats "close refused again: nothing new" ""
 lines "close refused again: nothing new" ""
 rm "$tmp/close-down"
-# The human's one pop-up comes with the close that succeeds.
 beats "close succeeds: the human told" ""
 lines "close succeeds: the human told" "--notify me cos-x b closed: https://github.com/o/r/pull/2;"
 
-# Lessons before merge: a lead woken on its PR with no lesson: line is asked once
-# per head when the PR turns ready; never with a lesson, never unwoken.
 healthy
 pr 2 OPEN failed=test
 beats "lessons: woken" ""
@@ -2735,11 +2368,6 @@ beats "lessons: never woken, not asked" ""
 lines "lessons: never woken, not asked" "--notify me cos-x b: #2 PR"
 [[ ! -e $tmp/shown ]] || fail "lessons: never woken: ledger read '$(cat "$tmp/shown")'"
 
-# cos pace: --once --all skips a paced ledger, with one stderr line and no PR read, until
-# last_full + every_s; a moved head (any ledger event, an ask included) or a due reminder
-# with no remind:#<n> mark runs it at once. A full cycle records last_full and head; one
-# that left an alert records no last_full, so the next run is full too. An expired or
-# unreadable pace file is removed and the ledger runs; an unpaced ledger is untouched.
 healthy
 all=$tmp/paced
 mkdir -p "$all/p" "$all/u"
@@ -2749,14 +2377,11 @@ task b review 5 2 | jq -s '{tasks: ., inbox: {}, head: 3}' >"$all/u/board.json"
 workers a b
 pr 1 OPEN; pr 2 OPEN
 now=$(date +%s)
-# pace_file <last_full> [until] [head]: p's pace, every 10m.
 pace_file() { jq -nc --argjson l "$1" --argjson u "${2:-$((now + 3600))}" --argjson h "${3:-5}" \
   '{every_s: 600, until: $u, last_full: $l, head: $h}' >"$all/p/heartbeat-pace.json"; }
-# beat_all <label>: one --once --all run over $all; its stderr in $tmp/err.
 beat_all() { rm -f "$tmp/graphql-calls"
   ( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all >/dev/null 2>"$tmp/err" ) || fail "$1: exited $?"; }
 hhmm() { jq -nr --argjson t "$1" '$t | strflocaltime("%H:%M")'; }
-# calls <label> <want>: the GraphQL calls' PR numbers, one line per call.
 calls() { local got; got=$(sed -E 's/.*-F n0=([0-9]+)( .*-F n1=([0-9]+))?.*/\1 \3/; s/ $//' "$tmp/graphql-calls" 2>/dev/null)
   [[ $got == "$2" ]] || fail "$1: graphql calls '$got', want '$2'"; }
 pace_file null "" null  # as cos pace writes it
@@ -2770,7 +2395,6 @@ beat_all "pace, not due"
 calls "pace, not due: one call, for the unpaced ledger only" "2"
 grep -qE "^cos-heartbeat: $iso $all/p: paced: next $(hhmm $((last + 600)))\$" "$tmp/err" || fail "pace, not due: stderr '$(cat "$tmp/err")'"
 [[ $(jq .last_full "$all/p/heartbeat-pace.json") == "$last" ]] || fail "pace, not due: last_full moved"
-# With nothing open elsewhere, a paced ledger that is not due makes no gh call at all.
 task b done 5 2 | jq -s '{tasks: ., inbox: {}, head: 3}' >"$all/u/board.json"
 beat_all "pace, alone"
 [[ ! -e $tmp/graphql-calls ]] || fail "pace, alone: graphql calls '$(cat "$tmp/graphql-calls")'"
@@ -2797,7 +2421,6 @@ jq 'del(."remind:#12")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$
 beat_all "pace, reminder unsent"
 calls "pace, a due reminder with no mark runs it, however old" "1 2"
 jq 'del(.tasks[0].reminders)' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
-# A cycle that left an alert (here owner:a, no owner field) records no last_full: the next run is full too.
 pace_file "$now" "" 7
 jq 'del(.tasks[0].fields.owner) | .head = 8' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
 beat_all "pace, alert"
@@ -2810,7 +2433,6 @@ beat_all "pace, alert cleared"
 calls "pace, alert cleared" "1 2"
 beat_all "pace, paced again"
 calls "pace, paced again once a cycle is clean" "2"
-# An alert kept through a failed PR read (stalled:a, not in this cycle's findings) is not clean either.
 jq '.head = 9' "$all/p/board.json" >"$tmp/b" && mv "$tmp/b" "$all/p/board.json"
 jq '. + {"alert:stalled:a": "12", "rang:stalled:a": 1}' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
 mv "$tmp/pr-1" "$tmp/pr-1.kept"
@@ -2822,7 +2444,6 @@ jq -e 'has("alert:stalled:a")' "$all/p/heartbeat-sent.json" >/dev/null || fail "
 jq 'del(."alert:stalled:a", ."rang:stalled:a")' "$all/p/heartbeat-sent.json" >"$tmp/s" && mv "$tmp/s" "$all/p/heartbeat-sent.json"
 beat_all "pace, after the kept alert"
 calls "pace, the run after a kept alert is full" "1 2"
-# A last_full ahead of the clock (a clock stepped back) runs it.
 pace_file $((now + 1800)) "" 9
 beat_all "pace, last_full ahead"
 calls "pace, last_full ahead runs it" "1 2"
@@ -2839,7 +2460,6 @@ for bad in 'not json' '{"every_s": 600.0, "until": '$((now + 60))', "last_full":
   grep -qE "^cos-heartbeat: $iso $all/p: pace unreadable \(.*\); removed, full cycles\$" "$tmp/err" ||
     fail "pace, unreadable: stderr '$(cat "$tmp/err")'"
 done
-# The board shows the pace first, read-only; an expired file is left for the heartbeat.
 pace_file "$now" $((now + 3600)) 7
 got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board | head -1)
 [[ $got == "paced: every 10m until $(hhmm $((now + 3600))) (next $(hhmm $((now + 600))))" ]] || fail "pace, board: got '$got'"
@@ -2853,7 +2473,6 @@ got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board | head -1)
 [[ $got == snapshot:* && -e $all/p/heartbeat-pace.json ]] || fail "pace, board, expired: got '$got'"
 rm "$all/p/heartbeat-pace.json"
 
-# An unknown option is a usage error, not a handled line for a loop that never ends.
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?
 [[ $status == 2 && $(cat "$tmp/err") == "cos heartbeat: unknown option --ensure;"* ]] ||
