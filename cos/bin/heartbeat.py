@@ -1160,6 +1160,12 @@ class Untracked:
         c.save()
 
 
+def use_ledger(ledger):
+    global LEDGER
+    LEDGER = ledger
+    os.environ["LEDGER_DIR"] = ledger
+
+
 def sent_bytes(ledger):
     try:
         return (Path(ledger) / "heartbeat-sent.json").read_bytes()
@@ -1216,7 +1222,7 @@ def once_all_read(boards, untracked, started):
                     continue
                 write_owner(lease, {"pid": os.getpid(), "ledger": ledger, "invoked_as": "cos heartbeat --once --all",
                                     "started_at": prstate.now_iso()})
-                LEDGER = os.environ["LEDGER_DIR"] = ledger
+                use_ledger(ledger)
                 print(f"== {Path(ledger).name} {prstate.now_iso()}", flush=True)
                 fresh = sent_bytes(ledger) == marks[ledger]
                 cycle = Cycle(who=who)
