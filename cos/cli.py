@@ -240,7 +240,6 @@ def unwatch(args):
 
 
 def _release(url):
-    """Remove the PR's push claim, so the heartbeat stops waking the session that pushed it."""
     owner, repo, _ = prstate.URL.search(url).groups()
     root = claim.state_root()
     if not any(r == f"{owner}/{repo}".lower() for r, _ in claim.read_claims(root)):

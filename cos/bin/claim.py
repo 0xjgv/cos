@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""cos claim-hook: record the session that pushed a branch, so the heartbeat wakes it for the PR.
-
-A Claude Code PostToolUse hook on Bash runs it with the hook's JSON on stdin. For each `git push`
-the command ran, git must show the push: the remote-tracking ref's newest reflog entry is
-`update by push`, under FRESH_S old, and the ref names the commit that was pushed. Each pushed
-branch gets <state root>/.sessions/claims/<name>.json; the last push wins. It never stores the
-command, prints nothing and exits 0 on any error, so a wrong parse only misses a claim.
-"""
 import hashlib
 import json
 import os
@@ -27,7 +19,7 @@ except ImportError:
 FRESH_S = 600
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
-             "--shallow-file")  # the global options cos/shims/git skips the value of
+             "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 
 
@@ -43,7 +35,6 @@ def claim_path(root, repo, branch):
 
 
 def read_claims(root):
-    """Each well-formed claim, keyed by (repo, branch)."""
     found = {}
     for path in sorted((Path(root) / ".sessions" / "claims").glob("*.json")):
         try:
@@ -67,7 +58,6 @@ def git(here, *args):
 
 
 def git_push(words, here):
-    """(dir, remote or None, refspecs) when words run `git push`, else None."""
     i = 0
     while i < len(words) and re.match(r"[A-Za-z_]\w*=", words[i]):
         i += 1
@@ -96,7 +86,6 @@ def git_push(words, here):
 
 
 def pushes(command, cwd):
-    """Each `git push` in a shell command, its dir resolved through `cd` and `-C` from cwd."""
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     here, found, words = cwd, [], []
@@ -116,7 +105,6 @@ def pushes(command, cwd):
 
 
 def proven(here, remote, refspecs):
-    """(repo, branch, sha) for each branch this push updated, as git shows it."""
     head = git(here, "symbolic-ref", "--short", "-q", "HEAD")
     if remote is None:
         remote = head and git(here, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{head}")
@@ -162,6 +150,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:  # a hook must never disturb the session it runs in
+    except Exception:
         pass
     sys.exit(0)

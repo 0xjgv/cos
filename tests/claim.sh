@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# cos claim-hook (cos/bin/claim.py): a Claude Code PostToolUse hook on Bash that records the
-# session that pushed a branch, proven from the remote-tracking ref's reflog, in a real temp repo.
 set -euo pipefail
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID
 
@@ -23,8 +21,6 @@ git -C "$tmp/wt" checkout -q -b "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m one
 claim=$tmp/state/.sessions/claims/$(printf 'o/r\n%s' "$branch" | shasum -a 256 | cut -c 1-16).json
 
-# hook <label> <session id or ""> <hook cwd> <command>: run the command in the hook cwd as the
-# Bash tool would, then the hook with its payload; the hook must print nothing and exit 0.
 hook() {
   local label=$1 sid=$2 cwd=$3 command=$4 out
   (cd "$cwd" && bash -c "$command") >/dev/null 2>&1 || true

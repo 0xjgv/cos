@@ -111,7 +111,6 @@ cat >>"$tmp/bin/reason-network" <<'SH'
 [ -e "$STUB/reason-down" ] && exit 1
 # conv-who-down fails a read as one conversation, as a flaky Reason would.
 [ -e "$STUB/conv-who-down" ] && [ "$1" = who ] && [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && exit 1
-# who-down-<conv> fails a read as that conversation only.
 [ "$1" = who ] && [ -e "$STUB/who-down-${CLAUDE_CODE_SESSION_ID:-}" ] && exit 1
 case "$1" in
   who) echo "who${CLAUDE_CODE_SESSION_ID:+ $CLAUDE_CODE_SESSION_ID}" | sed 's/ chief-1$//' >>"$STUB/who-calls"
@@ -2212,7 +2211,6 @@ beats "solo gone, reminder once" ""
 swakes="$tmp/state/.sessions/wakes.jsonl"
 lines() { split_bells; [[ $(grep -E '^(me|you)/|^--notify' "$tmp/notified" 2>/dev/null | cut -d' ' -f1-6) == "$2" ]] ||
   fail "$1: sent '$(cat "$tmp/notified" 2>/dev/null)', want '$2'"; rm -f "$tmp/notified"; }
-# claim <repo> <branch> <conv> [worktree]: the claim cos claim-hook writes for a push; prints its path.
 claim() {
   local f
   f=$tmp/state/.sessions/claims/$(printf '%s\n%s' "$1" "$2" | shasum -a 256 | cut -c 1-16).json
@@ -2224,7 +2222,6 @@ claim() {
 git init -q -b side "$tmp/wt-side"
 git init -q -b other "$tmp/wt-other"
 owner='{"address": "me/owner", "name": "owner", "conv": "conv-o", "machine": "m", "status": "idle", "since": 1, "repo": "o/root", "branch": "main", "cwd": "/root"}'
-# near <address> <cwd> [field=value...]: a live session on o/r's branch side whose cwd is <cwd>.
 near() { jq -nc --arg a "$1" --arg c "$2" '{address: $a, name: $a, machine: "m", status: "idle", since: 1, repo: "o/r",
   branch: "side", cwd: $c} + ($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {})' --args "${@:3}"; }
 who_more() { jq -s . >"$tmp/who-more.json"; }
