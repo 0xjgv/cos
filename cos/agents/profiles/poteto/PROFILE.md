@@ -13,5 +13,4 @@ Before anything else, and again after any context summary, read `PLUGIN/skills/p
 
 - **Skills and plugins.** Leave skill and plugin files as they are and report any problems you find.
 - **Missing skills.** Use `simplify` for `/deslop` and `agent-browser` for `control-ui`. For `control-cli`, drive the CLI in a shell.
-- **Memory.** Poteto sessions share a memory directory. Save lessons that transfer to later sessions, such as a playbook step that misled you. Keep task-specific code, PR details, and decisions with the task.
 - **Models.** These lines stand in for `~/.claude/rules/pstack-models.md`. Every subagent, in every role, runs `model: "opus"` with `effort: "high"`. Never pass `xhigh` or `max`. A panel is one seat on `opus high`. Fable runs only when the brief names it.
