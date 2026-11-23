@@ -17,7 +17,8 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
-           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py"}
+           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
+           "claim-hook": "claim.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
@@ -38,6 +39,8 @@ USAGE = """usage: cos <command> [args]
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
   watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
   unwatch <PR url>                     stop watching it
+  claim-hook                           Claude Code PostToolUse hook on Bash: record this session as the owner of
+                                       each branch it pushes, so the heartbeat wakes it for that branch's PR
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
   start <lead> ...                     start a lead; --profile <name> gives it a profile, --harness <spec> its model
                                        and effort; --recover <lead> relaunches one
