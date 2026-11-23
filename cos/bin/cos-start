@@ -171,8 +171,11 @@ terms_steps() {
   fi
   (( recover )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
-  [[ -z $profile ]] || { (( had )) && grep -qxF -- "$profile_marker" "$dest"; } ||
-    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#$chief#g" -e "s#PLUGIN#$plugin_dir#g" "$profile_terms") >> $(q "$dest")"
+  if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
+    local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
+    [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
+    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#$chief#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
+  fi
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
 }

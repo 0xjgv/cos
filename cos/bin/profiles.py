@@ -1,4 +1,4 @@
-"""Lead profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
+"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>]` prints the launch cos start needs, as JSON.
 """
@@ -39,7 +39,7 @@ def find(name):
 
 
 def parse(path):
-    """The frontmatter's `key: value` lines as a dict, `skills` and `plugins` split on commas."""
+    """Read the frontmatter and terms. Split skill and plugin lists on commas."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -55,7 +55,7 @@ def parse(path):
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if not body.strip():
         raise Error(f"no terms in {path}")
-    return meta
+    return meta, body
 
 
 def listing():
@@ -100,24 +100,32 @@ def installed_plugins():
         return {}
 
 
-def settings(meta, name, worktree):
-    """The Claude Code settings that scope a lead to its profile; rex-agents launch --settings merges them over the user's."""
+def settings(meta, name, path, worktree):
+    """Claude Code settings to layer over the user's settings for this session."""
     out = {}
     if "skills" in meta:
         keep = set(meta["skills"]) | set(BASE_SKILLS)
+        skill_dirs = [config_dir() / "skills"]
+        if worktree:
+            cwd = Path(worktree).resolve()
+            parents = (cwd, *cwd.parents)
+            root = next((p for p in parents if (p / ".git").exists()), cwd)
+            skill_dirs.extend(p / ".claude/skills" for p in parents[:parents.index(root) + 1])
         found = set()
-        for root in (config_dir() / "skills", worktree and Path(worktree) / ".claude/skills"):
-            if root and root.is_dir():
-                found |= {p.name for p in root.iterdir() if (p / "SKILL.md").is_file()}
+        for directory in skill_dirs:
+            if directory.is_dir():
+                found |= {p.name for p in directory.iterdir() if (p / "SKILL.md").is_file()}
         out["skillOverrides"] = {s: "off" for s in sorted(found - keep)}
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
     memory = Path(meta["memory"]).expanduser() if meta.get("memory") else Path(
         os.environ.get("COS_STATE") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos"
     ) / "profiles" / name / "memory"
+    if meta.get("memory", "").startswith("./") and path.parent.parent == roots()[0][0]:
+        memory = path.absolute().parent / memory
     if not memory.is_absolute():
         raise Error(f"profile {name}: memory must be an absolute path: {meta['memory']}")
-    # shortcut: leads of one profile running at once write this memory unlocked; add a lock if their writes collide.
+    # shortcut: sessions of one profile running at once write this memory unlocked; add a lock if their writes collide.
     out["autoMemoryDirectory"] = str(memory)
     return out
 
@@ -135,12 +143,12 @@ def plugin_dir(name, plugins):
 
 
 def resolve(name="", harness=None, worktree=None):
-    meta, path = {}, None
+    meta, path, terms = {}, None, ""
     if name:
         path = find(name)
-        meta = parse(path)
+        meta, terms = parse(path)
     out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path=str(path or ""), plugin_dir="", settings={})
+    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={})
     if not name:
         return out
     if out["kind"] != "claude":
@@ -149,7 +157,7 @@ def resolve(name="", harness=None, worktree=None):
             raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
         return out
     out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
-    out["settings"] = settings(meta, name, worktree)
+    out["settings"] = settings(meta, name, path, worktree)
     return out
 
 
