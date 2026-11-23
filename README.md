@@ -73,12 +73,13 @@ version. Bump `__version__` in
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos heartbeat [--once] [<handled-line>]` | Watches the ledger board and wakes the chief only when it needs it |
-| `cos heartbeat --once --all` | One cycle over every ledger with an open task or inbox item: one GraphQL call per repo owner across them, each ledger under its own lease (a held one is skipped; one whose marks another heartbeat changed after that call reads its PRs again under the lease). launchd runs it every 5½ minutes |
+| `cos heartbeat --once --all` | Checks ledgers with open tasks, inbox items, or PRs the directory still tracks. It batches GitHub reads by repo owner and holds a lease while updating each ledger. launchd runs it every 5½ minutes |
 | `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
 | `cos unwatch <PR url>` | Ends a watch |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first. Exits 1 when the ledger or Rex read fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
+| `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners, assignment history, and the ledger's chief. Reads local records and resolves addresses through Reason |
 | `cos queue [--json]` | Everything that needs you across every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks for `human` (and decision alerts no other item covers: `pr-ready`, `human-wait`, `waiting`) oldest first, then PRs ready to merge (once `cos evidence` passed at the head), then stalled PRs. Each line: rank, id (`<ledger>:<kind>:<task or #n>`), age, task, PR, the ask. Reads the ledgers, the snapshots and Rex: no `gh` call, no write |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item as a `decision` event in its ledger (`ledger decide`: item, verdict, reason, PR head sha, time, `by: human`), then acts: an ask or alert is answered with the verdict and reason; a ready or stalled PR's approve prints the PR to merge on GitHub (it never merges) and its reject sends the reason to the task's lead as the heartbeat delivers (live session, else its resume text; a lead it cannot reach gets an inbox item and `cos decide` exits 1 so you tell it); one approve or reject per item and PR head (`ledger decide` refuses a second under its lock), and either drops the PR from the queue until its head moves; a waiting prompt is recorded only and its pane printed (it never answers a prompt); `note` records only. `reject` and `note` need `--reason`. An id not in the queue now is refused and nothing is written. Only the human decides: it refuses inside an agent (`LEDGER_AS`, `COS_CHIEF_TOKEN`, `CLAUDECODE` or `CODEX_THREAD_ID` set) |
 | `cos queue --serve [--port N]` | The same queue as a page on 127.0.0.1 for batch review (`j`/`k` move, `a` approve, `r` reject, `n` note, a reason box; light and dark, phone width), calling the same code as `cos decide`. Every request needs the random token printed in its URL and a local `Host`; a decision also needs a local `Origin` and a JSON body, else 403. `scripts/queue-demo.sh` builds a throwaway state root with one item of each kind to try it |
@@ -103,6 +104,43 @@ heartbeat ring the chief over Reason; it reads `ledger inbox` on each wake and
 runs no wait of its own. Lead panes, worktrees and
 ledger entries survive. Closing a whole Rex session closes the worker panes
 it contains.
+
+### Ownership directory
+
+```sh
+cos directory fix-build
+cos directory --all https://github.com/owner/repo/pull/42
+cos directory --all --archive fix-build --json
+cos directory chief --all
+```
+
+The target matches an exact task ID, a current or historical lead name, or a
+PR URL. Use `chief` to list chiefs. With no target the command lists the
+working directory for the selected ledger. `--all` includes sibling ledgers
+and keeps matches with the same lead name in distinct sections.
+
+Each PR entry has its own assignment history. The lead's native conversation
+and the conversation that assigned it are recorded separately. A lead
+without a recorded conversation appears as unknown. A solo watcher owns
+its own assignment. The ledger's chief can change while the assigning
+conversation remains in the history.
+
+The directory shows an address when Reason resolves the recorded conversation.
+For a chief, the record must also match the active chief lease. Offline
+conversations keep their IDs. An unavailable Reason read shows unknown.
+
+The PR state is the last confirmed GitHub observation, with its timestamp
+and age. A failed read keeps the last confirmed state and marks the failure.
+Open and unconfirmed PRs stay in the working directory even if their task
+ends. `--archive` selects PRs last confirmed closed or merged. The heartbeat
+keeps those observations after the board snapshot expires and still checks
+closed PRs for a reopen. A confirmed reopen returns the PR and its history
+to the working directory.
+
+`--json` prints a `ledgers` array with each ledger's chief, entries, and
+read errors. Local read errors return status 1 with any results available.
+The command makes no GitHub calls, sends no messages, and changes no ledger
+files.
 
 `cos start` records the launching conversation on the task (`owner=claude-code:<id>`
 or `codex:<id>`). rex-agents lets only that conversation resume or close the

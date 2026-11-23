@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pace
 import prstate
+from identities import OWNER, as_conversation, owner_hash, remember_worker, worker_conversation
 from leases import lease_status, write_owner
 
 HERE = Path(__file__).resolve().parent
@@ -86,6 +87,19 @@ def read_board(env=None):
                      "ledger", "board", "--all", "--json", env=env)
 
 
+def read_directory_cache(ledger):
+    try:
+        return prstate.directory_cache(ledger)
+    except (OSError, ValueError) as exc:
+        print(f"cos-heartbeat: {ledger}: cannot read directory PR cache: {exc}", file=sys.stderr)
+        return None
+
+
+def active_urls(board):
+    return [t["fields"]["pr"] for t in board["tasks"]
+            if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
+
+
 def since(iso):
     at = prstate.epoch(iso)
     if at is None:
@@ -127,37 +141,6 @@ def classify(records):
         newest = max(prstate.epoch(r["updated_at"]) for r in records)
         return "hung" if time.time() - newest >= HUNG_S else "working"
     return {"done": "idle", "idle": "idle", "error": "error"}.get(state, "unknown")
-
-
-OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
-
-
-def owner_hash(owner):
-    return hashlib.sha256(owner.encode()).hexdigest()[:16] if OWNER.fullmatch(owner or "") else None
-
-
-def as_conversation(owner, base=None):
-    # shortcut: sets the conversation's id variable for one subprocess; use
-    # rex-agents --owner once rex-agents has it.
-    kind, conv = OWNER.fullmatch(owner).groups()
-    env = {k: v for k, v in (os.environ if base is None else base).items()
-           if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE")}
-    env["CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"] = conv
-    return env
-
-
-def worker_conversation(owner, name):
-    # shortcut: reads rex-agents' worker record; switch when rex-agents status prints it.
-    path = (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-            / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json")
-    try:
-        rec = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(rec, dict):
-        return None
-    conv = f"{'codex' if rec.get('kind') == 'codex' else 'claude-code'}:{rec.get('id')}"
-    return conv if OWNER.fullmatch(conv) else None
 
 
 def digest(text):
@@ -233,6 +216,7 @@ class Cycle:
         self.changed = False
         self.who = who
         self.read = None
+        self.directory_only = False
         self.name = Path(LEDGER).name or "cos"
         self.alerts = set()
         self.notes = {}
@@ -592,23 +576,40 @@ class Cycle:
         board = read_board()
         if board is None:
             return None
+        extra = []
         if untracked:
             try:
                 extra = untracked.keys([board])
             except Exception:
                 traceback.print_exc()
-                extra = []
             self.who = self.who or untracked.cycle.who
-            urls = [t["fields"]["pr"] for t in board["tasks"]
-                    if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-            read = self.read = prstate.states(urls + extra) if extra else None
+        snap_path = Path(LEDGER) / "pr-state.json"
+        cache = read_directory_cache(LEDGER)
+        urls = active_urls(board)
+        full = [*urls, *extra]
+        keys = {prstate.pr_key(url) for url in urls}
+        history = [url for url in prstate.directory_urls(board, cache or {}) if url not in keys]
+        read = dict(read or {})
+        read.update(prstate.states([url for url in full if url not in read or
+                                    (read[url] is not None and "checks" not in read[url])],
+                                   [url for url in history if url not in read]))
+        if extra:
+            self.read = read
+        if cache is not None:
+            try:
+                prstate.observe_directory(LEDGER, cache, urls + history, read, prstate.load(snap_path))
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                print(f"cos-heartbeat: {LEDGER}: cannot save directory PR observations: {exc}", file=sys.stderr)
+        rows = open_rows(board)
+        if not rows and not any((board.get("inbox") or {}).values()) and board.get("pr_urls"):
+            self.directory_only = True
+            return set()
         self.inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", "human", "--as", "heartbeat", "--json")
         if self.inbox is None:
             return None
         self.live = live if live is not None else live_workers()
-        if self.live is None:
+        if self.live is None or self.live is False:
             return None
-        snap_path = Path(LEDGER) / "pr-state.json"
         try:
             snap = prstate.refresh(snap_path, board, read)
         except OSError as exc:
@@ -620,12 +621,16 @@ class Cycle:
                     self.alerts.add(f"human-wait:#{i.get('n')}")
             except ValueError as exc:
                 self.bad(f"#{i.get('n')}", exc)
-        rows = open_rows(board)
         self.vanished = self.gone_together(rows, snap)
         released = []
         try:
             for t, after, wait_for, wait_status in rows:
                 try:
+                    owner = (t.get("fields") or {}).get("owner")
+                    key = owner_hash(owner)
+                    if key and len(self.panes(t, key)[1]) == 1:
+                        if not remember_worker(LEDGER, t):
+                            print(f"cos-heartbeat: {t['id']}: could not record lead identity", file=sys.stderr)
                     if self.act(t, after, wait_for, wait_status, snap):
                         released.append(t["id"])
                 except Exception as exc:
@@ -1006,7 +1011,7 @@ def deliver(cycle, found):
 def run_cycle(cycle, *args, untracked=None):
     try:
         found = cycle.check(*args, untracked=untracked)
-        if found is not None:
+        if found is not None and not cycle.directory_only:
             deliver(cycle, found)
     except Exception:
         traceback.print_exc()
@@ -1149,9 +1154,9 @@ def use_ledger(ledger):
     os.environ["LEDGER_DIR"] = ledger
 
 
-def sent_bytes(ledger):
+def sent_bytes(ledger, name="heartbeat-sent.json"):
     try:
-        return (Path(ledger) / "heartbeat-sent.json").read_bytes()
+        return (Path(ledger) / name).read_bytes()
     except OSError:
         return None
 
@@ -1163,7 +1168,8 @@ def once_all():
         if board is None:
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: ledger read failed; skipped", file=sys.stderr)
             continue
-        if open_rows(board) or any((board.get("inbox") or {}).values()):
+        if (open_rows(board) or any((board.get("inbox") or {}).values())
+                or prstate.directory_urls(board, read_directory_cache(ledger) or {})):
             due = pace.skip(ledger, board, started)
             if due:
                 print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: paced: next {pace.hhmm(due)}", file=sys.stderr)
@@ -1186,14 +1192,21 @@ def once_all_read(boards, untracked, started):
         traceback.print_exc()
     if not boards and not extra:
         return 0
-    live = live_workers() if boards else []
+    acting = any(open_rows(b) or any((b.get("inbox") or {}).values()) for b in boards.values())
+    live = live_workers() if acting else []
     if live is None:
-        print(f"cos-heartbeat: {prstate.now_iso()} rex-agents status --all failed; every ledger skipped", file=sys.stderr)
-        return 1
-    urls = [t["fields"]["pr"] for b in boards.values() for t in b["tasks"]
-            if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-    marks = {ledger: sent_bytes(ledger) for ledger in boards}
-    read = prstate.states(urls + extra)
+        print(f"cos-heartbeat: {prstate.now_iso()} rex-agents status --all failed; lead actions skipped", file=sys.stderr)
+    def version(ledger):
+        return sent_bytes(ledger), sent_bytes(ledger, prstate.DIRECTORY_FILE)
+    marks = {ledger: version(ledger) for ledger in boards}
+    urls = [url for b in boards.values() for url in active_urls(b)]
+    keys = {prstate.pr_key(url) for url in urls}
+    history = [url for ledger, board in boards.items()
+               for url in prstate.directory_urls(board, read_directory_cache(ledger) or {}) if url not in keys]
+    # A ledger may use a canonical URL that another ledger polls with different casing.
+    counterparts = {prstate.pr_key(url): url for url in urls}
+    read = prstate.states(urls + extra, history)
+    read.update({key: read[url] for key, url in counterparts.items() if key})
     who = untracked.cycle.who if untracked else None
     for ledger in boards:
         try:
@@ -1207,9 +1220,9 @@ def once_all_read(boards, untracked, started):
                                     "started_at": prstate.now_iso()})
                 use_ledger(ledger)
                 print(f"== {Path(ledger).name} {prstate.now_iso()}", flush=True)
-                fresh = sent_bytes(ledger) == marks[ledger]
+                fresh = version(ledger) == marks[ledger]
                 cycle = Cycle(who=who)
-                found = run_cycle(cycle, read if fresh else None, live)
+                found = run_cycle(cycle, read if fresh else None, live if live is not None else False)
                 if found is not None:
                     pace.ran(ledger, boards[ledger].get("head"), started, not cycle.unread and all(
                         cycle.was(k) == "-" for k in cycle.sent if k.startswith("alert:")))
@@ -1220,7 +1233,7 @@ def once_all_read(boards, untracked, started):
             untracked.act(read)
         except Exception:
             traceback.print_exc()
-    return 0
+    return 1 if live is None else 0
 
 
 def loop(once, handled):

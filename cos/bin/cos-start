@@ -102,6 +102,12 @@ owner=""
 if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
 elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
 fi
+remember_launch() {
+  local task
+  [[ -n $1 ]] || return 0
+  task=$(ledger show --json "$lead") || return 1
+  python3 "$pkg/bin/identities.py" "$1" <<<"$task"
+}
 workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
   die "rex-agents status --all failed"
 if [[ $workers != "[]" ]]; then
@@ -110,6 +116,7 @@ if [[ $workers != "[]" ]]; then
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
+    (( dry )) || remember_launch "$task_owner" || exit 1
     exit 0
   fi
   die "a live worker named $lead belongs to another conversation: choose another lead name"
@@ -176,6 +183,7 @@ launch_steps() {
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
+  (( dry )) || remember_launch "$owner" || exit 1
 }
 
 if (( recover )); then
@@ -209,6 +217,7 @@ if (( recover )); then
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
+      remember_launch "$prev" || exit 1
       echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
       exit 0
     fi

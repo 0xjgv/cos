@@ -11,6 +11,7 @@ from . import __version__
 from .bin import chiefaddr, pace, prstate
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
+from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
@@ -25,6 +26,8 @@ USAGE = """usage: cos <command> [args]
   heartbeat --once --all               one cycle over every ledger with open work (launchd runs it)
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
+  directory [target] [--all] [--archive] [--json]
+                                       find a task, PR, lead, or chief from recorded ownership
   queue [--json]                       what needs you across every ledger, ranked: leads waiting on a prompt,
                                        asks oldest first, PRs ready to merge, stalled PRs (no gh call)
   queue --serve [--port N]             the same queue as a page on 127.0.0.1 for batch review (token in its URL)
@@ -366,7 +369,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
                 "update": update}
     if command in handlers:
         return handlers[command](rest)
