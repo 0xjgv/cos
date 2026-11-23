@@ -63,8 +63,8 @@ delete cos's `ledger`.
 trial install can go to a throwaway directory. It points the installer's
 `COS_DOWNLOAD_BASE` (the release base URL, or a directory holding the assets) at
 `dist/`, and a directory is always installed, since a rebuilt wheel may keep its
-version. Bump `__version__` in
-`cos/__init__.py` for each local release: `cos start` records it on every task.
+version. The wheel's version is the latest `v*` tag reachable from HEAD (`make release`
+tags the next one; there is no version commit): `cos start` records it on every task.
 
 ## Commands
 

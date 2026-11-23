@@ -22,11 +22,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
-      - name: Check the tag is on main and matches the version
-        run: |
-          git merge-base --is-ancestor HEAD origin/main
-          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cos/__init__.py)
-          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Check the tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Test
         run: |

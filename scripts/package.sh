@@ -1,13 +1,19 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cos/__init__.py)
-[ -n "$version" ] || { echo "package: no version in cos/__init__.py" >&2; exit 1; }
+tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null) || { echo "package: no v* tag reachable from HEAD (fetch tags)" >&2; exit 1; }
+version=${tag#v}
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "package: tag $tag is not vX.Y.Z" >&2; exit 1; }
 out=${1:-dist}
 wheel=cos-$version-py3-none-any.whl
-rm -rf "$out" build cos.egg-info && mkdir -p "$out"
-uv build --quiet --wheel --out-dir "$out"
-rm -rf build cos.egg-info "$out/.gitignore"
+src=$(mktemp -d)
+trap 'rm -rf "$src"' 0
+trap 'exit 1' HUP INT TERM
+cp -R pyproject.toml install.sh cos "$src/"
+sed -i.bak "s/^__version__ = \".*\"$/__version__ = \"$version\"/" "$src/cos/__init__.py" && rm "$src/cos/__init__.py.bak"
+rm -rf "$out" && mkdir -p "$out"
+uv build --quiet --wheel --out-dir "$out" "$src"
+rm -f "$out/.gitignore"
 [ -f "$out/$wheel" ] || { echo "package: uv build did not write $out/$wheel" >&2; exit 1; }
 cp install.sh "$out/install.sh"
 cd "$out"
