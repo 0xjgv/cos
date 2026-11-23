@@ -2276,10 +2276,19 @@ for m in me:3 me:30 other:3; do
   [[ $m == me:3 ]] || want+=$'\n'"--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
   lines "merged by $m" "$want"
 done
+healthy
+echo '[{"address": "me/u-inbox", "name": "u-inbox", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side", "agent": "cli", "tier": "turn"}]' >"$tmp/who-more.json"
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+rm -f "$tmp/graphql-calls"
+beats "untracked branch, a mailbox only: not read or woken" ""
+lines "untracked branch, a mailbox only: not read or woken" ""
+! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" ||
+  fail "untracked branch, a mailbox only: branch read: '$(cat "$tmp/graphql-calls")'"
 
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}, {"address": "me/cos-x", "repo": "o/r", "branch": "feat-b"},
-  {"address": "me/r", "name": "r", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b"}]' >"$tmp/who-more.json"
+  {"address": "me/r", "name": "r", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b"},
+  {"address": "me/r-inbox", "name": "r-inbox", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b", "agent": "cli", "tier": "turn"}]' >"$tmp/who-more.json"
 echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
   >"$LEDGER_DIR/chief-address.json"
 python3 -c 'import fcntl, json, sys, time

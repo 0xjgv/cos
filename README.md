@@ -407,7 +407,9 @@ PR no ledger tracks gets the same: the cycle reads that branch's open PR in its
 GraphQL call (`pullRequests(headRefName:)`, the same call per owner) and
 watches it while a session sits on it, with marks and a `wakes.jsonl` in
 `<state root>/.sessions`, served by one heartbeat at a time. A session whose
-Reason status is a cos lead's is skipped. When a PR ends, each session on its
+Reason status is a cos lead's is skipped, and so is a Reason mailbox
+(`reason-network listen`, agent `cli`), which answers each message with a paid
+model run. When a PR ends, each session on its
 branch, the lead included, gets one line, once per session; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
 `<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`

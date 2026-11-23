@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The heartbeat no longer wakes or tells a Reason mailbox (`reason-network listen`, agent `cli`) on a PR's branch, nor watches a branch only a mailbox sits on; each message to a mailbox starts a paid model run.
+
 ## 0.7.0
 
 - `cos directory` finds a task, PR, lead, or chief from recorded ownership across ledgers.
