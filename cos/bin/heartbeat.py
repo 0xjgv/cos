@@ -451,9 +451,9 @@ class Cycle:
                 self.woke(pr, s["wake_key"], t, s, "session", to=to)
                 self.save()
 
-    def tell_ended(self, pr, s, label, extra, skip):
+    def tell_ended(self, pr, s, label, recipients):
         state, told = s["state"].lower(), True
-        for to in sorted(((self.on_branch(pr, s) or set()) | {x for x in extra if isinstance(x, str) and x}) - skip):
+        for to in sorted(x for x in recipients if isinstance(x, str) and x):
             if self.was(f"{pr}:ended-told:{to}"):
                 continue
             if run(REASON, "send", to, f"cos-heartbeat: {label} {pr} {state}; nothing more comes for it. "
@@ -696,7 +696,6 @@ class Cycle:
                                   "Carry on with what waited on it, if anything.")[0]:
                     self.alerts.add(f"no-worker:{task}")
                     return False
-                self.tell_ended(pr, s, task, set(), {addr, self.chief()[1]})
                 to = "done" if state == "MERGED" else "dropped"
                 ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
                 err, lead_to = "", None
@@ -705,7 +704,7 @@ class Cycle:
                 mine = self.panes(t, h)[1] if h else []
                 conv = worker_conversation(owner, lead) if len(mine) == 1 else None
                 lead_to = self.address(conv) if conv else None
-                self.tell_ended(pr, s, task, {lead_to}, {self.chief()[1]})
+                self.tell_ended(pr, s, task, {lead_to})
                 n = self.was(f"{pr}:ended")
                 if not n:
                     n = self.ask("-", f"ended:{task}: {pr} {state.lower()}; the heartbeat closes its lead. "
@@ -735,7 +734,6 @@ class Cycle:
             return False
         where, mine = self.locate(t)
         blind, gone = where in ("owner", "vanished", "unread"), where == "gone"
-        unknown = False
         activity, observed = "unknown", False
         if where in ("owner", "vanished"):
             self.alerts.add(f"{where}:{task}")
@@ -743,7 +741,6 @@ class Cycle:
             records = self.records(mine[0])
             observed = records is not None
             activity = classify(records) if observed else "unknown"
-            unknown = not t["conv"]
             if t["conv"]:
                 self.show(t)
         if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
@@ -850,10 +847,6 @@ class Cycle:
                 self.save()
             else:
                 self.alerts.add(f"no-worker:{task}")
-        if flags and not blind:
-            lead_to = self.address(t["conv"]) if t.get("conv") and not gone else None
-            if lead_to is not READ_FAILED and not unknown:
-                self.wake_sessions(pr, t, s, {lead_to, self.chief()[1]})
         sha = s["sha"][:7]
         self.escalate(task, pr, owner, s, wake_id)
         if s["ready"]:
@@ -1139,7 +1132,7 @@ class Untracked:
                     if s["flags"]:
                         c.wake_sessions(url, t, s, self.leads)
                 elif s["state"] in ("MERGED", "CLOSED"):
-                    told = c.tell_ended(url, s, label, set(), self.leads)
+                    told = c.tell_ended(url, s, label, (c.on_branch(url, s) or set()) - self.leads)
                     c.pop_ended(url, s, label)
                     if told and c.was(f"{url}:ended-popped"):
                         self.unwatch(url, True)

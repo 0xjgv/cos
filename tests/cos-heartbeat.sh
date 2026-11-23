@@ -2288,10 +2288,9 @@ print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held"
 holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 pr 2 OPEN head=feat-b failed=test
-beats "branch sessions: lead once, reviewer once" ""
-lines "branch sessions: lead once, reviewer once" "me/b-2 WAKE ci-failed · PR #2
-me/r WAKE ci-failed · PR #2"
-jq -se 'map(.via) == ["lead", "session"] and .[1].to == "me/r" and .[1].task == "b"' "$LEDGER_DIR/wakes.jsonl" >/dev/null ||
+beats "branch sessions: the lead alone" ""
+lines "branch sessions: the lead alone" "me/b-2 WAKE ci-failed · PR #2"
+jq -se 'map(.via) == ["lead"]' "$LEDGER_DIR/wakes.jsonl" >/dev/null ||
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
 beats "branch sessions: once per key" ""
 lines "branch sessions: once per key" ""
@@ -2301,9 +2300,9 @@ beats "branch sessions: the same check on a new head" ""
 split_bells
 [[ $(grep -c '^round 2: ' "$tmp/notified") == 1 && $(sed -n 2p "$tmp/notified") == "round 2: $again" ]] ||
   fail "branch sessions: round line for the lead only: notified '$(cat "$tmp/notified")'"
-grep -q '^me/r WAKE ci-failed · PR #2 @ 2222222$' "$tmp/notified" || fail "branch sessions: reviewer woken: '$(cat "$tmp/notified")'"
+! grep -q '^me/r ' "$tmp/notified" || fail "branch sessions: reviewer woken: '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
-[[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: fan-out counts no round: mark '$(round_mark)'"
+[[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: one round a head: mark '$(round_mark)'"
 jq 'del(."ci-rounds:b")' "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 pr 2 OPEN head=feat-b failed=test threads=1
 mv "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json" "$tmp/b.json"
@@ -2311,12 +2310,10 @@ beats "branch sessions: lead's conversation unknown" "ops: no-worker:b"
 lines "branch sessions: lead's conversation unknown" "me/cos-x cos-heartbeat cos-x: ops: no-worker:b (ledger"
 mv "$tmp/b.json" "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json"
 beats "branch sessions: lead's conversation back" ""
-lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2
-me/r WAKE ci-failed+review-threads · PR #2"
+lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2"
 pr 2 MERGED head=feat-b
 beats "branch sessions: merged" ""
 lines "branch sessions: merged" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/r cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
 me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
 beats "branch sessions: merged, told once" ""
@@ -2324,9 +2321,7 @@ lines "branch sessions: merged, told once" ""
 rm -f "$LEDGER_DIR/heartbeat-sent.json" "$tmp/closed"
 workers a c
 beats "branch sessions: merged, lead gone" ""
-lines "branch sessions: merged, lead gone" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/r cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
+lines "branch sessions: merged, lead gone" "me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
 closed "branch sessions: merged, lead gone" "b"
 kill "$holder"; wait "$holder" 2>/dev/null || true
