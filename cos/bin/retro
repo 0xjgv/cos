@@ -63,6 +63,7 @@ tasks() {
              + ($out[.id | tostring] // {} | {after_s, pushed, cleared, still, state})
              + {lessons: [$ls[] | select(.wake == $i) | .text],
                 actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
+     decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
      pr: $f.pr, mode: ($f.mode // "default")}' "$2"
 }
 

@@ -37,6 +37,8 @@ cat >"$ledger/events.jsonl" <<'JSONL'
 {"actor":"a","at":"2026-11-10T09:41:00Z","kind":"say","task":"a","text":"progress note"}
 {"actor":"a","at":"2026-11-10T10:00:00Z","kind":"set","task":"a","fields":{"state":"review","pr":"https://github.com/o/r/pull/1"}}
 {"actor":"driver","at":"2026-11-10T10:05:00Z","kind":"ask","task":"a","text":"Merge?"}
+{"v":3,"actor":"human","at":"2026-11-10T13:00:00Z","kind":"decision","task":"a","item":"cos-x:ready:a","item_kind":"ready","verdict":"reject","reason":"split the migration","sha":"abc1234abc"}
+{"actor":"human","at":"2026-11-10T13:01:00Z","kind":"decision","task":"a","request":3,"option":"x","why":"a v2 decision is no cos decide"}
 {"actor":"driver","at":"2026-11-10T14:00:00Z","kind":"set","task":"a","fields":{"state":"done"}}
 {"actor":"driver","at":"2026-11-01T08:00:00Z","kind":"new","lead":"old","task":"old","title":"Old"}
 {"actor":"driver","at":"2026-11-01T09:00:00Z","kind":"set","task":"old","fields":{"state":"dropped"}}
@@ -47,7 +49,7 @@ JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $(wc -l <<<"$out") -eq 1 ]] || fail "expected one record, got: $out"
-want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":[{"seq":5,"at":"2026-11-10T09:40:00Z","text":"chief overruled port choice; brief named 8031","outcome":{"status":"watching","cause":null,"count":1,"last":"2026-11-10T09:40:00Z"}}],"wakes":[],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
+want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":[{"seq":5,"at":"2026-11-10T09:40:00Z","text":"chief overruled port choice; brief named 8031","outcome":{"status":"watching","cause":null,"count":1,"last":"2026-11-10T09:40:00Z"}}],"wakes":[],"decisions":[{"item":"cos-x:ready:a","verdict":"reject","reason":"split the migration","at":"2026-11-10T13:00:00Z","sha":"abc1234abc"}],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default"}'
 [[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2 || true; fail "record"; }
 
 [[ $("$root/bin/retro" | jq -r .task | paste -sd, -) == "a,old" ]] || fail "all closed tasks"

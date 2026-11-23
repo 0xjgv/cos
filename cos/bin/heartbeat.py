@@ -411,6 +411,58 @@ class Cycle:
         to = conv and self.address(conv)
         return isinstance(to, str) and bool(to) and run(REASON, "send", to, text)[0]
 
+    def locate(self, t):
+        """(where t's lead is, its own live panes), from the task's recorded owner, never the name
+        alone: "live" or "gone" (t["conv"] set to the conversation its worker records, else None),
+        or why nothing tells: "owner" (no owner, or the lead's name on another conversation's pane
+        or on two of its owner's), "vanished" (gone with over half the leads
+        this cycle) or "unread" (a solo session's Reason read failed). A solo task (cos watch)
+        is live while its owner's Reason session is."""
+        f = t.get("fields") or {}
+        owner = f.get("owner") or ""
+        h = owner_hash(owner)
+        if h is None:
+            return "owner", []
+        if f.get("kind") == "solo":
+            t["conv"] = owner
+            to = self.address(owner)
+            return ("unread" if to is READ_FAILED else "gone" if to is None else "live"), []
+        rows, mine = self.panes(t, h)
+        if len(mine) > 1 or (rows and not mine):
+            return "owner", mine
+        if t["id"] in self.vanished:
+            return "vanished", mine
+        # The worker record outlives its pane: a resumed lead's wake names its conversation too.
+        t["conv"] = worker_conversation(owner, t.get("lead") or t["id"])
+        return ("live" if mine else "gone"), mine
+
+    def reopen(self, t, text, key):
+        """Reopen t's gone lead with text, as the conversation that launched it; whether it went
+        out. A solo session cannot be reopened: text waits as an inbox item for it (keyed key)
+        and the human gets the line that reopens it."""
+        task, lead, f = t["id"], t.get("lead") or t["id"], t.get("fields") or {}
+        if f.get("kind") != "solo":
+            return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(f["owner"]))[0]
+        n = self.ask(task, text, lead, key)
+        return n is not None and self.notify(
+            f"{task}: {lead} is gone and its PR {f.get('pr') or ''} waits on it. Reopen it with: {resume_hint(t)}; "
+            f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
+
+    def reach(self, t, text, key):
+        """Deliver text to t's lead as a cycle would (cos decide): (whether it reached the lead, how).
+        Its live session, else a gone lead reopened with it (a gone solo session gets it as an
+        inbox item and the human the line that reopens it, as a cycle does). When neither goes out
+        (nothing tells where the lead is, the live list unread, a send failed), an inbox item for
+        it, keyed key, which a running lead never reads on its own: not reached."""
+        where = self.locate(t)[0] if self.live is not None else "unread"
+        solo = (t.get("fields") or {}).get("kind") == "solo"
+        if where == "live" and self.to_lead(t, text):
+            return True, "sent to its session"
+        if where == "gone" and self.reopen(t, text, key):
+            return True, "left in its inbox, and you got the line that reopens it" if solo else "reopened with it"
+        n = self.ask(t["id"], text, t.get("lead") or t["id"], key)
+        return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
+
     def on_branch(self, pr, s):
         sessions, m = self.sessions(), prstate.URL.search(pr)
         if sessions is None:
@@ -691,32 +743,19 @@ class Cycle:
                         f"{(err or out).strip()[:300]}. Fix what it names; the heartbeat runs it again each cycle.")[0]:
                     self.save_mark(f"{pr}:close-told", 1)
             return False
-        h, blind, gone, unknown = owner_hash(owner), False, False, False
+        where, mine = self.locate(t)
+        blind, gone = where in ("owner", "vanished", "unread"), where == "gone"
+        unknown = False
         activity, observed = "unknown", False
-        if h is None:
-            self.alerts.add(f"owner:{task}")
-            blind = True
-        elif solo:
-            t["conv"] = owner
-            to = self.address(owner)
-            blind, gone = to is READ_FAILED, to is None
-        else:
-            rows, mine = self.panes(t, h)
-            if len(mine) > 1 or (rows and not mine):
-                self.alerts.add(f"owner:{task}")
-                blind = True
-            elif task in self.vanished:
-                self.alerts.add(f"vanished:{task}")
-                blind = True
-            else:
-                gone = not mine
-                t["conv"] = worker_conversation(owner, lead)
-                unknown = bool(mine) and not t["conv"]
-                records = self.records(mine[0]) if mine else None
-                observed = records is not None
-                activity = classify(records) if observed else "unknown"
-                if mine and t["conv"]:
-                    self.show(t)
+        if where in ("owner", "vanished"):
+            self.alerts.add(f"{where}:{task}")
+        elif where == "live" and not solo:
+            records = self.records(mine[0])
+            observed = records is not None
+            activity = classify(records) if observed else "unknown"
+            unknown = not t["conv"]
+            if t["conv"]:
+                self.show(t)
         if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
             self.alerts.add(f"waiting:{task}")
 
@@ -731,14 +770,8 @@ class Cycle:
         def resume(text):
             if reminders:
                 text += "\nReminders you set, now due:\n" + "\n".join(f"#{n}: {r}" for n, r in reminders)
-            if not solo:
-                ok = run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(owner))[0]
-            else:
-                key = digest((wake_id if s else "resume") + "".join(f"#{n}" for n, _ in reminders))
-                n = self.ask(task, text, lead, f"wake:{task}:{key}")
-                ok = n is not None and self.notify(
-                    f"{task}: {lead} is gone and its PR {pr} waits on it. Reopen it with: {resume_hint(t)}; "
-                    f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
+            key = digest((wake_id if s else "resume") + "".join(f"#{n}" for n, _ in reminders))
+            ok = self.reopen(t, text, f"wake:{task}:{key}")
             if ok:
                 for n, _ in reminders:
                     self.mark(f"remind:#{n}", 1)
@@ -903,8 +936,13 @@ HINTS = {
 PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds", "evidence")
 
 
+# The alerts that need a judgment, not routine work: alert_line's decision group. cos queue lists those
+# that are the human's (review_queue.COVERS); evidence is the lead's to fix.
+DECISION_ALERTS = ("pr-ready", "evidence", "human-wait", "waiting")
+
+
 def alert_line(alerts):
-    decision = [a for a in sorted(alerts) if a.startswith(("pr-ready:", "evidence:", "human-wait:", "waiting:"))]
+    decision = [a for a in sorted(alerts) if a.split(":", 1)[0] in DECISION_ALERTS]
     ops = [a for a in sorted(alerts) if a not in decision]
     return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
                     + ([f"ops: {' '.join(ops)}"] if ops else []))
@@ -1218,6 +1256,20 @@ def loop(once, handled):
         cycle = Cycle()
 
 
+def lead_pane(t, live, reads, env=None):
+    """(the live panes of t's lead launched by its owner, the records of its pane). A lead is live
+    only on a pane of the conversation its task records as owner; its pane is read as act() reads
+    it, only when one pane is the lead's, once per pane (reads keeps them by block). Records are
+    None when it has not one pane or the read failed."""
+    owner = owner_hash((t.get("fields") or {}).get("owner"))
+    mine = [w for w in live if (w["name"], w["owner"]) == (t.get("lead") or t["id"], owner)]
+    if len(mine) != 1:
+        return mine, None
+    if mine[0]["block"] not in reads:
+        reads[mine[0]["block"]] = pane_records(mine[0], env)
+    return mine, reads[mine[0]["block"]]
+
+
 def show_board(ledger, live_read, env=None):
     one_line = env is not None
     snap = Path(ledger) / "pr-state.json"
@@ -1252,11 +1304,8 @@ def show_board(ledger, live_read, env=None):
         if f.get("kind") == "solo":
             up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
         else:
-            mine = [w for w in live if (w["name"], w["owner"]) == (t.get("lead") or t["id"], owner_hash(f.get("owner")))]
+            mine, records = lead_pane(t, live, reads, env)
             up = bool(mine)
-            if len(mine) == 1 and mine[0]["block"] not in reads:
-                reads[mine[0]["block"]] = pane_records(mine[0], env)
-            records = reads.get(mine[0]["block"]) if len(mine) == 1 else None
             if records is not None:
                 state = classify(records)
                 activity[t["id"]] = (f"working (no Rex status update for {HUNG_S // 60}+ min)" if state == "hung" else state,
