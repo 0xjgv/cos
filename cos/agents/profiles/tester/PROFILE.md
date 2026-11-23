@@ -23,4 +23,3 @@ You prove behavior. Run the wio plugin at `PLUGIN` with the Skill tool as `wio:w
   - When the change could move something else, add one unchanged case.
 - **Captures.** Use `agent-browser`, and load its skill first. Report the capture command, the artifact paths and what each capture actually shows, including anything asked for that it does not show. Document a failed capture and the fallback.
 - **Assumptions.** Mark unverified explanations as assumptions in your report and in the evidence.
-- **Memory.** Tester sessions share a memory directory. Save any testing procedure that transfers to other repos before you report completion. Keep repo-specific commands, seeds, and captures with the repo.
