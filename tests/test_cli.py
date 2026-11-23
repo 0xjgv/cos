@@ -19,7 +19,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -227,7 +226,6 @@ class PrTests(unittest.TestCase):
                 "  a.py:3 bot: Nit: rename u#1\n"
                 "ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n"
                 "state: conflict+ci-failed+review-threads → lead woken 12m ago, no push since\n"))
-        # One gh call per run besides the token lookup; the query's own lines follow its first.
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
         self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
@@ -256,7 +254,6 @@ class DoctorTests(unittest.TestCase):
         (self.bin / "ledger").symlink_to(self.tool / "ledger")
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
-        # launchctl print finds the heartbeat job unless unloaded exists.
         stub(self.bin, "launchctl", f'[ -e "{self.dir}/unloaded" ] && exit 113; echo loaded')
         stub(self.bin, "gh", 'echo "  ✓ Logged in to github.com account alice (keyring)"\n'
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
@@ -286,7 +283,6 @@ class DoctorTests(unittest.TestCase):
 
     def test_healthy(self):
         self.lease("cos-a", {"pid": 11, "invoked_as": "cos heartbeat"})
-        # launchd's run holds cos-b's lease for its cycle, with no supervisor.
         self.lease("cos-b", {"pid": 15, "invoked_as": "cos heartbeat --once --all"})
         pkg = cli.PKG / "bin"
         self.ps.write_text(f"   11     1 python3 {pkg}/cos-heartbeat-owner.py {pkg}/cos-heartbeat\n"
@@ -370,8 +366,6 @@ class LaunchdTests(unittest.TestCase):
             text = distill.read_text()
             self.assertIn(f"<string>exec '{root}/tools/cos' distill</string>", text)
             self.assertIn(f"<string>{root}/home/.local/state/cos/distill/launchd.log</string>", text)
-            # The heartbeat: one cycle over every ledger every 5 minutes, with the installing
-            # shell's PATH and REX_SERVER, so it finds rex and its tools where that shell does.
             beat_text = beat.read_text()
             self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>heartbeat</string>\n"
                           "    <string>--once</string>\n    <string>--all</string>", beat_text)
@@ -433,7 +427,6 @@ class WatchTests(unittest.TestCase):
         (bin_dir / "ledger").write_text(LEDGER)
         (bin_dir / "ledger").chmod(0o755)
         stub(bin_dir, "rex-agents", "exit 1")
-        # A warning on stderr must not hide the JSON on stdout.
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
@@ -455,14 +448,11 @@ class WatchTests(unittest.TestCase):
         self.assertEqual((task["state"], task["lead"]), ("review", "fix-login"))
         self.assertEqual(task["fields"], {"pr": url, "kind": "solo",
                                           "cwd": str(self.root.resolve()), "owner": "claude-code:conv-1"})
-        # The launchd job's --once --all reads the solo ledger; watch starts no heartbeat.
         self.assertIn("watching https://github.com/o/r/pull/7 as o-r-7", got.stdout)
         self.assertFalse((self.solo / "heartbeat.lock").exists())
-        # The same conversation again: nothing changes.
         again = cos(["watch", url], env=self.env, cwd=self.root)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn("ledger ", again.stdout)
-        # Another conversation is refused, then takes it over with --take.
         other = dict(self.env, CLAUDE_CODE_SESSION_ID="conv-2")
         refused = cos(["watch", url], env=other, cwd=self.root)
         self.assertEqual(refused.returncode, 1)

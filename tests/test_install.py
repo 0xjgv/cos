@@ -50,7 +50,6 @@ class InstallTests(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in skip}
         self.env.update(COS_DOWNLOAD_BASE=str(self.dist), COS_HOME=str(self.tmp / "home"), COS_BIN_DIR=str(self.bin),
                         UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin))
-        # Guard: uv must act on the temp dirs, never on the live tools in ~/.local.
         for flag, want in (([], "tools"), (["--bin"], "bin")):
             got = self.uv("dir", *flag).stdout.strip()
             self.assertEqual(Path(got).resolve(), (self.tmp / want).resolve())
@@ -93,8 +92,6 @@ class InstallTests(unittest.TestCase):
     def test_installs_cos_and_ledger(self):
         self.install()
         self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
-        # cos start puts the packaged shims first on a lead's PATH; git and gh must ship executable,
-        # beside the next-path.sh they source and the cos-gh gh runs.
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)
         for name in ("shims/git", "shims/gh", "bin/cos-gh"):
@@ -109,9 +106,7 @@ class InstallTests(unittest.TestCase):
         calls = self.log.read_text().splitlines()
         self.assertEqual([c.split()[0] for c in calls], ["curl", "gh", "curl", "gh"])
         self.assertTrue(calls[1].startswith("gh release download -R 0xjgv/cos -p checksums.txt -O "), calls)
-        # The wheel comes from the release the latest checksums.txt named.
         self.assertTrue(calls[3].startswith(f"gh release download v{__version__} -R 0xjgv/cos -p {wheel} -O "), calls)
-        # Installed already: the bundled installer reads checksums.txt and stops before the wheel.
         for args in ([], [f"v{__version__}"]):
             self.log.write_text("")
             out = self.install(str(self.bin / "cos"), "update", *args)
@@ -121,7 +116,6 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(all("checksums.txt" in c for c in calls), calls)
             pin = f"v{__version__} " if args else ""
             self.assertTrue(calls[1].startswith(f"gh release download {pin}-R 0xjgv/cos -p checksums.txt -O "), calls)
-        # Not installed: `cos update`, latest and pinned, downloads and installs the wheel as the owner.
         for args in ([], [f"v{__version__}"]):
             (self.bin / "ledger").unlink()
             self.log.write_text("")
@@ -172,7 +166,6 @@ class InstallTests(unittest.TestCase):
         for _ in range(2):  # the second run finds nothing to remove
             self.install()
             self.assertEqual((self.tools(), self.version("ledger")), (["cos"], __version__))
-        # The hazard is gone: no tool named ledger is left to uninstall, so cos keeps its link.
         self.assertNotEqual(self.uv("uninstall", "ledger").returncode, 0)
         self.assertEqual(self.version("ledger"), __version__)
 

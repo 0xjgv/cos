@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""cos revive: reopen every lead a Rex kill or restart halted, and name each dead chief.
-
-  revive.py [--all] [--dry-run]
-
-Walks $LEDGER_DIR, or with --all every ledger beside it (as `cos board --all`). For each
-task that is active, review or blocked and records a conversation as owner:
-
-- a live lead (its owner's rex-agents pane runs a program) is left alone;
-- a husk (a pane Rex restored after a restart: it keeps the worker's label but runs a
-  fresh login shell, with no status records) is closed, then the lead resumed;
-- a lead with no pane is resumed: `rex-agents resume --name <lead>`, as its owner.
-
-A human runs this, so it resumes leads the heartbeat holds as vanished: the human has
-checked that Rex is the right server. A lost conversation is reported with the
-`cos start --recover` line, not recovered. Solo tasks (cos watch) are skipped. Then each
-ledger whose chief lease is free prints the line that reopens its recorded chief.
---dry-run prints the actions and runs none. Exit 1 when any action failed.
-Runs under the system python3 (3.9); stdlib only.
-"""
 
 import json
 import os
@@ -37,8 +18,6 @@ LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording
 
 
 def husk(w):
-    """True when worker row w's pane runs a bare shell and has no status records (Rex restored
-    it, its program gone); False when a program runs; None when the pane cannot be read."""
     where = ("-s", w["session"], "-b", w["block"])
     proc = hb.read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "block", "call", *where,
                         "process", timeout=hb.PANE_READ_S)
@@ -50,7 +29,6 @@ def husk(w):
 
 
 def revive_ledger(ledger, live, dry):
-    """Act on one ledger's open tasks; the number of failures."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     label = Path(ledger).name
     board = hb.read_board(env)
@@ -89,7 +67,7 @@ def revive_ledger(ledger, live, dry):
                 say("live")
                 continue
             close = ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
-            print(f"{label}/{task}: husk: {shlex.join(close)}")
+            say(f"husk: {shlex.join(close)}")
             if not dry:
                 ok, _, err = hb.run(*close, env=env)
                 if not ok:
@@ -97,7 +75,7 @@ def revive_ledger(ledger, live, dry):
                     failed += 1
                     continue
         resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
-        print(f"{label}/{task}: resume as {owner}: {shlex.join(resume[:4])}")
+        say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
             continue
         ok, _, err = hb.run(*resume, env=hb.as_conversation(owner, env))

@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Covers: cos revive leaving a live lead alone, closing a husk pane (a bare shell with no
-# status records, as Rex restores a pane) then resuming its lead as the task's owner,
-# resuming a lead with no pane, reporting a lost conversation with its recover line,
-# skipping a pane of another conversation, a task with no owner, a solo task and a task
-# not active/review/blocked, failing on an unreadable pane, --dry-run running nothing,
-# a free chief lease printing its resume line (a held one none), --all over every
-# ledger, and its usage refusals.
 set -euo pipefail
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS COS_STATE
 
@@ -21,8 +14,6 @@ cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 [ "$1" = board ] && cat "$LEDGER_DIR/board.json"
 SH
-# rex-agents: status --all serves workers.json; resume logs "<lead> <conversation id>",
-# and fails as rex-agents does for a lost conversation when lost-<lead> exists.
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
 case $1 in
@@ -33,8 +24,6 @@ case $1 in
     exit 0 ;;
 esac
 SH
-# rex: block call serves <block>.process and <block>.status (missing: the call fails);
-# block close logs the block.
 cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
 shift  # --autostart=false
@@ -85,13 +74,11 @@ echo '{"session_id": "chief-1", "token": "t"}' >"$a/chief-address.json"
 
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
-# Dry run: the plan, no close, no resume.
 out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
 [[ ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "dry run acted"
 grep -q '^cos-a/husk: husk: rex --autostart=false block close -s s1 b-husk$' <<<"$out" || fail "dry run husk line: $out"
 grep -q '^cos-a/gone: resume as claude-code:aaaa' <<<"$out" || fail "dry run resume line: $out"
 
-# The real run.
 rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 [[ $rc == 1 ]] || fail "a lost conversation must exit 1, got $rc: $out"
 grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
@@ -106,7 +93,6 @@ grep -q '^cos-a/solo: skipped: a cos watch session' <<<"$out" || fail "solo: $ou
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qF "cos-a: chief: cd /repo/x && LEDGER_DIR=$a cos chief --resume chief-1" <<<"$out" || fail "chief line: $out"
 
-# A held chief lease prints no chief line; an unreadable pane fails.
 rm -f "$tmp/resumed" "$tmp/closed" "$tmp/lost-lost" "$tmp/b-live.process"
 exec 9>>"$a/chief.lock"; flock_held=0
 python3 -c 'import fcntl,sys; fcntl.flock(9, fcntl.LOCK_EX)' && flock_held=1
@@ -116,7 +102,6 @@ grep -q '^cos-a/live: failed: its pane cannot be read$' <<<"$out" || fail "unrea
 (( flock_held )) && ! grep -q 'chief:' <<<"$out" || fail "held chief lease printed a line: $out"
 exec 9>&-
 
-# --all walks every ledger; usage refusals.
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 out=$(COS_STATE=$st revive --all --dry-run) || fail "--all failed: $out"
 grep -q '^cos-a/gone:' <<<"$out" || fail "--all missed cos-a: $out"

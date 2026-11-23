@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# Covers: cos-start refusing bad input before any change; --dry-run printing
-# the commands a fresh start runs and running none; a full start (task, one
-# worktree, fields, lead terms with the chief's address, launch in the chief's
-# session); a failed launch reported on the task, then a rerun that finishes
-# with one task, one worktree and one worker; a rerun with a live worker doing
-# nothing; refusing a started task with no worker; COS_LEAD_CONFIG; and
-# --recover: refusals, the brief it writes, a failed launch rerun once, and a
-# PR read with its owner's gh token; --code-mode on a fresh start, a rerun and
-# --recover; the terms in a file passed as --append-system-prompt-file, and at
-# the end of the brief when rex-agents lacks that flag or the brief holds them;
-# the lead's git refusing `git stash` through the shim on its PATH, and its gh
-# running as the account that owns the repo's origin; no other task's lesson,
-# from any ledger or distill's outcomes, in a lead's brief or terms; --profile
-# on a fresh start, a rerun and --recover, refused for an unknown profile and
-# for one whose plugin the lead's Claude Code has not installed.
 set -euo pipefail
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
-# A lead's shell has an installed cos's shims first on PATH, whose git refuses the
-# `git stash` this test sets up with: drop them; the test adds its own shims.
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -28,11 +10,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# Stubs log every call that changes something to $tmp/log. ledger keeps one
-# file per task under $tmp/tasks, and ledger-down makes show fail; rex-agents lists the names in $tmp/workers,
-# and launch-down makes its launch fail; launch --help lists --append-system-prompt-file
-# unless $tmp/old-rex exists; resume reopens a worker only while $tmp/resumable exists. A task
-# kept as <id>.json is shown whole, and set and say update it.
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
@@ -91,9 +68,6 @@ while [ $# -gt 0 ]; do
 done
 echo '{"name": "x"}'
 SH
-# gh: with $tmp/owner-only, only the owner o's token (owner-tok) reads a PR;
-# `gh auth token --user o` prints it while $tmp/owner-login exists. A last
-# argument `tok` prints the GH_TOKEN it runs with.
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ $# -eq 0 ] && { echo "gh help"; exit; }
@@ -118,7 +92,6 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN
-# The task's owner field records the conversation that launched the lead.
 export CLAUDE_CODE_SESSION_ID=chief-conv
 
 repo="$tmp/my repo"
@@ -126,17 +99,14 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 printf 'Do the thing.\n' >"$tmp/brief a.md"
 printf 'Do the other thing.\n' >"$tmp/brief b.md"
-# cos start records the cos version as the task's sha.
 sha=cos-$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$root/__init__.py")
 [[ $sha =~ ^cos-[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no cos version: $sha"
 
-# start <lead> [args]: cos-start with lead <lead> on branch feat-<lead>.
 start() {
   local lead=$1; shift
   "$root/bin/cos-start" "$lead" --repo "$repo" --branch "feat-$lead" --title "Lead $lead" \
     --brief "$tmp/brief $lead.md" --done "PR green, 0 threads" "$@"
 }
-# refuses <label> <stderr> <cos-start args>: exit 1 with that stderr, no change.
 refuses() {
   local label=$1 want=$2 got status=0; shift 2
   rm -f "$tmp/log"
@@ -172,8 +142,6 @@ refuses "missing done" "cos-start: $usage" a --repo "$repo" --branch feat-a --ti
 LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_args[@]}"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "refusals changed state"
 
-# Another task's lesson on this repo, in this ledger and a sibling one, and its cause in
-# distill's outcomes: none may reach a lead (PR #21 copied such lessons into the terms).
 mkdir -p "$LEDGER_DIR" "$tmp/state/cos-sibling" "$tmp/state/distill"
 for l in "$LEDGER_DIR" "$tmp/state/cos-sibling"; do
   jq -nc --arg r "$repo" '{v: 3, seq: 1, at: "2026-11-01T00:00:00Z", kind: "set", task: "other", fields: {repo: $r}},
@@ -181,10 +149,8 @@ for l in "$LEDGER_DIR" "$tmp/state/cos-sibling"; do
 done
 printf '%s\n' '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"lesson","ledger":"cos-chief","seq":2,"task":"other","created":"2026-11-01T00:00:00Z","said":"2026-11-02T00:00:00Z","cause":"sentinel-cause"}' \
   '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"pr","cause":"sentinel-cause","pr":"https://github.com/o/r/pull/9","state":"open","code":true}' >"$tmp/state/distill/outcomes.jsonl"
-# no_sentinel <label> <file>...: fails <label> when a file holds either sentinel.
 no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sentinel-cause "$@" || fail "$label"; }
 
-# A failed launch is reported on the task, which stays todo.
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
 status=0
@@ -199,7 +165,6 @@ grep -qxF 'ledger say a start failed: launch: rex-agents: error: Rex is down' "$
   fail "launch down: not on the task: $(cat "$tmp/log")"
 [[ $(cat "$tmp/tasks/a") == todo ]] || fail "launch down: task is $(cat "$tmp/tasks/a")"
 
-# The rerun skips the task and the terms, reuses the worktree and launches once.
 rm "$tmp/launch-down" "$tmp/log"
 out=$(start a) || fail "rerun: exited $?"
 wt="$repo/.worktrees/feat-a"
@@ -212,16 +177,12 @@ rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
 no_sentinel "lessons: another task's lesson in a fresh lead's terms or brief" "$tmp/brief a.md" "$tmp/brief a.terms.md"
-# The terms file holds the terms with the chief's address, once; the brief only the task.
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
-# The start records the chief's address, and its session, for `cos chief-address`.
 [[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '["chief-conv","me/cos-chief-home"]' ]] ||
   fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 
-# The lead's git refuses `git stash`, however it is spelled, and runs the rest:
-# the stash is one stack for every worktree, so a lead's pop could take a sibling's work.
 lead_path=$(sed -n 's/^PATH=//p' "$tmp/env" | tail -n 1)
 [[ -n $lead_path ]] || fail "lead git: no PATH in the launch: $(cat "$tmp/env")"
 sib="$repo/.worktrees/sib"
@@ -239,27 +200,22 @@ done
   fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
 [[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
 git -C "$repo" worktree remove "$sib"
-# The next git is found on the rest of PATH as written, empty components (the cwd) included.
 mkdir "$tmp/cwd-git"
 printf '#!/bin/sh\necho cwd git\n' >"$tmp/cwd-git/git"
 chmod +x "$tmp/cwd-git/git"
 [[ $(cd "$tmp/cwd-git" && PATH="$root/shims:" git version 2>&1) == "cwd git" ]] || fail "lead git: lost an empty PATH component"
-# With no other component, no git runs, not even one in the cwd.
 status=0
 err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
 [[ $status -eq 127 && $err == "git: no git on PATH after $root/shims" ]] || fail "lead git: shim-only PATH exited $status: $err"
-# A global --help opens the manual for stash rather than running it: passed through.
 printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
 [[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
 
-# The lead's gh runs as the account that owns its repo's origin, which only that account reads.
 touch "$tmp/owner-only" "$tmp/owner-login"
 lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
 status=0; out=$(lead_gh) || status=$?
 [[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
 git -C "$wt" remote add origin git@github.com:o/r.git
 [[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
-# The owner -R/--repo (or GH_REPO) names wins over origin's: x has no login, so gh runs as the active account.
 lead_tok() { (cd "$wt" && PATH=$lead_path "$@" tok 2>&1); }
 for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
   read -ra argv_ <<<"$args"
@@ -267,7 +223,6 @@ for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
 done
 [[ $(lead_tok env GH_REPO=x/y gh) == tok= ]] || fail "lead gh: GH_REPO=x/y ran as origin's owner"
 [[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
-# As before: a bare gh, gh auth, a token the caller set, and cos-gh's own gh when the URL's owner has no login.
 [[ $(cd "$wt" && PATH=$lead_path gh 2>&1) == "gh help" ]] || fail "lead gh: bare gh did not reach gh"
 [[ $(lead_tok gh auth status) == tok= ]] || fail "lead gh auth: $(lead_tok gh auth status)"
 [[ $(lead_tok env GH_TOKEN=mine gh) == tok=mine ]] || fail "lead gh: replaced the caller's GH_TOKEN"
@@ -277,18 +232,15 @@ done
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 
-# A live worker ends the run; a started task with no worker is refused.
 rm -f "$tmp/log"
 [[ $(start a) == "cos-start: a already has a live worker" ]] || fail "live worker: wrong output"
 [[ ! -e $tmp/log ]] || fail "live worker: ran $(cat "$tmp/log")"
-# Another conversation's live worker with that name is not this lead: refused.
 echo "a $(printf '%s' claude-code:other-chief | shasum -a 256 | cut -c 1-16)" >"$tmp/workers"
 refuses "another conversation's worker" "cos-start: a live worker named a belongs to another conversation: choose another lead name" a "${ok_args[@]}"
 : >"$tmp/workers"
 echo active >"$tmp/tasks/a"
 refuses "no worker" "cos-start: task a is active with no live worker: rex-agents resume --name a" a "${ok_args[@]}"
 
-# --dry-run prints exactly what a fresh start runs, and runs nothing.
 export COS_LEAD_CONFIG="$tmp/work config"
 rm -f "$tmp/log"
 dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x --dry-run) || fail "dry run: exited $?"
@@ -309,13 +261,10 @@ grep -qF -- "--new-session cos-x --name b " "$tmp/log" || fail "--session: $(cat
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
-# --code-mode records mode=codemode, launches with the Code Mode variable and
-# adds the code-mode terms to the terms file once, through a failed launch and its rerun.
 unset COS_LEAD_CONFIG
 addendum="$tmp/addendum.md"
 sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
 codemode_heading=$(head -n 1 "$addendum")
-# ends_with_addendum <brief>: the brief ends with the code-mode terms, once.
 ends_with_addendum() {
   [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
 }
@@ -342,10 +291,6 @@ ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
 cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
 
-# --profile records profile=<name> and adds the packaged profile's terms, its frontmatter
-# dropped and its plugin's path filled in, to the terms file once, through a failed launch
-# and its rerun. An unknown profile, and one whose plugin the lead's Claude Code has not
-# installed at user scope, are refused before any change.
 profile_heading='## Profile: poteto'
 needs_plugin="cos-start: profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
 printf 'Settle the design.\n' >"$tmp/brief p.md"
@@ -357,7 +302,6 @@ pstack="$tmp/plug ins/pstack/1.0"
 mkdir -p "$pstack" "$HOME/.claude/plugins"
 jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
-# The lead's Claude Code is the one COS_LEAD_CONFIG names.
 export COS_LEAD_CONFIG="$tmp/work config"
 refuses "profile, no plugin in the lead's config" "$needs_plugin" "${p_args[@]}" --profile poteto
 unset COS_LEAD_CONFIG
@@ -381,8 +325,6 @@ grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.m
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
 
-# Without the flag in rex-agents, the terms go at the end of the brief, once
-# through a rerun, and the launch passes no system prompt file.
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"
 rm -f "$tmp/log"
@@ -396,7 +338,6 @@ grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex: passed the f
 head -1 "$tmp/brief d.md" | grep -qxF 'Old rex.' || fail "old rex: brief lost its text"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
 ends_with_addendum "$tmp/brief d.md" || fail "old rex: brief $(cat "$tmp/brief d.md")"
-# A rerun after rex-agents gains the flag keeps the terms in the brief: no terms file, no flag.
 rm "$tmp/old-rex"
 : >"$tmp/workers"
 echo todo >"$tmp/tasks/d"
@@ -406,8 +347,6 @@ grep -q -- --append-system-prompt-file "$tmp/log" && fail "old brief rerun: pass
 [[ ! -e "$tmp/brief d.terms.md" && $(grep -c '^## Terms' "$tmp/brief d.md") == 1 ]] ||
   fail "old brief rerun: terms moved or doubled"
 
-# --recover: task r lost its conversation. Its worktree has a pushed commit, an
-# unpushed one and an uncommitted file; its brief carries an older chief's terms.
 unset COS_LEAD_CONFIG
 gitc() { git -C "$rwt" -c user.name=t -c user.email=t@t "$@"; }
 rwt="$repo/.worktrees/feat-r"
@@ -446,8 +385,6 @@ out=$(recover) || fail "recover resumable: exited $?"
   fail "recover resumable: ran $(cat "$tmp/log")"
 rm "$tmp/resumable"
 : >"$tmp/workers"
-# The worker belongs to the conversation the task records as its owner, maybe an
-# earlier chief's: --recover resumes as that conversation, not as this one.
 jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
 touch "$tmp/resumable"
 rm -f "$tmp/resumed-as"
@@ -461,7 +398,6 @@ rm -f "$tmp/log"
 dry=$(recover --dry-run) || fail "recover dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $new1 ]] || fail "recover dry run: changed state"
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the task"
-# A private repo only its owner's logged-in account reads.
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
@@ -469,7 +405,6 @@ touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"
 
-# A recovery terms file cos did not write is refused before any change.
 printf 'my notes\n' >"$rbrief.recover-1.terms.md"
 rm -f "$tmp/log"
 status=0
@@ -481,7 +416,6 @@ err=$(recover 2>&1 >/dev/null) || status=$?
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover foreign terms file: changed the task"
 rm "$rbrief.recover-1.terms.md"
 
-# A failed launch leaves the brief and its record; the rerun reuses both.
 touch "$tmp/launch-down"
 status=0
 out=$(recover 2>"$tmp/err") || status=$?
@@ -521,13 +455,11 @@ grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permi
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
-# A later loss recovers again, from the first brief, into the next file.
 : >"$tmp/workers"
 recover >/dev/null || fail "second recover: exited $?"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$rbrief.recover-2.md" ]] || fail "second recover: brief field"
 [[ $(grep -c '^## Where you are' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: nested the first"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
-# --recover takes the mode from the task, and refuses --code-mode.
 jq '.fields.mode = "codemode"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 : >"$tmp/workers"
@@ -539,8 +471,6 @@ grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.ter
 [[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
 ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"
 grep -q '^## Terms' "$new3" && fail "code mode recover: brief holds the terms"
-# Without the flag in rex-agents, recovery appends both terms to the brief once,
-# though a ledger line quotes them.
 touch "$tmp/old-rex"
 : >"$tmp/workers"
 rm -f "$tmp/log"

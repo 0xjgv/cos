@@ -1,13 +1,3 @@
-"""PR state for cos: GraphQL reads of PRs, their actionable flags and next action.
-
-states(urls) is the one state function. cos heartbeat (heartbeat.py) runs it each cycle
-for every open task's PR, batched per repo owner, and keeps the result in
-$LEDGER_DIR/pr-state.json (the snapshot); cos board renders that snapshot without a
-network call; cos pr runs state(url) live.
-
-Runs under the system python3 (3.9) from cos heartbeat; stdlib only.
-"""
-
 import json
 import os
 import re
@@ -19,7 +9,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# The fields read for each PR; states() asks for many PRs in one query, one alias each.
 FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
   headRepository{nameWithOwner} mergedAt mergedBy{login}
@@ -42,23 +31,21 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
 # shortcut: the query reads the last 5 PR conversation comments and review bodies; a
 # person's comment older than all of them is not seen. Raise the counts if that bites.
-CI_ROUNDS_ALERT = 3  # the ci round that tells the chief (heartbeat's ci-rounds: alert)
-LOG_LINES = 15  # log tail lines per packet, across all failed checks
-MAX_THREADS = 10  # thread lines per packet; cos pr lists them all
+CI_ROUNDS_ALERT = 3
+LOG_LINES = 15
+MAX_THREADS = 10
 SINCE_S = 24 * 3600
-# A head with no checks counts as green once it has had none this long: long enough for
-# CI to register after a push, so a repo with no CI still reaches ready.
 NO_CHECKS_S = 120
 ENDED_KEPT_S = 7 * 24 * 3600
-SCHEMA = 1  # pr-state.json's format, documented in README.md; bump on an incompatible change
+SCHEMA = 1
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
-# A branch's open PR is read by its tree URL: the open PR whose head is that branch of that repo.
+CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
 TREE = re.compile(r"github\.com/([^/]+)/([^/]+)/tree/(.+)$")
 
 
+# partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh.
 def gh(url, *args, timeout=60, partial=False):
-    """gh's stdout as the owner of url's repo (cos-gh), or None when it fails.
-    partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh."""
     try:
         done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True,
                               timeout=timeout, stdin=subprocess.DEVNULL)
@@ -68,7 +55,6 @@ def gh(url, *args, timeout=60, partial=False):
 
 
 def derive(pr):
-    """The state of one GraphQL pullRequest node: what cos needs, flags and next action."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
@@ -82,7 +68,6 @@ def derive(pr):
             pending.append(name)
         else:
             passed += 1
-    # No rollup: no check has registered on the head yet, which is not green (refresh decides when it counts).
     ci = (rollup.get("state") or "SUCCESS") if rollup else "NONE"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})
@@ -91,29 +76,23 @@ def derive(pr):
         if t.get("isResolved"):
             continue
         first = ((t.get("comments") or {}).get("nodes") or [{}])[0]
-        # The newest comment not from the PR's author: a reviewer's answer re-wakes the
-        # lead, the lead's own reply does not.
-        reply = ([c for c in (t.get("replies") or {}).get("nodes") or []
-                  if (c.get("author") or {}).get("login") != author] or [{}])[-1]
+        reviewer_reply = ([c for c in (t.get("replies") or {}).get("nodes") or []
+                           if (c.get("author") or {}).get("login") != author] or [{}])[-1]
         threads.append({"id": t.get("id") or "", "path": t.get("path") or "",
                         "line": t.get("line") or t.get("originalLine"),
                         "author": (first.get("author") or {}).get("login") or "",
                         "body": first_line(first.get("body")), "url": first.get("url") or "",
-                        "seen": reply.get("id") or "",
-                        "reply": "" if reply.get("body") in (None, first.get("body")) else
-                        f"{(reply.get('author') or {}).get('login')}: {first_line(reply.get('body'))}"})
+                        "seen": reviewer_reply.get("id") or "",
+                        "reply": "" if reviewer_reply.get("body") in (None, first.get("body")) else
+                        f"{(reviewer_reply.get('author') or {}).get('login')}: {first_line(reviewer_reply.get('body'))}"})
     review = pr.get("reviewDecision")
     requested = [r.get("login") or r.get("slug") for r in
                  (n.get("requestedReviewer") or {} for n in (pr.get("reviewRequests") or {}).get("nodes") or [])]
     sha, opened_by = pr.get("headRefOid") or "", {t["author"] for t in threads}
     opinion = {(r.get("author") or {}).get("login"): r
                for r in (pr.get("latestOpinionatedReviews") or {}).get("nodes") or []}
-    # Changes were requested on this head; once the lead pushes, the reviewer is re-requested.
-    changes_at = [(r.get("commit") or {}).get("oid") == sha for r in opinion.values()
-                  if r.get("state") == "CHANGES_REQUESTED"]
-    # A reviewer to re-request: their latest review commented or requested changes on an
-    # older head, they have not approved, every thread they opened is resolved, and no
-    # request is pending for them.
+    changes_on_head = [(r.get("commit") or {}).get("oid") == sha for r in opinion.values()
+                       if r.get("state") == "CHANGES_REQUESTED"]
     # shortcut: a pending team request does not count for its members (they are not
     # listed), so a member may also be requested by name; read team members if that
     # double request bothers anyone.
@@ -137,7 +116,7 @@ def derive(pr):
          "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or "",
          "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or ""}
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
-          "changes-requested": any(changes_at) if changes_at else review == "CHANGES_REQUESTED",
+          "changes-requested": any(changes_on_head) if changes_on_head else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
     s["comments"] = unanswered(pr, author, commit.get("committedDate"))
     on["pr-comments"] = bool(s["comments"])
@@ -148,18 +127,13 @@ def derive(pr):
 
 
 def unanswered(pr, author, pushed):
-    """The newest conversation comment and the newest review body, each from someone but
-    the PR's author, that the lead has not answered: newer than the head commit and than
-    the author's own newest comment or review body. A bot's conversation comment (coverage,
-    CI status, posted on every push) is not one, nor is an approval's body; a bot's review
-    body is, as its threads are."""
-    seen = []  # (time, kind, who is the author, note)
+    seen = []
     for kind, field, at in (("comment", "comments", "createdAt"), ("review", "reviews", "submittedAt")):
         for c in (pr.get(field) or {}).get("nodes") or []:
             who = c.get("author") or {}
             when = epoch(c.get(at)) if c.get("id") and who.get("login") and (c.get("body") or "").strip() else None
             if kind == "review" and c.get("state") == "APPROVED":
-                continue  # an approval's body ("LGTM") asks for nothing
+                continue
             if when is not None:
                 seen.append((when, kind, who["login"] == author, {
                     "kind": kind, "id": c["id"], "author": who["login"], "body": first_line(c["body"]),
@@ -173,9 +147,7 @@ def unanswered(pr, author, pushed):
 
 
 def settle(s, green):
-    """Set ready and next from a state, given whether its checks count as green."""
     ci = s["checks"]["rollup"]
-    # Ready means nothing is left for the lead: no flag (open threads and unanswered comments included).
     s["ready"] = (s["review"] in ("APPROVED", "NONE") and green and s["mergeable"] == "MERGEABLE"
                   and not s["flags"])
     if s["state"] in ("MERGED", "CLOSED"):
@@ -197,12 +169,6 @@ def first_line(text):
 
 
 def states(urls):
-    """{url: the PR's state, or None when the URL or its read fails}: one gh api graphql
-    call per repo owner (as that owner, cos-gh) and CHUNK PRs. A tree URL
-    (github.com/<owner>/<repo>/tree/<branch>) reads the open PR whose head is that branch
-    of that repo; None when there is none. Each state carries viewer, the login the call
-    ran as. A failed alias fails only its own PR; a call that fails whole is retried one
-    PR per call."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
@@ -229,7 +195,7 @@ def states(urls):
             try:
                 data = json.loads(out)["data"]
             except (TypeError, ValueError, KeyError):
-                if len(batch) > 1:  # a batch that times out or fails whole: read each PR alone
+                if len(batch) > 1:
                     found.update((url, state(url)) for url, _ in batch)
                 continue
             viewer = ((data or {}).get("v") or {}).get("login") or ""
@@ -248,7 +214,7 @@ def states(urls):
                     continue
                 try:
                     s = derive(pr)
-                except Exception as exc:  # one odd PR must not stop the others
+                except Exception as exc:
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
                 s["url"] = s["url"] or url
@@ -258,7 +224,6 @@ def states(urls):
 
 
 def state(url):
-    """One PR's state (cos pr), or None when the URL or gh fails."""
     return states([url])[url]
 
 
@@ -266,9 +231,8 @@ def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# The fraction is padded or cut to 6 digits: Rex trims its trailing zeros, which 3.9 rejects.
 def epoch(iso):
-    """Seconds since the epoch of an ISO timestamp; None when it is not one. The fraction
-    is padded or cut to 6 digits first: Rex trims its trailing zeros, which 3.9 rejects."""
     try:
         iso = re.sub(r"(:\d\d)\.(\d+)", lambda m: f"{m[1]}.{(m[2] + '00000')[:6]}", iso.replace("Z", "+00:00"))
         return datetime.fromisoformat(iso).timestamp()
@@ -293,15 +257,6 @@ def load(path):
 
 
 def refresh(snapshot, board, read=None):
-    """Read every open task's PR into the snapshot; return the snapshot written.
-
-    Entries read now carry the snapshot's cycle; a caller reads from the snapshot returned,
-    so a concurrent cos board --live cannot swap the file under it.
-
-    read: PR states already read (states() over several ledgers' PRs), else read here.
-    A failed read keeps the task's last entry, marked read_failed, under its old cycle.
-    Entries of ended tasks stay a week, so the board can show what merged or closed.
-    """
     old = load(snapshot).get("prs") or {}
     cycle = f"{time.time():.6f}"
     checked = now_iso()
@@ -333,7 +288,6 @@ def refresh(snapshot, board, read=None):
 
 
 def save(path, data):
-    """Write data to path as JSON atomically (a temp file, then a rename)."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=Path(path).parent, prefix=f".{Path(path).stem}.")
     try:
@@ -346,7 +300,6 @@ def save(path, data):
 
 
 def log_tail(url, check_url, budget):
-    """The last lines of a failed Actions job's log, timestamps dropped; [] when not an Actions job."""
     m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
     repo = URL.search(url)
     if not m or not repo or budget <= 0:
@@ -356,10 +309,12 @@ def log_tail(url, check_url, budget):
     return [line for line in lines if line.strip()][-budget:]
 
 
+def wake_header(s):
+    return f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"
+
+
 def packet(s, ci_round=0):
-    """The WAKE message: everything the lead would otherwise fetch, then one do: line.
-    ci_round (from 2): how many heads in a row the same checks failed on."""
-    lines = [f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"]
+    lines = [wake_header(s)]
     if ci_round >= 2:
         lines.append(round_line(ci_round))
     todo = []
@@ -392,13 +347,11 @@ def packet(s, ci_round=0):
 
 
 def round_line(k):
-    """The packet's line for ci round k (2 or more)."""
     return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
             "the next push" + ("; the chief has been told" if k >= CI_ROUNDS_ALERT else ""))
 
 
 def ci_rounds(sent, task, url):
-    """The task's ci-rounds mark ({pr, owner, sha, failed, round}) when it is one for url, else None."""
     try:
         m = json.loads(sent.get(f"ci-rounds:{task}") or "null")
     except ValueError:
@@ -409,8 +362,6 @@ def ci_rounds(sent, task, url):
 
 
 def evidence(sent, url):
-    """The PR's evidence mark ({pr, key, sha, ok, lines}: the heartbeat's last cos evidence
-    verdict) when it is one for url, else None."""
     try:
         m = json.loads(sent.get(f"{url}:evidence") or "null")
     except ValueError:
@@ -421,8 +372,6 @@ def evidence(sent, url):
 
 
 def escalated(s, sent, task, url):
-    """', ci round 3, chief told: unresolved ci-rounds' for the board's lead fixing line, or ''
-    (told: the alert's inbox item is open)."""
     m, sha = ci_rounds(sent, task, url), s["sha"][:7]
     told = [kind for kind in ("unresolved", "ci-rounds")
             if any(k.startswith(f"alert:{kind}:{task}@") and str(v).isdigit() for k, v in sent.items())]
@@ -431,18 +380,12 @@ def escalated(s, sent, task, url):
 
 
 def wake_key(s):
-    """What a lead was woken for: the head, the flags, the open threads and the newest
-    reviewer comment in each, with a conflict the base's head (a base that moved
-    and conflicts again after the lead merged it re-wakes), and the ids of the unanswered
-    PR comment and review body. A change re-wakes."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
     return key + "".join(f"/{c['kind'][0]}:{c['id']}" for c in s["comments"])
 
 
 def woken(s, sent, url):
-    """'lead woken 12m ago, no push since' when the lead was woken for the PR at url
-    (the task's pr field, which keys heartbeat-sent.json), else ''."""
     key, at = sent.get(f"{url}:wake") or "", sent.get(f"{url}:woken-at") or ""
     if not key or not at.isdigit():
         return ""
@@ -455,24 +398,16 @@ def pr_link(s):
 
 
 def inbox_line(inbox):
-    """`inbox: driver 2, human 1`, or `inbox: empty`; inbox is the ledger's open items by recipient."""
     counts = sorted(inbox.items()) if isinstance(inbox, dict) else []
     return "inbox: " + (", ".join(f"{k} {v}" for k, v in counts) or "empty")
 
 
 def one_line(text):
-    """Pane text as one board field: terminal escape sequences (CSI; OSC, 7- or 8-bit,
-    to the end when it has no terminator) and other control characters are dropped, whitespace
-    runs become one space, and it is cut to 200."""
-    text = re.sub(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)", "", str(text or ""))
+    text = re.sub(f"{CSI}|{OSC}", "", str(text or ""))
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
 def board(snapshot, sent, live, rows, inbox=None, activity=None):
-    # live: the ids of the open tasks whose worker is live, space-separated.
-    # activity: {task id: (state, prompt)} for each live lead whose pane was read.
-    """The board: the snapshot's age, the inbox line, then each open task in its group, then
-    since last look (24h): PRs that merged or closed and reviewers the heartbeat re-requested."""
     snap, sent, live = load(snapshot), load(sent), f" {live} "
     prs = snap.get("prs") or {}
     at = epoch(snap.get("checked_at") or "")
@@ -553,7 +488,6 @@ def board(snapshot, sent, live, rows, inbox=None, activity=None):
 
 
 def show(s, task, sent, url):
-    """cos pr: a few lines on one PR's live state."""
     c = s["checks"]
     mergeable = f"mergeable: {s['mergeable']}"
     if s["mergeable"] == "CONFLICTING":
@@ -574,7 +508,6 @@ def show(s, task, sent, url):
         ledger = f"ledger: {task.get('id')} state={task.get('state')}"
         if f.get("sha"):
             ledger += f" sha={f['sha']}"
-            # cos start records the cos version there; compare only a commit SHA.
             if re.fullmatch(r"[0-9a-f]{7,40}", f["sha"]):
                 ledger += " (matches head)" if s["sha"].startswith(f["sha"]) else " (not the head)"
         if f.get("after"):

@@ -7,7 +7,6 @@ import sys
 import tempfile
 import time
 import unittest
-# A chief's shell exports these; no test may inherit them (make test leaks them on purpose).
 for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -147,8 +146,6 @@ sys.stdin.readline()
         self.assertEqual(restart.returncode, 0, restart.stderr)
 
     def test_a_heartbeat_outlives_its_chief_and_never_blocks_one(self):
-        # A heartbeat started from a chief's pane (or by launchd) belongs to the ledger:
-        # the chief's quit or crash leaves it running, and a new chief starts beside it.
         for crash in (False, True):
             with self.subTest(crash=crash):
                 first = self.start("chief", "--hold", "--watch")
@@ -178,9 +175,6 @@ class ChiefAddressTests(unittest.TestCase):
 
     def setUp(self):
         ChiefTests.setUp(self)
-        # Reason's who: the sessions in reason.json, `is_me` for the one whose
-        # session id is CLAUDE_CODE_SESSION_ID; offline sessions never resolve.
-        # It finds the file by its own path: the lookup runs it with a bare environment.
         self.script("reason-network", f"""#!{sys.executable}
 import json, os, sys
 assert sys.argv[1:] == ["who", "--json"], sys.argv
@@ -192,8 +186,6 @@ if os.path.exists(os.path.join(root, "during-who.json")):
     os.replace(os.path.join(root, "during-who.json"), os.path.join(root, "ledger", "chief-address.json"))
 print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"] != "offline") for r in rows]}}))
 """)
-        # Claude: runs the SessionStart hook from its --settings for $STUB_SID, again for
-        # each `hook <sid>` line (resume, compaction, /clear), and exits on an empty line.
         self.script("claude", f"""#!{sys.executable}
 import json, os, subprocess, sys
 
@@ -249,7 +241,6 @@ for line in sys.stdin:
         self.chief_start("sid-1")
         self.sessions(("sid-1", "me/cos-x", "busy"))
         self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        # The chief restarts: Reason keeps cos-x a day, so the new one is cos-x-2.
         self.chief_start("sid-2")
         self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-2", "me/cos-x-2", "idle"))
         result = self.lookup()
@@ -270,18 +261,15 @@ for line in sys.stdin:
         self.chief_start("sid-1")
         self.sessions(("sid-1", "me/cos-x", "busy"))
         self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        # The chief ends, but Reason still lists its session live.
         self.chief_end()
         result = self.lookup()
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("me/cos-x of an ended chief", result.stderr)
         self.assertIn("no chief holds the lease", result.stderr)
-        # A new chief holds the lease before its hook records anything.
         self.chief_start()
         result = self.lookup()
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("the live chief has not recorded its address yet", result.stderr)
-        # Its record does not inherit the ended chief's address to fall back to.
         self.hook("sid-2")
         self.assertIsNone(json.loads(self.record.read_text())["address"])
         self.assertIn("session sid-2 is offline", self.lookup().stderr)
@@ -289,14 +277,12 @@ for line in sys.stdin:
     def test_lookup_refresh_keeps_a_record_written_meanwhile(self):
         self.chief_start("sid-1")
         self.sessions(("sid-1", "me/cos-x", "busy"))
-        # The chief runs /clear while a lead's lookup waits on Reason.
         newer = dict(json.loads(self.record.read_text()), session_id="sid-2", address=None)
         (self.root / "during-who.json").write_text(json.dumps(newer))
         self.assertEqual(self.lookup().stdout, "me/cos-x\n")
         self.assertEqual(json.loads(self.record.read_text()), newer)
 
     def test_record_by_address_is_checked_by_address(self):
-        # cos start in a chief not launched by cos chief: no lease, no token, no session id.
         subprocess.run([sys.executable, str(ROOT / "cos/bin/chiefaddr.py"), "record", "me/cos-x"],
                        env=self.env, check=True, stdin=subprocess.DEVNULL)
         self.sessions(("sid-1", "me/cos-x", "busy"))

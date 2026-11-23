@@ -1,4 +1,3 @@
-"""Fold the event log into tasks and inbox items. Reads 0.2 logs too."""
 import re
 
 STATES = ("todo", "active", "blocked", "review", "done", "dropped")
@@ -11,27 +10,24 @@ FLOW = {
     "dropped": {"todo"},
 }
 ENDED = ("done", "dropped")
-# A note's tag is the word or two before its first colon ("decision: ..."); recall reads these by default.
 RECALL_TAGS = ("decision", "lesson", "assumption")
 TAG = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,18}):\s*")
 
 
 def tag_of(text):
-    """(tag, rest) for a tagged note, else (None, text)."""
     m = TAG.match(text or "")
     return (m.group(1).lower(), text[m.end():]) if m else (None, text)
 
 
 class State:
     def __init__(self):
-        self.tasks = {}    # id -> task
-        self.items = {}    # seq -> inbox item
-        self.history = {}  # task id -> events
-        self.moves = {}    # task id -> [(at, state)] each time its state changed, from creation
-        self.head = 0      # last seq folded
+        self.tasks = {}
+        self.items = {}
+        self.history = {}
+        self.moves = {}
+        self.head = 0
 
     def inbox(self, name=None):
-        """Open items for name (all open items when None), plus answers to name's asks not yet seen."""
         return [i for i in self.items.values() if (i["status"] == "open" and name in (None, i["to"]))
                 or (name and i["status"] == "answered" and i["from"] == name and not i["seen"])]
 
@@ -105,7 +101,6 @@ def _answer(s, e, n, text, seen=False):
 
 
 def _apply_v2(s, e):
-    """0.1/0.2 events: keep tasks, leads, lifecycle, and requests; drop proofs and identity."""
     k, t = e["kind"], s.tasks.get(e.get("task"))
     if k == "new":
         _new(s, e, None)

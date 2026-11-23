@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# cos retro — one JSON line per chief-of-staff task that closed, for cos distill.
-# Usage: cos retro [--since <ISO-8601 UTC time>]
-#
-# Reads every ledger's events.jsonl under ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}
-# and prints each task whose last state is done or dropped, closed at or after
-# --since (all closed tasks without it). Fields: ledger, task, title, repo, sha
-# (the cos release the lead launched on, cos-<version>, or before cos the ~/.utils
-# revision), outcome, created, closed, hours,
-# blocked (transitions into blocked), asks, lessons (each `lesson:` say: seq, at, text
-# with the prefix stripped, and outcome from distill/outcomes.jsonl: status watching
-# or fixed-by, cause, count, last, and pr or failed_fix with its merged_at), wakes (each wake the heartbeat
-# delivered to the task's lead, in order (a wake to another session on its branch, via session, is not one),
-# from wakes.jsonl beside events.jsonl: id, at, via, sha, flags, failed, and from its
-# first complete outcome line after_s, pushed, cleared, still and state, null with no outcome,
-# lessons, the text of each lesson written at or after it and before the next wake, and actions, what
-# the lead did after it from actions.jsonl beside it (the last row per wake: labels, status, end; null with none);
-# a line that does not parse, or a last one with no newline, is skipped; an unreadable wakes.jsonl gives no wakes and
-# one stderr line), decisions (each decision the human recorded on the task's queue items with cos decide:
-# item, verdict, reason, at and sha, the PR head it was made on; a v2 log's decision events are not these), pr, mode (codemode for a
-# `cos start --code-mode` lead, else default), profile (the `cos start --profile` name, else default), and from gh pr_commits_after_open,
-# pr_reviews and pr_review_comments, null when gh fails. Exits nonzero when a ledger cannot be
-# read. Read-only.
 set -euo pipefail
 
 since=""
@@ -32,8 +10,6 @@ esac
 state=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}
 here=$(dirname "$(realpath "$0")")
 
-# raw <file> <what is lost>: the file, or /dev/null when it is missing or, with
-# one stderr line, unreadable.
 raw() {
   if [[ -f $1 && -r $1 ]]; then echo "$1"; return; fi
   [[ ! -e $1 ]] || echo "retro: $1: cannot read; $2" >&2
@@ -41,26 +17,18 @@ raw() {
 }
 outcomes=$(raw "$state/distill/outcomes.jsonl" "every lesson prints with no cause")
 
-# tasks <ledger> <events.jsonl>: its closed tasks' records, with the wakes in
-# wakes.jsonl beside it and the outcomes (read raw, so a torn line is skipped, never fatal).
 tasks() {
   local wakes acts
-  # Only the wake history is lost; an unreadable events.jsonl still fails retro.
   wakes=$(raw "$(dirname "$2")/wakes.jsonl" "its wakes are skipped")
   acts=$(raw "$(dirname "$2")/actions.jsonl" "its wakes have no actions")
   jq -sc --arg ledger "$1" --arg since "$since" --rawfile wakes "$wakes" --rawfile outcomes "$outcomes" \
     --rawfile acts "$acts" '
-    # A v1 outcome with each field it carries, of its type (heartbeat.py complete_outcome checks the same).
     def complete: .v == 1 and .kind == "outcome" and all(.wake, .at, .state, .sha; type == "string")
       and (.after_s | type) == "number" and (.pushed | type) == "boolean" and all(.cleared, .still; type == "array")
       and ((has("next") | not) or (.next | type) == "string");
-    # Only newline-terminated records: a fragment at the end is a torn write the next append cuts.
     def records: split("\n") | .[:-1][] | fromjson? | objects;
     [$wakes | records] as $lines |
-    # What the lead did after each wake (cos/bin/actions.py): the last row per wake wins.
     (reduce ($acts | records | select(.wake | type == "string")) as $a ({}; .[$a.wake] = $a)) as $act |
-    # The cause distill last gave each lesson; per cause its latest merged PR that holds
-    # code (the last row per cause and PR), then its outcome: distinct tasks and newest lesson.
     [$outcomes | records | select(.v == 1)] as $rows |
     ([$rows[] | select(.kind == "lesson")] | INDEX([.ledger, .seq] | tojson)) as $cause_of |
     ([$rows[] | select(.kind == "pr")] | group_by([.cause, .pr]) | map(last
@@ -68,13 +36,11 @@ tasks() {
      | sort_by(.merged_at) | INDEX(.cause)) as $fix |
     ([$cause_of[] | select(.cause | type == "string")] | group_by(.cause)
      | map(.[0].cause as $c | $fix[$c] as $f | {key: $c, value: ({status: "watching", cause: $c}
-       # A lesson on a task created at or after the merge: the fix failed, for every lesson of the cause.
        # shortcut: merged is not installed; a lead on an older release (the record sha) can flag a fix
        # it never ran. Compare the task sha with the release that holds the fix if that happens.
        + if $f == null then {} elif any(.[]; .created >= $f.merged_at) then {failed_fix: $f.pr, merged_at: $f.merged_at} else {status: "fixed-by", pr: $f.pr} end
        + {count: (map([.ledger, .task]) | unique | length), last: (map(.said) | max)})})
      | from_entries) as $by_cause |
-    # The first complete outcome per wake: a heartbeat that died before saving its mark may add a second.
     (reduce ($lines[] | select(complete)) as $o ({}; .[$o.wake] //= $o)) as $out |
     ($lines | map(select(.kind == "wake" and .via != "session")) | reduce .[] as $w ({}; .[$w.task | tostring] += [$w])) as $woke |
     map(select(.task != null)) | group_by(.task)[] |
@@ -84,7 +50,6 @@ tasks() {
     select($end.at >= $since) |
     (map(select(.kind == "new")) | first) as $new |
     ($woke[.[0].task | tostring] // []) as $ws |
-    # Each lesson with the index of the latest wake at or before it, null before the first.
     [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:"))) | .at as $a
      | {seq, at: $a, text: (.text | ltrimstr("lesson:") | ltrimstr(" ")), wake: ([$ws[].at <= $a] | indices(true) | last)}] as $ls |
     {ledger: $ledger, task: .[0].task, title: $new.title, repo: $f.repo, sha: $f.sha,
@@ -102,8 +67,6 @@ tasks() {
      pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default")}' "$2"
 }
 
-# pr_counts <record>: the record with its gh counts, null where gh fails. gh
-# runs through cos-gh, as the repo owner's account when it is logged in.
 pr_counts() {
   local rec=$1 pr view comments=null repo="" num
   pr=$(jq -r '.pr // ""' <<<"$rec")

@@ -1,19 +1,3 @@
-"""cos pace: a slower heartbeat for one ledger, never a stopped one.
-
-  cos pace <every> [--for <duration>]   every 6m to 60m, --for up to 12h (8h by default)
-  cos pace off | normal                 back to every launchd run
-
-`cos pace` writes $LEDGER_DIR/heartbeat-pace.json atomically:
-{"every_s", "until", "last_full", "head"}, times in epoch seconds; last_full and head
-stay null until the first full cycle. `cos heartbeat --once --all` skips a paced ledger
-(skip) until last_full + every_s, unless the ledger's head seq moved (any event: a lead's
-say or set, an ask, an answer, the heartbeat's own) or a due reminder has no remind:#<n>
-mark; after each full cycle with no alert to retry it records last_full and head (ran).
-An expired or unreadable file is removed and never blocks a cycle. Every change to the
-file holds heartbeat-pace.lock, so `cos pace off` and a heartbeat's record never undo
-each other; the board only reads. Runs under the system python3 (3.9); stdlib only.
-"""
-
 import fcntl
 import json
 import os
@@ -26,8 +10,8 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from prstate import epoch, load, now_iso  # beside heartbeat.py
-except ImportError:  # imported as cos.bin.pace by cos/cli.py
+    from prstate import epoch, load, now_iso
+except ImportError:
     from .prstate import epoch, load, now_iso
 
 NAME = "heartbeat-pace.json"
@@ -37,7 +21,6 @@ USAGE = "usage: cos pace <every: 6m..60m> [--for <duration: up to 12h, default 8
 
 
 def seconds(text):
-    """Seconds in '<n>s', '<n>m' or '<n>h'; None when it is not one."""
     m = re.fullmatch(r"([1-9][0-9]{0,5})([smh])", text)
     return int(m[1]) * {"s": 1, "m": 60, "h": 3600}[m[2]] if m else None
 
@@ -48,14 +31,12 @@ def hhmm(at):
 
 @contextmanager
 def locked(ledger):
-    """Hold the ledger's heartbeat-pace.lock: every read-then-change of the pace file."""
     with open(Path(ledger) / "heartbeat-pace.lock", "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
 def write(ledger, pace):
-    """Replace the pace file with pace: a temp file beside it, then a rename."""
     fd, tmp = tempfile.mkstemp(dir=ledger, prefix=f".{NAME}.")
     try:
         with os.fdopen(fd, "w") as f:
@@ -68,7 +49,6 @@ def write(ledger, pace):
 
 
 def read(ledger, now):
-    """(pace, problem): the valid, unexpired pace or None, and why a file there is not one."""
     try:
         p = json.loads((Path(ledger) / NAME).read_text())
     except FileNotFoundError:
@@ -87,13 +67,11 @@ def read(ledger, now):
 
 
 def skip(ledger, board, now):
-    """When this --once --all run may skip the paced ledger, the time its next full cycle is
-    due; None to run it. An expired or unreadable pace file is removed, with one line."""
     p, problem = read(ledger, now)
     if problem:
         try:
             with locked(ledger):
-                if read(ledger, now)[1]:  # not a pace `cos pace` wrote since
+                if read(ledger, now)[1]:
                     os.remove(Path(ledger) / NAME)
         except FileNotFoundError:
             pass
@@ -101,11 +79,8 @@ def skip(ledger, board, now):
             problem += f"; not removed: {exc}"
         print(f"cos-heartbeat: {now_iso()} {ledger}: pace {problem}; removed, full cycles", file=sys.stderr)
         return None
-    # No full cycle yet, a clock stepped back past it, or a ledger event since: run.
     if not p or p.get("last_full") is None or p["last_full"] > now or board.get("head") != p.get("head"):
         return None
-    # A due reminder not yet sent (remind:#<n>, as the cycle marks it) goes now, not when the
-    # pace allows; data this cannot read runs the cycle, which reports it.
     sent = load(Path(ledger) / "heartbeat-sent.json")
     try:
         for t in board.get("tasks") or []:
@@ -122,10 +97,8 @@ def skip(ledger, board, now):
 
 
 def ran(ledger, head, at, clean):
-    """Record a full cycle that started at `at` on a ledger still paced; one that left an alert
-    (not clean) records no last_full, so the next run is full too. A failure costs one line."""
     if not (Path(ledger) / NAME).exists():
-        return  # never paced: no lock file either
+        return
     try:
         with locked(ledger):
             p, _ = read(ledger, at)
@@ -136,7 +109,6 @@ def ran(ledger, head, at, clean):
 
 
 def board_line(ledger, now):
-    """`paced: every <m>m until <HH:MM> (next <HH:MM>)`, or None when not paced. Read-only."""
     p, _ = read(ledger, now)
     if not p:
         return None

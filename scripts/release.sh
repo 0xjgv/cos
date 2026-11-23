@@ -1,7 +1,4 @@
 #!/bin/sh
-# Bump the version (BUMP=patch|minor|major, default patch), commit, tag, and push main with the tag.
-# Needs the GitHub remote 0xjgv/cos.
-# The tag triggers .github/workflows/release.yml, which tests, packages, and publishes.
 set -eu
 cd "$(dirname "$0")/.."
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release: run on main" >&2; exit 1; }
