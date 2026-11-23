@@ -173,7 +173,7 @@ wt="$repo/.worktrees/feat-a"
 grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv
-rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
+rex-agents launch --new-session cos-chief --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
@@ -286,7 +286,7 @@ rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
 grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
-[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
@@ -330,7 +330,7 @@ grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.m
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
 [[ -d $memory ]] || fail "profile: no memory dir $memory"
-[[ $(grep -c -- "--env PATH=$root/shims:$PATH --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -c -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
@@ -504,7 +504,7 @@ out=$(recover) || fail "recover rerun: exited $?"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
 grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
@@ -521,7 +521,7 @@ refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
 new3="$rbrief.recover-3.md"
-grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
   fail "code mode recover: launch $(cat "$tmp/log")"
 [[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
 ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"

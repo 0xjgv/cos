@@ -49,7 +49,7 @@ class ResolveTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         for key in ("COS_LEAD_CONFIG", "COS_STATE", "XDG_STATE_HOME"):
             os.environ.pop(key, None)
-        for skill in ("craft", "other", "agent-browser"):
+        for skill in ("craft", "other", "agent-browser", "teammates"):
             (self.claude / "skills" / skill).mkdir(parents=True)
             (self.claude / "skills" / skill / "SKILL.md").touch()
         (self.claude / "skills/not-a-skill").mkdir()

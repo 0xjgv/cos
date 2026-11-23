@@ -35,7 +35,8 @@ def launch(args):
             write_owner(lease, {"pid": os.getpid(), "session": os.environ.get("REX_SESSION"),
                                 "block": os.environ.get("REX_BLOCK"), "token": token})
             env = dict(os.environ, LEDGER_DIR=str(ledger), COS_CHIEF_TOKEN=token,
-                       LEDGER_AS=os.environ.get("LEDGER_AS") or "driver")
+                       LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
+            env.pop("COS_PROFILE", None)
             prompt = (Path(__file__).parent / "agents" / "cos.md").read_text().rstrip("\n")
             hook = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'bin' / 'chiefaddr.py'))} record"
             settings = {"outputStyle": "Concise", "advisorModel": "off",

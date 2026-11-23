@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Teammates. Any repo defines one in `teammates/<name>/PROFILE.md` (`description`, `harness`, then the role), with `.claude/settings.json`, `.mcp.json` and a committed `memory/` beside it. `cos teammate start <name>` serves it behind the Reason mailbox `<person>/<name>-inbox`, from a worktree too (the role comes from the main checkout): each message gets a fresh `claude -p` in its directory with the profile's model and effort and the packaged contract (`cos/agents/teammate.md`) then the role as its system prompt, and the reply goes back to the sender. `cos teammate stop <name>` ends it. `cos teammates [--json]` lists the teammates served on this machine with their address and `serving` or `down`. State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`. Claude Code only; a `codex:` harness is refused. Ported from corgea's `scripts/teammate`, without its self-reload: after `cos update`, `stop` then `start`. The skill `skills/teammates/` tells an agent to run `cos teammates` and ask; link it into each harness's skills directory. A profile's `skills` list never turns it off.
 - The heartbeat no longer offers an unowned PR to a Reason mailbox (`reason-network listen`, agent `cli`) in its branch's worktree, nor reads a branch only a mailbox sits on; each message to a mailbox starts a paid model run.
 
 ## 0.7.0

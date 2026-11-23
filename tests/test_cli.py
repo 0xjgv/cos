@@ -225,7 +225,8 @@ class ProfileLaunchTests(unittest.TestCase):
                         "keys = ('LEDGER_DIR', 'LEDGER_AS', 'COS_CHIEF_TOKEN', 'REX_AGENTS_RECORD')\n"
                         "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
                         " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
-                        " 'path': os.environ['PATH'], 'lead_env': [k for k in keys if k in os.environ]}))\n"
+                        " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
+                        " 'lead_env': [k for k in keys if k in os.environ]}))\n"
                         "sys.exit(7)\n")
         path.chmod(0o755)
 
@@ -257,6 +258,7 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(run["cwd"], str(self.cwd))
         self.assertEqual(run["claude_config"], str(self.claude_config))
         self.assertEqual(run["lead_env"], [])
+        self.assertEqual(run["role"], ["profile", "poteto"])
         self.assertNotIn(str(ROOT / "cos/shims"), run["path"].split(os.pathsep))
         args = run["args"]
         self.assertEqual(args[:4], ["--model", "claude-sonnet-5-5", "--effort", "high"])
