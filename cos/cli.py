@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .bin import chiefaddr, pace, prstate
+from .bin import profiles as lead_profiles
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
@@ -38,8 +39,9 @@ USAGE = """usage: cos <command> [args]
   watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
   unwatch <PR url>                     stop watching it
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
-  start <lead> ...                     start a lead; --profile <name> gives it a profile; --recover <lead> relaunches one
-  profiles                             list the lead profiles: what each does and when to use it
+  start <lead> ...                     start a lead; --profile <name> gives it a profile, --harness <spec> its model
+                                       and effort; --recover <lead> relaunches one
+  profiles [--json]                    list the lead profiles, user and packaged: what each does and when to use it
   close <task>                         close a lead whose PR merged or closed
   revive [--all] [--dry-run]           reopen the leads a Rex kill or restart halted; print dead chiefs' resume lines
   evidence <task>                      check a lead's evidence file against its PR head
@@ -71,16 +73,33 @@ def prompt(args):
 
 
 def profiles(args):
-    if args:
-        print("usage: cos profiles", file=sys.stderr)
+    if args not in ([], ["--json"]):
+        print("usage: cos profiles [--json]", file=sys.stderr)
         return 2
-    for path in sorted((PKG / "agents").glob("profile-*.md")):
-        frontmatter = path.read_text().split("\n---\n", 1)[0].splitlines()[1:]
-        meta = dict(line.split(": ", 1) for line in frontmatter)
-        print(f"{path.stem[len('profile-'):]}: {meta['description']}")
+    found, rc = [], 0
+    for entry in lead_profiles.listing():
+        try:
+            meta = lead_profiles.parse(Path(entry["path"]))
+            harness = lead_profiles.parse_harness(meta.get("harness") or lead_profiles.DEFAULT_HARNESS)["harness"]
+        except (lead_profiles.Error, OSError, ValueError) as e:
+            print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
+            rc = 1
+            continue
+        if not meta.get("description"):
+            print(f"cos profiles: {entry['name']}: no description in {entry['path']}", file=sys.stderr)
+            rc = 1
+        found.append({**entry, "description": meta.get("description", ""), "harness": harness,
+                      "use_when": meta.get("use_when", ""), "avoid_when": meta.get("avoid_when", "")})
+    if args:
+        print(json.dumps(found))
+        return rc
+    for p in found:
+        print(f"{p['name']}{' (user)' if p['user'] else ''}: {p['description']}")
+        print(f"  harness: {p['harness']}")
         for key in ("use_when", "avoid_when"):
-            print(f"  {key.replace('_', ' ')}: {meta[key]}")
-    return 0
+            if p[key]:
+                print(f"  {key.replace('_', ' ')}: {p[key]}")
+    return rc
 
 
 def chief_address(args):

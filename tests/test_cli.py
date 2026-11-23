@@ -116,14 +116,30 @@ class PromptTests(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos prompt", got.stderr)
 
-    def test_profiles_lists_each_packaged_profile_with_when_to_use_it(self):
-        got = cos(["profiles"])
+    def test_profiles_lists_user_and_packaged_profiles_with_when_to_use_them(self):
+        config = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(config)]))
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config))
+        got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  use when: .+\n  avoid when: .+$")
+        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+$")
         names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
-        self.assertEqual(names, sorted(p.stem[len("profile-"):] for p in (ROOT / "cos/agents").glob("profile-*.md")))
+        self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
         self.assertNotIn("---", got.stdout)
         self.assertIn("profiles ", cos(["help"]).stdout)
+        for name, text in (("trial", "description: Try sonnet.\nharness: claude:sonnet:high\n"),
+                           ("poteto", "description: My poteto.\n"), ("blank", "use_when: never\n")):
+            (config / "cos/profiles" / name).mkdir(parents=True)
+            (config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{text}---\n## Profile: {name}\n")
+        got = cos(["profiles"], env=env)
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn(f"cos profiles: blank: no description in {config}/cos/profiles/blank/PROFILE.md", got.stderr)
+        self.assertIn("trial (user): Try sonnet.\n  harness: claude:sonnet:high\n", got.stdout)
+        self.assertIn("poteto (user): My poteto.\n  harness: claude:opus:medium\n", got.stdout)
+        listed = json.loads(cos(["profiles", "--json"], env=env).stdout)
+        self.assertEqual([(p["name"], p["user"], p["harness"]) for p in listed],
+                         [("blank", True, "claude:opus:medium"), ("poteto", True, "claude:opus:medium"),
+                          ("trial", True, "claude:sonnet:high")])
         bad = cos(["profiles", "poteto"])
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
         self.assertIn("usage: cos profiles", bad.stderr)

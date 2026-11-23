@@ -92,7 +92,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN COS_STATE XDG_STATE_HOME
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv
 
 repo="$tmp/my repo"
@@ -310,6 +310,7 @@ grep -qxF -- "$profile_heading" "$tmp/brief a.terms.md" "$tmp/brief c.terms.md" 
 rm -f "$tmp/log"
 dry=$(start p --profile poteto --dry-run) || fail "profile dry run: exited $?"
 memory="$HOME/.local/state/cos/profiles/poteto/memory"
+psettings="{\"enabledPlugins\":{\"pstack@cursor-plugins\":true},\"autoMemoryDirectory\":\"$memory\"}"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "profile dry run: changed state"
 touch "$tmp/launch-down"
 out=$(start p --profile poteto 2>/dev/null) && fail "profile launch down: exited 0"
@@ -319,7 +320,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto owner=claude-code:chief-conv" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
@@ -327,16 +328,45 @@ grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.m
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
 [[ -d $memory ]] || fail "profile: no memory dir $memory"
-[[ $(grep -c -- "--env PATH=$root/shims:$PATH --settings {\"autoMemoryDirectory\":\"$memory\"} --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -c -- "--env PATH=$root/shims:$PATH --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
 rm -f "$tmp/log"
 err=$(start q --profile poteto 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
-[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, not profile poteto's" ]] ||
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile poteto's" ]] ||
   fail "profile, no --settings: stderr $err"
 grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"
+
+# A user profile names its harness, skills and plugins; --harness overrides the harness for one launch.
+mkdir -p "$HOME/.config/cos/profiles/trial" "$HOME/.claude/skills/craft" "$HOME/.claude/skills/other" "$HOME/.claude/skills/agent-browser"
+touch "$HOME/.claude/skills/craft/SKILL.md" "$HOME/.claude/skills/other/SKILL.md" "$HOME/.claude/skills/agent-browser/SKILL.md"
+printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\nplugins:\n---\n## Profile: trial\n' \
+  >"$HOME/.config/cos/profiles/trial/PROFILE.md"
+printf 'Try it.\n' >"$tmp/brief t.md"
+t_args=(t --repo "$repo" --branch feat-t --title "Lead t" --brief "$tmp/brief t.md" --done D)
+refuses "bad harness" "cos-start: unknown harness 'gpt'. Use one of: claude, codex" "${t_args[@]}" --profile trial --harness gpt:x
+refuses "harness, no model" "cos-start: invalid harness spec 'claude': expected harness:model[:effort]" "${t_args[@]}" --harness claude
+rm -f "$tmp/log"
+start t --profile trial >/dev/null || fail "user profile: exited $?"
+tmemory="$HOME/.local/state/cos/profiles/trial/memory"
+grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
+  fail "user profile: not its harness: $(cat "$tmp/log")"
+grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
+  fail "user profile: settings $(cat "$tmp/log")"
+grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
+printf 'Try fable.\n' >"$tmp/brief u.md"
+rm -f "$tmp/log"
+start u --profile trial --harness claude:fable:max >/dev/null || fail "harness override: exited $?"
+grep -qF -- "--model claude-fable-5-2 --effort max --permission-mode" "$tmp/log" || fail "harness override: $(cat "$tmp/log")"
+grep -qF -- "profile=trial harness=claude:fable:max owner=" "$tmp/log" || fail "harness override: field $(cat "$tmp/log")"
+printf 'Try codex.\n' >"$tmp/brief v.md"
+rm -f "$tmp/log"
+start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?"
+grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
+grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
+grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
 
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"
@@ -502,5 +532,13 @@ terms5="$rbrief.recover-5.terms.md"
 [[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
-grep -qF -- "--settings {\"autoMemoryDirectory\":\"$memory\"}" "$tmp/log" || fail "profile recover: no memory: $(cat "$tmp/log")"
+grep -qF -- "--model claude-opus-5-5 --effort medium" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
+grep -qF -- "--settings $psettings" "$tmp/log" || fail "profile recover: no settings: $(cat "$tmp/log")"
+# --recover keeps the task's harness and refuses --harness.
+refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable
+jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "harness recover: exited $?"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
 echo "cos-start: ok"

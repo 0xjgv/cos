@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Directory profiles. A profile is now `<name>/PROFILE.md`, in `~/.config/cos/profiles/` (no cos release needed; it wins a name clash) or packaged in `cos/agents/profiles/`. Its frontmatter can name a `harness` (`claude:fable:high`, dx-go's spec), the `skills` and `plugins` the lead gets (every other one turned off through `--settings` `skillOverrides` and `enabledPlugins`), and its `memory` directory. `cos start --harness <spec>` overrides the model and effort for one launch; the task records `harness=`, `--recover` keeps it, and `cos retro` reports it. `cos profiles` shows each profile's harness, tags user profiles and takes `--json`. The poteto profile's `plugin:` is now `plugins:`, so a poteto lead runs with pstack and no other user plugin.
 - A profile's leads share one memory. `cos start --profile <name>` points the lead's Claude Code auto-memory (`autoMemoryDirectory`) at `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory` through `rex-agents launch --settings`, so what one poteto lead learns about working in poteto-mode the next one reads, as a teammate's `memory/` does. `--recover` and a heartbeat resume keep it. An older rex-agents without `--settings` starts the lead with its own memory and cos start prints one line. The poteto terms say what belongs there: how pstack runs under cos, never a task's details.
 
 ## 0.6.0
