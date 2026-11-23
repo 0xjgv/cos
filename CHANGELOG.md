@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A profile's leads share one memory. `cos start --profile <name>` points the lead's Claude Code auto-memory (`autoMemoryDirectory`) at `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory` through `rex-agents launch --settings`, so what one poteto lead learns about working in poteto-mode the next one reads, as a teammate's `memory/` does. `--recover` and a heartbeat resume keep it. An older rex-agents without `--settings` starts the lead with its own memory and cos start prints one line. The poteto terms say what belongs there: how pstack runs under cos, never a task's details.
+
 ## 0.6.0
 
 - Lead profiles. `cos start --profile <name>` starts a lead with a packaged profile: the terms of `cos/agents/profile-<name>.md` go after the lead terms in its system prompt, the task records `profile=<name>`, `--recover` keeps it, and `cos retro` prints it (`default` with none), so outcomes can be compared by profile. `cos profiles` lists each profile with what it does, when to use it and when not, and the chief's prompt tells it to pick from that list. The first profile, `poteto`, works in poteto-mode from the pstack plugin with every subagent on Opus at high effort; the lead terms win where the two differ (no PR polling, no merge, no worktree removal). A profile that names a plugin is refused before any change unless the lead's Claude Code has it installed at user scope.

@@ -52,6 +52,7 @@ fi
 if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
   [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"
+  [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-settings" ] || echo "  --settings JSON"
   exit
 fi
 echo "rex-agents $*" >>"$STUB/log"
@@ -91,7 +92,7 @@ chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN COS_STATE XDG_STATE_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv
 
 repo="$tmp/my repo"
@@ -308,7 +309,8 @@ unset COS_LEAD_CONFIG
 grep -qxF -- "$profile_heading" "$tmp/brief a.terms.md" "$tmp/brief c.terms.md" && fail "a start with no profile appended one"
 rm -f "$tmp/log"
 dry=$(start p --profile poteto --dry-run) || fail "profile dry run: exited $?"
-[[ ! -e $tmp/log && ! -e $tmp/tasks/p ]] || fail "profile dry run: changed state"
+memory="$HOME/.local/state/cos/profiles/poteto/memory"
+[[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "profile dry run: changed state"
 touch "$tmp/launch-down"
 out=$(start p --profile poteto 2>/dev/null) && fail "profile launch down: exited 0"
 [[ $out == "$dry" ]] || fail "profile dry run printed
@@ -324,6 +326,17 @@ grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-
 grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
+[[ -d $memory ]] || fail "profile: no memory dir $memory"
+[[ $(grep -c -- "--env PATH=$root/shims:$PATH --settings {\"autoMemoryDirectory\":\"$memory\"} --disallowed-tools" "$tmp/log") == 2 ]] ||
+  fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
+touch "$tmp/no-settings"
+printf 'Old rex, profile.\n' >"$tmp/brief q.md"
+rm -f "$tmp/log"
+err=$(start q --profile poteto 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, not profile poteto's" ]] ||
+  fail "profile, no --settings: stderr $err"
+grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
+rm "$tmp/no-settings"
 
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"
@@ -489,4 +502,5 @@ terms5="$rbrief.recover-5.terms.md"
 [[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
+grep -qF -- "--settings {\"autoMemoryDirectory\":\"$memory\"}" "$tmp/log" || fail "profile recover: no memory: $(cat "$tmp/log")"
 echo "cos-start: ok"
