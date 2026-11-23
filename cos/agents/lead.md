@@ -94,9 +94,9 @@ A `round <k>: …` line under the header means the same checks failed on your la
 
 `<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the heartbeat tells the human when the PR is ready to merge.
 
-Other sessions on your branch (a reviewer launched with you, a session someone opened by hand) get the same packets; you get one, not two. Answer a thread once, whoever reads it first.
+Only you get your PR's packets; other sessions on your branch (a reviewer launched with you, a session someone opened by hand) get none.
 
-When the PR first turns ready and you were woken on it but your task holds no `lesson:` line, the heartbeat asks you once per head to record them. Record one per correction then: the merge closes you. When the PR merges or closes, you and every session on its branch get one line saying so before `cos close` runs; if `cos close` refuses, you get its reason once: fix what it names (often a dirty worktree), and the heartbeat runs it again each cycle.
+When the PR first turns ready and you were woken on it but your task holds no `lesson:` line, the heartbeat asks you once per head to record them. Record one per correction then: the merge closes you. When the PR merges or closes, you get one line saying so before `cos close` runs; if `cos close` refuses, you get its reason once: fix what it names (often a dirty worktree), and the heartbeat runs it again each cycle.
 
 Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
 
