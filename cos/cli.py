@@ -31,6 +31,11 @@ USAGE = """usage: cos <command> [args]
   heartbeat --once --all               one cycle over every ledger with open work (launchd runs it)
   board [--live]                       print the board from the heartbeat's snapshot; --live reads GitHub first
   board --all [--live]                 print every chief's board: one section per ledger beside this one
+  queue [--json]                       what needs you across every ledger, ranked: leads waiting on a prompt,
+                                       asks oldest first, PRs ready to merge, stalled PRs (no gh call)
+  queue --serve [--port N]             the same queue as a page on 127.0.0.1 for batch review (token in its URL)
+  decide <id> approve|reject|note [--reason <text>]  record your decision on a queue item as a ledger
+                                       event, then act: answer an ask, tell a rejected PR's lead (never merges)
   pace <6m..60m> [--for <dur>] | off   slow this ledger's heartbeat up to 12h (8h by default); never stops it
   pr <lead|number|PR url>              print one PR's live state: checks, review, threads, flags, last wake
   watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
@@ -382,6 +387,8 @@ def main(argv=None):
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":
         run("cos-heartbeat", ["--board", *rest], "cos board")
+    if command in ("queue", "decide"):
+        run("review_queue.py", [command, *rest], f"cos {command}")
     if command in ("version", "--version"):
         print(__version__)
         return 0
