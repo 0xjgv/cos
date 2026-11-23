@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .bin import chiefaddr, pace, prstate
-from .bin import profiles as lead_profiles
+from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
@@ -41,7 +41,8 @@ USAGE = """usage: cos <command> [args]
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
   start <lead> ...                     start a lead; --profile <name> gives it a profile, --harness <spec> its model
                                        and effort; --recover <lead> relaunches one
-  profiles [--json]                    list the lead profiles, user and packaged: what each does and when to use it
+  profile <name>                       open an interactive session with a profile in the current directory
+  profiles [--json]                    list user and packaged profiles with their settings and when to use them
   close <task>                         close a lead whose PR merged or closed
   revive [--all] [--dry-run]           reopen the leads a Rex kill or restart halted; print dead chiefs' resume lines
   evidence <task>                      check a lead's evidence file against its PR head
@@ -72,16 +73,60 @@ def prompt(args):
     return 0
 
 
+def launch_profile(args):
+    usage = "usage: cos profile <name>"
+    if args in (["-h"], ["--help"]):
+        print(usage)
+        return 0
+    if len(args) != 1 or not args[0] or args[0].startswith("-"):
+        print(usage, file=sys.stderr)
+        return 2
+    name = args[0]
+    try:
+        spec = profile_config.resolve(name, worktree=os.getcwd())
+        terms = spec["terms"]
+        if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR|COS_CHIEF_TOKEN)\b", terms):
+            raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
+        terms = terms.replace("PLUGIN", spec["plugin_dir"])
+        kind = spec["kind"]
+        env = os.environ.copy()
+        for key in ("LEDGER_AS", "LEDGER_DIR", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
+            env.pop(key, None)
+        if "PATH" in env:
+            env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
+                                          if not part.rstrip("/").endswith("/cos/shims"))
+        executable = shutil.which(kind, path=env.get("PATH"))
+        if executable is None:
+            raise profile_config.Error(f"{kind} is required on PATH")
+        command = [executable, "--model", spec["model"]]
+        if kind == "claude":
+            if env.get("COS_LEAD_CONFIG"):
+                env["CLAUDE_CONFIG_DIR"] = env["COS_LEAD_CONFIG"]
+            settings = spec["settings"]
+            Path(settings["autoMemoryDirectory"]).mkdir(parents=True, exist_ok=True)
+            command.extend(["--effort", spec["effort"], "--settings", json.dumps(settings),
+                            f"--append-system-prompt={terms}"])
+        else:
+            # TOML basic strings follow JSON escaping and also forbid raw DEL.
+            instructions = json.dumps(terms, ensure_ascii=False).replace("\x7f", "\\u007f")
+            command.extend(["-c", f'model_reasoning_effort="{spec["effort"]}"',
+                            "-c", f"developer_instructions={instructions}"])
+        os.execvpe(executable, command, env)
+    except (profile_config.Error, OSError, ValueError) as e:
+        print(f"cos profile: {e}", file=sys.stderr)
+        return 1
+
+
 def profiles(args):
     if args not in ([], ["--json"]):
         print("usage: cos profiles [--json]", file=sys.stderr)
         return 2
     found, rc = [], 0
-    for entry in lead_profiles.listing():
+    for entry in profile_config.listing():
         try:
-            meta = lead_profiles.parse(Path(entry["path"]))
-            harness = lead_profiles.parse_harness(meta.get("harness") or lead_profiles.DEFAULT_HARNESS)["harness"]
-        except (lead_profiles.Error, OSError, ValueError) as e:
+            meta, _ = profile_config.parse(Path(entry["path"]))
+            harness = profile_config.parse_harness(meta.get("harness") or profile_config.DEFAULT_HARNESS)["harness"]
+        except (profile_config.Error, OSError, ValueError) as e:
             print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
             rc = 1
             continue
@@ -388,7 +433,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
                 "update": update}
     if command in handlers:
         return handlers[command](rest)
