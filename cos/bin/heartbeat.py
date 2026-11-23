@@ -1141,7 +1141,7 @@ class Untracked:
                     if s["flags"] and claim:
                         self.wake_owner(url, t, s, claim, to)
                     elif s["flags"]:
-                        self.offer(url, label, s, near)
+                        self.offer(url, near)
                 elif s["state"] in ("MERGED", "CLOSED"):
                     told = c.tell_ended(url, s, label, {to})
                     c.pop_ended(url, s, label)
@@ -1164,18 +1164,11 @@ class Untracked:
             c.woke(url, s["wake_key"], t, s, "claim", to=to)
             c.save()
 
-    def offer(self, url, label, s, near):
-        c, first = self.cycle, self.cycle.was(f"{url}:offered")
-        if first and first != s["wake_key"] and c.was(f"{url}:unowned") != s["sha"] and c.notify(
-                f"{label} needs {'+'.join(s['flags'])} and no session owns it: {url}. The sessions in its "
-                f"worktree were asked once to run cos watch {url}."):
-            c.save_mark(f"{url}:unowned", s["sha"])
+    def offer(self, url, near):
+        c = self.cycle
         for to in sorted(near):
             if not c.was(f"{url}:offered:{to}") and run(REASON, "send", to, OFFER_TEXT.format(url=url))[0]:
                 c.save_mark(f"{url}:offered:{to}", 1)
-                if not first:
-                    first = s["wake_key"]
-                    c.save_mark(f"{url}:offered", first)
 
 
 def use_ledger(ledger):

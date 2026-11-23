@@ -416,7 +416,6 @@ ready notice goes out.
    never the packet: ``cos-heartbeat: PR <url> has new review or CI activity and no
    owner. If it is yours, run `cos watch <url>`; otherwise ignore this, you will
    not be asked again.`` A session whose Reason status is a cos lead's is skipped.
-4. Still no owner at a later wake key: the human gets one pop-up per head.
 
 When a PR ends, its lead or claim owner gets one line, once; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
