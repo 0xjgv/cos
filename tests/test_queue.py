@@ -1,13 +1,3 @@
-"""Covers cos queue and cos decide: the ranked queue across ledgers (a lead waiting on a prompt,
-asks and uncovered decision alerts oldest first, ready PRs, stalled PRs; a held ready PR and a
-covered alert left out) and its ids; cos decide for each item kind and verdict (an ask answered,
-a ready PR approved with its URL and never merged, a reject reaching a live lead over Reason and
-a gone lead in its resume text, a prompt recorded only, a note recording only), a stale or
-unknown id and a reject with no reason, and a decision inside an agent (a lead, a chief, Claude Code, Codex),
-refused with nothing written; and cos queue --serve
-refusing a request with no token, a foreign Host, or a decision with no or a foreign Origin,
-while a good one records. Temp state roots and stubbed rex, rex-agents and reason-network only."""
-
 import hashlib
 import http.client
 import json
@@ -52,7 +42,6 @@ class Queue(unittest.TestCase):
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')
         stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
-        # reason-network: who answers as the conversation in CLAUDE_CODE_SESSION_ID; send is logged.
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$*" >>{t}/sent ;; esac')
@@ -67,7 +56,6 @@ class Queue(unittest.TestCase):
             {"state": "blocked", "msg": "Allow edit of x.py?", "updated_at": iso(600)}]}))
         for n in ("r", "s"):
             (t / f"b-{n}.status").write_text(json.dumps({"records": [{"state": "working", "updated_at": iso(10)}]}))
-        # r's worker runs as conversation conv-r, live on Reason at me/r@m.
         (t / "xdg/rex-agents/workers" / h).mkdir(parents=True)
         (t / "xdg/rex-agents/workers" / h / "r.json").write_text(json.dumps({"kind": "claude", "id": "conv-r"}))
         (t / "who-conv-r").write_text(json.dumps({"person": "me", "sessions": [
@@ -87,13 +75,13 @@ class Queue(unittest.TestCase):
             fields.update({"pr": f"https://github.com/o/r/pull/{pr_n}"} if pr_n else {})
             fields.update({"after": after} if after else {})
             ev("set", 9000, task=task, fields=fields)
-        ev("ask", 3 * 3600, task=None, to="human", text="Which port?", options=[])                          # 13
+        ev("ask", 3 * 3600, task=None, to="human", text="Which port?", options=[])
         ev("ask", 2 * 3600, actor="heartbeat", task=None, to="driver", text="waiting:q: its pane waits on a prompt",
-           options=[], key="alert:waiting:q#1")                                                            # 14
-        ev("ask", 3600, task="r", to="human", text="Squash or merge?", options=[])                          # 15
+           options=[], key="alert:waiting:q#1")
+        ev("ask", 3600, task="r", to="human", text="Squash or merge?", options=[])
         ev("ask", 3600, actor="heartbeat", task=None, to="driver", text="pr-ready:r: telling the human failed",
-           options=[], key="alert:pr-ready:r#1")                                                           # 16
-        ev("ask", 3600, task="r", to="driver", text="QUESTION: for the chief", options=[])                  # 17
+           options=[], key="alert:pr-ready:r#1")
+        ev("ask", 3600, task="r", to="driver", text="QUESTION: for the chief", options=[])
         (self.ledger / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         prs = {"r": pr(1, True, 3600, 4 * 3600), "g": pr(2, True, 3600, 5 * 3600), "s": pr(3, False, 3 * 3600, 3 * 3600),
                "h": pr(4, True, 3600, 6 * 3600)}
@@ -101,13 +89,10 @@ class Queue(unittest.TestCase):
             s.update(task=task, cycle="1")
         (self.ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs}))
         self.evidence(r=True, g=True, h=True)
-        # An empty second ledger: the queue walks every ledger under the state root.
         (t / "state/cos-y").mkdir()
         (t / "state/cos-y/events.jsonl").write_text("")
 
     def evidence(self, **ok):
-        """The heartbeat's cos evidence verdict per task's PR: True or False at pr(n)'s head, or
-        a sha it passed at."""
         n = {"r": 1, "g": 2, "s": 3, "h": 4}
         (self.ledger / "heartbeat-sent.json").write_text(json.dumps({
             f"https://github.com/o/r/pull/{n[t]}:evidence": json.dumps({
@@ -141,17 +126,17 @@ class Queue(unittest.TestCase):
         text = self.cos("queue").stdout.splitlines()
         self.assertEqual(text[0], " 1. cos-x:prompt:p  10m  p  -  prompt: Allow edit of x.py?")
         self.assertEqual(text[3], " 4. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
-        self.assertEqual(self.read("sent") + self.read("resumed"), "")  # read-only
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_a_ready_pr_waits_for_cos_evidence_at_its_head(self):
         ids = lambda: [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"]
-        self.evidence(r=True, g=False)  # g's evidence fails
+        self.evidence(r=True, g=False)
         self.assertEqual(ids(), ["cos-x:ready:r"])
-        self.evidence(r=True)  # g's not yet checked
+        self.evidence(r=True)
         self.assertEqual(ids(), ["cos-x:ready:r"])
         self.evidence(r=True, g=True)
         prs = json.loads((self.ledger / "pr-state.json").read_text())
-        prs["prs"]["g"]["sha"] = "9" * 40  # a new head: the verdict was for the old one
+        prs["prs"]["g"]["sha"] = "9" * 40
         (self.ledger / "pr-state.json").write_text(json.dumps(prs))
         self.assertEqual(ids(), ["cos-x:ready:r"])
 
@@ -180,7 +165,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "reject: merge, keep history"})
         self.decide("cos-x:ask:#13", "approve")
         self.assertEqual((self.log()[-1]["item"], self.log()[-1]["text"]), (13, "approve"))
-        # Answered, it is no longer in the queue: the same id is stale, refused, nothing written.
         before = len(self.log())
         self.assertIn("is not in the queue", self.decide("cos-x:ask:#15", "approve", code=1))
         self.assertEqual(len(self.log()), before)
@@ -196,11 +180,9 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decision()["sha"], "1" * 40)
         self.assertEqual(self.log()[-1]["kind"], "decision")
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
-        # Decided, ready:r leaves the queue, and so does the pr-ready alert it covered.
         ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
         self.assertNotIn("cos-x:ready:r", ids)
         self.assertNotIn("cos-x:alert:#16", ids)
-        # A second writer that read the queue before is refused under the ledger's lock.
         r = subprocess.run(["ledger", "decide", "r", "reject", "--id", "cos-x:ready:r", "--kind", "ready",
                             "--reason", "x", "--sha", "1" * 40, "--as", "human"], capture_output=True, text=True,
                            env=dict(self.env, LEDGER_DIR=str(self.ledger)))
@@ -218,7 +200,6 @@ class Queue(unittest.TestCase):
         self.assertTrue(sent.startswith("me/r@m cos decide: the human rejected your PR https://github.com/o/r/pull/1 "
                                         "@ 1111111: split the migration"), sent)
         self.assertEqual(self.read("resumed"), "")
-        # Decided on this head, it leaves the queue until the lead pushes.
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
         self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
         prs = json.loads((self.ledger / "pr-state.json").read_text())
@@ -235,7 +216,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.read("sent"), "")
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
-        # s's pane is live but its worker records no conversation: nothing reaches it.
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
         self.assertIn("recorded #18", out)
         self.assertIn("s was not reached (left as inbox item #19, which it reads only when told); "
@@ -248,18 +228,18 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:prompt:p", "approve")
         self.assertIn("answer it in its pane: rex block focus -s s1 -b b-p", out)
         self.assertEqual(self.log()[-1]["kind"], "decision")
-        self.decide("cos-x:prompt:p", "reject", "--reason", "a later prompt of p's")  # no head: decided again
+        self.decide("cos-x:prompt:p", "reject", "--reason", "a later prompt of p's")
         self.decide("cos-x:ready:r", "note", "--reason", "nice tests")
-        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)  # a note leaves it waiting
+        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
         self.decide("cos-x:ask:#13", "note", "--reason", "ask me sooner")
         self.assertEqual([e["kind"] for e in self.log()[-3:]], ["decision"] * 3)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_unknown_ids_and_missing_reasons_write_nothing(self):
         before = len(self.log())
-        for args, code, want in ((("cos-x:ask:#17", "approve"), 1, "not in the queue"),  # the chief's, not the human's
-                                 (("cos-x:ready:h", "approve"), 1, "not in the queue"),  # held by its after field
-                                 (("cos-x:alert:#16", "approve"), 1, "not in the queue"),  # covered by ready:r
+        for args, code, want in ((("cos-x:ask:#17", "approve"), 1, "not in the queue"),
+                                 (("cos-x:ready:h", "approve"), 1, "not in the queue"),
+                                 (("cos-x:alert:#16", "approve"), 1, "not in the queue"),
                                  (("nope:ready:r", "approve"), 1, "not in the queue"),
                                  (("cos-x:ready:r", "reject"), 2, "needs --reason"),
                                  (("cos-x:ready:r", "note", "--reason", " "), 2, "needs --reason")):
@@ -273,7 +253,7 @@ class Queue(unittest.TestCase):
             self.env = dict(clean, **{key: "x"})
             out = self.decide("cos-x:ask:#13", "approve", code=3)
             self.assertIn(f"only the human decides, and {key} is set ({who}); nothing recorded", out)
-            self.assertEqual(self.cos("queue", "--json").returncode, 0)  # reading stays open to agents
+            self.assertEqual(self.cos("queue", "--json").returncode, 0)
         self.env = clean
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
@@ -332,7 +312,7 @@ class Queue(unittest.TestCase):
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual((status, json.loads(reply)["ok"]), (200, True))
         self.assertEqual(self.decision()["item"], "cos-x:ask:#13")
-        status, reply = call("POST", "/decide", good, body)  # answered: stale now
+        status, reply = call("POST", "/decide", good, body)
         self.assertEqual(status, 409)
         self.assertIn("not in the queue", json.loads(reply)["message"])
 

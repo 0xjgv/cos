@@ -2,6 +2,7 @@
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
 `cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill and heartbeat jobs), and `cos update`."""
 
+import ast
 import fcntl
 import json
 import os
@@ -503,6 +504,18 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(lost.returncode, 1)
         self.assertIn("no Reason session", lost.stderr)
         self.assertFalse((self.solo / "o-r-7.json").exists())
+
+
+class SystemPythonTests(unittest.TestCase):
+    def test_tools_parse_as_python_3_9(self):
+        # shortcut: catches syntax newer than 3.9, not a newer stdlib call, an `X | None`
+        # annotation or parenthesized with-items; import the tools under 3.9 in CI if one slips through.
+        tools = sorted((ROOT / "cos" / "bin").glob("*.py"))
+        self.assertTrue(tools)
+        for tool in tools:
+            with self.subTest(tool=tool.name):
+                ast.parse(tool.read_text(), feature_version=(3, 9))
+
 
 if __name__ == "__main__":
     unittest.main()
