@@ -111,6 +111,7 @@ cat >>"$tmp/bin/reason-network" <<'SH'
 [ -e "$STUB/reason-down" ] && exit 1
 # conv-who-down fails a read as one conversation, as a flaky Reason would.
 [ -e "$STUB/conv-who-down" ] && [ "$1" = who ] && [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && exit 1
+[ "$1" = who ] && [ -e "$STUB/who-down-${CLAUDE_CODE_SESSION_ID:-}" ] && exit 1
 case "$1" in
   who) echo "who${CLAUDE_CODE_SESSION_ID:+ $CLAUDE_CODE_SESSION_ID}" | sed 's/ chief-1$//' >>"$STUB/who-calls"
     [ -e "$STUB/who-down" ] && [ "${CLAUDE_CODE_SESSION_ID:-chief-1}" = chief-1 ] && exit 1
@@ -261,7 +262,8 @@ healthy() {
   rm -f "$tmp/notified" "$tmp/send-down" "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
-  rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down" "$tmp/state/.sessions"/*
+  rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down"
+  rm -rf "$tmp/state/.sessions"/*
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -2209,25 +2211,105 @@ beats "solo gone, reminder once" ""
 swakes="$tmp/state/.sessions/wakes.jsonl"
 lines() { split_bells; [[ $(grep -E '^(me|you)/|^--notify' "$tmp/notified" 2>/dev/null | cut -d' ' -f1-6) == "$2" ]] ||
   fail "$1: sent '$(cat "$tmp/notified" 2>/dev/null)', want '$2'"; rm -f "$tmp/notified"; }
+claim() {
+  local f
+  f=$tmp/state/.sessions/claims/$(printf '%s\n%s' "$1" "$2" | shasum -a 256 | cut -c 1-16).json
+  mkdir -p "${f%/*}"
+  jq -nc --arg r "$1" --arg b "$2" --arg c "$3" --arg w "${4:-/w/$2}" '{v: 1, repo: $r, branch: $b, conv: $c,
+    worktree: $w, sha: "1111111aaaa", at: "2026-11-23T13:38:00Z", via: "push"}' >"$f"
+  echo "$f"
+}
+git init -q -b side "$tmp/wt-side"
+git init -q -b other "$tmp/wt-other"
+owner='{"address": "me/owner", "name": "owner", "conv": "conv-o", "machine": "m", "status": "idle", "since": 1, "repo": "o/root", "branch": "main", "cwd": "/root"}'
+near() { jq -nc --arg a "$1" --arg c "$2" '{address: $a, name: $a, machine: "m", status: "idle", since: 1, repo: "o/r",
+  branch: "side", cwd: $c} + ($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {})' --args "${@:3}"; }
+who_more() { jq -s . >"$tmp/who-more.json"; }
+
 healthy
-echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"},
-  {"address": "me/v", "name": "v", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "elsewhere"},
-  {"address": "me/w", "name": "w", "machine": "m", "status": "idle", "since": 1, "repo": "o/q", "branch": "side"},
-  {"address": "me/l", "name": "l", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side", "doing": "cos l (active): l"},
-  {"address": "you/u", "name": "u", "machine": "n", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"},
-  {"address": "me/off", "name": "off", "machine": "m", "status": "offline", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
+echo "$owner" | who_more
+claim o/r side claude-code:conv-o >/dev/null
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "untracked branch: its session woken" ""
-lines "untracked branch: its session woken" "me/u WAKE ci-failed · PR #5"
-jq -se 'length == 1 and (.[0] | .via == "session" and .to == "me/u" and .task == "o/r#5" and .pr == "https://github.com/o/r/pull/5")' \
-  "$swakes" >/dev/null || fail "untracked branch: wake log '$(cat "$swakes")'"
-beats "untracked branch: once per key" ""
-lines "untracked branch: once per key" ""
+beats "claim, no session on its branch: the owner woken" ""
+lines "claim, no session on its branch: the owner woken" "me/owner WAKE ci-failed · PR #5"
+
+healthy
+{ echo "$owner"; near me/u "$tmp/wt-side"; } | who_more
+c=$(claim o/r side claude-code:conv-o)
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "incident: the claim's owner, not the session in the worktree" ""
+lines "incident: the claim's owner, not the session in the worktree" "me/owner WAKE ci-failed · PR #5"
+jq -se 'length == 1 and (.[0] | .via == "claim" and .to == "me/owner" and .conv == "claude-code:conv-o"
+  and .owner == "claude-code:conv-o" and .task == "o/r#5" and .pr == "https://github.com/o/r/pull/5")' "$swakes" >/dev/null ||
+  fail "incident: wake log '$(cat "$swakes")'"
+beats "claim: once per key" ""
+lines "claim: once per key" ""
 pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "untracked branch: a new key wakes again" ""
-lines "untracked branch: a new key wakes again" "me/u WAKE ci-failed+review-threads · PR #5"
-jq -se 'length == 3 and .[1].kind == "outcome" and .[2].via == "session"' "$swakes" >/dev/null ||
-  fail "untracked branch: wake log after a new key '$(cat "$swakes")'"
+beats "claim: a new key wakes the owner again" ""
+lines "claim: a new key wakes the owner again" "me/owner WAKE ci-failed+review-threads · PR #5"
+pr 5 MERGED head=side; rm "$tmp/branch-side"
+touch "$tmp/ring-down"
+beats "claim: merged, the owner's line fails" ""
+lines "claim: merged, the owner's line fails" "--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
+[[ -e $c ]] || fail "claim: merged, the owner's line fails: claim removed"
+rm "$tmp/ring-down"
+beats "claim: merged" ""
+lines "claim: merged" "me/owner cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
+[[ ! -e $c ]] || fail "claim: merged: claim kept"
+jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
+  fail "claim: merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
+beats "claim: merged, told once" ""
+lines "claim: merged, told once" ""
+
+healthy
+near me/u "$tmp/wt-side" | who_more
+c=$(claim o/r side claude-code:conv-gone "/w/side x")
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "claim, owner gone" ""
+grep -qxF -e "--notify me cos o/r#5 needs ci-failed and the session that pushed it is gone: https://github.com/o/r/pull/5. Reopen it with: cd '/w/side x' && claude --resume conv-gone" "$tmp/notified" ||
+  fail "claim, owner gone: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+lines "claim, owner gone: no bystander" "--notify me cos o/r#5 needs ci-failed"
+pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "claim, owner gone: once a head" ""
+lines "claim, owner gone: once a head" ""
+[[ -e $c ]] || fail "claim, owner gone: claim removed"
+
+healthy
+echo "$owner" | who_more
+claim o/r side claude-code:conv-o >/dev/null
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+touch "$tmp/who-down-conv-o"
+beats "claim, the owner's Reason read fails" ""
+lines "claim, the owner's Reason read fails" ""
+[[ ! -e $tmp/state/.sessions/heartbeat-sent.json && ! -e $swakes ]] ||
+  fail "claim, the owner's Reason read fails: marks '$(cat "$tmp/state/.sessions/heartbeat-sent.json" 2>/dev/null)'"
+rm "$tmp/who-down-conv-o"
+beats "claim, the owner's Reason read back" ""
+lines "claim, the owner's Reason read back" "me/owner WAKE ci-failed · PR #5"
+
+healthy
+{ near me/u "$tmp/wt-side"; near me/z "$tmp/wt-other"; near me/v "$tmp/wt-side" branch=elsewhere
+  near me/w "$tmp/wt-side" repo=o/q; near me/l "$tmp/wt-side" "doing=cos l (active): l"
+  near you/u "$tmp/wt-side" machine=n; near me/off "$tmp/wt-side" status=offline; } | who_more
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "no claim: the session in its worktree offered it" ""
+grep -qxF 'me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new review or CI activity and no owner. If it is yours, run `cos watch https://github.com/o/r/pull/5`; otherwise ignore this, you will not be asked again.' "$tmp/notified" ||
+  fail "no claim: offered '$(cat "$tmp/notified" 2>/dev/null)'"
+lines "no claim: one offer, no packet" "me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new"
+[[ ! -e $swakes ]] || fail "no claim: wake logged '$(cat "$swakes")'"
+pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "no claim, a later key: no second offer, no pop-up" ""
+lines "no claim, a later key: no second offer, no pop-up" ""
+pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "no claim, another key on the same head" ""
+lines "no claim, another key on the same head" ""
+
+healthy
+echo "$owner" | who_more
+claim o/r side claude-code:conv-o >/dev/null
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "who fails: the claim woken first" ""
+lines "who fails: the claim woken first" "me/owner WAKE ci-failed · PR #5"
 pr 2 MERGED
 pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
 cp "$tmp/state/.sessions/heartbeat-sent.json" "$tmp/ssent"
@@ -2240,7 +2322,7 @@ rm "$tmp/who-down"
 beats "who back" ""
 lines "who back" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
 --notify me cos-x b merged: https://github.com/o/r/pull/2;
-me/u WAKE ci-failed+review-threads · PR #5"
+me/owner WAKE ci-failed+review-threads · PR #5"
 closed "who back" "b"
 healthy
 pr 2 MERGED
@@ -2250,45 +2332,30 @@ beats "who down, held no longer" ""
 closed "who down, held no longer" "b"
 lines "who down, held no longer" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing"
 rm "$tmp/who-down"
-healthy
-echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
-pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "untracked branch: watched again" ""
-pr 5 MERGED head=side; rm "$tmp/branch-side"
-touch "$tmp/ring-down"
-beats "untracked PR merged, session send fails" ""
-lines "untracked PR merged, session send fails" "--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
-rm "$tmp/ring-down"
-beats "untracked PR merged" ""
-lines "untracked PR merged" "me/u cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
-beats "untracked PR merged: told once" ""
-lines "untracked PR merged: told once" ""
-jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
-  fail "untracked PR merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
 for m in me:3 me:30 other:3; do
   healthy
-  echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
+  echo "$owner" | who_more
+  claim o/r side claude-code:conv-o >/dev/null
   pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
   beats "merged by $m: watched" ""
   pr 5 MERGED head=side merger=$m; rm "$tmp/branch-side"
   beats "merged by $m" ""
-  want="me/u cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
+  want="me/owner cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
   [[ $m == me:3 ]] || want+=$'\n'"--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
   lines "merged by $m" "$want"
 done
 healthy
-echo '[{"address": "me/u-inbox", "name": "u-inbox", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side", "agent": "cli", "tier": "turn"}]' >"$tmp/who-more.json"
+near me/u-inbox "$tmp/wt-side" agent=cli tier=turn | who_more
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 rm -f "$tmp/graphql-calls"
-beats "untracked branch, a mailbox only: not read or woken" ""
-lines "untracked branch, a mailbox only: not read or woken" ""
+beats "no claim, a mailbox in its worktree: not read or offered" ""
+lines "no claim, a mailbox in its worktree: not read or offered" ""
 ! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" ||
-  fail "untracked branch, a mailbox only: branch read: '$(cat "$tmp/graphql-calls")'"
+  fail "no claim, a mailbox in its worktree: branch read: '$(cat "$tmp/graphql-calls")'"
 
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}, {"address": "me/cos-x", "repo": "o/r", "branch": "feat-b"},
-  {"address": "me/r", "name": "r", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b"},
-  {"address": "me/r-inbox", "name": "r-inbox", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b", "agent": "cli", "tier": "turn"}]' >"$tmp/who-more.json"
+  {"address": "me/r", "name": "r", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "feat-b"}]' >"$tmp/who-more.json"
 echo '{"session_id": "chief-1", "token": "tk", "address": "me/cos-x", "recorded_at": "2026-01-01T00:00:00Z"}' \
   >"$LEDGER_DIR/chief-address.json"
 python3 -c 'import fcntl, json, sys, time
@@ -2297,10 +2364,9 @@ print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held"
 holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 pr 2 OPEN head=feat-b failed=test
-beats "branch sessions: lead once, reviewer once" ""
-lines "branch sessions: lead once, reviewer once" "me/b-2 WAKE ci-failed · PR #2
-me/r WAKE ci-failed · PR #2"
-jq -se 'map(.via) == ["lead", "session"] and .[1].to == "me/r" and .[1].task == "b"' "$LEDGER_DIR/wakes.jsonl" >/dev/null ||
+beats "branch sessions: the lead alone" ""
+lines "branch sessions: the lead alone" "me/b-2 WAKE ci-failed · PR #2"
+jq -se 'map(.via) == ["lead"]' "$LEDGER_DIR/wakes.jsonl" >/dev/null ||
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
 beats "branch sessions: once per key" ""
 lines "branch sessions: once per key" ""
@@ -2310,9 +2376,9 @@ beats "branch sessions: the same check on a new head" ""
 split_bells
 [[ $(grep -c '^round 2: ' "$tmp/notified") == 1 && $(sed -n 2p "$tmp/notified") == "round 2: $again" ]] ||
   fail "branch sessions: round line for the lead only: notified '$(cat "$tmp/notified")'"
-grep -q '^me/r WAKE ci-failed · PR #2 @ 2222222$' "$tmp/notified" || fail "branch sessions: reviewer woken: '$(cat "$tmp/notified")'"
+! grep -q '^me/r ' "$tmp/notified" || fail "branch sessions: reviewer woken: '$(cat "$tmp/notified")'"
 rm "$tmp/notified"
-[[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: fan-out counts no round: mark '$(round_mark)'"
+[[ $(round_mark) == "2 2222222" ]] || fail "branch sessions: one round a head: mark '$(round_mark)'"
 jq 'del(."ci-rounds:b")' "$LEDGER_DIR/heartbeat-sent.json" >"$tmp/sent.next" && mv "$tmp/sent.next" "$LEDGER_DIR/heartbeat-sent.json"
 pr 2 OPEN head=feat-b failed=test threads=1
 mv "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json" "$tmp/b.json"
@@ -2320,22 +2386,20 @@ beats "branch sessions: lead's conversation unknown" "ops: no-worker:b"
 lines "branch sessions: lead's conversation unknown" "me/cos-x cos-heartbeat cos-x: ops: no-worker:b (ledger"
 mv "$tmp/b.json" "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json"
 beats "branch sessions: lead's conversation back" ""
-lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2
-me/r WAKE ci-failed+review-threads · PR #2"
+lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2"
+c=$(claim o/r feat-b claude-code:conv-r)
 pr 2 MERGED head=feat-b
 beats "branch sessions: merged" ""
 lines "branch sessions: merged" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/r cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
 me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
+[[ ! -e $c ]] || fail "branch sessions: merged: its claim kept"
 beats "branch sessions: merged, told once" ""
 lines "branch sessions: merged, told once" ""
 rm -f "$LEDGER_DIR/heartbeat-sent.json" "$tmp/closed"
 workers a c
 beats "branch sessions: merged, lead gone" ""
-lines "branch sessions: merged, lead gone" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/r cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
-me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
+lines "branch sessions: merged, lead gone" "me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
 closed "branch sessions: merged, lead gone" "b"
 kill "$holder"; wait "$holder" 2>/dev/null || true

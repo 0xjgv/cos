@@ -76,7 +76,8 @@ version. Bump `__version__` in
 | `cos heartbeat --once --all` | Checks ledgers with open tasks, inbox items, or PRs the directory still tracks. It batches GitHub reads by repo owner and holds a lease while updating each ledger. launchd runs it every 5½ minutes |
 | `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
-| `cos unwatch <PR url>` | Ends a watch |
+| `cos unwatch <PR url>` | Ends a watch, and removes the PR's push claim (see Who gets a WAKE) |
+| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: records the session that pushed a branch as the owner of that branch's PR. See Who gets a WAKE |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first. Exits 1 when the ledger or Rex read fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners, assignment history, and the ledger's chief. Reads local records and resolves addresses through Reason |
@@ -332,8 +333,8 @@ version `v`; the last row per wake wins, and each sync prunes rows older than 90
 | `at` | UTC time it was delivered, `YYYY-MM-DDTHH:MM:SSZ` |
 | `task`, `lead`, `owner` | The ledger task, its lead and its `owner` field |
 | `conv` | The conversation the wake went to; `null` for a resumed gone lead |
-| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item), `release` (dependency release) or `session` (another session on the PR's branch) |
-| `to` | Only for `via: session`: the session's Reason address |
+| `via` | `lead` (Reason message), `resume` (gone lead reopened with it), `ask` (gone `cos watch` session's inbox item), `release` (dependency release), `claim` (the session that pushed the PR's branch, in `<state root>/.sessions/wakes.jsonl`) or, before 0.7.0, `session` (another session on the PR's branch) |
+| `to` | Only for `via: claim` and `session`: the session's Reason address |
 | `pr`, `number`, `sha` | The PR and the head SHA the wake was sent for |
 | `flags`, `failed` | Its actionable flags and the names of its failed checks |
 | `threads` | Open review threads |
@@ -398,26 +399,51 @@ the failing lines, the lead gets those lines once per head, and `cos board`
 shows `human merges, evidence ✗`. When it passes the alert clears and the
 ready notice goes out.
 
-**Sessions on the branch.** Every other live Reason session on this machine
-whose repo and branch (`reason-network who`) are the PR's head (a reviewer
-launched with the lead, a session opened by hand) gets the same packet, once
-per key and session, logged with `via: session`; the lead (by its address) and
-the chief do not, so the lead gets one packet. A session on a branch whose open
-PR no ledger tracks gets the same: the cycle reads that branch's open PR in its
-GraphQL call (`pullRequests(headRefName:)`, the same call per owner) and
-watches it while a session sits on it, with marks and a `wakes.jsonl` in
-`<state root>/.sessions`, served by one heartbeat at a time. A session whose
-Reason status is a cos lead's is skipped, and so is a Reason mailbox
-(`reason-network listen`, agent `cli`), which answers each message with a paid
-model run. When a PR ends, each session on its
-branch, the lead included, gets one line, once per session; a lead whose
+**Who gets a WAKE.** Each PR's packet goes to one session; the first match wins:
+
+1. A ledger task, a cos lead's or a `cos watch` session's: its lead alone.
+2. A push claim. `cos claim-hook` writes `<state root>/.sessions/claims/<name>.json`
+   (`repo`, `branch`, `conv`, `worktree`, `sha`, `pushed`, `at`) when a Claude Code session
+   pushes a branch, through `cd <dir> &&` or `git -C <dir>` too; git must show the
+   push (the remote-tracking ref's newest reflog entry is `update by push`, under 10
+   minutes old, at the pushed commit). The last push wins, and each push is claimed
+   once: a hook that sees a reflog entry already claimed (`pushed`, its time) leaves
+   the claim alone, so a later no-op or failed push of the same commit cannot take it. The heartbeat reads the
+   branch's open PR in its GraphQL call (`pullRequests(headRefName:)`, the same call
+   per owner) even when no session sits on the branch, and sends the packet to the
+   claim's conversation once per key, logged in `.sessions/wakes.jsonl` with
+   `via: claim` and `to`. When the owner's Reason read fails nothing is sent that
+   cycle. When the owner is gone, the human gets one pop-up per head with the line
+   that reopens it (`cd <worktree> && claude --resume <id>`), and the claim stays.
+3. No claim: each live session on this machine whose Reason repo and branch are
+   the PR's head and whose cwd has that branch checked out gets one line per PR,
+   never the packet: ``cos-heartbeat: PR <url> has new review or CI activity and no
+   owner. If it is yours, run `cos watch <url>`; otherwise ignore this, you will
+   not be asked again.`` A session whose Reason status is a cos lead's is skipped,
+   and so is a Reason mailbox (`reason-network listen`, agent `cli`), which answers
+   each message with a paid model run; a branch only a mailbox sits on is not read.
+
+When a PR ends, its lead or claim owner gets one line, once; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
 `<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`
 succeeds), unless the account the heartbeat reads GitHub as merged it in the
-last 10 minutes. A failed `who` read wakes no session, with no alert; an ended
-PR's close waits for a good read at most 3 cycles, then tells only the lead and
-closes. `cos retro` does not count a
-`via: session` wake as the task's.
+last 10 minutes. The PR's claim is removed then, and by `cos unwatch <url>`;
+another session's push replaces it; removing the worktree or moving its HEAD
+does not. A failed `who` read wakes no session, with no alert; an ended PR's
+close waits for a good read at most 3 cycles, then closes. Marks for PRs no
+ledger tracks live in `<state root>/.sessions`, served by one heartbeat at a time.
+
+The hook goes in `~/.claude/settings.json` (Claude Code skips it for a command
+with no `git` part):
+
+```json
+{"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [
+  {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}]}}
+```
+
+It reads the hook's `session_id`, `cwd` and `tool_input.command`, never stores the
+command, prints nothing and exits 0 on every error. A Codex session claims a PR
+with `cos watch`.
 
 **Lessons.** When a PR first turns ready, its lead was woken on it and its
 task holds no `lesson:` line, the lead is asked once per head to record them
@@ -586,7 +612,7 @@ rows, with its rate on wakes without the flag. In v1 it proposes no change from 
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
-| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address |
+| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address; `claim.py` writes push claims (`cos claim-hook`) and reads them for the heartbeat |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md` |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
