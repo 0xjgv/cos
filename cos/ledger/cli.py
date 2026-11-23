@@ -19,7 +19,6 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 IN = re.compile(r"^([1-9][0-9]{0,4})([mh])$")
 VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
-# Set in a lead's, a chief's or an agent's shell: only the human decides (cos/bin/review_queue.py names them too).
 AGENT_MARKERS = ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 
@@ -184,8 +183,6 @@ def cmd_answer(store, a):
 
 
 def cmd_decide(store, a):
-    """One decision of the human's on a queue item (cos decide); --answer also answers its inbox item,
-    under the same lock, so a stale item records nothing."""
     agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
     need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
@@ -197,8 +194,6 @@ def cmd_decide(store, a):
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-        # One approve or reject per item and PR head: a second writer (the page and the CLI) is refused
-        # here. An item with no head (a prompt; an ask, which --answer guards) may be decided again.
         if a.verdict != "note" and a.sha:
             need(not any(e.get("kind") == "decision" and e.get("v") == 3 and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),

@@ -58,10 +58,8 @@ import prstate
 from heartbeat import read_json, run
 
 RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
-# The item a decision alert stands for: when the queue lists that, the alert adds nothing.
 COVERS = {"pr-ready": "ready", "waiting": "prompt", "human-wait": "ask"}
 VERDICTS = ("approve", "reject", "note")
-# Only the human decides: a decision refuses to run where one of these says an agent runs it.
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAUDECODE", "a Claude Code session"),
                  ("CODEX_THREAD_ID", "a Codex session"))
 REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
@@ -70,8 +68,6 @@ REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
 
 
 def ledger_items(ledger, live, reads):
-    """The queue items of one ledger, unranked; None when its ledger read fails. live is
-    None when the Rex read failed: no prompt item then."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     board = heartbeat.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
@@ -81,7 +77,7 @@ def ledger_items(ledger, live, reads):
     prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
     tasks = {t.get("id"): t for t in board["tasks"]}
     sent = prstate.load(Path(ledger) / "heartbeat-sent.json")
-    covered = set()  # decided items: off the queue, and their alerts with them
+    covered = set()
 
     def add(kind, ref, t, at, ask, **extra):
         t = t or {}
@@ -100,7 +96,6 @@ def ledger_items(ledger, live, reads):
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
                         session=mine[0]["session"], block=mine[0]["block"])
             url, s = f.get("pr") or "", prs.get(t["id"]) or {}
-            # As cos board reads the snapshot: an entry for this task's PR that read.
             if not url or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url \
                     or s.get("state") != "OPEN":
                 continue
@@ -110,15 +105,13 @@ def ledger_items(ledger, live, reads):
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
-                # As the heartbeat holds its ready notice: until its predecessor (after) is done, and
-                # for a lead's PR until the heartbeat's last cos evidence verdict passed at this head.
                 ev = prstate.evidence(sent, url)
                 if after == "-" and (f.get("kind") == "solo" or (ev and ev["ok"] and ev["sha"] == s["sha"])):
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
-        except (KeyError, TypeError, AttributeError) as exc:  # one task's bad data skips only it
+        except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {name} {t.get('id')}: skipped, bad data: {exc!r}", file=sys.stderr)
     listed = covered | {i["id"] for i in items}
     for i in inbox:
@@ -127,7 +120,7 @@ def ledger_items(ledger, live, reads):
         if i.get("to") == "human":
             add("ask", f"#{i.get('n')}", tasks.get(i.get("task")), i.get("at"), i.get("text"), n=i.get("n"))
         elif i.get("from") == "heartbeat" and i.get("to") == "driver" and (i.get("key") or "").startswith("alert:"):
-            alert = i["key"][6:].rpartition("#")[0]  # the key is alert:<alert>#<occurrence>
+            alert = i["key"][6:].rpartition("#")[0]
             kind, _, ref = alert.partition(":")
             if kind in COVERS and f"{name}:{COVERS[kind]}:{ref}" not in listed:
                 add("alert", f"#{i.get('n')}", tasks.get(ref), i.get("at"), i.get("text"), n=i.get("n"))
@@ -135,15 +128,12 @@ def ledger_items(ledger, live, reads):
 
 
 def decided(task, sha, env):
-    """Whether the human approved or rejected the task's PR at head sha: until a push, it waits on
-    them no longer (the merge, or the lead). A failed read decides nothing."""
     shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
     return any(e.get("kind") == "decision" and e.get("v") == 3 and e.get("sha") == sha
                and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
 
 
 def queue(only=None):
-    """(ranked items, problems, live workers) across every ledger, or only the ledger named."""
     root, found = heartbeat.ledgers()
     found = [d for d in found if only in (None, Path(d).name)]
     problems, items, reads = [], [], {}
@@ -165,7 +155,6 @@ def queue(only=None):
 
 
 def public(item):
-    """The item as --json and the page show it."""
     return {k: v for k, v in item.items() if k not in ("t", "dir")}
 
 
@@ -176,13 +165,10 @@ def show(items):
 
 
 def agent():
-    """Why this process runs inside an agent, else None."""
     return next((f"{key} is set ({who})" for key, who in AGENT_MARKERS if os.environ.get(key)), None)
 
 
 def decide(qid, verdict, reason):
-    """Record the human's decision on queue item qid, then act on it: (exit status, text).
-    3 when an agent runs it: only the human decides."""
     why = agent()
     if why:
         return 3, f"cos decide: only the human decides, and {why}; nothing recorded. Run it from your own shell."
@@ -196,8 +182,6 @@ def decide(qid, verdict, reason):
     if item is None:
         return 1, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
                              "nothing recorded. cos queue lists the items."] + problems)
-    # Every later ledger and heartbeat call is on this ledger; a --serve process then reads
-    # the ledgers it read before.
     before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
     heartbeat.use_ledger(item["dir"])
     try:
@@ -211,7 +195,6 @@ def decide(qid, verdict, reason):
 
 
 def act(item, qid, verdict, reason, live):
-    """decide's writes and delivery, on the item's ledger."""
     kind, t = item["kind"], item["t"]
     answer = kind in ("ask", "alert") and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]

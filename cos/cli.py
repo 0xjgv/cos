@@ -38,7 +38,8 @@ USAGE = """usage: cos <command> [args]
   watch <PR url> [--take]              have the heartbeat wake this session when its PR needs work (no chief needed)
   unwatch <PR url>                     stop watching it
   chief-address                        print the live chief's Reason address, recorded in $LEDGER_DIR
-  start <lead> ...                     start a lead; --recover <lead> relaunches one
+  start <lead> ...                     start a lead; --profile <name> gives it a profile; --recover <lead> relaunches one
+  profiles                             list the lead profiles: what each does and when to use it
   close <task>                         close a lead whose PR merged or closed
   revive [--all] [--dry-run]           reopen the leads a Rex kill or restart halted; print dead chiefs' resume lines
   evidence <task>                      check a lead's evidence file against its PR head
@@ -66,6 +67,19 @@ def prompt(args):
     if len(args) == 3:
         text = text.replace("CHIEF", args[2])
     sys.stdout.write(text)
+    return 0
+
+
+def profiles(args):
+    if args:
+        print("usage: cos profiles", file=sys.stderr)
+        return 2
+    for path in sorted((PKG / "agents").glob("profile-*.md")):
+        frontmatter = path.read_text().split("\n---\n", 1)[0].splitlines()[1:]
+        meta = dict(line.split(": ", 1) for line in frontmatter)
+        print(f"{path.stem[len('profile-'):]}: {meta['description']}")
+        for key in ("use_when", "avoid_when"):
+            print(f"  {key.replace('_', ' ')}: {meta[key]}")
     return 0
 
 
@@ -355,7 +369,7 @@ def main(argv=None):
     if command in ("version", "--version"):
         print(__version__)
         return 0
-    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
+    handlers = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr, "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profiles": profiles, "doctor": doctor, "install-launchd": install_launchd, "ledger": ledger_main,
                 "update": update}
     if command in handlers:
         return handlers[command](rest)
