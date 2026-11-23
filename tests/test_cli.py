@@ -4,6 +4,7 @@ and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profile
 
 import ast
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -594,6 +595,8 @@ class WatchTests(unittest.TestCase):
         (bin_dir / "ledger").write_text(LEDGER)
         (bin_dir / "ledger").chmod(0o755)
         stub(bin_dir, "rex-agents", "exit 1")
+        stub(bin_dir, "gh", f'echo "$*" >>"{self.root}/gh.log"; case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; '
+                            f'"auth token") exit 1 ;; *) exit 9 ;; esac')
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
@@ -654,6 +657,34 @@ class WatchTests(unittest.TestCase):
         again = cos(["watch", url], env=self.env)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.task("o-r-7-2")["state"], "review")
+
+    def test_unwatch_removes_the_prs_push_claim(self):
+        url = "https://github.com/o/r/pull/7"
+        self.assertIn("is not watched", cos(["unwatch", url], env=self.env).stdout)
+        self.assertFalse((self.root / "gh.log").exists(), "gh read with no claim in the repo")
+        claims = self.root / "state" / ".sessions" / "claims"
+        claims.mkdir(parents=True)
+
+        def claim(repo, branch):
+            path = claims / (hashlib.sha256(f"{repo}\n{branch}".encode()).hexdigest()[:16] + ".json")
+            path.write_text(json.dumps({"v": 1, "repo": repo, "branch": branch, "conv": "claude-code:conv-1",
+                                        "worktree": "/w", "sha": "1", "at": "2026-11-23T00:00:00Z", "via": "push"}))
+            return path
+        mine, other, elsewhere = claim("o/r", "Feat/7"), claim("o/r", "feat-8"), claim("o/q", "Feat/7")
+        pr = dict(PrTests.PR, url=url, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
+        (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
+        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
+        got = cos(["unwatch", url], env=self.env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.task()["state"], "dropped")
+        self.assertFalse(mine.exists())
+        self.assertTrue(other.exists() and elsewhere.exists())
+        mine = claim("o/r", "Feat/7")
+        (self.root / "pr.json").write_text("{}")
+        failed = cos(["unwatch", url], env=self.env)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn(f"cos unwatch: gh read of {url} failed; its push claim stays", failed.stderr)
+        self.assertTrue(mine.exists())
 
     def test_refusals(self):
         bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)
