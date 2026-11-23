@@ -77,6 +77,10 @@ if [[ -d $wt ]]; then
     die "$id: no repo for $wt"
 fi
 
+if [[ -n $found ]]; then
+  python3 "$(dirname "$(realpath "$0")")/identities.py" "$owner" <<<"$t" ||
+    die "$id: could not preserve the lead identity before cleanup"
+fi
 "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
 left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
 [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"

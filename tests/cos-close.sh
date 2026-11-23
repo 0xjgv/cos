@@ -48,7 +48,7 @@ echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ ! -e "$STUB/wt-down" ]
 SH
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" STUB="$tmp"
+export PATH="$tmp/bin:$PATH" STUB="$tmp" XDG_STATE_HOME="$tmp/state"
 hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
 echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

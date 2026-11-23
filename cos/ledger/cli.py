@@ -223,7 +223,7 @@ def cmd_inbox(store, a):
 
 
 def cmd_board(store, a):
-    s = load(store)[0]
+    s, events, _ = load(store)
     tasks = [t for t in s.tasks.values() if a.all or t["state"] not in model.ENDED]
     rows = [{**t, "asks": sum(1 for i in s.inbox() if i["task"] == t["id"])} for t in tasks]
     counts = Counter(i["to"] for i in s.inbox())
@@ -231,7 +231,11 @@ def cmd_board(store, a):
     lines += [f"{r['id']:<24} {r['state']:<8} {r['lead'] or '-':<16} {r['asks']:<4} {r['updated']:<20} {r['title']}"
               for r in rows]
     lines.append("inbox: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
-    return {"tasks": rows, "inbox": counts, "head": s.head}, "\n".join(lines)
+    data = {"tasks": rows, "inbox": counts, "head": s.head}
+    if a.all:
+        data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
+                                           if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
+    return data, "\n".join(lines)
 
 
 def cmd_show(store, a):

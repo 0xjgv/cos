@@ -32,7 +32,7 @@ class State:
                 or (name and i["status"] == "answered" and i["from"] == name and not i["seen"])]
 
 
-def fold(events):
+def fold(events, on_task=None):
     s = State()
     for e in events:
         s.head = e["seq"]
@@ -44,6 +44,8 @@ def fold(events):
         if e.get("task") in s.tasks:
             s.tasks[e["task"]]["updated"] = e["at"]
             s.history.setdefault(e["task"], []).append(e)
+            if on_task is not None:
+                on_task(s.tasks[e["task"]], e)
             if s.tasks[e["task"]]["state"] != before:
                 s.moves.setdefault(e["task"], []).append((e["at"], s.tasks[e["task"]]["state"]))
     return s
@@ -73,6 +75,10 @@ def _new(s, e, lead):
 
 def _set(s, e, fields):
     t = s.tasks[e["task"]]
+    if (("lead" in fields and (fields["lead"] or None) != t["lead"])
+            or ("owner" in fields and (fields["owner"] or None) != t["fields"].get("owner"))):
+        t["fields"].pop("lead_conversation", None)
+        t["fields"].pop("lead_profile", None)
     for key, value in fields.items():
         if key in ("state", "lead", "title"):
             t[key] = value or None
