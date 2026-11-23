@@ -356,6 +356,16 @@ grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPer
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
+# A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
+git -C "$repo" worktree add -q -b feat-w "$repo/.worktrees/feat-w"
+mkdir -p "$repo/.worktrees/feat-w/.claude/skills/wtonly"
+touch "$repo/.worktrees/feat-w/.claude/skills/wtonly/SKILL.md"
+printf 'Worktree skill.\n' >"$tmp/brief w.md"
+rm -f "$tmp/log"
+start w --profile trial >/dev/null ||
+  fail "worktree skill: exited $?"
+grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\",\"wtonly\":\"off\"}," "$tmp/log" ||
+  fail "worktree skill: not turned off: $(cat "$tmp/log")"
 printf 'Try fable.\n' >"$tmp/brief u.md"
 rm -f "$tmp/log"
 start u --profile trial --harness claude:fable:max >/dev/null || fail "harness override: exited $?"

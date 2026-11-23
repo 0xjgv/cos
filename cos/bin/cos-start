@@ -318,6 +318,8 @@ else
   # wt-impl may resolve the name to another branch; cos-close removes this one.
   branch=$(git -C "$wt" branch --show-current)
 fi
+# The early resolve against --repo validated the profile; the lead's skills come from the worktree it launches in.
+set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"})
