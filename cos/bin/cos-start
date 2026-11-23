@@ -73,6 +73,8 @@ set_profile() {
   [[ $profile =~ ^[a-z0-9][a-z0-9-]*$ && -f $profile_terms ]] || die "no profile '$profile': cos profiles lists them"
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
+  # shortcut: leads of one profile running at once write this memory unlocked; add a lock if their writes collide.
+  memory_dir=${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/profiles/$profile/memory
   local plugin
   plugin=$(sed -n '2,/^---$/s/^plugin: //p' "$profile_terms")
   [[ -n $plugin ]] || return 0
@@ -118,8 +120,14 @@ fi
   die "task $lead is $state with no live worker: rex-agents resume --name $lead"
 
 set_sysprompt() {
+  local help
+  help=$(rex-agents launch --help 2>/dev/null)
+  settings=0
+  [[ $help == *--settings* ]] && settings=1
+  [[ -z $profile || $settings == 1 ]] ||
+    echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, not profile $profile's" >&2
   sysprompt=1
-  rex-agents launch --help 2>/dev/null | grep -qF -- --append-system-prompt-file && return
+  [[ $help == *--append-system-prompt-file* ]] && return
   sysprompt=0
   echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
 }
@@ -174,6 +182,10 @@ launch_steps() {
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
+  if [[ -n $profile ]] && (( settings )); then
+    step memory "mkdir -p $(q "$memory_dir")"
+    launch+=(--settings "$(jq -cn --arg d "$memory_dir" '{autoMemoryDirectory: $d}')")
+  fi
   launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
 }

@@ -17,4 +17,5 @@ Where pstack and the terms above differ, the terms above win. So do these:
 - **Worktrees.** Never remove a worktree and never run the Worktree cleanup playbook.
 - **Skills and plugins.** Never edit a skill or plugin file, even a broken one. Say what is broken in your next message to `CHIEF`.
 - **Missing skills.** `cursor-team-kit` is not installed. For `/deslop` use the `simplify` skill; for `control-ui` use `agent-browser` as the terms above say; for `control-cli` drive the CLI yourself in a shell.
+- **Memory.** Your memory directory is the poteto profile's, shared by every poteto lead. Save there only what will help a later poteto lead: how pstack runs under cos, a playbook step that misled you. Never this task's code, PR or decisions.
 - **Models.** These lines stand in for `~/.claude/rules/pstack-models.md`. Every subagent, in every role, runs `model: "opus"` with `effort: "high"`. Never pass `xhigh` or `max`. A panel is one seat on `opus high`. Fable runs only when the brief names it.
