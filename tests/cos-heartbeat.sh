@@ -2546,6 +2546,176 @@ got=$(LEDGER_DIR=$all/p "$root/bin/cos-heartbeat" --board | head -1)
 [[ $got == snapshot:* && -e $all/p/heartbeat-pace.json ]] || fail "pace, board, expired: got '$got'"
 rm "$all/p/heartbeat-pace.json"
 
+# The root hub: a tracked PR's merge fast-forwards its repo's clean root on the default branch, and
+# resumes and wakes rerun wt-impl so the lead's worktree gets the root's updated include files.
+cat >"$tmp/bin/wt-impl" <<'SH'
+#!/bin/sh
+# As wt-impl reruns: fast-forward the worktree to origin/<branch>, then copy the root's untracked
+# files .worktreeinclude matches when missing or older; WT_IMPL_REAL runs the real one instead.
+echo "$(pwd -P) $*" >>"$STUB/wt-calls"
+[ -n "${WT_IMPL_REAL:-}" ] && exec "$WT_IMPL_REAL" "$@"
+[ -e "$STUB/wt-down" ] && { echo "wt: fetch failed" >&2; exit 1; }
+wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/$1" '/^worktree /{p = substr($0, 10)} $0 == b {print p}')
+git -C "$wt" merge --ff-only --quiet "origin/$1" 2>/dev/null
+git ls-files --others --ignored --exclude-from=.worktreeinclude | while IFS= read -r f; do
+  [ -e "$wt/$f" ] && [ ! "$f" -nt "$wt/$f" ] && continue
+  cp "$f" "$wt/$f"
+done
+echo "$wt"
+SH
+chmod +x "$tmp/bin/wt-impl"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+hub=$tmp/hub
+hub() {  # a root on main tracking a bare origin, teammates/t served from it, and lead b's worktree on feat-b
+  rm -rf "${hub:?}" "$tmp/wt-calls" "$tmp/wt-down"; mkdir -p "$hub"
+  git init -q -b main "$hub/root"
+  mkdir -p "$hub/root/teammates/t"; echo role-1 >"$hub/root/teammates/t/PROFILE.md"
+  printf '.env\n.secret\n' >"$hub/root/.gitignore"; cp "$hub/root/.gitignore" "$hub/root/.worktreeinclude"
+  git -C "$hub/root" add .gitignore .worktreeinclude teammates; git -C "$hub/root" commit -q -m one
+  git clone -q --bare "$hub/root" "$hub/origin.git"
+  git -C "$hub/root" remote add origin "$hub/origin.git"; git -C "$hub/root" fetch -q origin
+  git -C "$hub/root" branch -q -u origin/main; git -C "$hub/root" remote set-head origin main
+  echo notes >"$hub/root/notes.md"
+  git -C "$hub/root" worktree add -q -b feat-b "$hub/wt-b" origin/main
+  echo work >"$hub/wt-b/a.txt"; git -C "$hub/wt-b" add a.txt; git -C "$hub/wt-b" commit -q -m a
+  git -C "$hub/wt-b" push -q -u origin feat-b 2>/dev/null
+  git clone -q "$hub/origin.git" "$hub/other"
+}
+merged_upstream() {  # another PR merged on origin: teammate t's new role
+  echo role-2 >"$hub/other/teammates/t/PROFILE.md"; git -C "$hub/other" commit -q -am two
+  git -C "$hub/other" push -q origin main 2>/dev/null
+}
+snap_root() {  # the root's bytes: every file outside .git, its HEAD, branch and refs
+  (cd "$hub/root" && find . -path ./.git -prune -o -type f -print | sort | xargs shasum
+   git symbolic-ref -q HEAD; git rev-parse HEAD; git for-each-ref --format='%(refname) %(objectname)' refs/heads)
+}
+hub_board() {  # task b, PR 2, with its repo, worktree and branch; task a open on PR 1
+  { task a active 5 1; task b review 50 2 | jq -c --arg r "$hub/root" --arg w "$hub/wt-b" \
+      '.fields += {repo: $r, worktree: $w, branch: "feat-b"}'; } | board
+}
+asked_b() {  # asked_b <label> <root note or empty>
+  log asked "$1" "ask - ended:b: https://github.com/o/r/pull/2 merged; the heartbeat closes its lead. ${2:+$2; fast-forward it yourself once that is settled. }Record its lessons, start what waited on it, then answer this item. --to driver --as heartbeat --json --key https://github.com/o/r/pull/2:ended"
+}
+
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+beats "root: merge fast-forwards a clean root" ""
+[[ $(git -C "$hub/root" rev-parse HEAD) == $(git -C "$hub/origin.git" rev-parse main) ]] || fail "root: clean root not fast-forwarded"
+[[ $(cat "$hub/root/teammates/t/PROFILE.md") == role-2 ]] || fail "root: teammate still serves the old role"
+[[ $(cat "$hub/root/notes.md") == notes ]] || fail "root: untracked notes.md lost"
+asked_b "root: clean root, no note" ""
+closed "root: clean root, lead closed" "b"
+beats "root: next cycle" ""
+[[ ! -e $tmp/asked ]] || fail "root: next cycle asked '$(cat "$tmp/asked")'"
+rm -f "$tmp/notified"
+
+refused() {  # refused <label> <note>: the root's bytes unchanged, one item with the note, the lead closed
+  local before; before=$(snap_root)
+  beats "$1" ""
+  [[ $(snap_root) == "$before" ]] || fail "$1: root changed"
+  asked_b "$1" "$2"
+  closed "$1" "b"
+  beats "$1, next cycle" ""
+  [[ ! -e $tmp/asked && $(snap_root) == "$before" ]] || fail "$1, next cycle: asked again or root changed"
+  rm -f "$tmp/notified" "$tmp/closed"
+}
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+echo dirty >>"$hub/root/teammates/t/PROFILE.md"
+refused "root: dirty" "root $hub/root left alone: it has tracked changes"
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+git -C "$hub/root" switch -q -c side
+refused "root: another branch" "root $hub/root left alone: on side, not main"
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+echo local >"$hub/root/local.txt"; git -C "$hub/root" add local.txt; git -C "$hub/root" commit -q -m local
+git -C "$hub/root" fetch -q origin
+refused "root: diverged" "root $hub/root left alone: main has diverged from origin/main"
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+git -C "$hub/root" remote set-url origin "$hub/gone.git"
+before=$(snap_root)
+beats "root: fetch fails" ""
+[[ $(snap_root) == "$before" ]] || fail "root: fetch fails: root changed"
+grep -q "^ask - ended:b: https://github.com/o/r/pull/2 merged; the heartbeat closes its lead. root $hub/root left alone: git fetch origin main failed: .*; fast-forward it yourself once that is settled. Record" "$tmp/asked" ||
+  fail "root: fetch fails: asked '$(cat "$tmp/asked")'"
+rm "$tmp/asked"; closed "root: fetch fails" "b"; rm -f "$tmp/notified"
+# Another git process in the root (a second heartbeat's merge) holds its index lock.
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+touch "$hub/root/.git/index.lock"
+before=$(snap_root)
+beats "root: index locked" ""
+[[ $(snap_root) == "$before" ]] || fail "root: index locked: root changed"
+grep -qF "root $hub/root left alone: git merge --ff-only failed: " "$tmp/asked" || fail "root: index locked: asked '$(cat "$tmp/asked")'"
+rm "$tmp/asked" "$hub/root/.git/index.lock"; closed "root: index locked" "b"; rm -f "$tmp/notified"
+healthy; hub; merged_upstream; hub_board; pr 2 CLOSED
+before=$(snap_root)
+beats "root: closed PR leaves the root" ""
+[[ $(snap_root) == "$before" ]] || fail "root: closed PR: root changed"
+rm -f "$tmp/asked" "$tmp/closed" "$tmp/notified"
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+touch "$tmp/ask-down"
+git -C "$hub/root" switch -q -c side
+beats "root: refused, item fails: the note rides the fallback line" ""
+grep -qF "the chief was not rung: ended:b https://github.com/o/r/pull/2 merged; its ledger inbox item failed; root $hub/root left alone: on side, not main" "$tmp/notified" ||
+  fail "root: item fails: notified '$(cat "$tmp/notified")'"
+rm -f "$tmp/ask-down" "$tmp/notified" "$tmp/closed"
+
+# Include refresh. stale: the root's .env newer than the worktree's; newer: the worktree's .secret edited after the root's.
+includes() {
+  echo root-new >"$hub/root/.env"; echo wt-old >"$hub/wt-b/.env"; touch -t 202601010000 "$hub/wt-b/.env"
+  echo root-old >"$hub/root/.secret"; touch -t 202601010000 "$hub/root/.secret"; echo wt-new >"$hub/wt-b/.secret"
+}
+refreshed() {  # refreshed <label>: wt-impl ran from the root for feat-b, the stale copy replaced, the newer kept
+  log wt-calls "$1" "$hub/root feat-b"
+  [[ $(cat "$hub/wt-b/.env") == root-new ]] || fail "$1: stale copy kept"
+  [[ $(cat "$hub/wt-b/.secret") == wt-new ]] || fail "$1: newer copy replaced"
+}
+untouched() {  # untouched <label>: no wt-impl call, the stale copy left
+  [[ ! -e $tmp/wt-calls ]] || fail "$1: wt-impl ran: $(cat "$tmp/wt-calls")"
+  [[ $(cat "$hub/wt-b/.env") == wt-old ]] || fail "$1: copy changed"
+}
+healthy; hub; hub_board; includes; workers a c
+echo edit >>"$hub/wt-b/a.txt"; echo new >"$hub/wt-b/b.txt"
+beats "refresh: resume" ""
+resumed "refresh: resume" "b"
+refreshed "refresh: resume"
+[[ $(cat "$hub/wt-b/a.txt") == "work
+edit" && $(cat "$hub/wt-b/b.txt") == new ]] || fail "refresh: resume: lead's edit changed"
+healthy; hub; hub_board; includes; workers a c
+touch "$tmp/wt-down"
+beats "refresh: resume, wt-impl fails" "" 2>"$tmp/err"
+resumed "refresh: resume, wt-impl fails: still resumed" "b"
+grep -q "^cos-heartbeat: b: wt-impl feat-b failed in $hub/root: wt: fetch failed" "$tmp/err" || fail "refresh: wt-impl fails: stderr '$(cat "$tmp/err")'"
+rm -f "$tmp/wt-calls" "$tmp/wt-down"
+healthy; hub; hub_board; includes; rm -rf "${hub:?}/root"; workers a c
+beats "refresh: resume, root gone" ""
+resumed "refresh: resume, root gone: still resumed" "b"
+rm -f "$tmp/wt-calls"
+wake_b() { pr 2 OPEN failed=build sha=2222222bbbb; }
+healthy; hub; hub_board; includes; wake_b
+beats "refresh: live wake, clean and at origin" ""
+grep -q "^me/b-2 WAKE ci-failed" "$tmp/notified" || fail "refresh: live wake: notified '$(cat "$tmp/notified")'"
+rm "$tmp/notified"
+refreshed "refresh: live wake, clean and at origin"
+healthy; hub; hub_board; includes; wake_b
+echo edit >>"$hub/wt-b/a.txt"
+beats "refresh: live wake, uncommitted edit" ""
+grep -q "^me/b-2 WAKE ci-failed" "$tmp/notified" || fail "refresh: live wake, dirty: not woken"
+rm "$tmp/notified"
+untouched "refresh: live wake, uncommitted edit"
+healthy; hub; hub_board; includes; wake_b
+echo more >"$hub/wt-b/a.txt"; git -C "$hub/wt-b" commit -q -am unpushed
+beats "refresh: live wake, HEAD ahead of origin" ""
+grep -q "^me/b-2 WAKE ci-failed" "$tmp/notified" || fail "refresh: live wake, ahead: not woken"
+rm "$tmp/notified"
+untouched "refresh: live wake, HEAD ahead of origin"
+healthy; hub; hub_board; includes; wake_b
+git -C "$hub/other" fetch -q origin; git -C "$hub/other" switch -q feat-b
+echo up >"$hub/other/up.txt"; git -C "$hub/other" add up.txt; git -C "$hub/other" commit -q -m up
+git -C "$hub/other" push -q origin feat-b 2>/dev/null
+git -C "$hub/wt-b" fetch -q origin
+beats "refresh: live wake, origin ahead" ""
+rm -f "$tmp/notified"
+untouched "refresh: live wake, origin ahead"
+[[ ! -e $hub/wt-b/up.txt ]] || fail "refresh: live wake, origin ahead: worktree moved"
+
 status=0
 "$root/bin/cos-heartbeat" --ensure 2>"$tmp/err" || status=$?
 [[ $status == 2 && $(cat "$tmp/err") == "cos heartbeat: unknown option --ensure;"* ]] ||
