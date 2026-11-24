@@ -88,7 +88,14 @@ class InstallTests(unittest.TestCase):
         return [line.split()[0] for line in self.uv("list").stdout.splitlines() if line and not line.startswith("-")]
 
     def test_installs_cos_and_ledger(self):
+        stubs = self.tmp / "stubs"
+        stubs.mkdir()
+        (stubs / "launchctl").write_text(f'#!/bin/sh\necho "$*" >> {self.tmp}/launchctl.log\n')
+        (stubs / "launchctl").chmod(0o755)
+        self.env["PATH"] = f"{stubs}:{self.env['PATH']}"
         self.install()
+        # The refresh ran and left the machine's own jobs, which run another cos, alone.
+        self.assertFalse((self.tmp / "launchctl.log").exists())
         self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_version, self.cos_version))
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)

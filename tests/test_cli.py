@@ -556,9 +556,130 @@ class LaunchdTests(unittest.TestCase):
             self.assertTrue((root / "home/.local/state/cos/distill").is_dir())
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
-                             f"bootout gui/{uid} {distill}\nbootstrap gui/{uid} {distill}\n"
-                             f"bootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n")
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.distill\nbootout gui/{uid} {distill}\nbootstrap gui/{uid} {distill}\n"
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\nbootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n")
             self.assertEqual(cos(["install-launchd", "--bogus"], env=env).returncode, 2)
+
+    def setup_jobs(self, root):
+        """A stub launchctl (loaded when `print` finds the label in loaded.txt) and the jobs installed once."""
+        (root / "bin").mkdir()
+        stub(root / "bin", "launchctl",
+             f'echo "$*" >>"{root}/launchctl.log"\n'
+             f'[ "$1" = print-disabled ] && {{ cat "{root}/disabled.txt" 2>/dev/null; exit 0; }}\n'
+             f'[ "$1" = print ] || exit 0\ngrep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null')
+        env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin", REX_SERVER="unix:///rex")
+        got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        (root / "loaded.txt").write_text("com.0xjgv.distill\ncom.0xjgv.cos-heartbeat\n")
+        (root / "launchctl.log").unlink()
+        return env, root / "home/Library/LaunchAgents"
+
+    def test_a_loaded_job_with_the_same_file_keeps_running(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            env, agents = self.setup_jobs(root)
+            for args in (["install-launchd"], ["install-launchd", "--refresh"]):
+                got = cos(args, argv0=root / "tools/cos", env=env)
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertEqual(got.stdout.count("Unchanged "), 2, got.stdout)
+            self.assertNotIn("boot", (root / "launchctl.log").read_text())
+            # An unloaded job is loaded again even when its file is the same.
+            (root / "loaded.txt").write_text("com.0xjgv.distill\n")
+            got = cos(["install-launchd", "--refresh"], argv0=root / "tools/cos", env=env)
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+            self.assertIn(f"Unchanged {agents}/com.0xjgv.distill.plist", got.stdout)
+
+    def test_a_disabled_job_is_skipped_and_a_failed_one_does_not_stop_the_next(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            env, agents = self.setup_jobs(root)
+            (root / "loaded.txt").write_text("")
+            (root / "disabled.txt").write_text('\t\t"com.0xjgv.distill" => disabled\n')
+            got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertIn("Skipped com.0xjgv.distill: disabled in launchd", got.stdout)
+            self.assertNotIn(f"bootstrap gui/{os.getuid()} {agents}/com.0xjgv.distill.plist",
+                             (root / "launchctl.log").read_text())
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+            (root / "disabled.txt").unlink()
+            stub(root / "bin", "launchctl", '[ "$1" = print ] && exit 1\n[ "$1" = bootstrap ] && case $3 in *distill*) exit 5;; esac; exit 0')
+            (agents / "com.0xjgv.cos-heartbeat.plist").write_text("changed")
+            got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
+            self.assertEqual(got.returncode, 1)
+            self.assertIn("com.0xjgv.distill.plist failed", got.stderr)
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+
+    def test_refresh_keeps_the_jobs_env_and_removes_retired_jobs(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            env, agents = self.setup_jobs(root)
+            beat, distill = agents / "com.0xjgv.cos-heartbeat.plist", agents / "com.0xjgv.distill.plist"
+            distill.unlink()
+            retired = agents / "com.0xjgv.cos-old.plist"
+            retired.write_text(beat.read_text().replace("com.0xjgv.cos-heartbeat", "com.0xjgv.cos-old"))
+            other = agents / "com.0xjgv.ssh-keys.plist"
+            other.write_text(beat.read_text().replace(str(root / "tools/cos"), "/usr/bin/ssh-add"))
+            beat.write_text(beat.read_text().replace("<integer>330</integer>", "<integer>60</integer>"))
+            shell = dict(env, PATH=f"{root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere")
+            got = cos(["install-launchd", "--refresh"], argv0=root / "tools/cos", env=shell)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            text = beat.read_text()
+            self.assertIn("<integer>330</integer>", text)
+            self.assertIn(f"<string>{root / 'bin'}:/usr/bin:/bin</string>", text)
+            self.assertIn("<string>unix:///rex</string>", text)
+            self.assertFalse(distill.exists(), "a refresh installs no job this cos did not have")
+            self.assertFalse(retired.exists())
+            self.assertTrue(other.exists())
+            uid = os.getuid()
+            self.assertEqual((root / "launchctl.log").read_text(),
+                             f"bootout gui/{uid} {retired}\nprint-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\n"
+                             f"bootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n")
+            # Another cos's jobs (a trial install) are not this one's to refresh or retire.
+            (root / "launchctl.log").unlink()
+            got = cos(["install-launchd", "--refresh"], argv0=root / "trial/cos", env=shell)
+            self.assertEqual((got.returncode, got.stdout), (0, ""), got.stderr)
+            self.assertFalse((root / "launchctl.log").exists())
+
+
+class StaleProcessTests(unittest.TestCase):
+    def test_stops_this_installs_retired_commands_and_heartbeat_loops(self):
+        def orphan():
+            # Reparented to init, which reaps it: a stopped process does not linger as our zombie.
+            return int(subprocess.run(["sh", "-c", "sleep 600 >/dev/null 2>&1 & echo $!"],
+                                      capture_output=True, text=True).stdout)
+
+        bin_dir = ROOT / "cos/bin"
+        rows = {
+            "stop serve": f"{sys.executable} -m cos.cli teammate serve product-manager",
+            "stop entry serve": f"{sys.executable} /x/.local/bin/cos teammate serve pm",
+            "stop loop": f"python3 {bin_dir}/cos-heartbeat-owner.py {bin_dir}/cos-heartbeat",
+            "stop old loop": f"bash {bin_dir}/cos-heartbeat",
+            "keep ask": f"{sys.executable} -m cos.cli teammate ask pm hi",
+            "keep other install": "/other/python -m cos.cli teammate serve pm",
+            "keep once": f"python3 {bin_dir}/cos-heartbeat-owner.py {bin_dir}/cos-heartbeat --once",
+            "keep launchd": f"bash {bin_dir}/cos-heartbeat --once --all",
+            "keep worker": f"bash {bin_dir}/cos-heartbeat --owned",
+            "keep checkout": "python3 /src/cos/cos/bin/cos-heartbeat-owner.py /src/cos/cos/bin/cos-heartbeat",
+        }
+        pids = {name: orphan() for name in rows}
+        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in pids.values() if alive(p)])
+
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+
+        with tempfile.TemporaryDirectory(prefix="cos stale ") as folder:
+            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{pids[n]} 1 {c}\n" for n, c in rows.items()) + "EOF")
+            env = dict(os.environ, HOME=folder, PATH=f"{folder}:/usr/bin:/bin")
+            got = cos(["install-launchd", "--refresh"], argv0=Path(folder) / "cos", env=env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        for name, pid in pids.items():
+            self.assertEqual(alive(pid), name.startswith("keep"), name)
+            self.assertEqual(f"Stopping pid {pid}:" in got.stdout, name.startswith("stop"), name)
+
 
 LEDGER = f"""#!{sys.executable}
 import json, os, sys

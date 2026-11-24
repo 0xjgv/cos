@@ -93,6 +93,8 @@ for cmd in cos ledger; do
     [ "$installed" = "$wheel_version" ] || die "installed $cmd reported $installed"
 done
 echo "Installed $bin_dir/cos and $bin_dir/ledger: $wheel_version"
+# Stop what the old install left running and reload this cos's launchd jobs on the new code.
+"$bin_dir/cos" install-launchd --refresh || die "installed, but the service refresh failed: run \`cos install-launchd\`"
 case :$PATH: in
 *":$bin_dir:"*) ;;
 *) echo "Add $bin_dir to PATH: export PATH=\"$bin_dir:\$PATH\"" ;;

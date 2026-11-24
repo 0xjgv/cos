@@ -1,10 +1,13 @@
 import json
 import os
 import platform
+import plistlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -23,6 +26,9 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
+# Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
+# here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
+RETIRED_COMMANDS = (("teammate", "serve"),)
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
@@ -31,12 +37,18 @@ HELP = (
         ("doctor", "", "check this machine's cos setup", "r", ("doctor",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network or gh login, an unloaded heartbeat job")),
-        ("install-launchd", "", "install the launchd jobs: heartbeat and distill", "w", ("install-launchd",), (
+        ("install-launchd", "[--refresh]", "install the launchd jobs: heartbeat and distill", "w",
+         ("install-launchd [--refresh]",), (
             "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00",
-            "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values")),
+            "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values",
+            "first stops this install's heartbeat loops and retired commands and removes its retired jobs; "
+            "a job already loaded with the same file is left running",
+            "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
+            "with their PATH and REX_SERVER")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
-            "does nothing when that version is already installed; needs a gh login that can read the repo")),
+            "does nothing when that version is already installed; needs a gh login that can read the repo",
+            "after installing, runs `cos install-launchd --refresh`")),
         ("version", "", "print the cos version", "r", ("version",), (
             "`cos --version` prints the same",
             "`cos doctor` prints it with the install path")),
@@ -612,35 +624,124 @@ def doctor(args):
     return 1 if problems else 0
 
 
+def _stale_processes():
+    """This install's processes that must not outlive an install: a retired command, or a heartbeat
+    loop (launchd's `--once --all` is the one heartbeat). Another install's or checkout's are left alone."""
+    python, pkg = os.path.abspath(sys.executable), str(PKG) + os.sep
+    stale = []
+    for pid, _, argv in _processes():
+        if pid == os.getpid():
+            continue
+        if os.path.abspath(argv[0]) == python:
+            rest = argv[3:] if argv[1:3] == ["-m", "cos.cli"] else argv[2:] if argv[1:2] and Path(argv[1]).name == "cos" else []
+            if tuple(rest[:2]) in RETIRED_COMMANDS:
+                stale.append((pid, argv))
+            continue
+        # A loop's supervisor; its --owned worker stops with it. --once runs end by themselves.
+        script = next((a for a in argv[:2] if Path(a).name in ("cos-heartbeat", "cos-heartbeat-owner.py")), None)
+        if script and os.path.realpath(script).startswith(pkg) \
+                and not {"--once", "--board", "--owner", "--owned"} & set(argv):
+            stale.append((pid, argv))
+    return stale
+
+
+def _stop(procs, wait=5.0):
+    """SIGTERM each process and wait for it; return the ones still alive. No SIGKILL: a heartbeat
+    cut mid-write is worse than one left running and reported."""
+    for pid, _ in procs:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    deadline = time.monotonic() + wait
+    while (left := [p for p in procs if alive(p[0])]) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return left
+
+
+def _cos_job(agent, cos):
+    """The launchd job at agent if it runs this cos, else None."""
+    try:
+        job = plistlib.loads(agent.read_bytes())
+        argv = job.get("ProgramArguments", [])
+    except (OSError, plistlib.InvalidFileException, AttributeError):
+        return None
+    return job if any(a == str(cos) or f"'{cos}'" in a for a in argv if isinstance(a, str)) else None
+
+
 def install_launchd(args):
-    if args:
+    if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
         return 2
+    refresh = bool(args)
+    failed = False
+    stale = _stale_processes()
+    for pid, argv in stale:
+        print(f"Stopping pid {pid}: {' '.join(argv)}")
+    for pid, argv in _stop(stale):
+        print(f"cos install-launchd: pid {pid} did not stop on SIGTERM: {' '.join(argv)}", file=sys.stderr)
+        failed = True
     if platform.system() != "Darwin":
+        if refresh:
+            return int(failed)
         print("cos install-launchd: launchd is macOS only", file=sys.stderr)
         return 1
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
     domain = f"gui/{os.getuid()}"
+    agents = home / "Library/LaunchAgents"
+    jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
+            (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"))
+    labels = {label for label, _ in jobs}
+    for agent in sorted(agents.glob("*.plist")):
+        if agent.stem not in labels and _cos_job(agent, cos):
+            subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
+            agent.unlink()
+            print(f"Removed {agent}: cos no longer ships it")
     # The heartbeat job gets this shell's PATH and REX_SERVER: launchd's own PATH finds
     # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
-    values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": os.environ.get("PATH", ""),
-              "__REX_SERVER__": os.environ.get("REX_SERVER", "")}
-    (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
-    for label, what in ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
-                        (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes")):
-        agent = home / "Library/LaunchAgents" / f"{label}.plist"
+    # A refresh runs from an installer whose shell may not be that one, so it keeps the job's own.
+    env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
+    if refresh:
+        beat = _cos_job(agents / f"{HEARTBEAT_LABEL}.plist", cos) or {}
+        env.update(beat.get("EnvironmentVariables", {}))
+    values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
+              "__REX_SERVER__": env["REX_SERVER"]}
+    for label, what in jobs:
+        agent = agents / f"{label}.plist"
+        if refresh and not _cos_job(agent, cos):
+            continue
+        disabled = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True, text=True).stdout
+        if f'"{label}" => disabled' in disabled:
+            print(f"Skipped {label}: disabled in launchd (`launchctl enable {domain}/{label}` to run it)")
+            continue
         agent.parent.mkdir(parents=True, exist_ok=True)
         text = (PKG / "launchd" / f"{label}.plist").read_text()
         for key, value in values.items():
             text = text.replace(key, value)
+        loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
+        if loaded and agent.exists() and agent.read_text() == text:
+            print(f"Unchanged {agent} ({what})")
+            continue
+        (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
         agent.write_text(text)
         subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
         if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
             print(f"cos install-launchd: launchctl bootstrap {domain} {agent} failed", file=sys.stderr)
-            return 1
+            failed = True
+            continue
         print(f"Loaded {agent} ({what})")
-    return 0
+    return int(failed)
 
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
