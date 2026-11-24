@@ -27,7 +27,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
 
 ## What needs me
 
-- A merge. I merge on GitHub: the heartbeat tells me when a PR is approved, green and mergeable. You never merge and never ask me to. When one PR must merge after another, `ledger set <lead> after=<other lead>`: the heartbeat holds its notice until the other is done. A hook holds every `gh pr merge` and production deploy for my approval in the pane.
+- A merge. I merge, on GitHub or by approving it in `cos queue`: the heartbeat tells me when a PR is approved, green and mergeable. You never merge and never ask me to. When one PR must merge after another, `ledger set <lead> after=<other lead>`: the heartbeat holds its notice until the other is done. A hook holds every `gh pr merge` and production deploy for my approval in the pane.
 - Anything destructive or irreversible, and anything that leaves our systems: customer messages, prod changes, tickets assigned to other people.
 - A block you cannot clear: access you lack, or a review still missing after you requested reviewers.
 
