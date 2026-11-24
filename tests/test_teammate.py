@@ -436,6 +436,20 @@ class AskTest(RepoTest):
         self.assertTrue(err.startswith("cos teammate: echo could not answer: claude -p exit 1: boom"), err)
         self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1]["session"]), ("error", None))
 
+    def test_a_name_logged_for_another_live_profile_is_refused_and_a_moved_one_re_points(self):
+        self.assertEqual(self.ask("q?")[0], 0)
+        shared = write_profile(self.tmp / "config/cos/teammates/echo/PROFILE.md", "description: g\n")
+        (self.tmp / "out").mkdir()
+        os.chdir(self.tmp / "out")
+        before = self.log.read_text()
+        rc, out, err, claude = self.ask("q?")
+        self.assertEqual((rc, out, claude, err.count("\n")), (1, "", [], 1))
+        self.assertIn(f"echo answers from {self.profile} on this machine, not {shared}", err)
+        self.assertEqual((self.log.read_text(), teammate.profile_of("echo")), (before, self.profile))
+        self.profile.unlink()  # the teammate moved to the global root
+        self.assertEqual(self.ask("q?")[0], 0)
+        self.assertEqual(teammate.profile_of("echo"), shared)
+
     def test_no_such_teammate_is_one_line_and_logs_nothing(self):
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.ask("nobody", "q?"), 1)
@@ -558,21 +572,24 @@ class ReportTest(StateTest):
             {"time": day(6), "from": "me/b", "outcome": "lesson", "lesson": "x -> y", "about": "s1"},
             {"time": day(7), "from": "me/b", "outcome": "lesson", "lesson": "no answer", "about": None},
             {"time": day(8), "from": "me/c", "outcome": "lesson", "lesson": "old answer", "about": "s0"},
-            {"time": day(9), "outcome": "tidy", "cost_usd": 0.1}]
+            {"time": day(9), "outcome": "tidy", "cost_usd": 0.1},
+            {"time": day(10), "from": "me/a", "outcome": "answered", "turnaround_s": 40, "cost_usd": 0,
+             "role": "r3", "session": "s1", "thread": "s1"}]  # s1 resumed after PROFILE.md changed
         (self.tmp / "state/teammates/ds/requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         got = cos("teammates", "--report", "--since", "2026-11-05T00:00:00Z")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         ds, qa = [json.loads(line) for line in got.stdout.splitlines()]
         versions = {v.pop("role"): v for v in ds.pop("versions")}
         self.assertEqual(ds, {
-            "name": "ds", "profile": str(profile), "requests": 4, "answered": 3, "errors": 1,
-            "senders": 3, "cost_usd": 1.1, "cost_per_answer": 0.3667, "median_s": 20,
+            "name": "ds", "profile": str(profile), "requests": 5, "answered": 4, "errors": 1,
+            "senders": 3, "cost_usd": 1.1, "cost_per_answer": 0.275, "median_s": 25.0,
             "memory_lines": 7, "index_lines": 3, "lessons": [
                 {"time": day(6), "from": "me/b", "about": "s1", "text": "x -> y", "role": "r1"},
                 {"time": day(7), "from": "me/b", "about": None, "text": "no answer", "role": None},
                 {"time": day(8), "from": "me/c", "about": "s0", "text": "old answer", "role": "v0"}]})
         self.assertEqual(versions, {"r1": {"requests": 1, "errors": 0, "lessons": 1},
                                     "r2": {"requests": 2, "errors": 1, "lessons": 0},
+                                    "r3": {"requests": 1, "errors": 0, "lessons": 0},
                                     None: {"requests": 1, "errors": 0, "lessons": 1},
                                     "v0": {"requests": 0, "errors": 0, "lessons": 1}})
         self.assertEqual(qa, {"name": "qa", "profile": str(self.tmp / "b/teammates/qa/PROFILE.md"),
@@ -580,7 +597,7 @@ class ReportTest(StateTest):
                               "cost_per_answer": None, "median_s": None, "memory_lines": 0, "index_lines": 0,
                               "versions": [], "lessons": []})
         everything = [json.loads(line) for line in cos("teammates", "--report").stdout.splitlines()]
-        self.assertEqual((everything[0]["requests"], len(everything[0]["lessons"])), (5, 4))
+        self.assertEqual((everything[0]["requests"], len(everything[0]["lessons"])), (6, 4))
         for bad in (["--report", "--since"], ["--report", "--since", "last week"], ["--report", "--json"]):
             got = cos("teammates", *bad)
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)

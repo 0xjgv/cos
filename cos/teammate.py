@@ -218,6 +218,16 @@ def ask(name, question, thread_id=None):
     except (profiles.Error, OSError) as e:
         print(f"cos teammate: {e}", file=sys.stderr)
         return 1
+    try:
+        before = profile_of(name)
+    except (OSError, ValueError, KeyError, TypeError):
+        before = None
+    # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
+    # A recorded profile that is gone moved, so its log follows the one found now.
+    if before and before != path and before.is_file():
+        print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
+              file=sys.stderr)
+        return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
@@ -322,8 +332,8 @@ def listing(everyone=False):
 
 
 def report(since=""):
-    """Per teammate that has served here, its requests.jsonl entries at or after since, counted; rc 1 when a record
-    is unreadable. A lesson takes the role of the answer it replies to, which may predate the window."""
+    """Per teammate that has answered here, its requests.jsonl entries at or after since, counted; rc 1 when a record
+    is unreadable. A lesson takes the role of its thread's latest answer before it, which may predate the window."""
     found, rc = [], 0
     for name in answered_here():
         try:
@@ -335,12 +345,17 @@ def report(since=""):
             print(f"cos teammates: {name}: {e}", file=sys.stderr)
             rc = 1
             continue
-        roles = {e["session"]: e.get("role") for e in log if e.get("session")}
         window = [e for e in log if e.get("time", "") >= since]
         asked = [e for e in window if e.get("outcome") in ("answered", "error")]
         answered = [e for e in asked if e["outcome"] == "answered"]
-        lessons = [{"time": e.get("time"), "from": e.get("from"), "about": e.get("about"), "text": e.get("lesson"),
-                    "role": roles.get(e.get("about"))} for e in window if e.get("outcome") == "lesson"]
+        # In log order: a resumed thread keeps its session id, so a lesson takes the role of the answer before it.
+        roles, lessons = {}, []
+        for e in log:
+            if e.get("session"):
+                roles[e["session"]] = e.get("role")
+            if e.get("outcome") == "lesson" and e.get("time", "") >= since:
+                lessons.append({"time": e.get("time"), "from": e.get("from"), "about": e.get("about"),
+                                "text": e.get("lesson"), "role": roles.get(e.get("about"))})
         versions = {}
         for version, key in ([(e.get("role"), "requests") for e in asked]
                              + [(e.get("role"), "errors") for e in asked if e["outcome"] == "error"]

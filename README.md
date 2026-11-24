@@ -198,6 +198,9 @@ so only its `memory/` carries over.
   `LEDGER_AS`, `COS_CHIEF_TOKEN` and the like). It prints the final message,
   then `thread: <id>`, the run's session. `PROFILE.md` is read for each
   question. An answer takes minutes: an agent runs it in the background.
+  State is kept per name, so `ask` refuses (one line, nothing run) when this
+  machine's log for the name belongs to another profile that still exists;
+  when that profile is gone, the teammate moved, and the log follows it.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was
   logged less than a day ago; if the resumed run fails, the question is
   answered fresh once. An unknown or older id answers fresh, with one note on
