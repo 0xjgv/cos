@@ -93,11 +93,11 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos profile <name>` | Opens an interactive Claude Code or Codex session in the current directory using the named profile. For example, run `cos profile poteto` to load Poteto's instructions and memory. |
 | `cos profiles [--json]` | Lists user and packaged profiles by name, with their purpose and harness. A profile is a directory holding `PROFILE.md`, in `${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/` (tagged `(user)`, and it wins a name clash) or packaged in `cos/agents/profiles/<name>/`. `PROFILE.md` holds `key: value` frontmatter and terms shared by both launch commands. Put lead-only terms in `LEAD.md` beside it. cos fills in `PLUGIN` in both files and `CHIEF` when starting a lead. Fields: `description`, `use_when`, `avoid_when`; `harness` (`claude:<fable\|opus\|sonnet\|haiku\|claude-*>[:<effort>]` or `codex:<gpt-*>[:<effort>]`, effort low to max, default `claude:opus:medium`); `skills` (comma-separated; every other skill in the lead's `skills/` and the worktree's `.claude/skills/` is turned off, except `agent-browser` and `teammates`; absent keeps them all); `plugins` (comma-separated; every other installed plugin is turned off, `PLUGIN` is the first one's install path; absent keeps the user's); `memory` (absolute path or `./` path relative to a user profile's directory, such as `./memory`. Default `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory`. Both launch commands use the same directory). A codex harness takes no `skills`, `plugins` or `memory`. Skills a plugin brings, and Claude Code's bundled skills, follow only `plugins`. `poteto` works in poteto-mode from the pstack plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install pstack@cursor-plugins`). `tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio plugin (`wio@wio`) installed; `humanlayer` runs the `rpi` or `shipwright` flow inside the lead's worktree, asking the chief at each gate, and needs those skills and their subskills in the lead's `skills/` |
-| `cos teammate new <name> --description <text> [--harness <spec>]` | Writes `teammates/<name>/PROFILE.md` in the repo's main checkout from the packaged template (`cos/agents/teammate-profile.md`), and nothing else. Refuses, writing nothing, outside a git repo, a bad or taken name, a description that is empty, multi-line or does not read back as given, and a harness that is not claude. See [Teammates](#teammates) |
-| `cos teammate start\|stop\|serve <name>` | Serves the repo's `teammates/<name>/PROFILE.md` behind the Reason mailbox `<person>/<name>-inbox`: `start` runs `serve` in the background (one loop per name on this machine), `stop` ends it and the tool processes its question left running, and a question in flight gets a `FAILED` reply. See [Teammates](#teammates) |
+| `cos teammate new <name> --description <text> [--harness <spec>] [--global]` | Writes `teammates/<name>/PROFILE.md` in the repo's main checkout (outside a repo, in the current dir) from the packaged template (`cos/agents/teammate-profile.md`), and nothing else; with `--global`, `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md` instead. Refuses, writing nothing, a bad or taken name, a description that is empty, multi-line or does not read back as given, and a harness that is not claude. See [Teammates](#teammates) |
+| `cos teammate start\|stop\|serve <name>` | Serves the repo's (outside a repo, the current dir's) `teammates/<name>/PROFILE.md`, else the global one of that name, behind the Reason mailbox `<person>/<name>-inbox`: `start` runs `serve` in the background (one loop per name on this machine) and names the profile it serves, `stop` ends it and the tool processes its question left running, and a question in flight gets a `FAILED` reply. See [Teammates](#teammates) |
 | `cos teammate tidy <name>` | From any directory, for a teammate that has served on this machine: one run as the teammate (as an answer runs, under `run.lock`) with `cos/agents/teammate-tidy.md` and the `lesson:` replies logged since the last tidy, to check each and tidy `memory/`. Prints its summary. With no pending lesson and `memory/MEMORY.md` at 200 lines or fewer it prints `nothing to tidy` and runs nothing. Only a good run moves its cursor (`tidy.json`). See [Teammates](#teammates) |
-| `cos teammates [--json]` | Each teammate served on this machine: name, description, address, `serving` or `down`. Exits 1 when a record or its profile cannot be read |
-| `cos teammates --report [--since <time>]` | One JSON line per teammate served on this machine, from its `requests.jsonl` at or after `--since` (all without it): `requests`, `answered`, `errors`, `undelivered`, `senders`, `cost_usd` (tidy runs included), `cost_per_answer`, `median_s`, `memory_lines`, `index_lines`, `versions` (per `role`: requests, errors, lessons) and `lessons` (each with the `role` of the answer it corrects). `cos distill` reads it. Exits 1 when a record cannot be read |
+| `cos teammates [--json] [--all]` | Each teammate served on this machine that serves this directory (see [Teammates](#teammates)): name, description, address, scope (`global` or its dir), `serving` or `down`. `--all` lists every one. Exits 1 when a record or its profile cannot be read |
+| `cos teammates --report [--since <time>]` | One JSON line per teammate served on this machine, from its `requests.jsonl` at or after `--since` (all without it): `requests`, `answered`, `errors`, `undelivered`, `refused`, `senders`, `cost_usd` (tidy runs included), `cost_per_answer`, `median_s`, `memory_lines`, `index_lines`, `versions` (per `role`: requests, errors, lessons) and `lessons` (each with the `role` of the answer it corrects). `cos distill` reads it. Exits 1 when a record cannot be read |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
@@ -166,19 +166,33 @@ within a day, continues that conversation; any other message starts clean, so
 only its `memory/` carries over.
 
 - Create: `cos teammate new <name> --description "<what it answers>"` in the
-  repo writes `teammates/<name>/PROFILE.md` in its main checkout from
+  repo writes `teammates/<name>/PROFILE.md` in its main checkout (outside a
+  repo, in the current dir) from
   `cos/agents/teammate-profile.md` (`--harness` defaults to
   `claude:opus:medium`), and nothing else. The folder starts untracked: commit
   it to keep it. A teammate reads its repo (credentials denied), runs
   read-only shell commands there, and writes only `memory/`; anything more
   comes from its `.claude/settings.json`, which is the human's to add.
+  `--global` writes `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md`
+  instead, from any directory: a teammate for every session, with no repo
+  added to its runs.
+- Scope: a scoped teammate serves the dir that holds `teammates/`: a repo's
+  main checkout, or outside a repo the dir `new` and `start` ran in. A session
+  is in its scope when that dir is at or above the session's cwd or its repo's
+  main checkout (so a worktree outside the repo counts), or at or under the
+  cwd; never beside it. `~/Code/corgea/doghouse` reaches `~/Code/corgea` and
+  `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`. Paths compare by
+  component. A global teammate serves every session, remote ones included.
+  `start` serves this repo's (or dir's) teammate, else the global one, and
+  names it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the
   role. `description` (what it answers) is required; `harness` defaults to
   `claude:opus:medium`. Permissions and MCP servers stay in the files Claude
   Code reads beside it: `.claude/settings.json` and `.mcp.json`. Commit
   `memory/` beside it.
 - Serve: `cos teammate start <name>` in the repo, a worktree included (the
-  role and memory come from the main checkout). Each message gets a
+  role and memory come from the main checkout), or in the dir that holds
+  `teammates/`. Each message gets a
   `claude -p` in the teammate's directory, with `--add-dir` the repo that
   holds `teammates/`, the profile's model and effort,
   `cos/agents/teammate.md` then the role as its appended system prompt, its
@@ -188,7 +202,13 @@ only its `memory/` carries over.
   answered once, unless its reply could not be sent (logged `undelivered`).
   A message whose `reply_to` is the loop's reply to the same sender, sent less
   than 24 hours ago, runs with `--resume` on that answer's session; if the
-  resumed run fails, the question is answered fresh once.
+  resumed run fails, the question is answered fresh once. Before any run, a
+  scoped teammate looks up the sender in `reason-network who --json`; a
+  sender out of scope, on another machine or not found, whose cwd it cannot
+  read, or a failed lookup,
+  gets one reply `REFUSED: <name> serves <dir> only.` and is logged `refused`,
+  a `lesson:` too. This is a guardrail for honest agents, not a security
+  boundary: `reason-network send --from` can borrow a local session's name.
 - Correct: reply to a wrong answer with `lesson: <what was wrong> -> <what is
   right>`. The loop logs it (`outcome: lesson`, the text, and `about`, the
   answer it replies to) and starts no run and sends no reply.
@@ -205,8 +225,9 @@ only its `memory/` carries over.
   teammate with its numbers per `role` version and its lessons. `cos distill`
   tidies each teammate, then hands the week's report to its session, which
   reports on it but changes nothing: a role lives in another repo.
-- Find: `cos teammates` lists each teammate served on this machine with its
-  address; send it one question and the reply arrives as a Reason message.
+- Find: `cos teammates` lists each teammate served on this machine whose scope
+  holds the current directory, with its address and scope; send it one
+  question and the reply arrives as a Reason message. `--all` lists every one.
 - Tell: the skill `skills/teammates/` tells an agent to do that before it
   guesses. cos does not install it. Link it into each skills directory your
   agents load: `ln -s <cos checkout>/skills/teammates ~/.claude/skills/teammates`,
@@ -219,7 +240,7 @@ never write `memory/` at once), `serving.json` (the profile it serves and its
 address), `tidy.json` (the lessons `tidy` has handled), `tidy.lock` (held for a whole tidy), `serve.log` and `requests.jsonl` (one line per message: sender,
 outcome, turnaround, cost, `role` (the first 12 hex of PROFILE.md's sha256 as
 read for that answer), `session` and `reply` (the id of the reply sent); a
-lesson's line holds `lesson` and `about` instead). Teammates run on Claude Code only for now; a
+lesson's line holds `lesson` and `about` instead; a refused one holds only `id`, `from` and `outcome: refused`). Teammates run on Claude Code only for now; a
 `codex:` harness is refused. A running loop keeps the code it started with:
 after `cos update`, `cos teammate stop <name>`, then `start`.
 
