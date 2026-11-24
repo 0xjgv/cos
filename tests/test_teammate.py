@@ -330,8 +330,8 @@ class ServeTest(StateTest):
         profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
         (self.tmp / "repo/sub").mkdir()
         (self.tmp / "other").mkdir()
-        sessions = who(("me/in", "~/repo/sub", "m"), ("me/sib", str(self.tmp / "other"), "m"),
-                       ("me/far", str(self.tmp / "repo"), "x"))
+        sessions = who(("me/in", str(self.tmp / "repo"), "x"), ("me/in", "~/repo/sub", "m"),
+                       ("me/sib", str(self.tmp / "other"), "m"), ("me/far", str(self.tmp / "repo"), "x"))
         listens = [message("01A", sender="me/in"), message("01B", sender="me/sib"), message("01C", sender="me/far"),
                    message("01D", sender="me/who"), message("01E", "lesson: x -> y", sender="me/sib")]
         with mock.patch.dict(os.environ, HOME=str(self.tmp)):
@@ -343,6 +343,19 @@ class ServeTest(StateTest):
         self.assertEqual([{k: v for k, v in e.items() if k != "time"} for e in self.log()][1:], [
             {"id": "01B", "from": "me/sib", "outcome": "refused"}, {"id": "01C", "from": "me/far", "outcome": "refused"},
             {"id": "01D", "from": "me/who", "outcome": "refused"}, {"id": "01E", "from": "me/sib", "outcome": "refused"}])
+
+    def test_a_sender_cwd_the_loop_cannot_read_is_refused_and_the_loop_goes_on(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        (self.tmp / "locked").mkdir()
+        listens = [message("01A", sender="me/locked"), message("01B", sender="me/in")]
+        sessions = who(("me/locked", str(self.tmp / "locked"), "m"), ("me/in", str(self.tmp / "repo"), "m"))
+        real = teammate.main_checkout
+        with mock.patch.object(teammate, "main_checkout",
+                               side_effect=lambda cwd=None: real(cwd) if cwd != self.tmp / "locked"
+                               else (_ for _ in ()).throw(PermissionError(13, "Permission denied"))):
+            answers, sends, err = self.serve_scoped(profile, listens, sessions)
+        self.assertEqual((answers, [to for to, _ in sends]), (["me/in"], ["me/locked", "me/in"]))
+        self.assertIn("cannot read", err)
 
     def test_a_failed_who_refuses_and_says_so(self):
         profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")

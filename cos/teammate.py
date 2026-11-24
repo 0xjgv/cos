@@ -83,10 +83,11 @@ def scope(profile):
 def in_scope(scope_dir, cwd):
     """A session at cwd is in scope when scope_dir is at or above cwd or its repo's main checkout (so a worktree
     outside the repo counts), or at or under cwd; never beside it. Paths compare by component."""
-    if scope_dir is None or scope_dir.is_relative_to(cwd := Path(cwd).expanduser().resolve()):
+    cwd = Path(cwd).expanduser().resolve()
+    if scope_dir is None or scope_dir.is_relative_to(cwd) or cwd.is_relative_to(scope_dir):
         return True
     own = main_checkout(cwd) if cwd.is_dir() else None
-    return any(p.is_relative_to(scope_dir) for p in (cwd, own) if p)
+    return own is not None and own.is_relative_to(scope_dir)
 
 
 def teammate_home(name, globally=False):
@@ -206,12 +207,11 @@ def holder(name):
 
 
 def sender_cwd(sender):
-    """The cwd of the sender's session on this machine, from `reason-network who`; None when remote or not found."""
+    """The cwd of the sender's session on this machine, from `reason-network who`; None when remote or not found.
+    A remote session under the same address never hides the local one."""
     who = json.loads(subprocess.run([REASON, "who", "--json"], capture_output=True, text=True, check=True).stdout)
-    for session in who["sessions"]:
-        if sender in (session.get("address"), f"{session.get('address')}@{session.get('machine')}"):
-            return session.get("cwd") if session.get("machine") == who["machine"] else None
-    return None
+    return next((session.get("cwd") for session in who["sessions"] if session.get("machine") == who["machine"]
+                 and sender in (session.get("address"), f"{session.get('address')}@{session.get('machine')}")), None)
 
 
 def mailbox(name):
@@ -242,7 +242,7 @@ def thread(log, sender, reply_to):
 def denied(home):
     """SECRETS; a global teammate lives under ~/.config, so the ~/.config deny becomes one per entry beside its path."""
     config = Path.home() / ".config"
-    if not home.is_relative_to(config):
+    if scope(home / "PROFILE.md") or not home.is_relative_to(config):
         return SECRETS
     rules, folder = [s for s in SECRETS if s != "Read(~/.config/**)"], config
     for part in home.relative_to(config).parts:
@@ -302,7 +302,12 @@ def allowed(scope_dir, sender):
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as e:
         print(f"cos teammate: refusing {sender}: reason-network who failed: {e}", file=sys.stderr, flush=True)
         return False
-    return bool(cwd) and in_scope(scope_dir, cwd)
+    try:
+        return bool(cwd) and in_scope(scope_dir, cwd)
+    except OSError as e:
+        # A cwd the loop cannot enter, or no git: refuse rather than end the loop.
+        print(f"cos teammate: refusing {sender}: cannot read {cwd}: {e}", file=sys.stderr, flush=True)
+        return False
 
 
 def serve(name):
