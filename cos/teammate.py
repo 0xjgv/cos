@@ -57,7 +57,7 @@ def role(path):
     return meta["description"], body, harness
 
 
-def folder(name):
+def teammate_home(name):
     """teammates/<name> in this repo's main checkout, so every worktree serves one role and one memory."""
     if not profiles.NAME.fullmatch(name):
         raise profiles.Error(f"bad teammate name '{name}': use lowercase letters, digits and -")
@@ -69,7 +69,7 @@ def folder(name):
 
 
 def locate(name):
-    path = folder(name) / "PROFILE.md"
+    path = teammate_home(name) / "PROFILE.md"
     if not path.is_file():
         raise profiles.Error(f"no {path}")
     role(path)
@@ -81,7 +81,7 @@ def new(name, description, harness):
     try:
         if not description.strip() or len(description.splitlines()) != 1:
             raise profiles.Error("the description must be one non-empty line")
-        home = folder(name)
+        home = teammate_home(name)
         fresh = not home.parent.exists()
         try:
             home.mkdir(parents=True)
@@ -277,7 +277,7 @@ def serve(name):
             reply, cost, outcome = f"FAILED: {name} could not answer ({why}). Ask again later.", None, "error"
         sent = subprocess.run([REASON, "send", sender, "--reply-to", msg_id, "--from", inbox, "-"], input=reply,
                               text=True, stdout=subprocess.PIPE)
-        sent_id = re.search(r"^message id (\S+)", sent.stdout or "", re.M)
+        sent_id = re.search(r"^message id (\S+)", sent.stdout, re.M)
         if sent.returncode:
             # Not handled: a redelivery of this id is answered again.
             outcome = "undelivered"
@@ -419,15 +419,10 @@ def report(since=""):
         lessons = [{"time": e.get("time"), "from": e.get("from"), "about": e.get("about"), "text": e.get("lesson"),
                     "role": roles.get(e.get("about"))} for e in window if e.get("outcome") == "lesson"]
         versions = {}
-
-        def tally(version, key):
+        for version, key in ([(e.get("role"), "requests") for e in asked]
+                             + [(e.get("role"), "errors") for e in asked if e["outcome"] == "error"]
+                             + [(lesson["role"], "lessons") for lesson in lessons]):
             versions.setdefault(version, {"role": version, "requests": 0, "errors": 0, "lessons": 0})[key] += 1
-        for e in asked:
-            tally(e.get("role"), "requests")
-            if e["outcome"] == "error":
-                tally(e.get("role"), "errors")
-        for lesson in lessons:
-            tally(lesson["role"], "lessons")
         cost = round(sum(e.get("cost_usd") or 0 for e in window), 4)
         turnarounds = [e["turnaround_s"] for e in answered if e.get("turnaround_s") is not None]
         found.append({
