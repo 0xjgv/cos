@@ -93,8 +93,11 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos profile <name>` | Opens an interactive Claude Code or Codex session in the current directory using the named profile. For example, run `cos profile poteto` to load Poteto's instructions and memory. |
 | `cos profiles [--json]` | Lists user and packaged profiles by name, with their purpose and harness. A profile is a directory holding `PROFILE.md`, in `${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/` (tagged `(user)`, and it wins a name clash) or packaged in `cos/agents/profiles/<name>/`. `PROFILE.md` holds `key: value` frontmatter and terms shared by both launch commands. Put lead-only terms in `LEAD.md` beside it. cos fills in `PLUGIN` in both files and `CHIEF` when starting a lead. Fields: `description`, `use_when`, `avoid_when`; `harness` (`claude:<fable\|opus\|sonnet\|haiku\|claude-*>[:<effort>]` or `codex:<gpt-*>[:<effort>]`, effort low to max, default `claude:opus:medium`); `skills` (comma-separated; every other skill in the lead's `skills/` and the worktree's `.claude/skills/` is turned off, except `agent-browser` and `teammates`; absent keeps them all); `plugins` (comma-separated; every other installed plugin is turned off, `PLUGIN` is the first one's install path; absent keeps the user's); `memory` (absolute path or `./` path relative to a user profile's directory, such as `./memory`. Default `${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory`. Both launch commands use the same directory). A codex harness takes no `skills`, `plugins` or `memory`. Skills a plugin brings, and Claude Code's bundled skills, follow only `plugins`. `poteto` works in poteto-mode from the pstack plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install pstack@cursor-plugins`). `tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio plugin (`wio@wio`) installed; `humanlayer` runs the `rpi` or `shipwright` flow inside the lead's worktree, asking the chief at each gate, and needs those skills and their subskills in the lead's `skills/` |
+| `cos teammate new <name> --description <text> [--harness <spec>]` | Writes `teammates/<name>/PROFILE.md` in the repo's main checkout from the packaged template (`cos/agents/teammate-profile.md`), and nothing else. Refuses, writing nothing, outside a git repo, a bad or taken name, a description that is empty, multi-line or does not read back as given, and a harness that is not claude. See [Teammates](#teammates) |
 | `cos teammate start\|stop\|serve <name>` | Serves the repo's `teammates/<name>/PROFILE.md` behind the Reason mailbox `<person>/<name>-inbox`: `start` runs `serve` in the background (one loop per name on this machine), `stop` ends it and the tool processes its question left running, and a question in flight gets a `FAILED` reply. See [Teammates](#teammates) |
+| `cos teammate tidy <name>` | From any directory, for a teammate that has served on this machine: one run as the teammate (as an answer runs, under `run.lock`) with `cos/agents/teammate-tidy.md` and the `lesson:` replies logged since the last tidy, to check each and tidy `memory/`. Prints its summary. With no pending lesson and `memory/MEMORY.md` at 200 lines or fewer it prints `nothing to tidy` and runs nothing. Only a good run moves its cursor (`tidy.json`). See [Teammates](#teammates) |
 | `cos teammates [--json]` | Each teammate served on this machine: name, description, address, `serving` or `down`. Exits 1 when a record or its profile cannot be read |
+| `cos teammates --report [--since <time>]` | One JSON line per teammate served on this machine, from its `requests.jsonl` at or after `--since` (all without it): `requests`, `answered`, `errors`, `undelivered`, `senders`, `cost_usd` (tidy runs included), `cost_per_answer`, `median_s`, `memory_lines`, `index_lines`, `versions` (per `role`: requests, errors, lessons) and `lessons` (each with the `role` of the answer it corrects). `cos distill` reads it. Exits 1 when a record cannot be read |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
@@ -158,22 +161,50 @@ until the chief sets it.
 
 A teammate is a long-lived expert agent that other agents ask over Reason
 Network, with access they lack (a database, logs, a long memory of one
-system). It runs once per question, with a clean context each time; only its
-`memory/` carries over.
+system). It runs once per message. A reply to its answer, from the same asker
+within a day, continues that conversation; any other message starts clean, so
+only its `memory/` carries over.
 
+- Create: `cos teammate new <name> --description "<what it answers>"` in the
+  repo writes `teammates/<name>/PROFILE.md` in its main checkout from
+  `cos/agents/teammate-profile.md` (`--harness` defaults to
+  `claude:opus:medium`), and nothing else. The folder starts untracked: commit
+  it to keep it. A teammate reads its repo (credentials denied), runs
+  read-only shell commands there, and writes only `memory/`; anything more
+  comes from its `.claude/settings.json`, which is the human's to add.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the
   role. `description` (what it answers) is required; `harness` defaults to
   `claude:opus:medium`. Permissions and MCP servers stay in the files Claude
   Code reads beside it: `.claude/settings.json` and `.mcp.json`. Commit
   `memory/` beside it.
 - Serve: `cos teammate start <name>` in the repo, a worktree included (the
-  role and memory come from the main checkout). Each message gets a fresh
-  `claude -p` in the teammate's directory with the profile's model and effort,
+  role and memory come from the main checkout). Each message gets a
+  `claude -p` in the teammate's directory, with `--add-dir` the repo that
+  holds `teammates/`, the profile's model and effort,
   `cos/agents/teammate.md` then the role as its appended system prompt, its
   auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
   The final message goes back to the sender. `PROFILE.md` is read for each
   question, so an edited role needs no restart. A redelivered message is
   answered once, unless its reply could not be sent (logged `undelivered`).
+  A message whose `reply_to` is the loop's reply to the same sender, sent less
+  than 24 hours ago, runs with `--resume` on that answer's session; if the
+  resumed run fails, the question is answered fresh once.
+- Correct: reply to a wrong answer with `lesson: <what was wrong> -> <what is
+  right>`. The loop logs it (`outcome: lesson`, the text, and `about`, the
+  answer it replies to) and starts no run and sends no reply.
+- Tidy: `cos teammate tidy <name>`, from any directory, runs the teammate once
+  with `cos/agents/teammate-tidy.md` and the lessons logged since the last
+  tidy, as quoted data: it checks each with its own access before it changes a
+  note, drops what it cannot verify, merges and deletes notes, keeps
+  `memory/MEMORY.md` an index under 200 lines, and prints a summary. With no
+  pending lesson and a short index it prints `nothing to tidy` and runs
+  nothing. The cursor (`tidy.json`, the lessons handled) moves only after a
+  good run, to the count read before it. A tidy that overlaps another waits
+  on `tidy.lock`, then finds those lessons handled.
+- Report: `cos teammates --report [--since <time>]` prints one JSON line per
+  teammate with its numbers per `role` version and its lessons. `cos distill`
+  tidies each teammate, then hands the week's report to its session, which
+  reports on it but changes nothing: a role lives in another repo.
 - Find: `cos teammates` lists each teammate served on this machine with its
   address; send it one question and the reply arrives as a Reason message.
 - Tell: the skill `skills/teammates/` tells an agent to do that before it
@@ -183,9 +214,12 @@ system). It runs once per question, with a clean context each time; only its
   A profile's `skills` list never turns it off.
 
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
-`serve.lock` (the loop's pid), `serving.json` (the profile it serves and its
-address), `serve.log` and `requests.jsonl` (one line per question: sender,
-outcome, turnaround, cost). Teammates run on Claude Code only for now; a
+`serve.lock` (the loop's pid), `run.lock` (held around each model run, so two
+never write `memory/` at once), `serving.json` (the profile it serves and its
+address), `tidy.json` (the lessons `tidy` has handled), `tidy.lock` (held for a whole tidy), `serve.log` and `requests.jsonl` (one line per message: sender,
+outcome, turnaround, cost, `role` (the first 12 hex of PROFILE.md's sha256 as
+read for that answer), `session` and `reply` (the id of the reply sent); a
+lesson's line holds `lesson` and `about` instead). Teammates run on Claude Code only for now; a
 `codex:` harness is refused. A running loop keeps the code it started with:
 after `cos update`, `cos teammate stop <name>`, then `start`.
 
@@ -642,6 +676,13 @@ Before retro runs, distill syncs `actions.jsonl` and writes `<date>.actions.md`,
 session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n,
 attributed n, …`) and, per flag, each label on at least 3 distinct tasks across all retained
 rows, with its rate on wakes without the flag. In v1 it proposes no change from them.
+Before the session, and in a week with no closed task too, distill runs
+`cos teammate tidy <name>` for each teammate `cos teammates --report` names
+(none on a dry run) and writes the window's
+report to `<date>.teammates.jsonl`, which the session reports under "Teammates
+(report only)": numbers per role version, lessons by cause, and the `PROFILE.md`
+change for a cause in three lessons of one teammate. A failed tidy or report is
+a line in the report, never a failed run.
 `cos distill --dry-run` prints the prompt for the current window.
 
 ## Files
@@ -651,7 +692,7 @@ rows, with its rate on wakes without the flag. In v1 it proposes no change from 
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
 | `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address; `claim.py` writes push claims (`cos claim-hook`) and reads them for the heartbeat |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
-| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows) |
+| `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
 | `cos/launchd/` | The distill and heartbeat launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |

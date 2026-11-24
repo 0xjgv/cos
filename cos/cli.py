@@ -60,16 +60,19 @@ HELP = (
          ("profiles [--json]",), (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
-        ("teammate", "start|stop <name>", "serve a repo's teammate behind its Reason mailbox", "w",
-         ("teammate start|stop|serve <name>",), (
+        ("teammate", "new|start|stop <name>", "create or serve a repo's teammate behind its Reason mailbox", "w",
+         ("teammate new <name> --description <text> [--harness <spec>]", "teammate start|stop|serve|tidy <name>"), (
             "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too",
+            "`new` writes that file from a template and nothing else; `start` serves it, and a commit keeps it",
             "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
+            "`tidy`, from any directory, has the teammate check its `lesson:` replies and tidy memory/",
             "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
-        ("teammates", "[--json]", "list the teammates served on this machine and their addresses", "r",
-         ("teammates [--json]",), (
+        ("teammates", "[--json|--report]", "list the teammates served on this machine and their addresses", "r",
+         ("teammates [--json]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "send one question to the address; the reply comes back as a Reason message",
             "`down`: no loop listens; run `cos teammate start <name>` in its repo",
-            "`--json` prints the same list for scripts")),
+            "`--json` prints the same list for scripts",
+            "`--report` prints one JSON line per teammate: requests, cost, memory size and lessons, per role version")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
          ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
             '`cos prompt lead --chief "$(cos chief-address)"` fills in CHIEF',
@@ -303,13 +306,24 @@ def profiles(args):
 
 
 def teammate(args):
-    if len(args) != 2 or args[0] not in ("start", "stop", "serve") or not profile_config.NAME.fullmatch(args[1]):
+    if args[:1] == ["new"] and len(args) in (4, 6) and sorted(args[2::2]) in (["--description"],
+                                                                              ["--description", "--harness"]):
+        opts = dict(zip(args[2::2], args[3::2]))
+        return teammate_loop.new(args[1], opts["--description"],
+                                 opts.get("--harness", profile_config.DEFAULT_HARNESS))
+    if len(args) != 2 or args[0] not in ("start", "stop", "serve", "tidy") or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
     return getattr(teammate_loop, args[0])(args[1])
 
 
 def teammates(args):
+    if args[:1] == ["--report"] and (len(args) == 1 or len(args) == 3 and args[1] == "--since"
+                                     and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[2])):
+        found, rc = teammate_loop.report(args[2] if args[1:] else "")
+        for t in found:
+            print(json.dumps(t))
+        return rc
     if args not in ([], ["--json"]):
         print(usage("teammates"), file=sys.stderr)
         return 2
