@@ -554,7 +554,8 @@ task's `repo` to origin's default branch (`origin/HEAD`, else `main`), once per
 PR, with `git fetch` and `git merge --ff-only` only. It leaves the root alone
 when it is on another branch, has tracked changes, has diverged from origin, or
 the fetch or merge fails, and says why once in the chief's `ended:<task>` item
-(in its fallback line when the item fails); untracked files stay. Only a merge
+(in its fallback line when the item fails); untracked and ignored files stay,
+and an ignored file that origin starts tracking fails the merge. Only a merge
 triggers it: a merge is when cos changed the default branch, and the next one
 catches up any other. Before it resumes a lead (and `cos start --recover`
 before it relaunches one), it reruns `wt-impl <branch>` from the root, which

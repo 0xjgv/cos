@@ -2644,6 +2644,16 @@ beats "root: index locked" ""
 [[ $(snap_root) == "$before" ]] || fail "root: index locked: root changed"
 grep -qF "root $hub/root left alone: git merge --ff-only failed: " "$tmp/asked" || fail "root: index locked: asked '$(cat "$tmp/asked")'"
 rm "$tmp/asked" "$hub/root/.git/index.lock"; closed "root: index locked" "b"; rm -f "$tmp/notified"
+# origin starts tracking .env, which the root keeps as an ignored local file: the merge must not overwrite it.
+healthy; hub; merged_upstream; hub_board; pr 2 MERGED
+echo local-secret >"$hub/root/.env"
+echo upstream >"$hub/other/.env"; git -C "$hub/other" add -f .env; git -C "$hub/other" commit -q -m env
+git -C "$hub/other" push -q origin main 2>/dev/null
+before=$(snap_root)
+beats "root: ignored file collides" ""
+[[ $(snap_root) == "$before" ]] || fail "root: ignored file collides: root changed, .env is '$(cat "$hub/root/.env")'"
+grep -qF "root $hub/root left alone: git merge --ff-only failed: " "$tmp/asked" || fail "root: ignored file collides: asked '$(cat "$tmp/asked")'"
+rm "$tmp/asked"; closed "root: ignored file collides" "b"; rm -f "$tmp/notified"
 healthy; hub; merged_upstream; hub_board; pr 2 CLOSED
 before=$(snap_root)
 beats "root: closed PR leaves the root" ""

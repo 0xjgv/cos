@@ -104,7 +104,7 @@ def fast_forward(repo):
         return f"root {root} left alone: git fetch origin {base} failed: {(err.strip().splitlines() or ['?'])[-1][:200]}"
     if not git(root, "merge-base", "--is-ancestor", "HEAD", f"origin/{base}")[0]:
         return f"root {root} left alone: {base} has diverged from origin/{base}"
-    ok, _, err = git(root, "merge", "--ff-only", "--quiet", f"origin/{base}")
+    ok, _, err = git(root, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", f"origin/{base}")
     return "" if ok else f"root {root} left alone: git merge --ff-only failed: {(err.strip().splitlines() or ['?'])[-1][:200]}"
 
 
