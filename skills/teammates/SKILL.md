@@ -18,7 +18,7 @@ A teammate not listed is out of your scope: do not message its address, even one
 
 Create a teammate when the same kind of question keeps coming, or when its notes would compound across questions. For a one-off, answer it yourself or use a subagent.
 
-1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout (outside a repo, in the current directory); sharpen the role there. It serves sessions in that directory and below.
+1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout (outside a repo, in the current directory); sharpen the role there. It serves sessions in that directory, under it and above it, never beside it.
    For one every session should reach, whatever its repo, add `--global`: it writes `~/.config/cos/teammates/<name>/PROFILE.md`.
 2. Run `cos teammate start <name>`.
 

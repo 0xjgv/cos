@@ -2,8 +2,8 @@
 run fenced to the teammate's directory and under run.lock, a served message answered and logged, a `lesson:`
 logged unanswered, a reply within a day resuming its asker's session, `cos teammate tidy`, `locate` (refusals and a worktree
 resolving to the main checkout, a repo's teammate winning a name clash with a global one), `cos teammate new` (`--global`
-included), the scope rule (own repo, one repo up, nested; a prefix sibling out), `serve` refusing an out-of-scope,
-remote or unknown sender or a failed `who` while a global teammate answers anyone, a global teammate started outside
+included), the scope rule (at or above the asker's cwd or main checkout at any depth, or under its cwd; a sibling and a prefix
+sibling out), `serve` refusing an out-of-scope, remote or unknown sender, an unreadable sender cwd or a failed `who` while a global teammate answers anyone, a global teammate started outside
 a repo, and `cos teammates`' scoped listing, `--all` and report."""
 
 from datetime import datetime, timedelta, timezone

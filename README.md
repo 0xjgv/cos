@@ -203,8 +203,9 @@ only its `memory/` carries over.
   A message whose `reply_to` is the loop's reply to the same sender, sent less
   than 24 hours ago, runs with `--resume` on that answer's session; if the
   resumed run fails, the question is answered fresh once. Before any run, a
-  repo's teammate looks up the sender in `reason-network who --json`; a
-  sender out of scope, on another machine or not found, or a failed lookup,
+  scoped teammate looks up the sender in `reason-network who --json`; a
+  sender out of scope, on another machine or not found, whose cwd it cannot
+  read, or a failed lookup,
   gets one reply `REFUSED: <name> serves <dir> only.` and is logged `refused`,
   a `lesson:` too. This is a guardrail for honest agents, not a security
   boundary: `reason-network send --from` can borrow a local session's name.
