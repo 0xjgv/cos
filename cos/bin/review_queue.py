@@ -29,7 +29,8 @@ verdict, reason, the PR head sha, time), then acts:
   ask, alert       approve or reject answers its inbox item with the verdict and reason
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
-                   and records nothing when the merge fails
+                   and records nothing when the merge fails; a page decision whose head moved since
+                   the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub
   ready, stalled   reject sends the
                    reason to the task's lead as the heartbeat delivers (its live session, else
@@ -274,7 +275,7 @@ def agent():
     return next((f"{key} is set ({who})" for key, who in AGENT_MARKERS if os.environ.get(key)), None)
 
 
-def decide(qid, verdict, reason):
+def decide(qid, verdict, reason, shown=None):
     why = agent()
     if why:
         return 3, f"cos decide: only the human decides, and {why}; nothing recorded. Run it from your own shell."
@@ -288,6 +289,9 @@ def decide(qid, verdict, reason):
     if item is None:
         return 1, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
                              "nothing recorded. cos queue lists the items."] + problems)
+    if shown is not None and shown != item["sha"]:
+        return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
+                   "nothing recorded. Reload and decide again.")
     before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
     heartbeat.use_ledger(item["dir"])
     try:
@@ -603,7 +607,7 @@ async function decide(verdict, option) {
   try { await send(it, verdict, reason); } finally { busy = false; }
 }
 async function send(it, verdict, reason) {
-  const r = await fetch("/decide", {method: "POST", body: JSON.stringify({id: it.id, verdict, reason}),
+  const r = await fetch("/decide", {method: "POST", body: JSON.stringify({id: it.id, verdict, reason, sha: it.sha}),
     headers: {"Content-Type": "application/json", "X-Cos-Token": token}});
   const d = await r.json().catch(() => ({ok: false, message: "HTTP " + r.status}));
   say(d.message, !d.ok);
@@ -676,12 +680,12 @@ class Page(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length)) if 0 < length <= 65536 else None
-            qid, verdict, reason = body["id"], body["verdict"], body.get("reason") or ""
-            if not all(isinstance(x, str) for x in (qid, verdict, reason)):
+            qid, verdict, reason, sha = body["id"], body["verdict"], body.get("reason") or "", body["sha"]
+            if not all(isinstance(x, str) for x in (qid, verdict, reason, sha)):
                 raise TypeError
         except (ValueError, KeyError, TypeError):
-            return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason}"})
-        code, text = decide(qid, verdict, reason)
+            return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha}"})
+        code, text = decide(qid, verdict, reason, shown=sha)
         self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 
 

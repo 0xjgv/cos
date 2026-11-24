@@ -316,7 +316,7 @@ class Queue(unittest.TestCase):
         self.env = dict(self.env, CLAUDECODE="1")
         call, *_, good = self.serve()
         before = len(self.log())
-        status, reply = call("POST", "/decide", good, json.dumps({"id": "cos-x:ask:#13", "verdict": "approve"}))
+        status, reply = call("POST", "/decide", good, json.dumps({"id": "cos-x:ask:#13", "verdict": "approve", "sha": ""}))
         self.assertEqual(status, 403)
         self.assertIn("only the human decides, and CLAUDECODE is set", json.loads(reply)["message"])
         self.assertEqual(len(self.log()), before)
@@ -339,7 +339,7 @@ class Queue(unittest.TestCase):
                          ("waiting", "human merges after r", "gone", "ok"))
         self.assertEqual((z["column"], z["next"], z["status"]["status"], z["pr"]),
                          ("done", "merged", "merged", "https://github.com/o/r/pull/5"))
-        body = json.dumps({"id": "cos-x:ask:#13", "verdict": "approve", "reason": ""})
+        body = json.dumps({"id": "cos-x:ask:#13", "verdict": "approve", "reason": "", "sha": ""})
         before = len(self.log())
         for bad in ({"X-Cos-Token": ""}, {"X-Cos-Token": token + "x"}, {"Origin": "https://evil.example"},
                     {"Origin": "null"}, {"Host": f"evil.example:{port}"}, {"Content-Type": "text/plain"}):
@@ -351,12 +351,28 @@ class Queue(unittest.TestCase):
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual((status, json.loads(reply)["ok"]), (200, True))
         self.assertEqual(self.decision()["item"], "cos-x:ask:#13")
-        option = json.dumps({"id": "cos-x:ask:#15", "verdict": "approve", "reason": "squash"})  # what an option button sends
+        option = json.dumps({"id": "cos-x:ask:#15", "verdict": "approve", "reason": "squash", "sha": ""})  # what an option button sends
         self.assertEqual(call("POST", "/decide", good, option)[0], 200)
         self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "approve: squash"})
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual(status, 409)
         self.assertIn("not in the queue", json.loads(reply)["message"])
+
+    def test_serve_merges_only_the_head_the_page_showed(self):
+        call, *_, good = self.serve()
+        before = len(self.log())
+        moved = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "9" * 40})
+        status, reply = call("POST", "/decide", good, moved)  # the heartbeat saw a new head after the page loaded
+        self.assertEqual(status, 409)
+        self.assertIn("head is 1111111 now, not 9999999 as shown; nothing recorded", json.loads(reply)["message"])
+        self.assertEqual(len(self.log()), before)
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        unshown = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": ""})
+        self.assertEqual(call("POST", "/decide", good, unshown)[0], 400)
+        shown = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "1" * 40})
+        self.assertEqual(call("POST", "/decide", good, shown)[0], 200)
+        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+        self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
 
 
 class Status(unittest.TestCase):
