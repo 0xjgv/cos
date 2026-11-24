@@ -18,6 +18,8 @@ snapshot, and the leads' panes from Rex. No gh call and no write. Ranked:
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
+An ask carries its options and its whole text; on the page each option is a button (or its number
+key) that approves the ask with that option's id as the reason.
 An item whose task has a PR carries the snapshot's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
 checks failed), merged or closed.
@@ -51,6 +53,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -125,13 +128,21 @@ def ledger_items(ledger, live, reads):
         if not isinstance(i, dict) or i.get("status") != "open":
             continue
         if i.get("to") == "human":
-            add("ask", f"#{i.get('n')}", tasks.get(i.get("task")), i.get("at"), i.get("text"), n=i.get("n"))
+            options = [prstate.one_line(o) for o in i.get("options") or [] if isinstance(o, str)]
+            add("ask", f"#{i.get('n')}", tasks.get(i.get("task")), i.get("at"), i.get("text"), n=i.get("n"),
+                options=[o for o in options if o], text=full(i.get("text")))
         elif i.get("from") == "heartbeat" and i.get("to") == "driver" and (i.get("key") or "").startswith("alert:"):
             alert = i["key"][6:].rpartition("#")[0]
             kind, _, ref = alert.partition(":")
             if kind in COVERS and f"{name}:{COVERS[kind]}:{ref}" not in listed:
                 add("alert", f"#{i.get('n')}", tasks.get(ref), i.get("at"), i.get("text"), n=i.get("n"))
     return items
+
+
+def full(text):
+    """The whole text, terminal escapes and control characters dropped, lines kept, at most 4000 characters."""
+    text = re.sub(f"{prstate.CSI}|{prstate.OSC}", "", str(text or ""))
+    return "".join(c for c in text if c.isprintable() or c == "\n").strip()[:4000]
 
 
 def matched(s, url):
@@ -364,12 +375,16 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;f
 .card{padding:.55rem .6rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .card:last-child,.col li:last-child{border-bottom:0}
 .col .none{padding:.55rem .6rem}
+.opts{display:flex;gap:.4rem;flex-wrap:wrap;margin:.35rem 0}
+.opts button{min-height:36px;padding:.2rem .7rem}
+.full{font-size:.9em;margin:.2rem 0}.full summary{cursor:pointer;color:var(--muted)}
+.full p{white-space:pre-wrap;margin:.3rem 0 0}
 </style></head><body>
 <header><strong>cos queue</strong> <span class="meta" id="count"></span>
 <span class="tabs" role="group" aria-label="view"><button id="vq" aria-pressed="true">Queue</button>
 <button id="vb" aria-pressed="false">Board</button></span>
 <div class="meta"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>r</kbd> reject ·
-<kbd>n</kbd> note · <kbd>/</kbd> reason · <kbd>v</kbd> queue or board · <kbd>Esc</kbd> leave the reason box</div></header>
+<kbd>n</kbd> note · <kbd>1</kbd>–<kbd>9</kbd> pick an option · <kbd>/</kbd> reason · <kbd>v</kbd> queue or board · <kbd>Esc</kbd> leave the reason box</div></header>
 <main><ol id="items" aria-label="queue"></ol><p id="empty" class="meta" hidden>Nothing needs you.</p>
 <div id="board" class="board" hidden></div></main>
 <footer><label for="reason" class="meta" style="flex:1 1 100%">Reason (needed for reject and note)</label>
@@ -450,6 +465,26 @@ function itemEl(it, i) {
   meta.append(it.id);
   if (/^https:\\/\\//.test(it.pr)) meta.append(" · ", link(it.pr, it.pr));
   li.append(top, ask);
+  if (it.text && it.text !== it.ask) {
+    const box = document.createElement("details"), sum = document.createElement("summary"), p = document.createElement("p");
+    box.className = "full"; sum.textContent = "whole question"; p.textContent = it.text;
+    box.append(sum, p);
+    box.onclick = e => e.stopPropagation();
+    li.append(box);
+  }
+  if (it.options && it.options.length) {
+    const opts = document.createElement("div");
+    opts.className = "opts";
+    opts.setAttribute("role", "group");
+    opts.setAttribute("aria-label", "answer with an option");
+    it.options.forEach((o, k) => {
+      const b = document.createElement("button");
+      b.textContent = (k < 9 ? (k + 1) + ". " : "") + o;
+      b.onclick = e => { e.stopPropagation(); sel = i; render(); decide("approve", optionId(o)); };
+      opts.append(b);
+    });
+    li.append(opts);
+  }
   if (it.diff) li.append(diffView(it.diff, it.pr));
   li.append(meta);
   li.onclick = () => { sel = i; render(); };
@@ -523,10 +558,11 @@ async function load() {
   render();
   if (d.problems && d.problems.length) say(d.problems.join("; "), true);
 }
-async function decide(verdict) {
+function optionId(o) { return o.split(":")[0].trim() || o; }
+async function decide(verdict, option) {
   const it = items[sel];
   if (!it) return;
-  const reason = $("reason").value.trim();
+  const typed = $("reason").value.trim(), reason = option ? option + (typed ? ": " + typed : "") : typed;
   if (verdict !== "approve" && !reason) { say("A " + verdict + " needs a reason.", true); $("reason").focus(); return; }
   if (busy) return;
   busy = true;
@@ -548,6 +584,8 @@ document.addEventListener("keydown", e => {
                 k: () => { sel = Math.max(sel - 1, 0); render(); },
                 a: () => decide("approve"), r: () => decide("reject"), n: () => decide("note"),
                 "/": () => $("reason").focus(), v: () => show(view === "board" ? "queue" : "board")};
+  const opts = (items[sel] && items[sel].options) || [];
+  if (/^[1-9]$/.test(e.key) && opts[+e.key - 1]) { e.preventDefault(); decide("approve", optionId(opts[+e.key - 1])); return; }
   if (acts[e.key]) { e.preventDefault(); acts[e.key](); }
 });
 load();

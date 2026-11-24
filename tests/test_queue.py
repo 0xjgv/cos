@@ -76,10 +76,11 @@ class Queue(unittest.TestCase):
             fields.update({"pr": f"https://github.com/o/r/pull/{pr_n}"} if pr_n else {})
             fields.update({"after": after} if after else {})
             ev("set", 9000, task=task, fields=fields)
-        ev("ask", 3 * 3600, task=None, to="human", text="Which port?", options=[])
+        ev("ask", 3 * 3600, task=None, to="human", text="Which port?\n8080 is \x1b[31mtaken\x1b[0m", options=[])
         ev("ask", 2 * 3600, actor="heartbeat", task=None, to="driver", text="waiting:q: its pane waits on a prompt",
            options=[], key="alert:waiting:q#1")
-        ev("ask", 3600, task="r", to="human", text="Squash or merge?", options=[])
+        ev("ask", 3600, task="r", to="human", text="Squash or merge?",
+           options=["squash: one commit", "merge"])
         ev("ask", 3600, actor="heartbeat", task=None, to="driver", text="pr-ready:r: telling the human failed",
            options=[], key="alert:pr-ready:r#1")
         ev("ask", 3600, task="r", to="driver", text="QUESTION: for the chief", options=[])
@@ -134,6 +135,10 @@ class Queue(unittest.TestCase):
                                   " (review APPROVED, checks SUCCESS)  (+30 -4 in 3 files)")
         self.assertEqual(ready["diff"]["top"], [{"path": "a.py", "additions": 20, "deletions": 1}])
         self.assertIsNone(items[0]["diff"])
+        ask13, ask15 = items[1], items[3]
+        self.assertEqual((ask13["ask"], ask13["text"], ask13["options"]),
+                         ("Which port? 8080 is taken", "Which port?\n8080 is taken", []))
+        self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_a_ready_pr_waits_for_cos_evidence_at_its_head(self):
@@ -327,6 +332,9 @@ class Queue(unittest.TestCase):
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual((status, json.loads(reply)["ok"]), (200, True))
         self.assertEqual(self.decision()["item"], "cos-x:ask:#13")
+        option = json.dumps({"id": "cos-x:ask:#15", "verdict": "approve", "reason": "squash"})  # what an option button sends
+        self.assertEqual(call("POST", "/decide", good, option)[0], 200)
+        self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "approve: squash"})
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual(status, 409)
         self.assertIn("not in the queue", json.loads(reply)["message"])
