@@ -414,15 +414,18 @@ class Distill:
             notes, repeated = [f"- actions sync failed: {type(exc).__name__}"], None
         with open(self.records, "wb") as out:
             subprocess.run([RETRO, "--since", self.since], stdout=out, check=True)
+        # A teammate's lessons do not wait on tasks closing: tidy them in an empty week too.
+        teammate_notes = self.teammate_runs()
         if not nonempty(self.records):
             if not self.dry:
                 self.write_cursor()
             print(f"distill: no closed tasks since {self.since}")
             for note in notes:
                 print(f"distill: actions: {note[2:]}", file=sys.stderr)
+            for note in teammate_notes:
+                print(f"distill: teammates: {note[2:]}", file=sys.stderr)
             return 0
 
-        teammate_notes = self.teammate_runs()
         earlier = "".join(self.git(repo, "log", "main", "--grep=^distill:", f"--format={repo} %h %ad %s",
                                    "--date=short") or "" for repo in (self.src, CLAUDE)).rstrip("\n")
         prompt = "\n".join([

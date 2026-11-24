@@ -671,8 +671,9 @@ Before retro runs, distill syncs `actions.jsonl` and writes `<date>.actions.md`,
 session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n,
 attributed n, …`) and, per flag, each label on at least 3 distinct tasks across all retained
 rows, with its rate on wakes without the flag. In v1 it proposes no change from them.
-Before the session, distill runs `cos teammate tidy <name>` for each teammate
-`cos teammates --report` names (none on a dry run) and writes the window's
+Before the session, and in a week with no closed task too, distill runs
+`cos teammate tidy <name>` for each teammate `cos teammates --report` names
+(none on a dry run) and writes the window's
 report to `<date>.teammates.jsonl`, which the session reports under "Teammates
 (report only)": numbers per role version, lessons by cause, and the `PROFILE.md`
 change for a cause in three lessons of one teammate. A failed tidy or report is

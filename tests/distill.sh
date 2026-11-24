@@ -80,6 +80,12 @@ cursor="$COS_STATE/distill/last"
 out=$("$root/bin/distill.py")
 [[ $out == "distill: no closed tasks since "* ]] || fail "empty week: $out"
 [[ -s $cursor && ! -e $tmp/log ]] || fail "empty week moves the cursor without claude"
+printf '%s\n' '{"name":"ds"}' '{"name":"qa"}' >"$tmp/teammates"; : >"$tmp/tidy-fail.qa"
+out=$("$root/bin/distill.py" 2>"$tmp/err")
+[[ $out == "distill: no closed tasks since "* && ! -e $tmp/log ]] && grep -qxF "cos teammate tidy ds" "$tmp/cos.log" &&
+  grep -qxF "distill: teammates: tidy qa failed: cos teammate: tidy qa: boom" "$tmp/err" ||
+  fail "empty week: teammates are tidied: $out $(cat "$tmp/err")"
+rm "$tmp/teammates" "$tmp/tidy-fail.qa" "$tmp/err" "$tmp/cos.log"
 
 echo "2026-11-01T00:00:00Z" >"$cursor"
 mkdir -p "$COS_STATE/cos-x"
