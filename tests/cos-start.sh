@@ -37,8 +37,14 @@ SH
 cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
 echo "wt-impl $* in $PWD" >>"$STUB/log"
+[ -e "$STUB/wt-down" ] && { echo "wt: fetch origin/$1 failed" >&2; exit 1; }
 wt="$PWD/.worktrees/$1"
 [ -d "$wt" ] || git worktree add -q -b "$1" "$wt" >&2 || exit 1
+# As wt-impl does: copy the root's untracked files .worktreeinclude matches when missing or older.
+[ -f .worktreeinclude ] && git ls-files --others --ignored --exclude-from=.worktreeinclude | while IFS= read -r f; do
+  [ -e "$wt/$f" ] && [ ! "$f" -nt "$wt/$f" ] && continue
+  cp "$f" "$wt/$f"
+done
 echo "$wt"
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
@@ -436,7 +442,7 @@ rm -f "$tmp/log"
 out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
   fail "recover resumable: got '$out'"
-[[ $(cut -d ' ' -f 1-4 "$tmp/log") == "rex-agents resume --name r" && ! -e $new1 ]] ||
+[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-4) == "rex-agents resume --name r" && ! -e $new1 ]] ||
   fail "recover resumable: ran $(cat "$tmp/log")"
 rm "$tmp/resumable"
 : >"$tmp/workers"
@@ -466,7 +472,7 @@ status=0
 err=$(recover 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 && $err == "cos-start: $rbrief.recover-1.terms.md exists without the lead terms: move it" ]] ||
   fail "recover foreign terms file: exited $status with '$err'"
-[[ $(grep -cv '^rex-agents resume ' "$tmp/log") == 0 ]] || fail "recover foreign terms file: ran $(cat "$tmp/log")"
+[[ $(grep -cv -e '^rex-agents resume ' -e '^wt-impl ' "$tmp/log") == 0 ]] || fail "recover foreign terms file: ran $(cat "$tmp/log")"
 [[ $(cat "$rbrief.recover-1.terms.md") == 'my notes' && ! -e $new1 ]] || fail "recover foreign terms file: changed files"
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover foreign terms file: changed the task"
 rm "$rbrief.recover-1.terms.md"
@@ -554,4 +560,26 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+# --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
+# a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
+printf '.env\n.secret\n' >"$repo/.worktreeinclude"
+echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+echo root-old >"$repo/.secret"; touch -t 202601010000 "$repo/.secret"; echo wt-new >"$rwt/.secret"
+echo v1 >"$rwt/t.txt"; gitc add t.txt; gitc commit -q -m t; echo edit >"$rwt/t.txt"
+head_before=$(git -C "$rwt" rev-parse HEAD)
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "include recover: exited $?"
+[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" ]] || fail "include recover: log $(cat "$tmp/log")"
+[[ $(cat "$rwt/.env") == root-new ]] || fail "include recover: stale copy kept: $(cat "$rwt/.env")"
+[[ $(cat "$rwt/.secret") == wt-new ]] || fail "include recover: newer copy replaced: $(cat "$rwt/.secret")"
+[[ $(cat "$rwt/t.txt") == edit && $(git -C "$rwt" rev-parse HEAD) == "$head_before" ]] ||
+  fail "include recover: tracked file or edit moved"
+: >"$tmp/workers"
+grep -qxF "cd $(printf '%q' "$repo") && wt-impl feat-r" <<<"$(recover --dry-run)" || fail "include recover: dry run lacks the refresh"
+touch "$tmp/wt-down"
+recover >/dev/null 2>"$tmp/err" || fail "recover, wt-impl fails: exited $?"
+[[ $(head -1 "$tmp/err") == "cos-start: wt-impl did not refresh $rwt: wt: fetch origin/feat-r failed" ]] ||
+  fail "recover, wt-impl fails: stderr $(cat "$tmp/err")"
+rm "$tmp/wt-down"
 echo "cos-start: ok"

@@ -228,6 +228,15 @@ if (( recover )); then
   if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
   elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
   fi
+  # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
+  # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
+  task_branch=$(field branch)
+  if [[ -n $task_branch ]] && wt_common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    refresh="cd $(q "$(dirname "$wt_common")") && wt-impl $(q "$task_branch")"
+    echo "$refresh"
+    (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
+      echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
+  fi
   resume=(${as_owner[@]+"${as_owner[@]}"} rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then

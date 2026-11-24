@@ -74,6 +74,70 @@ def run(*command, env=None, timeout=None):
     return done.returncode == 0, done.stdout, done.stderr
 
 
+GIT_S = 30
+
+
+def git(where, *args):
+    return run("git", "-C", where, *args, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=GIT_S)
+
+
+def main_checkout(where):
+    ok, out, _ = git(where, "rev-parse", "--path-format=absolute", "--git-common-dir") if where else (False, "", "")
+    return str(Path(out.strip()).parent) if ok and out.strip() else None
+
+
+def fast_forward(repo):
+    """Fast-forwards repo's main checkout to origin's default branch; returns why not, or ''."""
+    root = main_checkout(repo)
+    if root is None:
+        return f"root {repo} left alone: not a git checkout"
+    ok, out, _ = git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    base = out.strip()[len("origin/"):] if ok and out.startswith("origin/") else "main"
+    on = git(root, "symbolic-ref", "--quiet", "--short", "HEAD")[1].strip()
+    if on != base:
+        return f"root {root} left alone: on {on or 'a detached HEAD'}, not {base}"
+    ok, out, _ = git(root, "status", "--porcelain", "--untracked-files=no")
+    if not ok or out.strip():
+        return f"root {root} left alone: it has tracked changes"
+    ok, _, err = git(root, "fetch", "--quiet", "origin", base)
+    if not ok:
+        return f"root {root} left alone: git fetch origin {base} failed: {(err.strip().splitlines() or ['?'])[-1][:200]}"
+    if not git(root, "merge-base", "--is-ancestor", "HEAD", f"origin/{base}")[0]:
+        return f"root {root} left alone: {base} has diverged from origin/{base}"
+    ok, _, err = git(root, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", f"origin/{base}")
+    return "" if ok else f"root {root} left alone: git merge --ff-only failed: {(err.strip().splitlines() or ['?'])[-1][:200]}"
+
+
+def refresh_includes(t, live):
+    """Reruns wt-impl for the lead's worktree, which recopies the root's updated include files."""
+    f = t.get("fields") or {}
+    wt, branch = f.get("worktree") or "", f.get("branch") or ""
+    if not (wt and branch and Path(wt).is_dir()):
+        return
+    root = main_checkout(wt)
+    if root is None:
+        return
+    # A rerun fast-forwards the worktree to origin/<branch>, so a live lead is refreshed only
+    # when that moves nothing: no uncommitted change and HEAD at origin/<branch> as last fetched.
+    # shortcut: a push to origin between this check and wt-impl's own fetch still fast-forwards
+    # a clean live worktree; drop the check when wt-impl gets an include-only mode.
+    if live:
+        ok, out, _ = git(wt, "status", "--porcelain")
+        if not ok or out.strip():
+            return
+        heads = [git(wt, "rev-parse", "--verify", "-q", ref) for ref in ("HEAD", f"refs/remotes/origin/{branch}")]
+        if not all(ok for ok, _, _ in heads) or heads[0][1] != heads[1][1]:
+            return
+    try:
+        done = subprocess.run(["wt-impl", branch], cwd=root, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120)
+        err = "" if done.returncode == 0 else done.stderr.strip()[-300:] or f"exit {done.returncode}"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        err = str(exc)
+    if err:
+        print(f"cos-heartbeat: {t.get('id')}: wt-impl {branch} failed in {root}: {err}", file=sys.stderr)
+
+
 def read_json(check, *command, env=None, timeout=None):
     ok, out, _ = run(*command, env=env, timeout=timeout)
     try:
@@ -418,6 +482,7 @@ class Cycle:
     def reopen(self, t, text, key):
         task, lead, f = t["id"], t.get("lead") or t["id"], t.get("fields") or {}
         if f.get("kind") != "solo":
+            refresh_includes(t, live=False)
             return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(f["owner"]))[0]
         n = self.ask(task, text, lead, key)
         return n is not None and self.notify(
@@ -699,17 +764,23 @@ class Cycle:
                 conv = worker_conversation(owner, lead) if len(mine) == 1 else None
                 lead_to = self.address(conv) if conv else None
                 self.tell_ended(pr, s, task, {lead_to})
+                if state == "MERGED" and f.get("repo") and not self.was(f"{pr}:root"):
+                    self.save_mark(f"{pr}:root", fast_forward(f["repo"]) or "-")
+                left = self.was(f"{pr}:root")
+                left = "" if left == "-" else left
                 n = self.was(f"{pr}:ended")
                 if not n:
                     n = self.ask("-", f"ended:{task}: {pr} {state.lower()}; the heartbeat closes its lead. "
-                                 "Record its lessons, start what waited on it, then answer this item.",
+                                 + (f"{left}; fast-forward it yourself once that is settled. " if left else "")
+                                 + "Record its lessons, start what waited on it, then answer this item.",
                                  "driver", f"{pr}:ended")
                     if n is not None:
                         self.save_mark(f"{pr}:ended", n)
                 chief = self.chief()[1]
                 if (chief or n is None) and not self.was(f"{pr}:ended-rang"):
                     line = f"ended:{task} {pr} {state.lower()}" + \
-                        ("; its ledger inbox item failed" if n is None else f" (ledger inbox #{n})")
+                        ("; its ledger inbox item failed" + (f"; {left}" if left else "") if n is None
+                         else f" (ledger inbox #{n})")
                     if not ((chief and run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: {line}")[0])
                             or self.notify(f"the chief was not rung: {line}")):
                         return False
@@ -785,6 +856,8 @@ class Cycle:
                     f"Verify its result; if it does not unblock you, set state=blocked wait_for={wait_for} again.")
             # shortcut: a kill between the set and the send, or a failed re-park below, leaves
             # the lead active and untold; the silent chase reaches it. Upgrade to a pending-release mark.
+            if not gone:
+                refresh_includes(t, live=True)
             if not (resume(wake) if gone else self.to_lead(t, wake)):
                 run("ledger", "set", task, "--if", "state=active", "--if", "wait_for=",
                     "state=blocked", f"wait_for={wait_for}", "--as", "heartbeat")
@@ -836,6 +909,7 @@ class Cycle:
         if s["rerequest"]:
             self.rerequest(task, pr, s)
         if due and not gone:
+            refresh_includes(t, live=True)
             if self.to_lead(t, self.packet(s, ci)):
                 self.woke(pr, wake_id, t, s, "lead")
                 self.counted(task, ci)
