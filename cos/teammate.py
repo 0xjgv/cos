@@ -1,4 +1,10 @@
-"""Teammates: a repo's teammates/<name>/PROFILE.md, answering mail as a stateless loop behind a Reason mailbox.
+"""Teammates: a repo's teammates/<name>/PROFILE.md, or a global one in ~/.config/cos/teammates/<name>/PROFILE.md,
+answering mail as a stateless loop behind a Reason mailbox.
+
+A scoped teammate serves the dir that holds teammates/ (a repo's main checkout, or a plain dir): a session sees it in
+`cos teammates`, and `serve` answers it, only when that dir is at or above the session's cwd or its repo's main
+checkout, or at or under its cwd; never beside it. A global teammate serves every session. This is a guardrail for honest agents: `reason-network send --from` can borrow a local
+session's name.
 
 `serve` listens on `<person>/<name>-inbox` (a name we pick, so restarts keep it, and Reason holds its mail while
 nothing listens) and answers each message with a `claude -p` run in the teammate's directory (its repo added as a working
@@ -57,31 +63,58 @@ def role(path):
     return meta["description"], body, harness
 
 
-def teammate_home(name):
-    """teammates/<name> in this repo's main checkout, so every worktree serves one role and one memory."""
+def main_checkout(cwd=None):
+    """The main checkout of the git repo at cwd, so every worktree serves one role and one memory; None outside one."""
+    done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd,
+                          capture_output=True, text=True)
+    return None if done.returncode else Path(done.stdout.strip()).resolve().parent
+
+
+def global_root():
+    return (profiles.user_config() / "teammates").resolve()
+
+
+def scope(profile):
+    """The dir a teammate serves: <dir> for <dir>/teammates/<name>/PROFILE.md; None for a global one."""
+    home = Path(profile).resolve().parent
+    return None if home.parent == global_root() else home.parent.parent
+
+
+def in_scope(scope_dir, cwd):
+    """A session at cwd is in scope when scope_dir is at or above cwd or its repo's main checkout (so a worktree
+    outside the repo counts), or at or under cwd; never beside it. Paths compare by component."""
+    if scope_dir is None or scope_dir.is_relative_to(cwd := Path(cwd).expanduser().resolve()):
+        return True
+    own = main_checkout(cwd) if cwd.is_dir() else None
+    return any(p.is_relative_to(scope_dir) for p in (cwd, own) if p)
+
+
+def teammate_home(name, globally=False):
+    """~/.config/cos/teammates/<name> when global; else teammates/<name> in this repo's main checkout, or in the cwd
+    outside a repo."""
     if not profiles.NAME.fullmatch(name):
         raise profiles.Error(f"bad teammate name '{name}': use lowercase letters, digits and -")
-    done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                          capture_output=True, text=True)
-    if done.returncode:
-        raise profiles.Error("not in a git repo: run it in the teammate's repo")
-    return Path(done.stdout.strip()).resolve().parent / "teammates" / name
+    if globally:
+        return global_root() / name
+    return (main_checkout() or Path.cwd().resolve()) / "teammates" / name
 
 
 def locate(name):
-    path = teammate_home(name) / "PROFILE.md"
-    if not path.is_file():
-        raise profiles.Error(f"no {path}")
+    """This repo's (or this dir's) teammate, else the global one of that name."""
+    paths = [teammate_home(name) / "PROFILE.md", teammate_home(name, True) / "PROFILE.md"]
+    path = next((p for p in paths if p.is_file()), None)
+    if path is None:
+        raise profiles.Error("no " + " or ".join(map(str, paths)))
     role(path)
     return path
 
 
-def new(name, description, harness):
-    """Write teammates/<name>/PROFILE.md from the packaged template, and nothing else."""
+def new(name, description, harness, globally=False):
+    """Write teammates/<name>/PROFILE.md, in this repo or the global root, from the packaged template, and nothing else."""
     try:
         if not description.strip() or len(description.splitlines()) != 1:
             raise profiles.Error("the description must be one non-empty line")
-        home = teammate_home(name)
+        home = teammate_home(name, globally)
         fresh = not home.parent.exists()
         try:
             home.mkdir(parents=True)
@@ -172,6 +205,15 @@ def holder(name):
         return "?"
 
 
+def sender_cwd(sender):
+    """The cwd of the sender's session on this machine, from `reason-network who`; None when remote or not found."""
+    who = json.loads(subprocess.run([REASON, "who", "--json"], capture_output=True, text=True, check=True).stdout)
+    for session in who["sessions"]:
+        if sender in (session.get("address"), f"{session.get('address')}@{session.get('machine')}"):
+            return session.get("cwd") if session.get("machine") == who["machine"] else None
+    return None
+
+
 def mailbox(name):
     who = json.loads(subprocess.run([REASON, "who", "--json"], capture_output=True, text=True, check=True).stdout)
     return f"{who['person']}/{name}-inbox"
@@ -197,21 +239,36 @@ def thread(log, sender, reply_to):
                  and e.get("from") == sender and e.get("session") and e.get("time", "") > since), None)
 
 
+def denied(home):
+    """SECRETS; a global teammate lives under ~/.config, so the ~/.config deny becomes one per entry beside its path."""
+    config = Path.home() / ".config"
+    if not home.is_relative_to(config):
+        return SECRETS
+    rules, folder = [s for s in SECRETS if s != "Read(~/.config/**)"], config
+    for part in home.relative_to(config).parts:
+        for entry in sorted(folder.iterdir()):
+            if entry.name != part:
+                rules += [f"Read(~/{entry.relative_to(Path.home())})", f"Read(~/{entry.relative_to(Path.home())}/**)"]
+        folder = folder / part
+    return rules
+
+
 def run(home, terms, harness, prompt, resume=None):
     """One `claude -p` as the teammate in its directory, under run.lock so two runs never write memory/ at once."""
     folder = state(home.name)
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "run.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        # The repo that holds teammates/ is a working directory, so the teammate reads it under dontAsk and the
+        # A repo teammate's repo is a working directory, so the teammate reads it under dontAsk and the
         # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
+        scope_dir = scope(home / "PROFILE.md")
         done = subprocess.run(
             ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
-             *(["--resume", resume] if resume else []), "--add-dir", str(home.parent.parent),
+             *(["--resume", resume] if resume else []), *(["--add-dir", str(scope_dir)] if scope_dir else []),
              f"--append-system-prompt={terms}", "--permission-mode", "dontAsk", "--tools", TOOLS,
              "--strict-mcp-config", *(["--mcp-config", str(home / ".mcp.json")] if (home / ".mcp.json").is_file() else []),
              "--settings", json.dumps({"autoMemoryDirectory": str(home / "memory"),
-                                       "permissions": {"allow": ["Edit(./memory/**)"], "deny": SECRETS}})],
+                                       "permissions": {"allow": ["Edit(./memory/**)"], "deny": denied(home)}})],
             cwd=home, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
         )
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
@@ -231,6 +288,23 @@ def answer(home, terms, harness, sender, body, resume=None):
         return run(home, terms, harness, prompt)
 
 
+def send(sender, msg_id, inbox, text):
+    return subprocess.run([REASON, "send", sender, "--reply-to", msg_id, "--from", inbox, "-"], input=text,
+                          text=True, stdout=subprocess.PIPE)
+
+
+def allowed(scope_dir, sender):
+    """Whether a scoped teammate answers sender: its session is on this machine and in scope. Fails closed."""
+    if scope_dir is None:
+        return True
+    try:
+        cwd = sender_cwd(sender)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as e:
+        print(f"cos teammate: refusing {sender}: reason-network who failed: {e}", file=sys.stderr, flush=True)
+        return False
+    return bool(cwd) and in_scope(scope_dir, cwd)
+
+
 def serve(name):
     try:
         path = locate(name)
@@ -246,7 +320,8 @@ def serve(name):
     (state(name) / "serving.json").write_text(json.dumps({"profile": str(path), "address": address}) + "\n")
     log = state(name) / "requests.jsonl"
     inbox = f"{name}-inbox"
-    print(f"cos teammate: serving {path} on {address}", flush=True)
+    scope_dir = scope(path)
+    print(f"cos teammate: serving {path} on {address} to {scope_dir or 'everyone'}", flush=True)
     while True:
         heard = subprocess.run([REASON, "listen", "--as", inbox, "--wait", str(LISTEN_WAIT_S)], capture_output=True, text=True)
         message = parse(heard.stdout)
@@ -257,6 +332,11 @@ def serve(name):
             continue
         msg_id, sender, body, reply_to = message
         if handled(log, msg_id):
+            continue
+        if not allowed(scope_dir, sender):
+            if send(sender, msg_id, inbox, f"REFUSED: {name} serves {scope_dir} only.").returncode:
+                print(f"cos teammate: refusal of {msg_id} not sent", file=sys.stderr, flush=True)
+            record(log, {"id": msg_id, "from": sender, "outcome": "refused"})
             continue
         if body.startswith("lesson:"):
             record(log, {"id": msg_id, "from": sender, "outcome": "lesson", "lesson": body[len("lesson:"):].strip(),
@@ -275,8 +355,7 @@ def serve(name):
             stopping = not isinstance(err, Exception)
             why = "it was stopped" if stopping else err
             reply, cost, outcome = f"FAILED: {name} could not answer ({why}). Ask again later.", None, "error"
-        sent = subprocess.run([REASON, "send", sender, "--reply-to", msg_id, "--from", inbox, "-"], input=reply,
-                              text=True, stdout=subprocess.PIPE)
+        sent = send(sender, msg_id, inbox, reply)
         sent_id = re.search(r"^message id (\S+)", sent.stdout, re.M)
         if sent.returncode:
             # Not handled: a redelivery of this id is answered again.
@@ -341,12 +420,14 @@ def start(name):
     log = state(name) / "serve.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a") as out:
-        child = subprocess.Popen([sys.executable, "-m", "cos.cli", "teammate", "serve", name], cwd=path.parent,
+        # serve locates the same profile from the dir that holds teammates/, a plain dir included.
+        child = subprocess.Popen([sys.executable, "-m", "cos.cli", "teammate", "serve", name],
+                                 cwd=scope(path) or path.parent,
                                  stdout=out, stderr=out, start_new_session=True)
     for _ in range(50):
         pid = pid_of(name)
         if pid:
-            print(f"cos teammate: {name} serving (pid {pid}); log {log}")
+            print(f"cos teammate: {name} serving {path} (pid {pid}); log {log}")
             return 0
         if child.poll() is not None:
             break
@@ -387,19 +468,23 @@ def served():
             ] if root.is_dir() else []
 
 
-def listing():
-    """Each teammate that has served on this machine, and whether it serves now; rc 1 when a record is unreadable."""
+def listing(everyone=False):
+    """Each teammate that has served on this machine and serves this cwd (every one with everyone), its scope, and
+    whether it serves now; rc 1 when a record is unreadable."""
     found, rc = [], 0
     for name in served():
         try:
             record = serving(name)
             description, _, _ = role(Path(record["profile"]))
+            scope_dir = scope(record["profile"])
         except (profiles.Error, OSError, ValueError, KeyError, TypeError) as e:
             print(f"cos teammates: {name}: {e}", file=sys.stderr)
             rc = 1
             continue
-        found.append({"name": name, "description": description, "address": record.get("address", ""),
-                      "profile": record["profile"], "status": "serving" if pid_of(name) else "down"})
+        if everyone or in_scope(scope_dir, Path.cwd()):
+            found.append({"name": name, "description": description, "address": record.get("address", ""),
+                          "profile": record["profile"], "scope": str(scope_dir or "global"),
+                          "status": "serving" if pid_of(name) else "down"})
     return found, rc
 
 
@@ -434,6 +519,7 @@ def report(since=""):
             "name": name, "profile": str(profile), "status": "serving" if pid_of(name) else "down",
             "requests": len(asked), "answered": len(answered), "errors": sum(e["outcome"] == "error" for e in asked),
             "undelivered": sum(e["outcome"] == "undelivered" for e in asked),
+            "refused": sum(e.get("outcome") == "refused" for e in window),
             "senders": len({e.get("from") for e in asked}), "cost_usd": cost,
             "cost_per_answer": round(cost / len(answered), 4) if answered else None,
             "median_s": statistics.median(turnarounds) if turnarounds else None,

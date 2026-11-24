@@ -60,16 +60,23 @@ HELP = (
          ("profiles [--json]",), (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
-        ("teammate", "new|start|stop <name>", "create or serve a repo's teammate behind its Reason mailbox", "w",
-         ("teammate new <name> --description <text> [--harness <spec>]", "teammate start|stop|serve|tidy <name>"), (
-            "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too",
+        ("teammate", "new|start|stop <name>", "create or serve a teammate behind its Reason mailbox", "w",
+         ("teammate new <name> --description <text> [--harness <spec>] [--global]",
+          "teammate start|stop|serve|tidy <name>"), (
+            "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too; "
+            "outside a repo, in this dir",
+            "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>: it serves every session; "
+            "a repo's teammate wins a name clash",
             "`new` writes that file from a template and nothing else; `start` serves it, and a commit keeps it",
             "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
             "`tidy`, from any directory, has the teammate check its `lesson:` replies and tidy memory/",
             "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
-        ("teammates", "[--json|--report]", "list the teammates served on this machine and their addresses", "r",
-         ("teammates [--json]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
+        ("teammates", "[--json|--all|--report]", "list the teammates that serve you, and their addresses", "r",
+         ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "send one question to the address; the reply comes back as a Reason message",
+            "a teammate in <dir>/teammates serves sessions at or under <dir> (a worktree of a repo there too) "
+            "and above it, never beside it; a global one serves all",
+            "`--all` lists every teammate served on this machine, with its scope; one not listed without it refuses you",
             "`down`: no loop listens; run `cos teammate start <name>` in its repo",
             "`--json` prints the same list for scripts",
             "`--report` prints one JSON line per teammate: requests, cost, memory size and lessons, per role version")),
@@ -164,7 +171,8 @@ ENV = """the environment cos reads
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory,
                           each teammate's loop (teammates/<name>: serving.json, serve.log, requests.jsonl)
-  XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles
+  XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
+                          in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
@@ -306,11 +314,18 @@ def profiles(args):
 
 
 def teammate(args):
-    if args[:1] == ["new"] and len(args) in (4, 6) and sorted(args[2::2]) in (["--description"],
-                                                                              ["--description", "--harness"]):
-        opts = dict(zip(args[2::2], args[3::2]))
-        return teammate_loop.new(args[1], opts["--description"],
-                                 opts.get("--harness", profile_config.DEFAULT_HARNESS))
+    if args[:1] == ["new"] and len(args) > 1:
+        opts, rest = {}, args[2:]
+        while rest:
+            if rest[0] == "--global" and "--global" not in opts:
+                opts["--global"], rest = True, rest[1:]
+            elif rest[0] in ("--description", "--harness") and len(rest) > 1 and rest[0] not in opts:
+                opts[rest[0]], rest = rest[1], rest[2:]
+            else:
+                break
+        if not rest and "--description" in opts:
+            return teammate_loop.new(args[1], opts["--description"],
+                                     opts.get("--harness", profile_config.DEFAULT_HARNESS), "--global" in opts)
     if len(args) != 2 or args[0] not in ("start", "stop", "serve", "tidy") or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
@@ -324,16 +339,17 @@ def teammates(args):
         for t in found:
             print(json.dumps(t))
         return rc
-    if args not in ([], ["--json"]):
+    if not set(args) <= {"--json", "--all"} or len(set(args)) != len(args):
         print(usage("teammates"), file=sys.stderr)
         return 2
-    found, rc = teammate_loop.listing()
-    if args:
+    found, rc = teammate_loop.listing("--all" in args)
+    if "--json" in args:
         print(json.dumps(found))
         return rc
     for t in found:
         print(f"{t['name']}: {t['description']}")
         print(f"  address: {t['address']}")
+        print(f"  scope: {t['scope']}")
         print(f"  {t['status']}")
     return rc
 
