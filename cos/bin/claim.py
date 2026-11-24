@@ -148,7 +148,8 @@ def main():
             # reflog in a PreToolUse hook if that happens.
             path = claim_path(root, repo, branch)
             held = read_claims(root).get((repo, branch)) or {}
-            if (held.get("sha"), held.get("pushed")) == (sha, pushed):
+            if ((held.get("sha"), held.get("pushed")) == (sha, pushed)
+                    or (held.get("declined") and held["conv"] == conv)):
                 continue
             save(path, {"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": worktree,
                         "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push"})

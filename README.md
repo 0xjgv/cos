@@ -81,7 +81,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos heartbeat --once --all` | Checks ledgers with open tasks, inbox items, or PRs the directory still tracks. It batches GitHub reads by repo owner and holds a lease while updating each ledger. launchd runs it every 5½ minutes |
 | `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): adds the PR to the shared `solo` ledger under this session's Reason name and conversation; the launchd heartbeat wakes the session when the PR needs work. `--take` takes over another session's watch |
-| `cos unwatch <PR url>` | Ends a watch, and removes the PR's push claim (see Who gets a WAKE) |
+| `cos unwatch <PR url>` | Ends a watch, and declines the PR's push claim, so its owner gets no more wakes for it (see Who gets a WAKE) |
 | `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: records the session that pushed a branch as the owner of that branch's PR. See Who gets a WAKE |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first. Exits 1 when the ledger or Rex read fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
@@ -507,9 +507,14 @@ ready notice goes out.
    branch's open PR in its GraphQL call (`pullRequests(headRefName:)`, the same call
    per owner) even when no session sits on the branch, and sends the packet to the
    claim's conversation once per key, logged in `.sessions/wakes.jsonl` with
-   `via: claim` and `to`. When the owner's Reason read fails nothing is sent that
+   `via: claim` and `to`; the packet's last line is `cos unwatch <url> stops these.`
+   When the owner's Reason read fails nothing is sent that
    cycle. When the owner is gone, the human gets one pop-up per head with the line
    that reopens it (`cd <worktree> && claude --resume <id>`), and the claim stays.
+   `cos unwatch <url>` declines the claim: it stays, marked `"declined": true`, and
+   the heartbeat still reads the PR but sends nothing for it, to the owner, the human
+   or a session on the branch. The owner's later pushes leave it declined; another
+   session's push replaces it with a live claim.
 3. No claim: each live session on this machine whose Reason repo and branch are
    the PR's head and whose cwd has that branch checked out gets one line per PR,
    never the packet: ``cos-heartbeat: PR <url> has new review or CI activity and no
@@ -522,9 +527,9 @@ When a PR ends, its lead or claim owner gets one line, once; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
 `<task or owner/repo#n> merged|closed: <url>` (a lead's once `cos close`
 succeeds), unless the account the heartbeat reads GitHub as merged it in the
-last 10 minutes. The PR's claim is removed then, and by `cos unwatch <url>`;
-another session's push replaces it; removing the worktree or moving its HEAD
-does not. A failed `who` read wakes no session, with no alert; an ended PR's
+last 10 minutes. The PR's claim is removed then; a declined claim's PR ends
+with no line and no pop-up. Another session's push replaces a claim; removing
+the worktree or moving its HEAD does not. A failed `who` read wakes no session, with no alert; an ended PR's
 close waits for a good read at most 3 cycles, then closes. Marks for PRs no
 ledger tracks live in `<state root>/.sessions`, served by one heartbeat at a time.
 

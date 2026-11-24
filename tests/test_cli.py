@@ -788,7 +788,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.task("o-r-7-2")["state"], "review")
 
-    def test_unwatch_removes_the_prs_push_claim(self):
+    def test_unwatch_declines_the_prs_push_claim(self):
         url = "https://github.com/o/r/pull/7"
         self.assertIn("is not watched", cos(["unwatch", url], env=self.env).stdout)
         self.assertFalse((self.root / "gh.log").exists(), "gh read with no claim in the repo")
@@ -801,20 +801,27 @@ class WatchTests(unittest.TestCase):
                                         "worktree": "/w", "sha": "1", "at": "2026-11-23T00:00:00Z", "via": "push"}))
             return path
         mine, other, elsewhere = claim("o/r", "Feat/7"), claim("o/r", "feat-8"), claim("o/q", "Feat/7")
+        held, kept = json.loads(mine.read_text()), (other.read_bytes(), elsewhere.read_bytes())
         pr = dict(PrTests.PR, url=url, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
         (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
         self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
         got = cos(["unwatch", url], env=self.env)
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.task()["state"], "dropped")
-        self.assertFalse(mine.exists())
-        self.assertTrue(other.exists() and elsewhere.exists())
+        self.assertEqual(json.loads(mine.read_text()), dict(held, declined=True))
+        self.assertIn("declined the push claim on Feat/7: its owner's later pushes will not claim it", got.stdout)
+        self.assertEqual((other.read_bytes(), elsewhere.read_bytes()), kept)
+        before = (mine.stat().st_ino, mine.read_bytes())
+        again = cos(["unwatch", url], env=self.env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual((mine.stat().st_ino, mine.read_bytes()), before)
+        self.assertEqual(again.stdout, f"cos unwatch: {url} is not watched\n")
         mine = claim("o/r", "Feat/7")
         (self.root / "pr.json").write_text("{}")
         failed = cos(["unwatch", url], env=self.env)
         self.assertEqual(failed.returncode, 1)
         self.assertIn(f"cos unwatch: gh read of {url} failed; its push claim stays", failed.stderr)
-        self.assertTrue(mine.exists())
+        self.assertEqual(json.loads(mine.read_text()), held)
 
     def test_refusals(self):
         bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)

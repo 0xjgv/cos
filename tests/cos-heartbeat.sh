@@ -2238,6 +2238,8 @@ healthy
 c=$(claim o/r side claude-code:conv-o)
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "incident: the claim's owner, not the session in the worktree" ""
+[[ $(tail -n 1 "$tmp/notified") == "cos unwatch https://github.com/o/r/pull/5 stops these." ]] ||
+  fail "claim: the packet does not end with the unwatch line: '$(cat "$tmp/notified")'"
 lines "incident: the claim's owner, not the session in the worktree" "me/owner WAKE ci-failed · PR #5"
 jq -se 'length == 1 and (.[0] | .via == "claim" and .to == "me/owner" and .conv == "claude-code:conv-o"
   and .owner == "claude-code:conv-o" and .task == "o/r#5" and .pr == "https://github.com/o/r/pull/5")' "$swakes" >/dev/null ||
@@ -2286,6 +2288,29 @@ lines "claim, the owner's Reason read fails" ""
 rm "$tmp/who-down-conv-o"
 beats "claim, the owner's Reason read back" ""
 lines "claim, the owner's Reason read back" "me/owner WAKE ci-failed · PR #5"
+
+healthy
+{ echo "$owner"; near me/u "$tmp/wt-side"; } | who_more
+c=$(claim o/r side claude-code:conv-o)
+jq -c '.declined = true' "$c" >"$tmp/declined" && mv "$tmp/declined" "$c"
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+rm -f "$tmp/who-calls"
+beats "declined claim, owner live: nothing sent" ""
+lines "declined claim, owner live: nothing sent" ""
+[[ ! -e $swakes ]] || fail "declined claim: wake logged '$(cat "$swakes")'"
+! grep -qx 'who conv-o' "$tmp/who-calls" || fail "declined claim: the owner's Reason address read"
+jq -e 'has("watch:https://github.com/o/r/pull/5")' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
+  fail "declined claim: no watch mark '$(cat "$tmp/state/.sessions/heartbeat-sent.json" 2>/dev/null)'"
+jq -c '.conv = "claude-code:conv-gone"' "$c" >"$tmp/declined" && mv "$tmp/declined" "$c"
+pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
+beats "declined claim, owner gone: no pop-up" ""
+lines "declined claim, owner gone: no pop-up" ""
+pr 5 MERGED head=side; rm "$tmp/branch-side"
+beats "declined claim: merged" ""
+lines "declined claim: merged" ""
+[[ ! -e $c ]] || fail "declined claim: merged: claim kept"
+jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
+  fail "declined claim: merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
 
 healthy
 { near me/u "$tmp/wt-side"; near me/z "$tmp/wt-other"; near me/v "$tmp/wt-side" branch=elsewhere
@@ -2365,6 +2390,7 @@ holder=$!
 for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
 pr 2 OPEN head=feat-b failed=test
 beats "branch sessions: the lead alone" ""
+! grep -q 'cos unwatch' "$tmp/notified" || fail "branch sessions: the lead's packet names unwatch: '$(cat "$tmp/notified")'"
 lines "branch sessions: the lead alone" "me/b-2 WAKE ci-failed · PR #2"
 jq -se 'map(.via) == ["lead"]' "$LEDGER_DIR/wakes.jsonl" >/dev/null ||
   fail "branch sessions: wake log '$(cat "$LEDGER_DIR/wakes.jsonl")'"
