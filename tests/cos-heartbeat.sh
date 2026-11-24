@@ -2344,6 +2344,14 @@ for m in me:3 me:30 other:3; do
   [[ $m == me:3 ]] || want+=$'\n'"--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
   lines "merged by $m" "$want"
 done
+healthy
+near me/u-inbox "$tmp/wt-side" agent=cli tier=turn | who_more
+pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
+rm -f "$tmp/graphql-calls"
+beats "no claim, a mailbox in its worktree: not read or offered" ""
+lines "no claim, a mailbox in its worktree: not read or offered" ""
+! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" ||
+  fail "no claim, a mailbox in its worktree: branch read: '$(cat "$tmp/graphql-calls")'"
 
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}, {"address": "me/cos-x", "repo": "o/r", "branch": "feat-b"},
