@@ -171,7 +171,7 @@ class PromptTests(unittest.TestCase):
         env = dict(os.environ, XDG_CONFIG_HOME=str(config))
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+$")
+        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:fable:high\n  use when: .+\n  avoid when: .+$")
         names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
         self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
         self.assertNotIn("---", got.stdout)
