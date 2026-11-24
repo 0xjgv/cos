@@ -489,7 +489,9 @@ ready notice goes out.
    the PR's head and whose cwd has that branch checked out gets one line per PR,
    never the packet: ``cos-heartbeat: PR <url> has new review or CI activity and no
    owner. If it is yours, run `cos watch <url>`; otherwise ignore this, you will
-   not be asked again.`` A session whose Reason status is a cos lead's is skipped.
+   not be asked again.`` A session whose Reason status is a cos lead's is skipped,
+   and so is a Reason mailbox (`reason-network listen`, agent `cli`), which answers
+   each message with a paid model run; a branch only a mailbox sits on is not read.
 
 When a PR ends, its lead or claim owner gets one line, once; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,
