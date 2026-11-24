@@ -97,6 +97,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos teammate start\|stop\|serve <name>` | Serves the repo's `teammates/<name>/PROFILE.md` behind the Reason mailbox `<person>/<name>-inbox`: `start` runs `serve` in the background (one loop per name on this machine), `stop` ends it and the tool processes its question left running, and a question in flight gets a `FAILED` reply. See [Teammates](#teammates) |
 | `cos teammate tidy <name>` | From any directory, for a teammate that has served on this machine: one run as the teammate (as an answer runs, under `run.lock`) with `cos/agents/teammate-tidy.md` and the `lesson:` replies logged since the last tidy, to check each and tidy `memory/`. Prints its summary. With no pending lesson and `memory/MEMORY.md` at 200 lines or fewer it prints `nothing to tidy` and runs nothing. Only a good run moves its cursor (`tidy.json`). See [Teammates](#teammates) |
 | `cos teammates [--json]` | Each teammate served on this machine: name, description, address, `serving` or `down`. Exits 1 when a record or its profile cannot be read |
+| `cos teammates --report [--since <time>]` | One JSON line per teammate served on this machine, from its `requests.jsonl` at or after `--since` (all without it): `requests`, `answered`, `errors`, `undelivered`, `senders`, `cost_usd` (tidy runs included), `cost_per_answer`, `median_s`, `memory_lines`, `index_lines`, `versions` (per `role`: requests, errors, lessons) and `lessons` (each with the `role` of the answer it corrects). `cos distill` reads it. Exits 1 when a record cannot be read |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill` |
@@ -197,6 +198,10 @@ only its `memory/` carries over.
   pending lesson and a short index it prints `nothing to tidy` and runs
   nothing. The cursor (`tidy.json`, the lessons handled) moves only after a
   good run, to the count read before it.
+- Report: `cos teammates --report [--since <time>]` prints one JSON line per
+  teammate with its numbers per `role` version and its lessons. `cos distill`
+  tidies each teammate, then hands the week's report to its session, which
+  reports on it but changes nothing: a role lives in another repo.
 - Find: `cos teammates` lists each teammate served on this machine with its
   address; send it one question and the reply arrives as a Reason message.
 - Tell: the skill `skills/teammates/` tells an agent to do that before it
@@ -666,6 +671,12 @@ Before retro runs, distill syncs `actions.jsonl` and writes `<date>.actions.md`,
 session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n,
 attributed n, …`) and, per flag, each label on at least 3 distinct tasks across all retained
 rows, with its rate on wakes without the flag. In v1 it proposes no change from them.
+Before the session, distill runs `cos teammate tidy <name>` for each teammate
+`cos teammates --report` names (none on a dry run) and writes the window's
+report to `<date>.teammates.jsonl`, which the session reports under "Teammates
+(report only)": numbers per role version, lessons by cause, and the `PROFILE.md`
+change for a cause in three lessons of one teammate. A failed tidy or report is
+a line in the report, never a failed run.
 `cos distill --dry-run` prints the prompt for the current window.
 
 ## Files

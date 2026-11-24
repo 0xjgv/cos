@@ -67,11 +67,12 @@ HELP = (
             "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
             "`tidy`, from any directory, has the teammate check its `lesson:` replies and tidy memory/",
             "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
-        ("teammates", "[--json]", "list the teammates served on this machine and their addresses", "r",
-         ("teammates [--json]",), (
+        ("teammates", "[--json|--report]", "list the teammates served on this machine and their addresses", "r",
+         ("teammates [--json]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "send one question to the address; the reply comes back as a Reason message",
             "`down`: no loop listens; run `cos teammate start <name>` in its repo",
-            "`--json` prints the same list for scripts")),
+            "`--json` prints the same list for scripts",
+            "`--report` prints one JSON line per teammate: requests, cost, memory size and lessons, per role version")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
          ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
             '`cos prompt lead --chief "$(cos chief-address)"` fills in CHIEF',
@@ -317,6 +318,12 @@ def teammate(args):
 
 
 def teammates(args):
+    if args[:1] == ["--report"] and (len(args) == 1 or len(args) == 3 and args[1] == "--since"
+                                     and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[2])):
+        found, rc = teammate_loop.report(args[2] if args[1:] else "")
+        for t in found:
+            print(json.dumps(t))
+        return rc
     if args not in ([], ["--json"]):
         print(usage("teammates"), file=sys.stderr)
         return 2

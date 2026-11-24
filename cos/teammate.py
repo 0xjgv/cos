@@ -16,6 +16,7 @@ import json
 import os
 import re
 import signal
+import statistics
 import subprocess
 import sys
 import time
@@ -372,14 +373,17 @@ def stop(name):
     return 0
 
 
+def served():
+    """The teammates that have served on this machine: those with a serving.json."""
+    root = profiles.state_root() / "teammates"
+    return [f.name for f in sorted(root.iterdir()) if profiles.NAME.fullmatch(f.name) and (f / "serving.json").exists()
+            ] if root.is_dir() else []
+
+
 def listing():
     """Each teammate that has served on this machine, and whether it serves now; rc 1 when a record is unreadable."""
     found, rc = [], 0
-    root = profiles.state_root() / "teammates"
-    for folder in sorted(root.iterdir()) if root.is_dir() else ():
-        name = folder.name
-        if not profiles.NAME.fullmatch(name) or not (folder / "serving.json").exists():
-            continue
+    for name in served():
         try:
             record = serving(name)
             description, _, _ = role(Path(record["profile"]))
@@ -389,4 +393,48 @@ def listing():
             continue
         found.append({"name": name, "description": description, "address": record.get("address", ""),
                       "profile": record["profile"], "status": "serving" if pid_of(name) else "down"})
+    return found, rc
+
+
+def report(since=""):
+    """Per teammate that has served here, its requests.jsonl entries at or after since, counted; rc 1 when a record
+    is unreadable. A lesson takes the role of the answer it replies to, which may predate the window."""
+    found, rc = [], 0
+    for name in served():
+        try:
+            profile = Path(serving(name)["profile"])
+            log = entries(state(name) / "requests.jsonl")
+            memory = profile.parent / "memory"
+            notes = {p.name: len(p.read_text().splitlines()) for p in memory.glob("*.md")}
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"cos teammates: {name}: {e}", file=sys.stderr)
+            rc = 1
+            continue
+        roles = {e["reply"]: e.get("role") for e in log if e.get("reply")}
+        window = [e for e in log if e.get("time", "") >= since]
+        asked = [e for e in window if e.get("outcome") in ("answered", "error", "undelivered")]
+        answered = [e for e in asked if e["outcome"] == "answered"]
+        lessons = [{"time": e.get("time"), "from": e.get("from"), "about": e.get("about"), "text": e.get("lesson"),
+                    "role": roles.get(e.get("about"))} for e in window if e.get("outcome") == "lesson"]
+        versions = {}
+
+        def tally(version, key):
+            versions.setdefault(version, {"role": version, "requests": 0, "errors": 0, "lessons": 0})[key] += 1
+        for e in asked:
+            tally(e.get("role"), "requests")
+            if e["outcome"] == "error":
+                tally(e.get("role"), "errors")
+        for lesson in lessons:
+            tally(lesson["role"], "lessons")
+        cost = round(sum(e.get("cost_usd") or 0 for e in window), 4)
+        turnarounds = [e["turnaround_s"] for e in answered if e.get("turnaround_s") is not None]
+        found.append({
+            "name": name, "profile": str(profile), "status": "serving" if pid_of(name) else "down",
+            "requests": len(asked), "answered": len(answered), "errors": sum(e["outcome"] == "error" for e in asked),
+            "undelivered": sum(e["outcome"] == "undelivered" for e in asked),
+            "senders": len({e.get("from") for e in asked}), "cost_usd": cost,
+            "cost_per_answer": round(cost / len(answered), 4) if answered else None,
+            "median_s": statistics.median(turnarounds) if turnarounds else None,
+            "memory_lines": sum(notes.values()), "index_lines": notes.get("MEMORY.md", 0),
+            "versions": list(versions.values()), "lessons": lessons})
     return found, rc

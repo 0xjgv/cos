@@ -40,6 +40,16 @@ cat >/dev/null
 echo "gh $* (in $PWD as $GH_TOKEN)" >>"$STUB/gh.log"
 echo "https://github.com/o/r/pull/$(wc -l <"$STUB/gh.log" | tr -d ' ')"
 SH
+cat >"$tmp/bin/cos" <<'SH'
+#!/bin/bash
+echo "cos $*" >>"$STUB/cos.log"
+case "$1 $2" in
+  "teammates --report") cat "$STUB/teammates" 2>/dev/null
+    [ -f "$STUB/report-fail" ] && { echo "cos teammates: qa: unreadable" >&2; exit 1; }; exit 0 ;;
+  "teammate tidy") [ -f "$STUB/tidy-fail.$3" ] && { echo "cos teammate: tidy $3: boom" >&2; exit 1; }; echo tidied ;;
+  *) exit 2 ;;
+esac
+SH
 printf '#!/bin/sh\n' >"$tmp/bin/osascript"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home" COS_SRC="$tmp/cos-src"
@@ -186,6 +196,25 @@ was=$("$root/bin/retro")
 causes_run "causes: a rerun changes nothing"
 [[ $("$root/bin/retro") == "$was" ]] || fail "causes: a rerun changes nothing: $("$root/bin/retro")"
 rm "$tmp/causes"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+
+# Teammates: each one the report names is tidied first, the window's report is written beside the records and named
+# in the prompt; a failed tidy or report is a note in the report, never a failed run; a dry run starts no tidy.
+teammates="$COS_STATE/distill/$day.teammates.jsonl"
+printf '%s\n' '{"name":"ds","lessons":[]}' '{"name":"qa","lessons":[]}' >"$tmp/teammates"
+: >"$tmp/tidy-fail.qa"; rm -f "$tmp/cos.log"
+out=$("$root/bin/distill.py" --dry-run)
+grep -qxF "Teammates: $teammates" <<<"$out" && ! grep -q "teammate tidy" "$tmp/cos.log" && cmp -s "$teammates" "$tmp/teammates" ||
+  fail "teammates: a dry run: $(cat "$tmp/cos.log")"
+causes_run "teammates: a failed tidy is a note"
+[[ $(grep -c "^cos teammate tidy" "$tmp/cos.log") == 2 ]] && grep -qxF "cos teammate tidy ds" "$tmp/cos.log" &&
+  grep -qxF "cos teammates --report --since 2026-11-01T00:00:00Z" "$tmp/cos.log" && cmp -s "$teammates" "$tmp/teammates" &&
+  grep -qxF "Teammates: $teammates" "$tmp/log" && [[ $(cat "$cursor") != 2026-11-01T00:00:00Z ]] &&
+  grep -qxF -- "- tidy qa failed: cos teammate: tidy qa: boom" <<<"$report" || fail "teammates: tidy and report: $report"
+: >"$tmp/report-fail"
+causes_run "teammates: a failed report is a note"
+grep -qxF -- "- teammates report failed: cos teammates: qa: unreadable" <<<"$report" || fail "teammates: a failed report: $report"
+rm "$tmp/teammates" "$tmp/tidy-fail.qa" "$tmp/report-fail"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 
 branch distill-a 10; branch distill-b 149; branch distill-c 151

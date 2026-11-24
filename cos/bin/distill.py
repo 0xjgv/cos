@@ -100,7 +100,7 @@ class Distill:
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
-        self.actions = f"{out}/{day}.actions.md"
+        self.actions, self.teammates = f"{out}/{day}.actions.md", f"{out}/{day}.teammates.jsonl"
 
     def append(self, rows):
         if not rows:
@@ -367,6 +367,39 @@ class Distill:
         self.write_report(["", "## Failed fixes", "", *found])
         return "; failed fix: " + " ".join(sorted({line.split()[2] for line in found}))
 
+    def teammate_runs(self):
+        """Tidy each teammate `cos teammates --report` names (never on a dry run), then write the window's report
+        beside the records. A failure is a note for the report, never a failed run."""
+        def cos(*args):
+            try:
+                done = subprocess.run(["cos", *args], stdin=subprocess.DEVNULL, capture_output=True,
+                                      encoding="utf-8", errors="replace")
+            except OSError as exc:
+                return 1, "", str(exc)
+            return done.returncode, done.stdout, (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+
+        notes = []
+        rc, report, err = cos("teammates", "--report", "--since", self.since)
+        try:
+            names = [json.loads(line)["name"] for line in report.splitlines() if line.strip()]
+        except (ValueError, KeyError, TypeError) as exc:
+            names = []
+            notes.append(f"- teammates report unreadable: {type(exc).__name__}")
+        if names and not self.dry:
+            for name in names:
+                code, _, why = cos("teammate", "tidy", name)
+                if code:
+                    notes.append(f"- tidy {name} failed: {why}")
+            rc, report, err = cos("teammates", "--report", "--since", self.since)
+        if rc:
+            notes.append(f"- teammates report failed: {err}")
+        try:
+            with open(self.teammates, "w", encoding="utf-8") as f:
+                f.write(report)
+        except OSError as exc:
+            notes.append(f"- {self.teammates}: not written, {type(exc).__name__}")
+        return notes
+
     def run(self):
         self.since = self.read_cursor()
         if not self.dry:
@@ -389,6 +422,7 @@ class Distill:
                 print(f"distill: actions: {note[2:]}", file=sys.stderr)
             return 0
 
+        teammate_notes = self.teammate_runs()
         earlier = "".join(self.git(repo, "log", "main", "--grep=^distill:", f"--format={repo} %h %ad %s",
                                    "--date=short") or "" for repo in (self.src, CLAUDE)).rstrip("\n")
         prompt = "\n".join([
@@ -396,11 +430,13 @@ class Distill:
             f"Records: {self.records}", f"Report: {self.report}",
             f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
             f"Causes: {self.causes}", f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
-            f"Repeated fixes: {self.actions}",
+            f"Repeated fixes: {self.actions}", f"Teammates: {self.teammates}",
             "Earlier distill commits:", earlier or "none"])
         if self.dry:
             print(prompt)
             print(f"\nRepeated fixes (dry run, not written):\n{repeated or 'none, the actions sync failed'}")
+            for note in teammate_notes:
+                print(f"distill: teammates: {note[2:]}", file=sys.stderr)
             return 0
         try:
             with open(self.actions, "w", encoding="utf-8") as f:
@@ -425,6 +461,8 @@ class Distill:
             raise RuntimeError(f"the session exited {status}")
         if notes:
             self.write_report(["", "## Actions sync", "", *notes])
+        if teammate_notes:
+            self.write_report(["", "## Teammate runs", "", *teammate_notes])
         listed, urls = self.open_prs()
         self.record_causes()
         suffix = self.failed_fixes()

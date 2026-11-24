@@ -1,7 +1,7 @@
 """Covers cos/teammate.py: the Reason message parse, one loop per name, redelivered ids skipped, the `claude -p`
 run fenced to the teammate's directory and under run.lock, a served message answered and logged, a `lesson:`
 logged unanswered, a reply within a day resuming its asker's session, `cos teammate tidy`, `locate` (refusals and a worktree
-resolving to the main checkout), `cos teammate new` and `cos teammates`' listing."""
+resolving to the main checkout), `cos teammate new` and `cos teammates`' listing and report."""
 
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -539,6 +539,61 @@ class ListingTest(StateTest):
             got = subprocess.run([sys.executable, "-m", "cos.cli", *bad], env=env, capture_output=True, text=True)
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
             self.assertIn(f"usage: cos {bad[0]}", got.stderr)
+
+
+class ReportTest(StateTest):
+    def test_report_counts_the_window_per_teammate_and_ties_each_lesson_to_the_role_it_corrects(self):
+        profile = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: d\n")
+        (profile.parent / "memory").mkdir()
+        (profile.parent / "memory/MEMORY.md").write_text("- a\n- b\n- c\n")
+        (profile.parent / "memory/tables.md").write_text("1\n2\n3\n4\n")
+        for name, path in (("ds", profile), ("qa", self.tmp / "b/teammates/qa/PROFILE.md")):
+            (self.tmp / "state/teammates" / name).mkdir(parents=True)
+            (self.tmp / "state/teammates" / name / "serving.json").write_text(json.dumps({"profile": str(path)}))
+        day = lambda h: f"2026-11-10T{h:02}:00:00Z"
+        rows = [
+            {"time": "2026-11-01T00:00:00Z", "id": "1", "from": "me/a", "outcome": "answered", "turnaround_s": 99,
+             "cost_usd": 1.0, "role": "v0", "session": "s0", "reply": "01R0"},
+            {"time": "2026-11-01T01:00:00Z", "id": "2", "from": "me/a", "outcome": "lesson", "lesson": "old", "about": "01R0"},
+            {"time": day(1), "id": "3", "from": "me/a", "outcome": "answered", "turnaround_s": 10, "cost_usd": 0.5,
+             "role": "r1", "session": "s1", "reply": "01R1"},
+            {"time": day(2), "id": "4", "from": "me/b", "outcome": "answered", "turnaround_s": 30, "cost_usd": 0.25,
+             "role": "r2", "session": "s2", "reply": "01R2"},
+            {"time": day(3), "id": "5", "from": "me/a", "outcome": "answered", "turnaround_s": 20, "cost_usd": 0.25},
+            {"time": day(4), "id": "6", "from": "me/c", "outcome": "error", "turnaround_s": 1, "cost_usd": None,
+             "role": "r2", "session": None, "reply": "01R6"},
+            {"time": day(5), "id": "7", "from": "me/a", "outcome": "undelivered", "turnaround_s": 5, "cost_usd": 0.25,
+             "role": "r2", "session": "s7", "reply": None},
+            {"time": day(6), "id": "8", "from": "me/b", "outcome": "lesson", "lesson": "x -> y", "about": "01R1"},
+            {"time": day(7), "id": "9", "from": "me/b", "outcome": "lesson", "lesson": "no answer", "about": None},
+            {"time": day(8), "id": "10", "from": "me/c", "outcome": "lesson", "lesson": "old answer", "about": "01R0"},
+            {"time": day(9), "outcome": "tidy", "cost_usd": 0.1}]
+        (self.tmp / "state/teammates/ds/requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        got = cos("teammates", "--report", "--since", "2026-11-05T00:00:00Z")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        ds, qa = [json.loads(line) for line in got.stdout.splitlines()]
+        versions = {v.pop("role"): v for v in ds.pop("versions")}
+        self.assertEqual(ds, {
+            "name": "ds", "profile": str(profile), "status": "down", "requests": 5, "answered": 3, "errors": 1,
+            "undelivered": 1, "senders": 3, "cost_usd": 1.35, "cost_per_answer": 0.45, "median_s": 20,
+            "memory_lines": 7, "index_lines": 3, "lessons": [
+                {"time": day(6), "from": "me/b", "about": "01R1", "text": "x -> y", "role": "r1"},
+                {"time": day(7), "from": "me/b", "about": None, "text": "no answer", "role": None},
+                {"time": day(8), "from": "me/c", "about": "01R0", "text": "old answer", "role": "v0"}]})
+        self.assertEqual(versions, {"r1": {"requests": 1, "errors": 0, "lessons": 1},
+                                    "r2": {"requests": 3, "errors": 1, "lessons": 0},
+                                    None: {"requests": 1, "errors": 0, "lessons": 1},
+                                    "v0": {"requests": 0, "errors": 0, "lessons": 1}})
+        self.assertEqual(qa, {"name": "qa", "profile": str(self.tmp / "b/teammates/qa/PROFILE.md"), "status": "down",
+                              "requests": 0, "answered": 0, "errors": 0, "undelivered": 0, "senders": 0, "cost_usd": 0,
+                              "cost_per_answer": None, "median_s": None, "memory_lines": 0, "index_lines": 0,
+                              "versions": [], "lessons": []})
+        everything = [json.loads(line) for line in cos("teammates", "--report").stdout.splitlines()]
+        self.assertEqual((everything[0]["requests"], len(everything[0]["lessons"])), (6, 4))
+        for bad in (["--report", "--since"], ["--report", "--since", "last week"], ["--report", "--json"]):
+            got = cos("teammates", *bad)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
+            self.assertIn("usage: cos teammates", got.stderr)
 
 
 if __name__ == "__main__":
