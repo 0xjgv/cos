@@ -60,24 +60,22 @@ HELP = (
          ("profiles [--json]",), (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
-        ("teammate", "new|start|stop <name>", "create or serve a teammate behind its Reason mailbox", "w",
+        ("teammate", "new|ask|tidy <name>", "create a teammate, or ask it one question now", "w",
          ("teammate new <name> --description <text> [--harness <spec>] [--global]",
-          "teammate start|stop|serve|tidy <name>"), (
-            "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too; "
-            "outside a repo, in this dir",
-            "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>: it serves every session; "
-            "a repo's teammate wins a name clash",
-            "`new` writes that file from a template and nothing else; `start` serves it, and a commit keeps it",
-            "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
-            "`tidy`, from any directory, has the teammate check its `lesson:` replies and tidy memory/",
-            "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
-        ("teammates", "[--json|--all|--report]", "list the teammates that serve you, and their addresses", "r",
+          "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>"), (
+            "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
+            "(outside a repo, in this dir), from a template and nothing else; a commit keeps it",
+            "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
+            "`ask` runs the nearest teammates/<name> at or above this repo or dir, else the global one, and prints "
+            "its answer, then `thread: <id>`; it takes minutes, so run it in the background",
+            "`--thread <id>` continues that conversation within a day of its last answer; without it the question "
+            "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
+            "`tidy`, from any directory, has the teammate check its lessons and tidy memory/")),
+        ("teammates", "[--json|--all|--report]", "list the teammates you can ask from here", "r",
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
-            "send one question to the address; the reply comes back as a Reason message",
-            "a teammate in <dir>/teammates serves sessions at or under <dir> (a worktree of a repo there too) "
-            "and above it, never beside it; a global one serves all",
-            "`--all` lists every teammate served on this machine, with its scope; one not listed without it refuses you",
-            "`down`: no loop listens; run `cos teammate start <name>` in its repo",
+            "each teammate in teammates/ at or above this repo (or dir), nearest first, then the global ones; "
+            "a nearer one hides a farther one of the same name",
+            "`--all` lists every teammate that has answered on this machine, with its scope",
             "`--json` prints the same list for scripts",
             "`--report` prints one JSON line per teammate: requests, cost, memory size and lessons, per role version")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
@@ -170,7 +168,7 @@ ENV = """the environment cos reads
                           for the chief and for a lead with no profile
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory,
-                          each teammate's loop (teammates/<name>: serving.json, serve.log, requests.jsonl)
+                          each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
@@ -326,10 +324,15 @@ def teammate(args):
         if not rest and "--description" in opts:
             return teammate_loop.new(args[1], opts["--description"],
                                      opts.get("--harness", profile_config.DEFAULT_HARNESS), "--global" in opts)
-    if len(args) != 2 or args[0] not in ("start", "stop", "serve", "tidy") or not profile_config.NAME.fullmatch(args[1]):
+    if args[:1] == ["ask"] and len(args) > 2 and profile_config.NAME.fullmatch(args[1]):
+        thread, rest = (args[3], args[4:]) if args[2] == "--thread" and len(args) > 3 else (None, args[2:])
+        question = " ".join(rest).strip()
+        if question:
+            return teammate_loop.ask(args[1], question, thread)
+    if len(args) != 2 or args[0] != "tidy" or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
-    return getattr(teammate_loop, args[0])(args[1])
+    return teammate_loop.tidy(args[1])
 
 
 def teammates(args):
@@ -348,9 +351,7 @@ def teammates(args):
         return rc
     for t in found:
         print(f"{t['name']}: {t['description']}")
-        print(f"  address: {t['address']}")
         print(f"  scope: {t['scope']}")
-        print(f"  {t['status']}")
     return rc
 
 
