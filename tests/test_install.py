@@ -9,14 +9,11 @@ and `cos update` runs the installer bundled in the wheel."""
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from cos import __version__  # noqa: E402
 
 OLD_LEDGER = """[build-system]
 requires = ["setuptools>=61"]
@@ -41,6 +38,7 @@ class InstallTests(unittest.TestCase):
         r = subprocess.run(["sh", str(ROOT / "scripts/package.sh"), str(cls.dist)], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"scripts/package.sh failed: {r.stderr}")
+        cls.cos_version = Path(r.stdout.strip()).name.removeprefix("cos-").removesuffix("-py3-none-any.whl")
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -91,7 +89,7 @@ class InstallTests(unittest.TestCase):
 
     def test_installs_cos_and_ledger(self):
         self.install()
-        self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
+        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_version, self.cos_version))
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)
         for name in ("shims/git", "shims/gh", "bin/cos-gh"):
@@ -100,52 +98,52 @@ class InstallTests(unittest.TestCase):
 
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
-        wheel = f"cos-{__version__}-py3-none-any.whl"
-        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
-        self.assertEqual((self.version("cos"), self.version("ledger")), (__version__, __version__))
+        wheel = f"cos-{self.cos_version}-py3-none-any.whl"
+        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {self.cos_version}", self.install())
+        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_version, self.cos_version))
         calls = self.log.read_text().splitlines()
         self.assertEqual([c.split()[0] for c in calls], ["curl", "gh", "curl", "gh"])
         self.assertTrue(calls[1].startswith("gh release download -R 0xjgv/cos -p checksums.txt -O "), calls)
-        self.assertTrue(calls[3].startswith(f"gh release download v{__version__} -R 0xjgv/cos -p {wheel} -O "), calls)
-        for args in ([], [f"v{__version__}"]):
+        self.assertTrue(calls[3].startswith(f"gh release download v{self.cos_version} -R 0xjgv/cos -p {wheel} -O "), calls)
+        for args in ([], [f"v{self.cos_version}"]):
             self.log.write_text("")
             out = self.install(str(self.bin / "cos"), "update", *args)
-            self.assertEqual(out.strip(), f"{self.bin}/cos is already up to date: {__version__}")
+            self.assertEqual(out.strip(), f"{self.bin}/cos is already up to date: {self.cos_version}")
             calls = self.log.read_text().splitlines()
             self.assertEqual(len(calls), 2, calls)
             self.assertTrue(all("checksums.txt" in c for c in calls), calls)
-            pin = f"v{__version__} " if args else ""
+            pin = f"v{self.cos_version} " if args else ""
             self.assertTrue(calls[1].startswith(f"gh release download {pin}-R 0xjgv/cos -p checksums.txt -O "), calls)
-        for args in ([], [f"v{__version__}"]):
+        for args in ([], [f"v{self.cos_version}"]):
             (self.bin / "ledger").unlink()
             self.log.write_text("")
-            self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}",
+            self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {self.cos_version}",
                           self.install(str(self.bin / "cos"), "update", *args))
             calls = self.log.read_text().splitlines()
-            self.assertEqual(calls[-1].split()[:4], ["gh", "release", "download", f"v{__version__}"], calls)
+            self.assertEqual(calls[-1].split()[:4], ["gh", "release", "download", f"v{self.cos_version}"], calls)
             self.assertIn(wheel, calls[-1])
-            self.assertEqual(self.version("ledger"), __version__)
+            self.assertEqual(self.version("ledger"), self.cos_version)
 
     def private_install(self):
         """Install from the private release; the gh calls as (file, GH_TOKEN) pairs."""
-        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {__version__}", self.install())
+        self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {self.cos_version}", self.install())
         calls = [c.split() for c in self.log.read_text().splitlines() if c.startswith("gh ")]
         return [(c[c.index("-p") + 1], c[-1]) for c in calls]
 
     def test_private_release_as_the_active_account_without_the_owner(self):
         self.private_repo(login="", reads="")
-        self.assertEqual(self.private_install(), [("checksums.txt", "[]"), (f"cos-{__version__}-py3-none-any.whl", "[]")])
+        self.assertEqual(self.private_install(), [("checksums.txt", "[]"), (f"cos-{self.cos_version}-py3-none-any.whl", "[]")])
 
     def test_private_release_as_the_active_account_when_the_owner_token_fails(self):
         self.private_repo(login="stale", reads="")
-        wheel = f"cos-{__version__}-py3-none-any.whl"
+        wheel = f"cos-{self.cos_version}-py3-none-any.whl"
         self.assertEqual(self.private_install(),
                          [("checksums.txt", "[stale]"), ("checksums.txt", "[]"), (wheel, "[stale]"), (wheel, "[]")])
 
     def test_private_release_keeps_a_set_gh_token(self):
         self.private_repo(login="owner-tok", reads="pat")
         self.env["GH_TOKEN"] = "pat"
-        self.assertEqual(self.private_install(), [("checksums.txt", "[pat]"), (f"cos-{__version__}-py3-none-any.whl", "[pat]")])
+        self.assertEqual(self.private_install(), [("checksums.txt", "[pat]"), (f"cos-{self.cos_version}-py3-none-any.whl", "[pat]")])
 
     def test_gh_serves_only_the_default_release_url(self):
         self.private_repo()
@@ -165,9 +163,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.tools(), self.version("ledger")), (["ledger"], "0.6.0"))
         for _ in range(2):  # the second run finds nothing to remove
             self.install()
-            self.assertEqual((self.tools(), self.version("ledger")), (["cos"], __version__))
+            self.assertEqual((self.tools(), self.version("ledger")), (["cos"], self.cos_version))
         self.assertNotEqual(self.uv("uninstall", "ledger").returncode, 0)
-        self.assertEqual(self.version("ledger"), __version__)
+        self.assertEqual(self.version("ledger"), self.cos_version)
 
 
 if __name__ == "__main__":
