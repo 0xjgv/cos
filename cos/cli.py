@@ -268,8 +268,10 @@ def launch_profile(args):
                 env["CLAUDE_CONFIG_DIR"] = env["COS_LEAD_CONFIG"]
             settings = spec["settings"]
             Path(settings["autoMemoryDirectory"]).mkdir(parents=True, exist_ok=True)
-            command.extend(["--effort", spec["effort"], "--settings", json.dumps(settings),
-                            f"--append-system-prompt={terms}"])
+            command.extend(["--effort", spec["effort"]])
+            if spec["permission_mode"]:
+                command.extend(["--permission-mode", spec["permission_mode"]])
+            command.extend(["--settings", json.dumps(settings), f"--append-system-prompt={terms}"])
         else:
             # TOML basic strings follow JSON escaping and also forbid raw DEL.
             instructions = json.dumps(terms, ensure_ascii=False).replace("\x7f", "\\u007f")

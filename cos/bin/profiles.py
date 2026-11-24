@@ -18,7 +18,7 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "plugins", "memory")
+CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
 
 
 class Error(Exception):
@@ -155,7 +155,8 @@ def resolve(name="", harness=None, worktree=None):
         path = find(name)
         meta, terms = parse(path)
     out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={})
+    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={},
+               permission_mode=meta.get("permission_mode", ""))
     if not name:
         return out
     if out["kind"] != "claude":
