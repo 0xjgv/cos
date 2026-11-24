@@ -1,13 +1,17 @@
 """Covers cos/teammate.py: the Reason message parse, one loop per name, redelivered ids skipped, the `claude -p`
-run fenced to the teammate's directory, a served message answered and logged, `locate` (refusals and a worktree
+run fenced to the teammate's directory and under run.lock, a served message answered and logged, a `lesson:`
+logged unanswered, a reply within a day resuming its asker's session, `locate` (refusals and a worktree
 resolving to the main checkout), `cos teammate new` and `cos teammates`' listing."""
 
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -24,6 +28,15 @@ second line
 From me's agent. Reply if useful with send_message to "me/cos-corgea-2".
 """
 SONNET = profiles.parse_harness("claude:sonnet:high")
+
+
+def message(msg_id, body="q?", sender="me/cos-corgea-2", reply_to=None):
+    attr = f' reply_to="{reply_to}"' if reply_to else ""
+    return f'<reason-message from="{sender}" agent="claude-code"{attr} id="{msg_id}">\n{body}\n</reason-message>\n'
+
+
+def hours_ago(n):
+    return (datetime.now(timezone.utc) - timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def write_profile(path, frontmatter, body="## Role\n"):
@@ -56,11 +69,12 @@ class StateTest(unittest.TestCase):
 
 
 class ParseTest(unittest.TestCase):
-    def test_reads_id_sender_and_multiline_body(self):
+    def test_reads_id_sender_multiline_body_and_reply_to(self):
         self.assertEqual(
             teammate.parse(LISTEN_OUTPUT),
-            ("01ABC", "me/cos-corgea-2", "which db holds company 34?\nsecond line"),
+            ("01ABC", "me/cos-corgea-2", "which db holds company 34?\nsecond line", "01PREV"),
         )
+        self.assertEqual(teammate.parse(message("01A")), ("01A", "me/cos-corgea-2", "q?", None))
 
     def test_timeout_prints_no_message(self):
         self.assertIsNone(teammate.parse("no message within 3000 s\n"))
@@ -92,12 +106,15 @@ class HandledTest(unittest.TestCase):
             self.assertFalse(teammate.handled(log, "01ABC"))
 
 
-class AnswerTest(unittest.TestCase):
+OK_RUN = mock.Mock(returncode=0, stdout=json.dumps({"result": "ANSWER: 7", "total_cost_usd": 0.5,
+                                                     "session_id": "s-1"}), stderr="")
+
+
+class AnswerTest(StateTest):
     def run_answer(self, home):
-        ok = mock.Mock(returncode=0, stdout=json.dumps({"result": "ANSWER: 7", "total_cost_usd": 0.5}), stderr="")
-        with mock.patch.object(teammate.subprocess, "run", return_value=ok) as run:
+        with mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
             got = teammate.answer(home, "CONTRACT\n\nROLE", SONNET, "me/cos", "how many?")
-        self.assertEqual(got, ("ANSWER: 7", 0.5))
+        self.assertEqual(got, ("ANSWER: 7", 0.5, "s-1"))
         return run.call_args.args[0], run.call_args.kwargs
 
     def test_run_loads_only_the_teammates_mcp_servers(self):
@@ -124,6 +141,36 @@ class AnswerTest(unittest.TestCase):
         self.assertEqual((flag("--model"), flag("--effort")), ("claude-sonnet-5-5", "high"))
         self.assertIn("--append-system-prompt=CONTRACT\n\nROLE", args)
         self.assertIn("as your role says", flag("-p"))
+        self.assertNotIn("--resume", args)
+
+    def test_a_thread_resumes_its_session_and_a_failed_resume_answers_fresh_once(self):
+        home = Path("/x/teammates/ds")
+        with mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
+            self.assertEqual(teammate.answer(home, "T", SONNET, "me/cos", "and then?", "s-0")[0], "ANSWER: 7")
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--resume") + 1], "s-0")
+        self.assertIn("--append-system-prompt=T", args)
+        bad = mock.Mock(returncode=1, stdout="", stderr="no conversation found")
+        with mock.patch.object(teammate.subprocess, "run", side_effect=[bad, OK_RUN]) as run, mock.patch("sys.stderr"):
+            self.assertEqual(teammate.answer(home, "T", SONNET, "me/cos", "and then?", "s-0"), ("ANSWER: 7", 0.5, "s-1"))
+        self.assertEqual(["--resume" in c.args[0] for c in run.call_args_list], [True, False])
+        with mock.patch.object(teammate.subprocess, "run", side_effect=[bad, bad]), mock.patch("sys.stderr"), \
+                self.assertRaisesRegex(RuntimeError, "no conversation found"):
+            teammate.answer(home, "T", SONNET, "me/cos", "and then?", "s-0")
+
+    def test_a_run_waits_while_another_holds_the_run_lock(self):
+        folder = self.tmp / "state/teammates/ds"
+        folder.mkdir(parents=True)
+        held = (folder / "run.lock").open("a")
+        teammate.fcntl.flock(held, teammate.fcntl.LOCK_EX)
+        with mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
+            waiter = threading.Thread(target=teammate.answer, args=(Path("/x/teammates/ds"), "T", SONNET, "me/cos", "q"))
+            waiter.start()
+            time.sleep(0.3)
+            self.assertFalse(run.called)
+            held.close()
+            waiter.join(5)
+            self.assertTrue(run.called)
 
     def test_a_failed_run_raises(self):
         bad = mock.Mock(returncode=1, stdout="", stderr="boom")
@@ -133,11 +180,9 @@ class AnswerTest(unittest.TestCase):
 
 
 class ServeTest(StateTest):
-    def test_each_message_is_answered_with_the_role_as_it_reads_then_and_logged(self):
-        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md",
-                                "description: Answers data questions.\nharness: claude:sonnet:high\n", "## Role v1\n")
-        second = LISTEN_OUTPUT.replace('id="01ABC"', 'id="01DEF"').replace("which db", "and which")
-        listens, sends, answers = [LISTEN_OUTPUT, LISTEN_OUTPUT, second], [], []
+    def reason(self, listens, sends, codes=()):
+        """Stub reason-network: `listen` pops the next message, `send` records its reply and prints its id."""
+        codes = list(codes)
 
         def run(command, **kwargs):
             if command[1] == "listen":
@@ -145,17 +190,30 @@ class ServeTest(StateTest):
                     raise StopIteration
                 return mock.Mock(stdout=listens.pop(0), stderr="", returncode=0)
             sends.append((command, kwargs["input"]))
-            return mock.Mock(returncode=0)
+            code = codes.pop(0) if codes else 0
+            return mock.Mock(returncode=code, stdout="" if code else f"sent\nmessage id 01R{len(sends)}\n")
+        return run
 
-        def answer(home, terms, harness, sender, body):
+    def log(self):
+        return [json.loads(line) for line in (self.tmp / "state/teammates/ds/requests.jsonl").read_text().splitlines()]
+
+    def test_each_message_is_answered_with_the_role_as_it_reads_then_and_logged(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md",
+                                "description: Answers data questions.\nharness: claude:sonnet:high\n", "## Role v1\n")
+        versions = [hashlib.sha256(profile.read_bytes()).hexdigest()[:12]]
+        second = LISTEN_OUTPUT.replace('id="01ABC"', 'id="01DEF"').replace("which db", "and which")
+        listens, sends, answers = [LISTEN_OUTPUT, LISTEN_OUTPUT, second], [], []
+
+        def answer(home, terms, harness, sender, body, resume):
             answers.append((home, terms, harness["model"], sender, body))
             profile.write_text(profile.read_text().replace("Role v1", "Role v2"))
-            return f"ANSWER {len(answers)}", 0.25
+            versions.append(hashlib.sha256(profile.read_bytes()).hexdigest()[:12])
+            return f"ANSWER {len(answers)}", 0.25, f"s-{len(answers)}"
 
         with mock.patch.object(teammate, "locate", return_value=profile), \
                 mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
                 mock.patch.object(teammate, "answer", side_effect=answer), \
-                mock.patch.object(teammate.subprocess, "run", side_effect=run):
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, sends)):
             self.serve("ds")
 
         contract = teammate.CONTRACT.read_text().rstrip("\n")
@@ -168,52 +226,75 @@ class ServeTest(StateTest):
             (["send", "me/cos-corgea-2", "--reply-to", "01ABC", "--from", "ds-inbox", "-"], "ANSWER 1"),
             (["send", "me/cos-corgea-2", "--reply-to", "01DEF", "--from", "ds-inbox", "-"], "ANSWER 2")])
         folder = self.tmp / "state/teammates/ds"
-        log = [json.loads(line) for line in (folder / "requests.jsonl").read_text().splitlines()]
-        self.assertEqual([(e["id"], e["from"], e["outcome"], e["cost_usd"]) for e in log],
-                         [("01ABC", "me/cos-corgea-2", "answered", 0.25), ("01DEF", "me/cos-corgea-2", "answered", 0.25)])
+        self.assertNotEqual(versions[0], versions[1])
+        self.assertEqual([(e["id"], e["from"], e["outcome"], e["cost_usd"], e["role"], e["session"], e["reply"])
+                          for e in self.log()],
+                         [("01ABC", "me/cos-corgea-2", "answered", 0.25, versions[0], "s-1", "01R1"),
+                          ("01DEF", "me/cos-corgea-2", "answered", 0.25, versions[1], "s-2", "01R2")])
         self.assertEqual(json.loads((folder / "serving.json").read_text()),
                          {"profile": str(profile), "address": "me/ds-inbox"})
 
     def test_a_failed_answer_sends_failed_and_logs_an_error(self):
         profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
         listens, sends = [LISTEN_OUTPUT], []
-
-        def run(command, **kwargs):
-            if command[1] == "listen":
-                if not listens:
-                    raise StopIteration
-                return mock.Mock(stdout=listens.pop(0), stderr="", returncode=0)
-            sends.append(kwargs["input"])
-            return mock.Mock(returncode=0)
-
         with mock.patch.object(teammate, "locate", return_value=profile), \
                 mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
                 mock.patch.object(teammate, "answer", side_effect=RuntimeError("claude -p exit 1")), \
-                mock.patch.object(teammate.subprocess, "run", side_effect=run):
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, sends)):
             self.serve("ds")
-        self.assertEqual(sends, ["FAILED: ds could not answer (claude -p exit 1). Ask again later."])
-        log = json.loads((self.tmp / "state/teammates/ds/requests.jsonl").read_text())
-        self.assertEqual(log["outcome"], "error")
+        self.assertEqual([text for _, text in sends], ["FAILED: ds could not answer (claude -p exit 1). Ask again later."])
+        self.assertEqual([(e["outcome"], e["session"], e["reply"]) for e in self.log()], [("error", None, "01R1")])
 
     def test_an_unsent_reply_is_logged_undelivered_and_its_redelivery_answered_again(self):
         profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
-        listens, send_codes, answers = [LISTEN_OUTPUT, LISTEN_OUTPUT], [1, 0], []
+        listens, sends, answers = [LISTEN_OUTPUT, LISTEN_OUTPUT], [], []
+        with mock.patch.object(teammate, "locate", return_value=profile), \
+                mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
+                mock.patch.object(teammate, "answer", side_effect=lambda *a: answers.append(a) or ("ANSWER", 0.25, "s")), \
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, sends, [1, 0])), \
+                mock.patch("sys.stderr"):
+            self.serve("ds")
+        self.assertEqual(len(answers), 2)
+        self.assertEqual([(e["outcome"], e["reply"]) for e in self.log()], [("undelivered", None), ("answered", "01R2")])
 
-        def run(command, **kwargs):
-            if command[1] == "listen":
-                if not listens:
-                    raise StopIteration
-                return mock.Mock(stdout=listens.pop(0), stderr="", returncode=0)
-            return mock.Mock(returncode=send_codes.pop(0))
+    def test_a_lesson_is_logged_with_what_it_is_about_and_never_run_or_answered(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        lesson = message("01L", "lesson:  table x was wrong\n-> it is y ", reply_to="01R7")
+        listens, sends = [lesson, lesson, message("01M", "lesson: no answer named")], []
+        with mock.patch.object(teammate, "locate", return_value=profile), \
+                mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
+                mock.patch.object(teammate, "answer") as answer, \
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, sends)):
+            self.serve("ds")
+        self.assertEqual((answer.called, sends), (False, []))
+        self.assertEqual([{k: e[k] for k in ("id", "from", "outcome", "lesson", "about")} for e in self.log()], [
+            {"id": "01L", "from": "me/cos-corgea-2", "outcome": "lesson", "lesson": "table x was wrong\n-> it is y",
+             "about": "01R7"},
+            {"id": "01M", "from": "me/cos-corgea-2", "outcome": "lesson", "lesson": "no answer named", "about": None}])
+
+    def test_a_reply_within_a_day_from_the_same_asker_resumes_the_answers_session(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        log = self.tmp / "state/teammates/ds/requests.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("".join(json.dumps(e) + "\n" for e in [
+            {"time": hours_ago(25), "id": "01O", "from": "me/a", "outcome": "answered", "session": "s-old", "reply": "01ROLD"},
+            {"time": hours_ago(23), "id": "01N", "from": "me/a", "outcome": "answered", "session": "s-new", "reply": "01RNEW"},
+            {"time": hours_ago(1), "id": "01E", "from": "me/a", "outcome": "error", "session": None, "reply": "01RERR"}]))
+        listens = [message("01A", sender="me/a"), message("01B", sender="me/a", reply_to="01R1"),
+                   message("01C", sender="me/b", reply_to="01R1"), message("01D", sender="me/a", reply_to="01ROLD"),
+                   message("01F", sender="me/a", reply_to="01RNEW"), message("01G", sender="me/a", reply_to="01RERR")]
+        resumes = []
+
+        def answer(home, terms, harness, sender, body, resume):
+            resumes.append(resume)
+            return "ANSWER", 0.25, resume or f"s-{len(resumes)}"
 
         with mock.patch.object(teammate, "locate", return_value=profile), \
                 mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
-                mock.patch.object(teammate, "answer", side_effect=lambda *a: answers.append(a) or ("ANSWER", 0.25)), \
-                mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stderr"):
+                mock.patch.object(teammate, "answer", side_effect=answer), \
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, [])):
             self.serve("ds")
-        self.assertEqual(len(answers), 2)
-        log = (self.tmp / "state/teammates/ds/requests.jsonl").read_text().splitlines()
-        self.assertEqual([json.loads(line)["outcome"] for line in log], ["undelivered", "answered"])
+        self.assertEqual(resumes, [None, "s-1", None, None, "s-new", None])
 
 
 class RepoTest(StateTest):

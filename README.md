@@ -159,8 +159,9 @@ until the chief sets it.
 
 A teammate is a long-lived expert agent that other agents ask over Reason
 Network, with access they lack (a database, logs, a long memory of one
-system). It runs once per question, with a clean context each time; only its
-`memory/` carries over.
+system). It runs once per message. A reply to its answer, from the same asker
+within a day, continues that conversation; any other message starts clean, so
+only its `memory/` carries over.
 
 - Create: `cos teammate new <name> --description "<what it answers>"` in the
   repo writes `teammates/<name>/PROFILE.md` in its main checkout from
@@ -174,13 +175,19 @@ system). It runs once per question, with a clean context each time; only its
   Code reads beside it: `.claude/settings.json` and `.mcp.json`. Commit
   `memory/` beside it.
 - Serve: `cos teammate start <name>` in the repo, a worktree included (the
-  role and memory come from the main checkout). Each message gets a fresh
+  role and memory come from the main checkout). Each message gets a
   `claude -p` in the teammate's directory with the profile's model and effort,
   `cos/agents/teammate.md` then the role as its appended system prompt, its
   auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
   The final message goes back to the sender. `PROFILE.md` is read for each
   question, so an edited role needs no restart. A redelivered message is
   answered once, unless its reply could not be sent (logged `undelivered`).
+  A message whose `reply_to` is the loop's reply to the same sender, sent less
+  than 24 hours ago, runs with `--resume` on that answer's session; if the
+  resumed run fails, the question is answered fresh once.
+- Correct: reply to a wrong answer with `lesson: <what was wrong> -> <what is
+  right>`. The loop logs it (`outcome: lesson`, the text, and `about`, the
+  answer it replies to) and starts no run and sends no reply.
 - Find: `cos teammates` lists each teammate served on this machine with its
   address; send it one question and the reply arrives as a Reason message.
 - Tell: the skill `skills/teammates/` tells an agent to do that before it
@@ -190,9 +197,12 @@ system). It runs once per question, with a clean context each time; only its
   A profile's `skills` list never turns it off.
 
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
-`serve.lock` (the loop's pid), `serving.json` (the profile it serves and its
-address), `serve.log` and `requests.jsonl` (one line per question: sender,
-outcome, turnaround, cost). Teammates run on Claude Code only for now; a
+`serve.lock` (the loop's pid), `run.lock` (held around each model run, so two
+never write `memory/` at once), `serving.json` (the profile it serves and its
+address), `serve.log` and `requests.jsonl` (one line per message: sender,
+outcome, turnaround, cost, `role` (the first 12 hex of PROFILE.md's sha256 as
+read for that answer), `session` and `reply` (the id of the reply sent); a
+lesson's line holds `lesson` and `about` instead). Teammates run on Claude Code only for now; a
 `codex:` harness is refused. A running loop keeps the code it started with:
 after `cos update`, `cos teammate stop <name>`, then `start`.
 
