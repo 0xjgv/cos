@@ -4,7 +4,8 @@
 nothing listens) and answers each message with a `claude -p` run in the teammate's directory, so its
 `.claude/settings.json` and `.mcp.json` load and its auto-memory lives in `memory/` beside PROFILE.md. A reply to
 an answer, from its asker within a day, resumes that answer's session; any other message starts clean, so only
-memory carries over. A message that starts `lesson:` is logged, never run or answered.
+memory carries over. A message that starts `lesson:` is logged, never run or answered; `tidy` hands the lessons
+to one run as the teammate, which checks each before it changes a note.
 
 One loop per name on this machine: `serve` holds an flock on serve.lock for its whole life, so a second `serve`
 exits, and the kernel frees the lock however the loop dies. `start` and `stop` are idempotent.
@@ -25,6 +26,8 @@ from .bin import profiles
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
 TEMPLATE = CONTRACT.with_name("teammate-profile.md")
+TIDY = CONTRACT.with_name("teammate-tidy.md")
+INDEX_LINES = 200
 REASON = os.environ.get("REASON_NETWORK", str(Path.home() / ".reason/bin/reason-network"))
 LISTEN_WAIT_S = 3000
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -281,6 +284,36 @@ def serve(name):
                      "session": session, "reply": sent_id[1] if sent_id and not sent.returncode else None})
         if stopping:
             sys.exit(0)
+
+
+def tidy(name):
+    """One run as the teammate over the lessons since the last tidy, or a MEMORY.md past INDEX_LINES; any cwd."""
+    folder = state(name)
+    log, cursor = folder / "requests.jsonl", folder / "tidy.json"
+    try:
+        if not (folder / "serving.json").exists():
+            raise profiles.Error(f"{name} has not served on this machine")
+        path = Path(serving(name)["profile"])
+        done = json.loads(cursor.read_text())["lessons"] if cursor.exists() else 0
+        lessons = [e for e in entries(log) if e.get("outcome") == "lesson"]
+        index = path.parent / "memory" / "MEMORY.md"
+        if len(lessons) <= done and (not index.is_file() or len(index.read_text().splitlines()) <= INDEX_LINES):
+            print("nothing to tidy")
+            return 0
+        _, terms, harness = role(path)
+        contract = CONTRACT.read_text().rstrip("\n")
+        pending = "".join(json.dumps({"time": e.get("time"), "from": e.get("from"), "text": e.get("lesson")}) + "\n"
+                          for e in lessons[done:])
+        summary, cost, _ = run(path.parent, f"{contract}\n\n{terms}", harness, TIDY.read_text() + (pending or "none\n"))
+        tmp = cursor.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"lessons": len(lessons), "time": datetime.now(timezone.utc).strftime(STAMP)}) + "\n")
+        os.replace(tmp, cursor)
+        record(log, {"outcome": "tidy", "cost_usd": cost})
+    except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
+        print(f"cos teammate: tidy {name}: {' '.join(str(e).split())}", file=sys.stderr)
+        return 1
+    print(summary)
+    return 0
 
 
 def start(name):

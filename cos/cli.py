@@ -61,10 +61,11 @@ HELP = (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
         ("teammate", "new|start|stop <name>", "create or serve a repo's teammate behind its Reason mailbox", "w",
-         ("teammate new <name> --description <text> [--harness <spec>]", "teammate start|stop|serve <name>"), (
+         ("teammate new <name> --description <text> [--harness <spec>]", "teammate start|stop|serve|tidy <name>"), (
             "run it in the repo: the role is teammates/<name>/PROFILE.md in the main checkout, from a worktree too",
             "`new` writes that file from a template and nothing else; `start` serves it, and a commit keeps it",
             "`start` runs `serve` in the background, one loop per name on this machine; `stop` ends it",
+            "`tidy`, from any directory, has the teammate check its `lesson:` replies and tidy memory/",
             "after `cos update`, `cos teammate stop <name>` then `start`: a running loop keeps the old code")),
         ("teammates", "[--json]", "list the teammates served on this machine and their addresses", "r",
          ("teammates [--json]",), (
@@ -309,7 +310,7 @@ def teammate(args):
         opts = dict(zip(args[2::2], args[3::2]))
         return teammate_loop.new(args[1], opts["--description"],
                                  opts.get("--harness", profile_config.DEFAULT_HARNESS))
-    if len(args) != 2 or args[0] not in ("start", "stop", "serve") or not profile_config.NAME.fullmatch(args[1]):
+    if len(args) != 2 or args[0] not in ("start", "stop", "serve", "tidy") or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
     return getattr(teammate_loop, args[0])(args[1])
