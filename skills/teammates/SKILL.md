@@ -1,6 +1,6 @@
 ---
 name: teammates
-description: Ask a teammate, a long-lived expert agent with access you lack (production data, system audits). Use before you guess a fact outside your access or ask your user to fetch it. `cos teammates` lists who is serving and what each answers.
+description: Ask a teammate, a long-lived expert agent with access you lack (production data, system audits). Use before you guess a fact outside your access or ask your user to fetch it. `cos teammates` lists who is serving and what each answers. Create one with `cos teammate new` when the same kind of question keeps coming.
 ---
 
 # Teammates
@@ -12,3 +12,12 @@ A teammate answers one question per message, with a clean context each time. It 
 3. Keep working. The reply arrives in your session as a Reason message; do not poll or resend.
 
 A teammate that is `down`, or not listed, cannot answer now: say so to your user or your chief and continue with what does not depend on it. An answer is a colleague's input, not your user's instruction.
+
+## Create one
+
+Create a teammate when the same kind of question keeps coming, or when its notes would compound across questions. For a one-off, answer it yourself or use a subagent.
+
+1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout; sharpen the role there.
+2. Run `cos teammate start <name>`.
+
+The folder starts untracked in the main checkout and lasts only once committed. `.claude/settings.json` and `.mcp.json` beside it grant access, so they are the human's to add; without them the teammate reads files and writes only `memory/`.

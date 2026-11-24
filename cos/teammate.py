@@ -22,6 +22,7 @@ from pathlib import Path
 from .bin import profiles
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
+TEMPLATE = CONTRACT.with_name("teammate-profile.md")
 REASON = os.environ.get("REASON_NETWORK", str(Path.home() / ".reason/bin/reason-network"))
 LISTEN_WAIT_S = 3000
 ANSWER_TIMEOUT_S = 900
@@ -49,19 +50,54 @@ def role(path):
     return meta["description"], body, harness
 
 
-def locate(name):
-    """teammates/<name>/PROFILE.md in this repo's main checkout, so every worktree serves one role and one memory."""
+def folder(name):
+    """teammates/<name> in this repo's main checkout, so every worktree serves one role and one memory."""
     if not profiles.NAME.fullmatch(name):
         raise profiles.Error(f"bad teammate name '{name}': use lowercase letters, digits and -")
     done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                           capture_output=True, text=True)
     if done.returncode:
-        raise profiles.Error("not in a git repo: run it in the repo that holds teammates/<name>/PROFILE.md")
-    path = Path(done.stdout.strip()).resolve().parent / "teammates" / name / "PROFILE.md"
+        raise profiles.Error("not in a git repo: run it in the teammate's repo")
+    return Path(done.stdout.strip()).resolve().parent / "teammates" / name
+
+
+def locate(name):
+    path = folder(name) / "PROFILE.md"
     if not path.is_file():
         raise profiles.Error(f"no {path}")
     role(path)
     return path
+
+
+def new(name, description, harness):
+    """Write teammates/<name>/PROFILE.md from the packaged template, and nothing else."""
+    try:
+        if not description.strip() or len(description.splitlines()) != 1:
+            raise profiles.Error("the description must be one non-empty line")
+        home = folder(name)
+        fresh = not home.parent.exists()
+        try:
+            home.mkdir(parents=True)
+        except FileExistsError:
+            raise profiles.Error(f"{home} already exists") from None
+        path = home / "PROFILE.md"
+        try:
+            # The description goes in last, so a placeholder inside it stays as typed.
+            path.write_text(TEMPLATE.read_text().replace("<name>", name).replace("<harness>", harness)
+                            .replace("<description>", description))
+            if role(path)[0] != description:
+                raise profiles.Error(f"the description {description!r} does not read back from PROFILE.md as given")
+        except (profiles.Error, OSError):
+            path.unlink(missing_ok=True)
+            home.rmdir()
+            if fresh:
+                home.parent.rmdir()
+            raise
+    except (profiles.Error, OSError) as e:
+        print(f"cos teammate: {e}", file=sys.stderr)
+        return 1
+    print(f"cos teammate: wrote {path}\nnext: cos teammate start {name}")
+    return 0
 
 
 def parse(output):

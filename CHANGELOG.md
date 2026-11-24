@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `cos teammate new <name> --description "<text>" [--harness <spec>]` creates a teammate in the repo it runs in: `teammates/<name>/PROFILE.md` in the main checkout, from the packaged template `cos/agents/teammate-profile.md` (harness `claude:opus:medium` by default), and nothing else, so with no `.claude/settings.json` the teammate reads files and writes only `memory/`. It refuses, writing nothing, outside a git repo, a bad or taken name, an empty or multi-line description, one that does not read back from the frontmatter as given, and a harness that is not claude. The `teammates` skill says when to create one and that the access files are the human's; the chief creates one when two or more leads ask the same kind of question, stops the ones it started when the work ends, and opens a PR to keep a useful one.
+
 ## 0.8.0
 
 - Teammates. Any repo defines one in `teammates/<name>/PROFILE.md` (`description`, `harness`, then the role), with `.claude/settings.json`, `.mcp.json` and a committed `memory/` beside it. `cos teammate start <name>` serves it behind the Reason mailbox `<person>/<name>-inbox`, from a worktree too (the role comes from the main checkout): each message gets a fresh `claude -p` in its directory with the profile's model and effort and the packaged contract (`cos/agents/teammate.md`) then the role as its system prompt, and the reply goes back to the sender. `cos teammate stop <name>` ends it. `cos teammates [--json]` lists the teammates served on this machine with their address and `serving` or `down`. State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`. Claude Code only; a `codex:` harness is refused. Ported from corgea's `scripts/teammate`, without its self-reload: after `cos update`, `stop` then `start`. The skill `skills/teammates/` tells an agent to run `cos teammates` and ask; link it into each harness's skills directory. A profile's `skills` list never turns it off.

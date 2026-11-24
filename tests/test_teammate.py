@@ -1,6 +1,6 @@
 """Covers cos/teammate.py: the Reason message parse, one loop per name, redelivered ids skipped, the `claude -p`
 run fenced to the teammate's directory, a served message answered and logged, `locate` (refusals and a worktree
-resolving to the main checkout) and `cos teammates`' listing."""
+resolving to the main checkout), `cos teammate new` and `cos teammates`' listing."""
 
 import json
 import os
@@ -255,6 +255,51 @@ class LocateTest(RepoTest):
         (self.tmp / "wt/sub").mkdir()
         os.chdir(self.tmp / "wt/sub")
         self.assertEqual(teammate.locate("echo"), path)
+
+
+def cos(*args, cwd=None):
+    return subprocess.run([sys.executable, "-m", "cos.cli", *args], env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                          cwd=cwd, capture_output=True, text=True)
+
+
+class NewTest(RepoTest):
+    def test_new_writes_only_a_profile_that_reads_back_and_serves_from_the_main_checkout(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=self.repo)
+        self.git("worktree", "add", "-q", "-b", "wt", str(self.tmp / "wt"), cwd=self.repo)
+        description = "Which table holds <name>'s data: ask here."
+        made = cos("teammate", "new", "echo", "--description", description, cwd=self.tmp / "wt")
+        path = self.repo / "teammates/echo/PROFILE.md"
+        self.assertEqual((made.returncode, made.stderr), (0, ""))
+        self.assertIn(str(path), made.stdout)
+        self.assertIn("cos teammate start echo", made.stdout)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["PROFILE.md"])
+        self.assertEqual(sorted(p.name for p in (self.repo / "teammates").iterdir()), ["echo"])
+        got, terms, harness = teammate.role(path)
+        self.assertEqual((got, harness["harness"]), (description, "claude:opus:medium"))
+        self.assertIn(f"You are `echo`. You answer: {description}", terms)
+        self.assertEqual(teammate.locate("echo"), path)
+        cos("teammate", "new", "fast", "--harness", "claude:sonnet:high", "--description", "d")
+        self.assertEqual(teammate.role(self.repo / "teammates/fast/PROFILE.md")[2]["model"], "claude-sonnet-5-5")
+
+    def test_each_refusal_is_one_line_and_writes_nothing(self):
+        existing = write_profile(self.repo / "teammates/taken/PROFILE.md", "description: d\n")
+        cases = [(["Echo", "--description", "d"], self.repo), (["echo", "--description", "d"], self.tmp),
+                 (["taken", "--description", "other"], self.repo), (["echo", "--description", " "], self.repo),
+                 (["echo", "--description", "one\ntwo"], self.repo),
+                 (["echo", "--description", "d", "--harness", "claude"], self.repo),
+                 (["echo", "--description", "d", "--harness", "codex:gpt-6.1-sol"], self.repo),
+                 (["echo", "--description", " padded"], self.repo)]
+        for args, cwd in cases:
+            got = cos("teammate", "new", *args, cwd=cwd)
+            self.assertEqual((got.returncode, got.stdout, got.stderr.count("\n")), (1, "", 1), (args, got.stderr))
+            self.assertTrue(got.stderr.startswith("cos teammate: "), got.stderr)
+            self.assertEqual([p.name for p in (self.repo / "teammates").iterdir()], ["taken"], args)
+            self.assertEqual(existing.read_text(), "---\ndescription: d\n---\n## Role\n")
+        for bad in (["echo"], ["echo", "--description"], ["echo", "--harness", "claude:opus"],
+                    ["echo", "--description", "d", "--description", "e"], ["echo", "--description", "d", "--x", "y"]):
+            got = cos("teammate", "new", *bad)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
+            self.assertIn("usage: cos teammate", got.stderr)
 
 
 class StartTest(RepoTest):
