@@ -27,7 +27,11 @@ checks failed), merged or closed.
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
   ask, alert       approve or reject answers its inbox item with the verdict and reason
-  ready, stalled   approve prints the PR to merge on GitHub (it never merges); reject sends the
+  ready            approve merges the PR first, as the repo owner's gh account with the repo's
+                   default merge method and only at the head the item shows (--match-head-commit),
+                   and records nothing when the merge fails
+  stalled          approve prints the PR to merge on GitHub
+  ready, stalled   reject sends the
                    reason to the task's lead as the heartbeat delivers (its live session, else
                    reopened with it; a lead it cannot reach gets an inbox item and cos decide
                    exits 1, so you tell it). One approve or reject per item and head: either
@@ -296,8 +300,32 @@ def decide(qid, verdict, reason):
             os.environ["LEDGER_DIR"] = before[0]
 
 
+def merge(item):
+    """Merge a ready PR at the head the human saw. Returns (merged, method or why not)."""
+    m, gh = prstate.URL.search(item["pr"]), str(prstate.HERE / "cos-gh")
+    if not m or not item["sha"]:
+        return False, f"no PR URL and head to merge: {item['pr'] or '-'}"
+    ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[1]}", "-f", f"r={m[2]}", "-f",
+                       "query=query($o:String!,$r:String!){repository(owner:$o,name:$r){viewerDefaultMergeMethod}}",
+                       timeout=60)
+    try:
+        method = json.loads(out)["data"]["repository"]["viewerDefaultMergeMethod"].lower()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False, f"cannot read the repo's merge method: {(err or out).strip() or 'no output'}"
+    if method not in ("merge", "squash", "rebase"):
+        return False, f"unknown merge method {method!r}"
+    ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
+                       timeout=120)
+    return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
+
+
 def act(item, qid, verdict, reason, live):
     kind, t = item["kind"], item["t"]
+    merged = None
+    if kind == "ready" and verdict == "approve":
+        ok, merged = merge(item)
+        if not ok:
+            return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
     answer = kind in ("ask", "alert") and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
@@ -309,11 +337,14 @@ def act(item, qid, verdict, reason, live):
     except (ValueError, KeyError, TypeError):
         seq = None
     if seq is None:
-        return 1, f"cos decide: ledger decide failed, nothing recorded: {(err or out).strip()}"
+        done = f"merged {item['pr']}, but " if merged else ""
+        return 1, f"cos decide: {done}ledger decide failed, nothing recorded: {(err or out).strip()}"
     lines = [f"recorded #{seq} in {item['ledger']}: {verdict} {qid}"]
     if answer:
         lines.append(f"answered inbox item #{item['n']}: {verdict}: {reason}".rstrip(": "))
-    elif kind in ("ready", "stalled") and verdict == "approve":
+    elif merged:
+        lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
+    elif kind == "stalled" and verdict == "approve":
         lines.append(f"merge it on GitHub: {item['pr']}")
     elif kind in ("ready", "stalled") and verdict == "reject":
         cycle = heartbeat.Cycle()
@@ -383,7 +414,7 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;f
 <header><strong>cos queue</strong> <span class="meta" id="count"></span>
 <span class="tabs" role="group" aria-label="view"><button id="vq" aria-pressed="true">Queue</button>
 <button id="vb" aria-pressed="false">Board</button></span>
-<div class="meta"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>r</kbd> reject ·
+<div class="meta"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> approve (merges a ready PR) · <kbd>r</kbd> reject ·
 <kbd>n</kbd> note · <kbd>1</kbd>–<kbd>9</kbd> pick an option · <kbd>/</kbd> reason · <kbd>v</kbd> queue or board · <kbd>Esc</kbd> leave the reason box</div></header>
 <main><ol id="items" aria-label="queue"></ol><p id="empty" class="meta" hidden>Nothing needs you.</p>
 <div id="board" class="board" hidden></div></main>
@@ -540,6 +571,7 @@ function render() {
   } else {
     items.forEach((it, i) => ol.append(itemEl(it, i)));
   }
+  document.querySelector("button[data-v=approve]").textContent = approveLabel();
   $("empty").hidden = onBoard || items.length > 0;
   $("count").textContent = items.length + (items.length === 1 ? " item" : " items") + " · " + cards.length + " on the board";
   const picked = (onBoard ? board.querySelector("li.sel") : ol.children[sel]);
@@ -558,12 +590,14 @@ async function load() {
   render();
   if (d.problems && d.problems.length) say(d.problems.join("; "), true);
 }
+function approveLabel() { const it = items[sel]; return it && it.kind === "ready" ? "Approve & merge" : "Approve"; }
 function optionId(o) { return o.split(":")[0].trim() || o; }
 async function decide(verdict, option) {
   const it = items[sel];
   if (!it) return;
   const typed = $("reason").value.trim(), reason = option ? option + (typed ? ": " + typed : "") : typed;
   if (verdict !== "approve" && !reason) { say("A " + verdict + " needs a reason.", true); $("reason").focus(); return; }
+  if (verdict === "approve" && it.kind === "ready" && !confirm("Merge " + it.pr + "?")) return;
   if (busy) return;
   busy = true;
   try { await send(it, verdict, reason); } finally { busy = false; }

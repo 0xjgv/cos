@@ -42,6 +42,10 @@ class Queue(unittest.TestCase):
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')
+        merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
+        stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
+                         f"\"api graphql\") echo '{merge_method}' ;; "
+                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -187,9 +191,11 @@ class Queue(unittest.TestCase):
         self.assertEqual((self.decision()["task"], self.decision()["n"]), ("q", 14))
         self.assertEqual((self.log()[-1]["kind"], self.log()[-1]["item"]), ("answer", 14))
 
-    def test_approve_a_ready_pr_prints_it_and_never_merges(self):
+    def test_approve_a_ready_pr_merges_it_at_the_head_shown(self):
         out = self.decide("cos-x:ready:r", "approve")
-        self.assertIn("merge it on GitHub: https://github.com/o/r/pull/1", out)
+        self.assertIn(f"merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
+        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+        self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
         self.assertEqual(self.decision()["sha"], "1" * 40)
         self.assertEqual(self.log()[-1]["kind"], "decision")
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
@@ -200,6 +206,19 @@ class Queue(unittest.TestCase):
                             "--reason", "x", "--sha", "1" * 40, "--as", "human"], capture_output=True, text=True,
                            env=dict(self.env, LEDGER_DIR=str(self.ledger)))
         self.assertIn("was decided at this head already", r.stderr)
+
+    def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
+        (self.tmp / "merge-fails").write_text("")
+        before = len(self.log())
+        out = self.decide("cos-x:ready:r", "approve", code=1)
+        self.assertIn("https://github.com/o/r/pull/1 was not merged, nothing recorded: head commit does not match", out)
+        self.assertEqual(len(self.log()), before)
+        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
+
+    def test_approve_a_stalled_pr_only_prints_it(self):
+        out = self.decide("cos-x:stalled:s", "approve")
+        self.assertIn("merge it on GitHub: https://github.com/o/r/pull/3", out)
+        self.assertNotIn("pr merge", self.read("gh.log"))
 
     def test_a_reason_may_start_with_a_dash(self):
         self.decide("cos-x:ask:#13", "reject", "--reason", "--force is wrong here")

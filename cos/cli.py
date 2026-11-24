@@ -101,7 +101,7 @@ HELP = (
         ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
          ("decide <id> approve|reject|note [--reason <text>]",), (
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`',
-            "an ask is answered and a rejected PR's lead is told; it never merges")),
+            "an ask is answered, a ready PR's approve merges it at the head you saw, and a rejected PR's lead is told")),
         ("pace", "<6m..60m> | off", "slow this ledger's heartbeat; never stops it", "wL",
          ("pace <every: 6m..60m> [--for <duration: up to 12h, default 8h>] | cos pace off",), (
             "`cos pace 30m --for 4h` runs a full cycle at most every 30 minutes for 4 hours",
