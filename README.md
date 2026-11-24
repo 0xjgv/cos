@@ -318,6 +318,7 @@ incompatible change):
 | `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
 | `.head_repo`, `.merged_by`, `.merged_at`, `.viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
+| `.diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
 | `.comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment is left out |
 | `.flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
 | `.ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |

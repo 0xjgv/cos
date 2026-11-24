@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
   headRepository{nameWithOwner} mergedAt mergedBy{login}
+  additions deletions changedFiles files(first:100){nodes{path additions deletions}}
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
@@ -31,6 +32,8 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
 # shortcut: the query reads the last 5 PR conversation comments and review bodies; a
 # person's comment older than all of them is not seen. Raise the counts if that bites.
+# shortcut: diff.top ranks only the first 100 changed files; the totals cover them all.
+DIFF_TOP = 5
 CI_ROUNDS_ALERT = 3
 LOG_LINES = 15
 MAX_THREADS = 10
@@ -116,7 +119,8 @@ def derive(pr):
          "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
          "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
          "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or "",
-         "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or ""}
+         "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
+         "diff": diff(pr)}
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": any(changes_on_head) if changes_on_head else review == "CHANGES_REQUESTED",
           "review-threads": bool(threads)}
@@ -126,6 +130,15 @@ def derive(pr):
     settle(s, ci == "SUCCESS")
     s["wake_key"] = wake_key(s)
     return s
+
+
+def diff(pr):
+    files = [f for f in (pr.get("files") or {}).get("nodes") or [] if isinstance(f, dict) and f.get("path")]
+    top = sorted(files, key=lambda f: -((f.get("additions") or 0) + (f.get("deletions") or 0)))[:DIFF_TOP]
+    return {"additions": pr.get("additions") or 0, "deletions": pr.get("deletions") or 0,
+            "files": pr.get("changedFiles") or len(files),
+            "top": [{"path": f["path"], "additions": f.get("additions") or 0, "deletions": f.get("deletions") or 0}
+                    for f in top]}
 
 
 def unanswered(pr, author, pushed):

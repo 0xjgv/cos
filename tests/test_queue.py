@@ -28,6 +28,7 @@ def pr(n, ready, updated_s, committed_s):
     url = f"https://github.com/o/r/pull/{n}"
     return {"state": "OPEN", "number": n, "title": f"PR {n}", "url": url, "task_url": url, "sha": f"{n}" * 40,
             "review": "APPROVED" if ready else "REVIEW_REQUIRED", "ready": ready, "flags": [],
+            "next": "human merges" if ready else "waiting on review",
             "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []},
             "updated_at": iso(updated_s), "committed_at": iso(committed_s)}
 
@@ -85,6 +86,9 @@ class Queue(unittest.TestCase):
         (self.ledger / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         prs = {"r": pr(1, True, 3600, 4 * 3600), "g": pr(2, True, 3600, 5 * 3600), "s": pr(3, False, 3 * 3600, 3 * 3600),
                "h": pr(4, True, 3600, 6 * 3600)}
+        prs["g"]["diff"] = {"additions": 30, "deletions": 4, "files": 3,
+                            "top": [{"path": "a.py", "additions": 20, "deletions": 1}]}
+        prs["z"] = dict(pr(5, False, 3600, 3600), state="MERGED", checked_at=iso(60))
         for task, s in prs.items():
             s.update(task=task, cycle="1")
         (self.ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs}))
@@ -126,6 +130,10 @@ class Queue(unittest.TestCase):
         text = self.cos("queue").stdout.splitlines()
         self.assertEqual(text[0], " 1. cos-x:prompt:p  10m  p  -  prompt: Allow edit of x.py?")
         self.assertEqual(text[3], " 4. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
+        self.assertEqual(text[4], " 5. cos-x:ready:g  5h  g  https://github.com/o/r/pull/2  merge #2 PR 2"
+                                  " (review APPROVED, checks SUCCESS)  (+30 -4 in 3 files)")
+        self.assertEqual(ready["diff"]["top"], [{"path": "a.py", "additions": 20, "deletions": 1}])
+        self.assertIsNone(items[0]["diff"])
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_a_ready_pr_waits_for_cos_evidence_at_its_head(self):
@@ -300,6 +308,13 @@ class Queue(unittest.TestCase):
         self.assertIn(b"prefers-color-scheme: dark", page)
         status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
         self.assertEqual([i["id"] for i in json.loads(items)["items"]][:2], ["cos-x:prompt:p", "cos-x:ask:#13"])
+        board = {c["id"]: c for c in json.loads(items)["board"]}
+        self.assertEqual(sorted(board), ["cos-x:h", "cos-x:z"])  # every other task is in the queue
+        h, z = board["cos-x:h"], board["cos-x:z"]
+        self.assertEqual((h["column"], h["next"], h["worker"], h["status"]["status"]),
+                         ("waiting", "human merges after r", "gone", "ok"))
+        self.assertEqual((z["column"], z["next"], z["status"]["status"], z["pr"]),
+                         ("done", "merged", "merged", "https://github.com/o/r/pull/5"))
         body = json.dumps({"id": "cos-x:ask:#13", "verdict": "approve", "reason": ""})
         before = len(self.log())
         for bad in ({"X-Cos-Token": ""}, {"X-Cos-Token": token + "x"}, {"Origin": "https://evil.example"},
@@ -315,6 +330,33 @@ class Queue(unittest.TestCase):
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual(status, 409)
         self.assertIn("not in the queue", json.loads(reply)["message"])
+
+
+class Status(unittest.TestCase):
+    def test_a_pr_is_ok_pending_or_has_issues(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        st = lambda **f: review_queue.pr_status({**pr(1, False, 0, 0), **f})["status"]
+        self.assertEqual(st(ready=True), "ok")
+        self.assertEqual(st(), "pending")
+        self.assertEqual(st(checks={"rollup": "PENDING"}), "pending")
+        self.assertEqual(st(flags=["review-threads"]), "issues")
+        self.assertEqual(st(checks={"rollup": "FAILURE"}), "issues")
+        self.assertEqual(st(state="MERGED", flags=["conflict"]), "merged")
+        self.assertIsNone(review_queue.pr_status({}))
+        self.assertEqual(review_queue.pr_status({**pr(1, False, 0, 0), "flags": ["conflict"]})["detail"],
+                         "checks SUCCESS · review REVIEW_REQUIRED · conflict")
+
+
+class Diff(unittest.TestCase):
+    def test_diff_totals_the_pr_and_ranks_files_by_lines_changed(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import prstate
+        files = [{"path": f"f{i}", "additions": i, "deletions": 1} for i in range(8)]
+        got = prstate.diff({"additions": 120, "deletions": 9, "changedFiles": 140, "files": {"nodes": files}})
+        self.assertEqual((got["additions"], got["deletions"], got["files"]), (120, 9, 140))
+        self.assertEqual([f["path"] for f in got["top"]], ["f7", "f6", "f5", "f4", "f3"])
+        self.assertEqual(prstate.diff({}), {"additions": 0, "deletions": 0, "files": 0, "top": []})
 
 
 if __name__ == "__main__":
