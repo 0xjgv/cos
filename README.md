@@ -199,7 +199,8 @@ only its `memory/` carries over.
   `memory/MEMORY.md` an index under 200 lines, and prints a summary. With no
   pending lesson and a short index it prints `nothing to tidy` and runs
   nothing. The cursor (`tidy.json`, the lessons handled) moves only after a
-  good run, to the count read before it.
+  good run, to the count read before it. A tidy that overlaps another waits
+  on `tidy.lock`, then finds those lessons handled.
 - Report: `cos teammates --report [--since <time>]` prints one JSON line per
   teammate with its numbers per `role` version and its lessons. `cos distill`
   tidies each teammate, then hands the week's report to its session, which
@@ -215,7 +216,7 @@ only its `memory/` carries over.
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
 `serve.lock` (the loop's pid), `run.lock` (held around each model run, so two
 never write `memory/` at once), `serving.json` (the profile it serves and its
-address), `tidy.json` (the lessons `tidy` has handled), `serve.log` and `requests.jsonl` (one line per message: sender,
+address), `tidy.json` (the lessons `tidy` has handled), `tidy.lock` (held for a whole tidy), `serve.log` and `requests.jsonl` (one line per message: sender,
 outcome, turnaround, cost, `role` (the first 12 hex of PROFILE.md's sha256 as
 read for that answer), `session` and `reply` (the id of the reply sent); a
 lesson's line holds `lesson` and `about` instead). Teammates run on Claude Code only for now; a

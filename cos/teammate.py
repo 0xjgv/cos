@@ -296,22 +296,27 @@ def tidy(name):
     try:
         if not (folder / "serving.json").exists():
             raise profiles.Error(f"{name} has not served on this machine")
-        path = Path(serving(name)["profile"])
-        done = json.loads(cursor.read_text())["lessons"] if cursor.exists() else 0
-        lessons = [e for e in entries(log) if e.get("outcome") == "lesson"]
-        index = path.parent / "memory" / "MEMORY.md"
-        if len(lessons) <= done and (not index.is_file() or len(index.read_text().splitlines()) <= INDEX_LINES):
-            print("nothing to tidy")
-            return 0
-        _, terms, harness = role(path)
-        contract = CONTRACT.read_text().rstrip("\n")
-        pending = "".join(json.dumps({"time": e.get("time"), "from": e.get("from"), "text": e.get("lesson")}) + "\n"
-                          for e in lessons[done:])
-        summary, cost, _ = run(path.parent, f"{contract}\n\n{terms}", harness, TIDY.read_text() + (pending or "none\n"))
-        tmp = cursor.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"lessons": len(lessons), "time": datetime.now(timezone.utc).strftime(STAMP)}) + "\n")
-        os.replace(tmp, cursor)
-        record(log, {"outcome": "tidy", "cost_usd": cost})
+        with (folder / "tidy.lock").open("a") as lock:
+            # Held from the cursor read to its write: a tidy that overlaps waits, then finds these lessons handled.
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            path = Path(serving(name)["profile"])
+            done = json.loads(cursor.read_text())["lessons"] if cursor.exists() else 0
+            lessons = [e for e in entries(log) if e.get("outcome") == "lesson"]
+            index = path.parent / "memory" / "MEMORY.md"
+            if len(lessons) <= done and (not index.is_file() or len(index.read_text().splitlines()) <= INDEX_LINES):
+                print("nothing to tidy")
+                return 0
+            _, terms, harness = role(path)
+            contract = CONTRACT.read_text().rstrip("\n")
+            pending = "".join(json.dumps({"time": e.get("time"), "from": e.get("from"), "text": e.get("lesson")}) + "\n"
+                              for e in lessons[done:])
+            summary, cost, _ = run(path.parent, f"{contract}\n\n{terms}", harness,
+                                   TIDY.read_text() + (pending or "none\n"))
+            tmp = cursor.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"lessons": len(lessons),
+                                       "time": datetime.now(timezone.utc).strftime(STAMP)}) + "\n")
+            os.replace(tmp, cursor)
+            record(log, {"outcome": "tidy", "cost_usd": cost})
     except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
         print(f"cos teammate: tidy {name}: {' '.join(str(e).split())}", file=sys.stderr)
         return 1

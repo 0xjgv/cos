@@ -331,6 +331,23 @@ class TidyTest(StateTest):
         self.assertEqual((rc, run.call_count), (0, 1))
         self.assertIn("ANSWER: 7", out)
 
+    def test_a_tidy_that_starts_during_another_waits_then_finds_the_lessons_handled(self):
+        self.lesson("table x -> table y")
+        codes = []
+        second = threading.Thread(target=lambda: codes.append(teammate.tidy("ds")))
+
+        def model(*_, **__):
+            if not second.ident:
+                second.start()
+                time.sleep(0.3)
+            return OK_RUN
+        with mock.patch.object(teammate.subprocess, "run", side_effect=model) as run, \
+                mock.patch("sys.stdout") as out, mock.patch("sys.stderr"):
+            first = teammate.tidy("ds")
+            second.join()
+        self.assertEqual((first, codes, run.call_count), (0, [0], 1))
+        self.assertIn("nothing to tidy", "".join(c.args[0] for c in out.write.call_args_list))
+
     def test_pending_lessons_go_to_one_run_as_data_and_only_a_good_run_moves_the_cursor(self):
         self.log.write_text(json.dumps({"time": "2026-11-20T09:00:00Z", "id": "01Q", "from": "me/a",
                                         "outcome": "answered", "cost_usd": 0.5}) + "\n")
