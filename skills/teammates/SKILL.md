@@ -21,4 +21,4 @@ Create a teammate when the same kind of question keeps coming, or when its notes
 1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout; sharpen the role there.
 2. Run `cos teammate start <name>`.
 
-The folder starts untracked in the main checkout and lasts only once committed. `.claude/settings.json` and `.mcp.json` beside it grant access, so they are the human's to add; without them the teammate reads files and writes only `memory/`.
+The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add.

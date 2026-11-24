@@ -1,8 +1,8 @@
 """Teammates: a repo's teammates/<name>/PROFILE.md, answering mail as a stateless loop behind a Reason mailbox.
 
 `serve` listens on `<person>/<name>-inbox` (a name we pick, so restarts keep it, and Reason holds its mail while
-nothing listens) and answers each message with a `claude -p` run in the teammate's directory, so its
-`.claude/settings.json` and `.mcp.json` load and its auto-memory lives in `memory/` beside PROFILE.md. A reply to
+nothing listens) and answers each message with a `claude -p` run in the teammate's directory (its repo added as a working
+directory), so its `.claude/settings.json` and `.mcp.json` load and its auto-memory lives in `memory/` beside PROFILE.md. A reply to
 an answer, from its asker within a day, resumes that answer's session; any other message starts clean, so only
 memory carries over. A message that starts `lesson:` is logged, never run or answered; `tidy` hands the lessons
 to one run as the teammate, which checks each before it changes a note.
@@ -203,9 +203,11 @@ def run(home, terms, harness, prompt, resume=None):
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "run.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # The repo that holds teammates/ is a working directory, so the teammate reads it under dontAsk and the
+        # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
         done = subprocess.run(
             ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
-             *(["--resume", resume] if resume else []),
+             *(["--resume", resume] if resume else []), "--add-dir", str(home.parent.parent),
              f"--append-system-prompt={terms}", "--permission-mode", "dontAsk", "--tools", TOOLS,
              "--strict-mcp-config", *(["--mcp-config", str(home / ".mcp.json")] if (home / ".mcp.json").is_file() else []),
              "--settings", json.dumps({"autoMemoryDirectory": str(home / "memory"),

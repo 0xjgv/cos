@@ -362,6 +362,15 @@ class TidyTest(StateTest):
         rc, out, _, run = self.tidy()
         self.assertEqual((rc, out, run.called), (0, "nothing to tidy\n", False))
 
+    def test_an_answer_and_a_tidy_add_the_repo_that_holds_teammates(self):
+        with mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
+            teammate.answer(self.profile.parent, "T", SONNET, "me/a", "q")
+        args = run.call_args.args[0]
+        self.lesson("x -> y")
+        _, _, _, run = self.tidy()
+        for args in (args, run.call_args.args[0]):
+            self.assertEqual(args[args.index("--add-dir") + 1], str(self.tmp / "repo"))
+
     def test_a_teammate_that_never_served_here_is_refused(self):
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.tidy("never"), 1)

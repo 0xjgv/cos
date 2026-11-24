@@ -169,8 +169,9 @@ only its `memory/` carries over.
   repo writes `teammates/<name>/PROFILE.md` in its main checkout from
   `cos/agents/teammate-profile.md` (`--harness` defaults to
   `claude:opus:medium`), and nothing else. The folder starts untracked: commit
-  it to keep it. With no `.claude/settings.json` the teammate reads files and
-  writes only `memory/`; the access files are the human's to add.
+  it to keep it. A teammate reads its repo (credentials denied), runs
+  read-only shell commands there, and writes only `memory/`; anything more
+  comes from its `.claude/settings.json`, which is the human's to add.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the
   role. `description` (what it answers) is required; `harness` defaults to
   `claude:opus:medium`. Permissions and MCP servers stay in the files Claude
@@ -178,7 +179,8 @@ only its `memory/` carries over.
   `memory/` beside it.
 - Serve: `cos teammate start <name>` in the repo, a worktree included (the
   role and memory come from the main checkout). Each message gets a
-  `claude -p` in the teammate's directory with the profile's model and effort,
+  `claude -p` in the teammate's directory, with `--add-dir` the repo that
+  holds `teammates/`, the profile's model and effort,
   `cos/agents/teammate.md` then the role as its appended system prompt, its
   auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
   The final message goes back to the sender. `PROFILE.md` is read for each
