@@ -368,7 +368,8 @@ class Cycle:
         if self.who is None:
             self.who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
                                  REASON, "who", "--json")
-        return self.who["sessions"] if self.who else None
+        # A `reason-network listen` mailbox (agent "cli") answers each message with a paid model run.
+        return [x for x in self.who["sessions"] if not isinstance(x, dict) or x.get("agent") != "cli"] if self.who else None
 
     def notify(self, text):
         me = self.sessions() is not None and self.who.get("person")
