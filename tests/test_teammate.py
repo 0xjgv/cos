@@ -1,7 +1,10 @@
 """Covers cos/teammate.py: the Reason message parse, one loop per name, redelivered ids skipped, the `claude -p`
 run fenced to the teammate's directory and under run.lock, a served message answered and logged, a `lesson:`
 logged unanswered, a reply within a day resuming its asker's session, `cos teammate tidy`, `locate` (refusals and a worktree
-resolving to the main checkout), `cos teammate new` and `cos teammates`' listing and report."""
+resolving to the main checkout, a repo's teammate winning a name clash with a global one), `cos teammate new` (`--global`
+included), the scope rule (at or above the asker's cwd or main checkout at any depth, or under its cwd; a sibling and a prefix
+sibling out), `serve` refusing an out-of-scope, remote or unknown sender, an unreadable sender cwd or a failed `who` while a global teammate answers anyone, a global teammate started outside
+a repo, and `cos teammates`' scoped listing, `--all` and report."""
 
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -28,6 +31,7 @@ second line
 From me's agent. Reply if useful with send_message to "me/cos-corgea-2".
 """
 SONNET = profiles.parse_harness("claude:sonnet:high")
+REAL_RUN = subprocess.run
 
 
 def message(msg_id, body="q?", sender="me/cos-corgea-2", reply_to=None):
@@ -52,7 +56,7 @@ class StateTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
-        patch = mock.patch.dict(os.environ, COS_STATE=str(self.tmp / "state"))
+        patch = mock.patch.dict(os.environ, COS_STATE=str(self.tmp / "state"), XDG_CONFIG_HOME=str(self.tmp / "config"))
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -179,12 +183,28 @@ class AnswerTest(StateTest):
             teammate.answer(Path("/x"), "T", SONNET, "me/cos", "q")
 
 
+def who(*sessions, machine="m"):
+    """`reason-network who --json` output: sessions as (address, cwd, machine)."""
+    return json.dumps({"person": "me", "machine": machine, "sessions": [
+        {"address": address, "name": address.split("/")[1], "cwd": cwd, "machine": where}
+        for address, cwd, where in sessions]})
+
+
 class ServeTest(StateTest):
-    def reason(self, listens, sends, codes=()):
-        """Stub reason-network: `listen` pops the next message, `send` records its reply and prints its id."""
+    def reason(self, listens, sends, codes=(), sessions=None):
+        """Stub reason-network: `who` lists sessions (default: the usual senders in tmp/repo), `listen` pops the next
+        message, `send` records its reply and prints its id."""
         codes = list(codes)
+        if sessions is None:
+            sessions = who(*[(a, str(self.tmp / "repo"), "m") for a in ("me/cos-corgea-2", "me/a", "me/b")])
 
         def run(command, **kwargs):
+            if command[0] == "git":
+                return REAL_RUN(command, **kwargs)
+            if command[1] == "who":
+                if sessions == "fail":
+                    raise subprocess.CalledProcessError(1, command, "", "who: offline")
+                return mock.Mock(stdout=sessions, stderr="", returncode=0)
             if command[1] == "listen":
                 if not listens:
                     raise StopIteration
@@ -296,6 +316,61 @@ class ServeTest(StateTest):
             self.serve("ds")
         self.assertEqual(resumes, [None, "s-1", None, None, "s-new", None])
 
+    def serve_scoped(self, profile, listens, sessions):
+        sends, answers = [], []
+        with mock.patch.object(teammate, "locate", return_value=profile), \
+                mock.patch.object(teammate, "mailbox", return_value="me/ds-inbox"), \
+                mock.patch.object(teammate, "answer", side_effect=lambda *a: answers.append(a[3]) or ("ANSWER", 0.25, "s")), \
+                mock.patch.object(teammate.subprocess, "run", side_effect=self.reason(listens, sends, sessions=sessions)), \
+                mock.patch("sys.stderr") as err:
+            self.serve("ds")
+        return answers, [(c[2], text) for c, text in sends], "".join(c.args[0] for c in err.write.call_args_list)
+
+    def test_a_scoped_teammate_answers_in_scope_and_refuses_a_sibling_remote_or_unknown_sender_unrun(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        (self.tmp / "repo/sub").mkdir()
+        (self.tmp / "other").mkdir()
+        sessions = who(("me/in", str(self.tmp / "repo"), "x"), ("me/in", "~/repo/sub", "m"),
+                       ("me/sib", str(self.tmp / "other"), "m"), ("me/far", str(self.tmp / "repo"), "x"))
+        listens = [message("01A", sender="me/in"), message("01B", sender="me/sib"), message("01C", sender="me/far"),
+                   message("01D", sender="me/who"), message("01E", "lesson: x -> y", sender="me/sib")]
+        with mock.patch.dict(os.environ, HOME=str(self.tmp)):
+            answers, sends, _ = self.serve_scoped(profile, listens, sessions)
+        refusal = f"REFUSED: ds serves {self.tmp / 'repo'} only."
+        self.assertEqual(answers, ["me/in"])
+        self.assertEqual(sends, [("me/in", "ANSWER"), ("me/sib", refusal), ("me/far", refusal), ("me/who", refusal),
+                                 ("me/sib", refusal)])
+        self.assertEqual([{k: v for k, v in e.items() if k != "time"} for e in self.log()][1:], [
+            {"id": "01B", "from": "me/sib", "outcome": "refused"}, {"id": "01C", "from": "me/far", "outcome": "refused"},
+            {"id": "01D", "from": "me/who", "outcome": "refused"}, {"id": "01E", "from": "me/sib", "outcome": "refused"}])
+
+    def test_a_sender_cwd_the_loop_cannot_read_is_refused_and_the_loop_goes_on(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        (self.tmp / "locked").mkdir()
+        listens = [message("01A", sender="me/locked"), message("01B", sender="me/in")]
+        sessions = who(("me/locked", str(self.tmp / "locked"), "m"), ("me/in", str(self.tmp / "repo"), "m"))
+        real = teammate.main_checkout
+        with mock.patch.object(teammate, "main_checkout",
+                               side_effect=lambda cwd=None: real(cwd) if cwd != self.tmp / "locked"
+                               else (_ for _ in ()).throw(PermissionError(13, "Permission denied"))):
+            answers, sends, err = self.serve_scoped(profile, listens, sessions)
+        self.assertEqual((answers, [to for to, _ in sends]), (["me/in"], ["me/locked", "me/in"]))
+        self.assertIn("cannot read", err)
+
+    def test_a_failed_who_refuses_and_says_so(self):
+        profile = write_profile(self.tmp / "repo/teammates/ds/PROFILE.md", "description: d\n")
+        answers, sends, err = self.serve_scoped(profile, [message("01A")], "fail")
+        self.assertEqual((answers, sends), ([], [("me/cos-corgea-2", f"REFUSED: ds serves {self.tmp / 'repo'} only.")]))
+        self.assertEqual([e["outcome"] for e in self.log()], ["refused"])
+        self.assertIn("reason-network who failed", err)
+
+    def test_a_global_teammate_answers_a_remote_sender(self):
+        profile = write_profile(self.tmp / "config/cos/teammates/ds/PROFILE.md", "description: d\n")
+        answers, sends, _ = self.serve_scoped(profile, [message("01A", sender="me/far")],
+                                              who(("me/far", "~/elsewhere", "x")))
+        self.assertEqual((answers, sends), (["me/far"], [("me/far", "ANSWER")]))
+        self.assertEqual([e["outcome"] for e in self.log()], ["answered"])
+
 
 class TidyTest(StateTest):
     def setUp(self):
@@ -388,6 +463,27 @@ class TidyTest(StateTest):
         for args in (args, run.call_args.args[0]):
             self.assertEqual(args[args.index("--add-dir") + 1], str(self.tmp / "repo"))
 
+    def test_a_global_teammate_reads_its_own_folder_and_no_other_config(self):
+        home = self.tmp / "home"
+        mine = write_profile(home / ".config/cos/teammates/ds/PROFILE.md", "description: d\n").parent
+        for other in (".config/gh", ".config/cos/profiles", ".config/cos/teammates/qa"):
+            (home / other).mkdir(parents=True)
+        (home / ".config/cos/token").write_text("x")
+        with mock.patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")), \
+                mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
+            teammate.answer(mine, "T", SONNET, "me/a", "q")
+        args = run.call_args.args[0]
+        deny = json.loads(args[args.index("--settings") + 1])["permissions"]["deny"]
+        self.assertNotIn("--add-dir", args)
+        self.assertNotIn("Read(~/.config/**)", deny)
+        for rule in ("Read(~/.config/gh/**)", "Read(~/.config/cos/profiles/**)", "Read(~/.config/cos/token)",
+                     "Read(~/.config/cos/teammates/qa/**)", "Read(~/.ssh/**)"):
+            self.assertIn(rule, deny)
+        self.assertFalse([r for r in deny if "teammates/ds" in r or r in ("Read(~/.config/cos/**)",)], deny)
+        repo_teammate = write_profile(home / ".config/nvim/teammates/vim/PROFILE.md", "description: d\n").parent
+        with mock.patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
+            self.assertEqual(teammate.denied(repo_teammate), teammate.SECRETS)
+
     def test_a_teammate_that_never_served_here_is_refused(self):
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.tidy("never"), 1)
@@ -419,7 +515,8 @@ class LocateTest(RepoTest):
     def test_bad_name_missing_description_and_codex_harness_are_refused(self):
         self.assertIn("bad teammate name '../x'", self.refusal("../x"))
         self.assertIn("bad teammate name 'Echo'", self.refusal("Echo"))
-        self.assertEqual(self.refusal("echo"), f"no {self.repo}/teammates/echo/PROFILE.md")
+        self.assertEqual(self.refusal("echo"), f"no {self.repo}/teammates/echo/PROFILE.md or "
+                                               f"{self.tmp}/config/cos/teammates/echo/PROFILE.md")
         path = write_profile(self.repo / "teammates/echo/PROFILE.md", "harness: claude:sonnet\n")
         self.assertEqual(self.refusal("echo"), f"no description in {path}")
         write_profile(path, "description: d\nharness: codex:gpt-6.1-sol\n")
@@ -433,6 +530,14 @@ class LocateTest(RepoTest):
         (self.tmp / "wt/sub").mkdir()
         os.chdir(self.tmp / "wt/sub")
         self.assertEqual(teammate.locate("echo"), path)
+
+    def test_a_repos_teammate_wins_a_name_clash_and_outside_a_repo_the_global_one_serves(self):
+        mine = write_profile(self.repo / "teammates/echo/PROFILE.md", "description: d\n")
+        shared = write_profile(self.tmp / "config/cos/teammates/echo/PROFILE.md", "description: g\n")
+        self.assertEqual(teammate.locate("echo"), mine)
+        (self.tmp / "out").mkdir()
+        os.chdir(self.tmp / "out")
+        self.assertEqual(teammate.locate("echo"), shared)
 
 
 def cos(*args, cwd=None):
@@ -461,7 +566,7 @@ class NewTest(RepoTest):
 
     def test_each_refusal_is_one_line_and_writes_nothing(self):
         existing = write_profile(self.repo / "teammates/taken/PROFILE.md", "description: d\n")
-        cases = [(["Echo", "--description", "d"], self.repo), (["echo", "--description", "d"], self.tmp),
+        cases = [(["Echo", "--description", "d"], self.repo),
                  (["taken", "--description", "other"], self.repo), (["echo", "--description", " "], self.repo),
                  (["echo", "--description", "one\ntwo"], self.repo),
                  (["echo", "--description", "d", "--harness", "claude"], self.repo),
@@ -473,11 +578,46 @@ class NewTest(RepoTest):
             self.assertTrue(got.stderr.startswith("cos teammate: "), got.stderr)
             self.assertEqual([p.name for p in (self.repo / "teammates").iterdir()], ["taken"], args)
             self.assertEqual(existing.read_text(), "---\ndescription: d\n---\n## Role\n")
-        for bad in (["echo"], ["echo", "--description"], ["echo", "--harness", "claude:opus"],
+        for bad in (["echo"], ["echo", "--description"], ["echo", "--harness", "claude:opus"], ["echo", "--global"],
+                    ["echo", "--description", "d", "--global", "--global"],
                     ["echo", "--description", "d", "--description", "e"], ["echo", "--description", "d", "--x", "y"]):
             got = cos("teammate", "new", *bad)
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
             self.assertIn("usage: cos teammate", got.stderr)
+
+
+class GlobalTest(StateTest):
+    def test_new_global_writes_only_its_profile_and_without_it_the_cwds_teammates(self):
+        (self.tmp / "out").mkdir()
+        made = cos("teammate", "new", "echo", "--global", "--description", "Answers anything.", cwd=self.tmp / "out")
+        path = self.tmp / "config/cos/teammates/echo/PROFILE.md"
+        self.assertEqual((made.returncode, made.stderr), (0, ""))
+        self.assertIn(str(path), made.stdout)
+        self.assertEqual(sorted(p.relative_to(self.tmp).as_posix() for p in self.tmp.rglob("*")),
+                         ["config", "config/cos", "config/cos/teammates", "config/cos/teammates/echo",
+                          "config/cos/teammates/echo/PROFILE.md", "out"])
+        self.assertEqual(teammate.role(path)[0], "Answers anything.")
+        plain = cos("teammate", "new", "other", "--description", "d", cwd=self.tmp / "out")
+        self.assertEqual((plain.returncode, plain.stderr), (0, ""))
+        self.assertTrue((self.tmp / "out/teammates/other/PROFILE.md").is_file())
+
+    def test_start_outside_a_repo_serves_the_dirs_teammate_else_the_global_one(self):
+        stub = self.tmp / "reason-network"
+        stub.write_text('#!/bin/sh\ncase "$1" in who) echo \'{"person": "me", "machine": "m", "sessions": []}\';;\n'
+                        'listen) exec sleep 60;; esac\n')
+        stub.chmod(0o755)
+        shared = write_profile(self.tmp / "config/cos/teammates/echo/PROFILE.md", "description: d\n")
+        mine = write_profile(self.tmp / "plain/teammates/echo/PROFILE.md", "description: d\n")
+        (self.tmp / "out").mkdir()
+        with mock.patch.dict(os.environ, REASON_NETWORK=str(stub)):
+            self.addCleanup(cos, "teammate", "stop", "echo")
+            for where, path, scope in (("out", shared, "global"), ("plain", mine, str(self.tmp / "plain"))):
+                started = cos("teammate", "start", "echo", cwd=self.tmp / where)
+                self.assertEqual(started.returncode, 0, started.stderr)
+                self.assertIn(f"echo serving {path} (pid ", started.stdout)
+                listed = json.loads(cos("teammates", "--json", cwd=self.tmp / where).stdout)
+                self.assertEqual([(t["name"], t["scope"], t["status"]) for t in listed], [("echo", scope, "serving")])
+                self.assertIn("echo stopped", cos("teammate", "stop", "echo").stdout)
 
 
 class StartTest(RepoTest):
@@ -523,6 +663,11 @@ class StopTest(StateTest):
 
 
 class ListingTest(StateTest):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+
     def record(self, name, profile):
         folder = self.tmp / "state/teammates" / name
         folder.mkdir(parents=True, exist_ok=True)
@@ -555,16 +700,66 @@ class ListingTest(StateTest):
         env = dict(os.environ, PYTHONPATH=str(ROOT))
         text = subprocess.run([sys.executable, "-m", "cos.cli", "teammates"], env=env, capture_output=True, text=True)
         self.assertEqual((text.returncode, text.stdout, text.stderr),
-                         (0, "up: Serves now.\n  address: me/up-inbox\n  down\n", ""))
+                         (0, f"up: Serves now.\n  address: me/up-inbox\n  scope: {self.tmp / 'a'}\n  down\n", ""))
         listed = subprocess.run([sys.executable, "-m", "cos.cli", "teammates", "--json"], env=env,
                                 capture_output=True, text=True)
         self.assertEqual(json.loads(listed.stdout), [{"name": "up", "description": "Serves now.",
-                                                      "address": "me/up-inbox", "profile": str(up), "status": "down"}])
-        for bad in (["teammates", "up"], ["teammate", "start"], ["teammate", "ask", "up"], ["teammate", "stop", "../x"],
+                                                      "address": "me/up-inbox", "profile": str(up),
+                                                      "scope": str(self.tmp / "a"), "status": "down"}])
+        for bad in (["teammates", "up"], ["teammates", "--all", "--all"], ["teammates", "--json", "--report"], ["teammate", "start"], ["teammate", "ask", "up"], ["teammate", "stop", "../x"],
                     ["teammate", "tidy"], ["teammate", "tidy", "up", "x"]):
             got = subprocess.run([sys.executable, "-m", "cos.cli", *bad], env=env, capture_output=True, text=True)
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
             self.assertIn(f"usage: cos {bad[0]}", got.stderr)
+
+
+class ScopeTest(RepoTest):
+    """root (a plain dir) holding a (a repo) with a/sub, a/nested and a/nested/deep (own repos), root/b and root/a-x;
+    a's worktree outside root; a's teammate ds and root's teammate pm serving."""
+
+    def setUp(self):
+        super().setUp()
+        self.root, self.a = self.tmp / "root", self.tmp / "root/a"
+        self.a.mkdir(parents=True)
+        self.git("init", "-q", cwd=self.a)
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=self.a)
+        self.git("worktree", "add", "-q", "-b", "wt", str(self.tmp / "wt"), cwd=self.a)
+        for repo in ("nested", "nested/deep"):
+            (self.a / repo).mkdir()
+            self.git("init", "-q", cwd=self.a / repo)
+        for plain in ("root/b", "root/a-x", "root/a/sub"):
+            (self.tmp / plain).mkdir()
+        made = cos("teammate", "new", "pm", "--description", "d", cwd=self.root)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        profiles_ = {"ds": write_profile(self.a / "teammates/ds/PROFILE.md", "description: d\n"),
+                     "pm": self.root / "teammates/pm/PROFILE.md"}
+        for name, profile in profiles_.items():
+            (self.tmp / "state/teammates" / name).mkdir(parents=True)
+            (self.tmp / "state/teammates" / name / "serving.json").write_text(json.dumps({"profile": str(profile)}))
+        # Who sees each teammate, by cwd.
+        self.cases = {"root/a": ["ds", "pm"], "root/a/sub": ["ds", "pm"], "root/a/nested": ["ds", "pm"],
+                      "root/a/nested/deep": ["ds", "pm"], "wt": ["ds", "pm"], "root": ["ds", "pm"],
+                      "root/b": ["pm"], "root/a-x": ["pm"], "repo": []}
+
+    def test_cos_teammates_lists_a_teammate_where_it_serves_and_all_lists_it_anywhere(self):
+        for where, seen in self.cases.items():
+            listed = cos("teammates", "--json", cwd=self.tmp / where)
+            self.assertEqual((listed.returncode, [t["name"] for t in json.loads(listed.stdout)]), (0, seen), where)
+            every = json.loads(cos("teammates", "--all", "--json", cwd=self.tmp / where).stdout)
+            self.assertEqual([(t["name"], t["scope"]) for t in every], [("ds", str(self.a)), ("pm", str(self.root))],
+                             where)
+        text = cos("teammates", "--all", cwd=self.tmp / "root/b").stdout
+        self.assertIn(f"  scope: {self.a}\n", text)
+
+    def test_serve_answers_a_sender_at_each_cwd_as_the_listing_does(self):
+        with mock.patch.object(teammate, "sender_cwd", side_effect=lambda sender: str(self.tmp / sender)):
+            got = {where: [n for n, d in (("ds", self.a), ("pm", self.root)) if teammate.allowed(d, where)]
+                   for where in self.cases}
+        self.assertEqual(got, self.cases)
+
+    def test_a_prefix_sibling_is_out_of_scope(self):
+        self.assertFalse(teammate.in_scope(self.a, self.tmp / "root/a-x"))
+        self.assertFalse(teammate.in_scope(self.tmp / "root/a-x", self.a))
 
 
 class ReportTest(StateTest):
@@ -593,7 +788,8 @@ class ReportTest(StateTest):
             {"time": day(6), "id": "8", "from": "me/b", "outcome": "lesson", "lesson": "x -> y", "about": "01R1"},
             {"time": day(7), "id": "9", "from": "me/b", "outcome": "lesson", "lesson": "no answer", "about": None},
             {"time": day(8), "id": "10", "from": "me/c", "outcome": "lesson", "lesson": "old answer", "about": "01R0"},
-            {"time": day(9), "outcome": "tidy", "cost_usd": 0.1}]
+            {"time": day(9), "outcome": "tidy", "cost_usd": 0.1},
+            {"time": day(10), "id": "11", "from": "me/x", "outcome": "refused"}]
         (self.tmp / "state/teammates/ds/requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         got = cos("teammates", "--report", "--since", "2026-11-05T00:00:00Z")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -601,7 +797,7 @@ class ReportTest(StateTest):
         versions = {v.pop("role"): v for v in ds.pop("versions")}
         self.assertEqual(ds, {
             "name": "ds", "profile": str(profile), "status": "down", "requests": 5, "answered": 3, "errors": 1,
-            "undelivered": 1, "senders": 3, "cost_usd": 1.35, "cost_per_answer": 0.45, "median_s": 20,
+            "undelivered": 1, "refused": 1, "senders": 3, "cost_usd": 1.35, "cost_per_answer": 0.45, "median_s": 20,
             "memory_lines": 7, "index_lines": 3, "lessons": [
                 {"time": day(6), "from": "me/b", "about": "01R1", "text": "x -> y", "role": "r1"},
                 {"time": day(7), "from": "me/b", "about": None, "text": "no answer", "role": None},
@@ -611,7 +807,7 @@ class ReportTest(StateTest):
                                     None: {"requests": 1, "errors": 0, "lessons": 1},
                                     "v0": {"requests": 0, "errors": 0, "lessons": 1}})
         self.assertEqual(qa, {"name": "qa", "profile": str(self.tmp / "b/teammates/qa/PROFILE.md"), "status": "down",
-                              "requests": 0, "answered": 0, "errors": 0, "undelivered": 0, "senders": 0, "cost_usd": 0,
+                              "requests": 0, "answered": 0, "errors": 0, "undelivered": 0, "refused": 0, "senders": 0, "cost_usd": 0,
                               "cost_per_answer": None, "median_s": None, "memory_lines": 0, "index_lines": 0,
                               "versions": [], "lessons": []})
         everything = [json.loads(line) for line in cos("teammates", "--report").stdout.splitlines()]

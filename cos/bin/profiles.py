@@ -25,10 +25,13 @@ class Error(Exception):
     pass
 
 
+def user_config():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cos"
+
+
 def roots():
     """The profile directories, the user's first: a user profile wins on a name clash."""
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return [(config / "cos/profiles", True), (PKG / "agents/profiles", False)]
+    return [(user_config() / "profiles", True), (PKG / "agents/profiles", False)]
 
 
 def find(name):
