@@ -4,6 +4,7 @@ use_when: The right shape is open or the work is easy to get subtly wrong. A fea
 avoid_when: The change is small and fully specified, or the task maintains an existing PR (a CI fix, review threads). The default lead costs less there.
 harness: claude:fable:high
 plugins: pstack@cursor-plugins
+permission_mode: bypassPermissions
 ---
 ## Profile: poteto
 

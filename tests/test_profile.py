@@ -1,5 +1,5 @@
 """Covers cos/bin/profiles.py: the harness grammar, a user profile winning a name clash, and the Claude Code
-settings a profile's skills, plugins and memory turn into."""
+settings a profile's skills, plugins and memory turn into, and its permission mode."""
 
 import json
 import os
@@ -92,14 +92,24 @@ class ResolveTests(unittest.TestCase):
         self.profile("missing", "plugins: nope@x\n")
         self.profile("codex", "harness: codex:gpt-6.1-sol\nskills: craft\nmemory: /m\n")
         self.profile("relative", "memory: mem\n")
+        self.profile("codex-mode", "harness: codex:gpt-6.1-sol\npermission_mode: plan\n")
         for name, error in (("missing", "profile missing needs the Claude Code plugin nope@x: claude plugin install nope@x"),
                             ("codex", "profile codex: skills, memory apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
+                            ("codex-mode", "profile codex-mode: permission_mode apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("relative", "profile relative: memory must be an absolute path: mem"),
                             ("../x", "no profile '../x': cos profiles lists them"),
                             ("absent", "no profile 'absent': cos profiles lists them")):
             with self.assertRaises(profiles.Error, msg=name) as caught:
                 profiles.resolve(name)
             self.assertEqual(str(caught.exception), error)
+
+    def test_permission_mode_from_the_frontmatter(self):
+        self.profile("plan", "permission_mode: plan\n")
+        self.profile("bare", "description: d\n")
+        self.assertEqual(profiles.resolve("plan")["permission_mode"], "plan")
+        self.assertEqual(profiles.resolve("bare")["permission_mode"], "")
+        self.assertEqual(profiles.resolve()["permission_mode"], "")
+        self.assertEqual(profiles.resolve("poteto")["permission_mode"], "bypassPermissions")
 
     def test_a_user_profile_wins_a_name_clash(self):
         self.assertEqual(profiles.find("poteto"), ROOT / "cos/agents/profiles/poteto/PROFILE.md")

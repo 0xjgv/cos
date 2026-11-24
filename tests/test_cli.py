@@ -272,6 +272,15 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertTrue((profile_dir / "memory").is_dir())
         self.assertFalse((self.tmp / "state").exists())
 
+    def test_claude_gets_the_profiles_permission_mode_after_its_effort(self):
+        self.harness("claude")
+        self.profile("trusted", "harness: claude:sonnet:high\npermission_mode: bypassPermissions\n", "- Work.")
+        got = self.launch("trusted")
+        self.assertEqual(got.returncode, 7, got.stderr)
+        args = json.loads(got.stdout)["args"]
+        self.assertEqual(args[:7], ["--model", "claude-sonnet-5-5", "--effort", "high",
+                                    "--permission-mode", "bypassPermissions", "--settings"])
+
     def test_codex_receives_profile_terms_as_developer_instructions(self):
         self.harness("codex")
         terms = '- Inspect "the change" first.\nCheck it: 🧪\x7f'
