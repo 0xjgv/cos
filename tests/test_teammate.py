@@ -480,6 +480,9 @@ class TidyTest(StateTest):
                      "Read(~/.config/cos/teammates/qa/**)", "Read(~/.ssh/**)"):
             self.assertIn(rule, deny)
         self.assertFalse([r for r in deny if "teammates/ds" in r or r in ("Read(~/.config/cos/**)",)], deny)
+        repo_teammate = write_profile(home / ".config/nvim/teammates/vim/PROFILE.md", "description: d\n").parent
+        with mock.patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
+            self.assertEqual(teammate.denied(repo_teammate), teammate.SECRETS)
 
     def test_a_teammate_that_never_served_here_is_refused(self):
         with mock.patch("sys.stderr") as err:
