@@ -76,14 +76,16 @@ def repo_of(url):
 class Contacts:
     """Liveness for a conversation, read once per page: live with its address, gone, or unknown."""
 
-    def __init__(self, live):
-        self.live, self.reads = live, {}
+    def __init__(self, live, problems):
+        self.live, self.reads, self.problems = live, {}, problems
 
     def solo(self, conv):
         if not owner_hash(conv or ""):
             return {"status": "unknown", "address": None, "detail": "no conversation recorded"}
         if conv not in self.reads:
             self.reads[conv] = heartbeat.conversation_address(conv)
+            if self.reads[conv] is READ_FAILED:
+                self.problems.append(f"reason-network who failed for {conv}: its watchers show unknown")
         to = self.reads[conv]
         if to is READ_FAILED:
             return {"status": "unknown", "address": None, "detail": "reason-network who failed"}
@@ -201,7 +203,7 @@ def report():
     live = heartbeat.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
-    contacts = Contacts(live)
+    contacts = Contacts(live, problems)
     for ledger in found:
         read_ledger(ledger, contacts, rows, events, problems, snaps)
     session_prs = prstate.load(home / "pr-state.json").get("prs") or {}
@@ -268,6 +270,7 @@ def finish(row, wake, alerts, sent, watched):
         "title": s.get("title") or "", "branch": s.get("branch") or next(
             (w.get("branch") for w in row["watch"] if w.get("branch")), ""),
         "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("checked_at") or "",
+        "read_failed": bool(s.get("read_failed")),
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
         "watch": row["watch"], "how": " + ".join(dict.fromkeys(hows)), "claim": row["claim"],
@@ -291,7 +294,8 @@ def line(r):
               for w in r["watch"]]
     if r["state"]:
         parts.append(f"{r['state']} checks {r['checks']} review {r['review']} "
-                     f"flags {'+'.join(r['flags_pr']) or '-'} threads {r['threads']}")
+                     f"flags {'+'.join(r['flags_pr']) or '-'} threads {r['threads']}"
+                     + (f" (last read failed; as read {r['checked_at']})" if r["read_failed"] else ""))
     if r["wake"]:
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
@@ -369,7 +373,7 @@ function rowEl(r) {
     owners,
     cell(r.state ? el("span", r.state + " · checks " + r.checks + " · review " + r.review) : meta("no snapshot"),
          r.state ? meta("mergeable " + (r.mergeable || "-") + " · flags " + (r.flags_pr.join("+") || "-") + " · threads " + r.threads) : null,
-         r.sha ? el("code", r.sha.slice(0, 12)) : null, meta(r.checked_at ? "read " + r.checked_at : ""),
+         r.sha ? el("code", r.sha.slice(0, 12)) : null, r.read_failed ? el("span", "last read failed; as read " + r.checked_at, "unknown") : meta(r.checked_at ? "read " + r.checked_at : ""),
          ...r.alerts.map(a => el("span", "alert " + a, "flag"))),
     cell(r.push.sha ? el("code", r.push.sha.slice(0, 12)) : null, meta(r.push.at)),
     cell(w ? el("span", w.text) : meta("none"), w ? meta(w.at) : null, w ? meta(w.outcome) : null));

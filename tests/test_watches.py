@@ -114,7 +114,8 @@ class Watches(unittest.TestCase):
 
     def test_rows_from_tasks_claims_and_a_declined_claim(self):
         r, d = self.data()
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 1, "the flaky owner's failed Reason read is a problem")
+        self.assertEqual(d["problems"], ["reason-network who failed for claude-code:flaky: its watchers show unknown"])
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), [f"o/r#{n}" for n in range(1, 7)])
         self.assertEqual(rows["o/r#1"]["how"], "ledger task")
@@ -182,6 +183,16 @@ class Watches(unittest.TestCase):
         self.assertEqual((rows["o/r#9"]["how"], rows["o/r#9"]["flags"], rows["o/r#9"]["state"]),
                          ("session", ["no claim or task"], "OPEN"))
         self.assertNotIn("o/r#10", rows, "a PR read but not watched is no row")
+
+    def test_a_claim_pr_kept_through_a_failed_read_says_so(self):
+        snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
+        snapshot["prs"][URL.format(4)]["read_failed"] = True
+        (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
+        _, d = self.data()
+        four = next(x for x in d["rows"] if x["label"] == "o/r#4")
+        self.assertEqual((four["state"], four["read_failed"]), ("OPEN", True))
+        self.assertIn("o/r#4  ok  claim live claude-code:live me/live@m  OPEN checks SUCCESS review REVIEW_REQUIRED flags - "
+                      "threads 0 (last read failed; as read 2026-11-25T10:00:00Z)", self.cos("watches").stdout)
 
     def test_a_failed_inbox_read_keeps_the_rows(self):
         stub(self.tmp / "bin", "ledger", f'case $1 in inbox) exit 1 ;; esac; exec {sys.executable} -c "import sys; '
