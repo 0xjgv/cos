@@ -107,7 +107,9 @@ class Queue(unittest.TestCase):
             f"https://github.com/o/r/pull/{n[t]}:evidence": json.dumps({
                 "pr": f"https://github.com/o/r/pull/{n[t]}", "key": "k", "ok": v is not False,
                 "sha": v if isinstance(v, str) else f"{n[t]}" * 40,
-                "lines": [] if v is not False else ["criterion 1 fails"]}) for t, v in ok.items()}))
+                "lines": [] if v is not False else ["criterion 1 fails"],
+                **({"review": ["a.py:3: the cursor math"], "unproven": ["prod data"]} if t == "g" else {})})
+            for t, v in ok.items()}))
 
     def cos(self, *args):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
@@ -137,6 +139,10 @@ class Queue(unittest.TestCase):
         self.assertEqual(text[3], " 4. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
         self.assertEqual(text[4], " 5. cos-x:ready:g  5h  g  https://github.com/o/r/pull/2  merge #2 PR 2"
                                   " (review APPROVED, checks SUCCESS)  (+30 -4 in 3 files)")
+        self.assertEqual(text[5:7], ["      review a.py:3: the cursor math", "      unproven prod data"])
+        self.assertEqual(text[7][:21], " 6. cos-x:ready:r  4h")
+        self.assertEqual((ready["review"], ready["unproven"]), (["a.py:3: the cursor math"], ["prod data"]))
+        self.assertEqual((items[5]["review"], items[5]["unproven"]), ([], []))
         self.assertEqual(ready["diff"]["top"], [{"path": "a.py", "additions": 20, "deletions": 1}])
         self.assertIsNone(items[0]["diff"])
         ask13, ask15 = items[1], items[3]

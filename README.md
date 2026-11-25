@@ -86,7 +86,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first. Exits 1 when the ledger or Rex read fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners, assignment history, and the ledger's chief. Reads local records and resolves addresses through Reason |
-| `cos queue [--json]` | Everything that needs you across every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks for `human` (and decision alerts no other item covers: `pr-ready`, `human-wait`, `waiting`) oldest first, then PRs ready to merge (once `cos evidence` passed at the head), then stalled PRs. Each line: rank, id (`<ledger>:<kind>:<task or #n>`), age, task, PR, the ask. Reads the ledgers, the snapshots and Rex: no `gh` call, no write |
+| `cos queue [--json]` | Everything that needs you across every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks for `human` (and decision alerts no other item covers: `pr-ready`, `human-wait`, `waiting`) oldest first, then PRs ready to merge (once `cos evidence` passed at the head), then stalled PRs. Each line: rank, id (`<ledger>:<kind>:<task or #n>`), age, task, PR, the ask; under a ready PR, the evidence's review places and unproven risks. Reads the ledgers, the snapshots and Rex: no `gh` call, no write |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item as a `decision` event in its ledger (`ledger decide`: item, verdict, reason, PR head sha, time, `by: human`), then acts: an ask or alert is answered with the verdict and reason; a ready PR's approve merges it first, as the repo owner's gh account with the repo's default merge method and only at the head the item shows (`--match-head-commit`; a failed merge records nothing); a stalled PR's approve prints the PR to merge on GitHub; a ready or stalled PR's reject sends the reason to the task's lead as the heartbeat delivers (live session, else its resume text; a lead it cannot reach gets an inbox item and `cos decide` exits 1 so you tell it); one approve or reject per item and PR head (`ledger decide` refuses a second under its lock), and either drops the PR from the queue until its head moves; a waiting prompt is recorded only and its pane printed (it never answers a prompt); `note` records only. `reject` and `note` need `--reason`. An id not in the queue now is refused and nothing is written. Only the human decides: it refuses inside an agent (`LEDGER_AS`, `COS_CHIEF_TOKEN`, `CLAUDECODE` or `CODEX_THREAD_ID` set) |
 | `cos queue --serve [--port N]` | The same queue as a page on 127.0.0.1 for batch review (`j`/`k` move, `a` approve, which asks before it merges a ready PR, `r` reject, `n` note, `1`-`9` an ask's option, a reason box; light and dark, phone width), each item with its PR's status and diff summary; `v` switches to a board of every open task across ledgers: needs you, lead working, waiting, done (24h), calling the same code as `cos decide`. Every request needs the random token printed in its URL and a local `Host`; a decision also needs a local `Origin` and a JSON body, else 403. A decision carries the head sha the page showed, and is refused (409, nothing recorded) when the item's head has moved since. `scripts/queue-demo.sh` builds a throwaway state root with one item of each kind to try it |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call: head, mergeable, checks, review, open threads, ledger fields, flags and the last wake. Read-only |
@@ -492,7 +492,9 @@ rewritten at the same head is checked again with no push. While it fails the
 human is not told: the chief gets a `decision: evidence:<lead>` alert naming
 the failing lines, the lead gets those lines once per head, and `cos board`
 shows `human merges, evidence ✗`. When it passes the alert clears and the
-ready notice goes out.
+ready notice goes out, ending with the evidence's review places and unproven
+risks (`; review <file:line>: <why>`, `; unproven: <risk>`), which `cos queue`
+also shows under the PR.
 
 **Who gets a WAKE.** Each PR's packet goes to one session; the first match wins:
 
@@ -646,12 +648,14 @@ owner is a logged-in gh account are read with that account's token
 
 A lead reports done as data: `.cos/evidence.json` in its worktree (format in
 `cos prompt lead`) holds the PR, the head SHA it tested and, per done criterion,
-the command, exit code, output tail and verdict, plus assumptions and open
-risks. The task's `evidence` field names the file, relative to the worktree or
-absolute. `cos evidence <task>` re-runs nothing; it prints `ok` only when that file
-parses, matches the task's PR and its current head (a SHA of 7 or more
-characters matches as a prefix), and every criterion passed,
-else one line per problem.
+the command, exit code, output tail and verdict, plus one to three `review`
+places (`where`, a `file:line`, and `why` a reviewer should read it first),
+assumptions and open risks. The task's `evidence` field names the file, relative
+to the worktree or absolute. `cos evidence <task>` re-runs nothing; it prints `ok`
+only when that file parses, matches the task's PR and its current head (a SHA of
+7 or more characters matches as a prefix), every criterion passed and it names
+its review places, then one `review: <where>: <why>` line per place and one
+`unproven: <risk>` line per open risk; else one line per problem.
 
 Leads keep ownership of their PRs when follow-up requests arrive. Their brief
 names the starting revision, review scope and verified test runner. Existing-PR
