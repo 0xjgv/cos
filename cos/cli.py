@@ -146,7 +146,8 @@ HELP = (
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
-            "run it before you approve: it fails on a stale SHA or a failing criterion",
+            "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
+            "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",

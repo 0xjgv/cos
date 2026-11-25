@@ -40,7 +40,8 @@ evidence() {
     criteria: [
       {criterion: \"suite passes\", command: \"bash test/x.sh\", exit_code: 0, output_tail: \"x: ok\", pass: true},
       {criterion: \"syntax\", command: \"bash -n bin/x\", exit_code: 0, output_tail: \"\", pass: true}],
-    assumptions: [\"none\"], open_risks: []} | ${1:-.}" >"$ev"
+    review: [{where: \"bin/x:12\", why: \"the retry loop\\nends on the first error\"}],
+    assumptions: [\"none\"], open_risks: [\"not run on Linux\"]} | ${1:-.}" >"$ev"
 }
 refuses() {
   local out err status=0
@@ -54,14 +55,16 @@ refuses() {
 task
 evidence
 got=$("$root/bin/cos-evidence" a) || fail "valid: exited $?"
-[[ $got == "ok a: 2 criteria pass at $sha" ]] || fail "valid: got '$got'"
+[[ $got == "ok a: 2 criteria pass at $sha
+review: bin/x:12: the retry loop ends on the first error
+unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
 task "$ev"
-got=$("$root/bin/cos-evidence" a) || fail "absolute path: exited $?"
+got=$("$root/bin/cos-evidence" a | sed -n 1p) || fail "absolute path: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha" ]] || fail "absolute path: got '$got'"
 task
 evidence '.sha = "1111111"'
-got=$("$root/bin/cos-evidence" a) || fail "short sha: exited $?"
+got=$("$root/bin/cos-evidence" a | sed -n 1p) || fail "short sha: exited $?"
 [[ $got == "ok a: 2 criteria pass at 1111111" ]] || fail "short sha: got '$got'"
 evidence '.sha = "111111"'
 refuses "too short sha" "cos-evidence: a: stale: evidence at 111111, PR head $sha"
@@ -76,6 +79,16 @@ evidence
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
 refuses "stale sha" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222"
 echo "$sha" >"$tmp/head"
+
+evidence '.review = []'
+refuses "no review" "cos-evidence: a: review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+evidence 'del(.review)'
+refuses "review missing" "cos-evidence: a: review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+evidence '.review = [range(4) | {where: "a:1", why: "b"}]'
+refuses "four review places" "cos-evidence: a: review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+evidence '.review[0].why = ""'
+refuses "review with no why" "cos-evidence: a: review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+evidence
 
 evidence '.criteria[1] += {exit_code: 1, pass: false}'
 refuses "failing criterion" "cos-evidence: a: fails: syntax (exit 1): bash -n bin/x"

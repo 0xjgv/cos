@@ -22,7 +22,8 @@ An ask carries its options and its whole text; on the page each option is a butt
 key) that approves the ask with that option's id as the reason.
 An item whose task has a PR carries the snapshot's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
-checks failed), merged or closed.
+checks failed), merged or closed. A ready item also carries what the lead's evidence names to review
+first and what it left unproven (the review and unproven lines cos evidence prints), one line each.
 
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
@@ -123,7 +124,7 @@ def ledger_items(ledger, live, reads):
                 ev = prstate.evidence(sent, url)
                 if after == "-" and (f.get("kind") == "solo" or (ev and ev["ok"] and ev["sha"] == s["sha"])):
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"])
+                        sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
             elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -267,7 +268,8 @@ def stat(d):
 
 def show(items):
     lines = [f"{i['rank']:>2}. {i['id']}  {i['age']}  {i['task'] or '-'}  {i['pr'] or '-'}  {i['ask']}"
-             + (f"  ({stat(i['diff'])})" if i["diff"] else "") for i in items]
+             + (f"  ({stat(i['diff'])})" if i["diff"] else "")
+             + "".join(f"\n      {k} {x}" for k in ("review", "unproven") for x in i.get(k) or []) for i in items]
     return "\n".join(lines) or "queue empty: nothing needs you"
 
 
@@ -393,6 +395,7 @@ button:focus-visible,textarea:focus-visible,li:focus-visible{outline:2px solid v
 #status{flex:1 1 100%;font-size:.9em;min-height:1.3em}
 kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;font-size:.85em}
 .diff{font-size:.85em;margin:.2rem 0}
+.focus{font-size:.85em;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
 .diff summary{cursor:pointer;color:var(--muted)}
 .diff ul{list-style:none;margin:.2rem 0 0;padding:0 0 0 1rem;font-family:ui-monospace,monospace}
 .diff li{padding:0;border:0;cursor:auto}
@@ -520,6 +523,11 @@ function itemEl(it, i) {
     });
     li.append(opts);
   }
+  [["review", it.review], ["unproven", it.unproven]].forEach(([label, xs]) => (xs || []).forEach(x => {
+    const p = document.createElement("div");
+    p.className = "focus"; p.textContent = label + " " + x;
+    li.append(p);
+  }));
   if (it.diff) li.append(diffView(it.diff, it.pr));
   li.append(meta);
   li.onclick = () => { sel = i; render(); };
