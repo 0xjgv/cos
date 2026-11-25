@@ -6,14 +6,43 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
 PR = "https://github.com/Owner/Repo/pull/17"
 
 
+class Admin(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        data = json.dumps({"rows": self.server.rows}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def state_rows(kind, key, **values):
+    return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
+
+
+def subscriber(conv, status="active", via="push"):
+    return {"conv": conv, "address": "me/recorded", "worktree": "/w/x", "via": via, "status": status,
+            "since": "2026-11-25T08:00:00Z", "push": None, "offline": None}
+
+
 class DirectoryTests(unittest.TestCase):
     def setUp(self):
+        self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
+        self.admin.rows = []
+        threading.Thread(target=self.admin.serve_forever, daemon=True).start()
+        self.addCleanup(self.admin.server_close)
+        self.addCleanup(self.admin.shutdown)
         temp = tempfile.TemporaryDirectory(prefix="cos-directory-test.")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
@@ -24,7 +53,8 @@ class DirectoryTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.root), STUB=str(self.root), XDG_STATE_HOME=str(self.root / "xdg"),
                         LEDGER_DIR=str(self.ledger), COS_STATE=str(self.root), PYTHONPATH=str(ROOT),
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL="/dev/null",
-                        GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"))
+                        GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
+                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         for key in ("LEDGER_AS", "COS_CHIEF_TOKEN", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
                     "GIT_DIR", "GIT_WORK_TREE"):
             self.env.pop(key, None)
@@ -308,6 +338,47 @@ print(dest)
                  "owner=codex:new-assigner", "lead_conversation=codex:two")
         self.assertEqual(self.entry(PR)["owner"]["conversation"]["id"], "one")
         self.assertEqual(self.entry("next")["owner"]["conversation"]["id"], "two")
+
+    def test_restate_subscribers_show_with_resolved_addresses(self):
+        key = "https://github.com/owner/repo/pull/17"
+        self.admin.rows = (state_rows("PR", key, owner="claude-code:new-lead", pending={"key": "k", "to": "me/new-lead"},
+                                      subscribers=[subscriber("claude-code:new-lead"),
+                                                   subscriber("claude-code:gone", "declined", "watch")])
+                           + state_rows("PR", "https://github.com/owner/repo/pull/18",
+                                        subscribers=[subscriber("claude-code:other")])
+                           + state_rows("Branch", "owner/repo feature", subscribers=[subscriber("claude-code:other")]))
+        got = json.loads(self.run_cos("directory", "--json", PR))
+        self.assertEqual(got["ledgers"], [])
+        pr, = got["restate"]["prs"]
+        self.assertEqual((pr["object"], pr["key"], pr["pending"]), ("PR", key, {"key": "k", "to": "me/new-lead"}))
+        self.assertTrue(pr["timeline"].endswith("/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F17"))
+        self.assertEqual([(p["conversation"]["id"], p["owner"], p["status"], p["reason"], p["address"], p["recorded_address"])
+                          for p in pr["subscribers"]],
+                         [("new-lead", True, "active", "live", "me/new-lead", "me/recorded"),
+                          ("gone", False, "declined", "offline", None, "me/recorded")])
+        text = self.run_cos("directory", PR)
+        self.assertIn(f"restate PR {key} (timeline ", text)
+        self.assertIn("  owner · claude-code:new-lead · active", text)
+        self.assertNotIn("No tasks or working PRs match.", text)
+        self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["restate"]["prs"]), 3)
+        self.assertEqual(json.loads(self.run_cos("directory", "--json", "chief"))["restate"]["prs"], [])
+        self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["restate"]["prs"], [])
+
+    def test_a_task_target_shows_the_restate_subscribers_of_its_pr(self):
+        self.new_task("task")
+        self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")
+        self.admin.rows = state_rows("PR", "https://github.com/owner/repo/pull/17", subscribers=[subscriber("claude-code:other")])
+        got = json.loads(self.run_cos("directory", "--json", "task"))
+        self.assertEqual([p["subscribers"][0]["conversation"]["id"] for p in got["restate"]["prs"]], ["other"])
+
+    def test_an_unreachable_restate_is_shown_beside_the_ledger_entries_without_failing_them(self):
+        self.new_task("task")
+        self.admin.shutdown()
+        self.admin.server_close()
+        got = json.loads(self.run_cos("directory", "--json", "task"))
+        self.assertTrue(got["restate"]["error"].startswith("POST "), got["restate"])
+        self.assertEqual(len(got["ledgers"][0]["entries"]), 1)
+        self.assertIn("restate: unreachable: POST ", self.run_cos("directory", "task"))
 
 
 if __name__ == "__main__":

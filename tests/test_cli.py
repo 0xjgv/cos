@@ -4,8 +4,10 @@ and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profile
 restate-server and durable jobs), `cos durable` usage and status, and `cos update`."""
 
 import ast
+import contextlib
 import fcntl
 import hashlib
+import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -615,7 +617,7 @@ class DurableCommandTests(unittest.TestCase):
 
     def test_bad_args_print_the_usage(self):
         for args in ([], ["bogus"], ["serve", "--port"], ["serve", "--port", "x"], ["serve", "--port", "0"],
-                     ["register", "--port", "65536"], ["register", "5"], ["status", "x"]):
+                     ["register", "--port", "65536"], ["register", "5"], ["status", "x"], ["ui", "x"]):
             got = cos(["durable", *args])
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos durable serve [--port N]", got.stderr)
@@ -636,6 +638,28 @@ class DurableCommandTests(unittest.TestCase):
         got = self.durable(["status"], down)
         self.assertEqual(got.returncode, 1)
         self.assertTrue(got.stdout.startswith(f"PROBLEM GET {down}/health: "), got.stdout)
+
+    def ui(self, url, opened=True):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, COS_RESTATE_ADMIN=url), mock.patch("webbrowser.open", return_value=opened) as browser, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.durable(["ui"])
+        return code, out.getvalue(), err.getvalue(), browser
+
+    def test_ui_opens_the_admin_url_and_prints_it(self):
+        url = admin(self)
+        code, out, err, browser = self.ui(url)
+        self.assertEqual((code, out, err), (0, url + "\n", ""))
+        browser.assert_called_once_with(url)
+
+    def test_ui_opens_nothing_when_the_admin_api_is_down_or_no_browser_opens(self):
+        down = closed_port()
+        code, out, err, browser = self.ui(down)
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith(f"cos durable ui: GET {down}/health: "), err)
+        browser.assert_not_called()
+        code, out, err, browser = self.ui(admin(self), opened=False)
+        self.assertEqual((code, err), (1, "cos durable ui: no browser opened\n"))
 
     def test_register(self):
         got = self.durable(["register", "--port", "5"], admin(self, {"/deployments": {"id": "dp_1"}}))
