@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pace
 import prstate
-from claim import claim_path, read_claims, state_root
+import subs
+from claim import state_root
 from identities import OWNER, as_conversation, owner_hash, remember_worker, worker_conversation
 from leases import lease_status, write_owner
 
@@ -312,19 +313,19 @@ class Cycle:
         return self.was(f"{pr}:wake") not in (key, s.get("wake_key"))
 
     def woke(self, pr, key, t, s, via, to=None):
-        now, at = int(time.time()), f"{pr} {to}" if to else pr
-        if self.new_wake(at, key, s):
-            wake = digest(f"{at} {key} {time.time()}")
+        now = int(time.time())
+        if self.new_wake(pr, key, s):
+            wake = digest(f"{pr} {key} {time.time()}")
             ok = self.log_wake({
                 "v": 1, "kind": "wake", "id": wake, "at": prstate.now_iso(), "task": t["id"],
                 "lead": t.get("lead") or t["id"], "owner": (t.get("fields") or {}).get("owner") or "",
                 "conv": t.get("conv"), "via": via, "pr": pr, "number": s["number"], "sha": s["sha"],
                 "flags": s["flags"], "failed": [c["name"] for c in s["checks"]["failed"]],
                 "threads": len(s["threads"]), **({"to": to} if to else {})})
-            self.observe(at, s, replaced=True, next_id=wake if ok else None)
-            self.mark(f"{at}:wake-open", f"{wake} {now}" if ok else "")
-            self.mark(f"{at}:woken-at", now)
-        self.mark(f"{at}:wake", key)
+            self.observe(pr, s, replaced=True, next_id=wake if ok else None)
+            self.mark(f"{pr}:wake-open", f"{wake} {now}" if ok else "")
+            self.mark(f"{pr}:woken-at", now)
+        self.mark(f"{pr}:wake", key)
 
     def observe(self, pr, s, replaced=False, next_id=None):
         # shortcut: times are accurate to one cycle (330 s), and cleared means no longer
@@ -1090,11 +1091,10 @@ def run_cycle(cycle, *args, untracked=None):
 
 
 def release(pr, s):
-    m = prstate.URL.search(pr)
     try:
-        claim_path(state_root(), s.get("head_repo") or f"{m[1]}/{m[2]}", s["branch"]).unlink(missing_ok=True)
-    except OSError as exc:
-        print(f"cos-heartbeat: {pr}: cannot remove its push claim: {exc}", file=sys.stderr)
+        subs.update(lambda st: subs.end(st, pr, s["state"]), state_root())
+    except (subs.Busy, subs.Corrupt, OSError, ValueError) as exc:
+        print(f"cos-heartbeat: {pr}: cannot end its subscriptions: {exc}", file=sys.stderr)
 
 
 def ledgers():
@@ -1109,13 +1109,39 @@ OFFER_TEXT = ("cos-heartbeat: PR {url} has new review or CI activity and no owne
               "`cos watch {url}`; otherwise ignore this, you will not be asked again.")
 
 
+TREE = re.compile(r"https://github\.com/([^/]+/[^/]+)/tree/(.+)")
+
+
+class Unread(Exception):
+    """Reason could not say whether a subscriber is live: skip the PR this cycle."""
+
+
+def _sub_fields(st, url, conv, **fields):
+    for sub in st["prs"][url]["subscribers"]:
+        if sub["conv"] == conv:
+            sub.update(fields)
+
+
+def _missed(st, url, missed):
+    st["prs"][url]["missed"] = missed
+
+
+def _reopen_text(subs_):
+    # Newest subscriber first.
+    hints = [resume_hint({"fields": {"owner": x["conv"], "cwd": x.get("worktree")}})
+             for x in sorted(subs_, key=lambda x: x.get("since") or "", reverse=True)]
+    if len(hints) == 1:
+        return "the session that pushed it is gone", f"Reopen it with: {hints[0]}"
+    return "the sessions that pushed it are gone", "Reopen one with: " + "; or ".join(hints)
+
+
 # shortcut: a fork's PR is matched by the session's own repo only, so a session on a
 # fork never matches; read the session's upstream if forks matter.
 class Untracked:
     def __init__(self, lease, home):
         self.lease, self.cycle = lease, Cycle(home)
         self.cycle.name = "cos"
-        self.tracked, self.keys_read, self.leads, self.claims = set(), [], set(), {}
+        self.tracked, self.keys_read, self.leads, self.state = set(), [], set(), None
 
     @classmethod
     def take(cls):
@@ -1138,7 +1164,29 @@ class Untracked:
         self.cycle.prune_wakes()
         self.lease.close()
 
+    def load(self):
+        """The subscriptions store, with old claims imported once; None, and no dispatch, when it cannot be read."""
+        root = state_root()
+        try:
+            subs.update(lambda st: subs.migrate_claims(st, root), root)
+            return subs.read(root)
+        except subs.Corrupt as exc:
+            print(f"cos-heartbeat: subscriptions: {exc}", file=sys.stderr)
+            try:
+                stamp = str(subs.store(root).stat().st_mtime_ns)
+            except OSError:
+                stamp = "?"
+            c = self.cycle
+            if c.was("subscriptions:corrupt") != stamp and c.notify(
+                    f"subscriptions: {exc}; no PR wake goes out until it is fixed or moved away. "
+                    "Nothing overwrites it."):
+                c.save_mark("subscriptions:corrupt", stamp)
+        except (subs.Busy, OSError) as exc:
+            print(f"cos-heartbeat: subscriptions: {exc}; no dispatch this cycle", file=sys.stderr)
+        return None
+
     def keys(self, boards):
+        self.state = None
         sessions = self.cycle.sessions()
         if sessions is None:
             return []
@@ -1175,11 +1223,13 @@ class Untracked:
                     or (repo.lower(), branch) in pairs):
                 continue
             keys.add(f"https://github.com/{repo}/tree/{branch}")
-        # shortcut: a claim whose branch never shows an open PR (none opened yet, or merged before a
-        # cycle read it) stays and is read every cycle; expire claims by `at` if they pile up.
-        self.claims = read_claims(state_root())
-        keys.update(f"https://github.com/{repo}/tree/{branch}" for repo, branch in self.claims
-                    if (repo, branch) not in pairs)
+        # shortcut: a branch entry whose branch never shows an open PR (none opened yet, or merged before
+        # a cycle read it) is read every cycle until its `expires` (7 days after the last push).
+        self.state = self.load()
+        for k in subs.keys(self.state) if self.state else []:
+            m = TREE.fullmatch(k)
+            if k not in self.tracked and not (m and (m[1].lower(), m[2]) in pairs):
+                keys.add(k)
         watched = {k[len("watch:"):] for k in self.cycle.sent if k.startswith("watch:")}
         self.keys_read = sorted(keys | watched)
         return self.keys_read
@@ -1196,7 +1246,7 @@ class Untracked:
             s = read.get(key)
             if isinstance(s, dict) and s.get("url"):
                 prs.setdefault(s["url"], s)
-        # The PRs read for claims, watches and sessions' branches, for cos watches to show. A watched
+        # The PRs read for subscriptions, watches and sessions' branches, for cos watches to show. A watched
         # PR's own URL whose read failed keeps its last good entry, marked read_failed (a branch read
         # that finds nothing may just have no open PR, so it keeps nothing).
         checked, path = prstate.now_iso(), c.sent_path.parent / "pr-state.json"
@@ -1209,6 +1259,21 @@ class Untracked:
                 **{url: dict(s, checked_at=checked) for url, s in prs.items()}}})
         except (OSError, TypeError, ValueError) as exc:
             print(f"cos-heartbeat: cannot write {c.sent_path.parent}/pr-state.json: {exc}", file=sys.stderr)
+        st, sessions = self.state, c.sessions()
+        if st is None or sessions is None:
+            c.save()
+            return
+        # Every store change is decided on this copy of the store and replayed in one update at the end
+        # (a hook may have written since the read): ops is [(function, args, fields)] of subs and the helpers above.
+        ops = []
+
+        def do(fn, *args, **fields):
+            ops.append((fn, args, fields))
+            fn(st, *args, **fields)
+
+        self.promote(prs, st, do)
+        live = {x["address"] for x in sessions
+                if isinstance(x, dict) and x.get("address") and x.get("status") != "offline"}
         for url, s in sorted(prs.items()):
             try:
                 if url in self.tracked:
@@ -1216,52 +1281,154 @@ class Untracked:
                     continue
                 m = prstate.URL.search(url)
                 label = f"{m[1]}/{m[2]}#{s['number']}"
-                claim = self.claims.get(((s.get("head_repo") or f"{m[1]}/{m[2]}").lower(), s["branch"]))
-                declined = claim and claim.get("declined")
-                to = c.address(claim["conv"]) if claim and not declined else None
-                if to is READ_FAILED:
-                    continue
-                conv = claim["conv"] if claim else ""
-                t = {"id": label, "lead": "-", "conv": conv or None, "fields": {"owner": conv}}
                 c.observe_all(url, s)
-                if declined:
-                    if s["state"] == "OPEN":
-                        c.mark(f"watch:{url}", 1)
-                    elif s["state"] in ("MERGED", "CLOSED"):
-                        release(url, s)
-                        self.unwatch(url, True)
-                elif s["state"] == "OPEN":
-                    near = set() if claim else (c.on_branch(url, s) or set()) - self.leads
-                    if not (claim or near):
-                        self.unwatch(url, False)  # shortcut: its wake marks stay until it ends
-                        continue
-                    c.mark(f"watch:{url}", 1)
-                    if s["flags"] and claim:
-                        self.wake_owner(url, t, s, claim, to)
-                    elif s["flags"]:
-                        self.offer(url, near)
-                elif s["state"] in ("MERGED", "CLOSED"):
-                    told = c.tell_ended(url, s, label, {to})
-                    c.pop_ended(url, s, label)
-                    if told and c.was(f"{url}:ended-popped"):
-                        release(url, s)
-                        self.unwatch(url, True)
+                pr = st["prs"].get(url)
+                if pr is None or pr.get("ended_at"):
+                    self.unsubscribed(url, s, label)
+                else:
+                    self.subscribed(url, s, label, pr, live, do)
+            except Unread:
+                continue
             except Exception as exc:
                 print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
+
+        def apply(fresh):
+            for fn, args, fields in ops:
+                try:
+                    fn(fresh, *args, **fields)
+                except (KeyError, ValueError):
+                    pass  # the PR or subscriber is gone, or declined since the read
+            subs.prune(fresh, time.time())
+
+        try:
+            subs.update(apply, state_root())
+        except subs.Corrupt as exc:
+            print(f"cos-heartbeat: subscriptions: {exc}", file=sys.stderr)
+        except (subs.Busy, OSError, ValueError) as exc:
+            print(f"cos-heartbeat: subscriptions: not saved: {exc}", file=sys.stderr)
         c.save()
 
-    def wake_owner(self, url, t, s, claim, to):
+    @staticmethod
+    def promote(prs, st, do):
+        """Moves each branch entry to the PR its branch shows: the one at a subscriber's pushed sha, else the
+        newest open one (watches.find_pr's rule); an ended PR at another sha is an older PR on a reused branch."""
+        for entry in list(st["branches"].values()):
+            shas = {x["push"]["sha"] for x in entry["subscribers"] if x.get("push")}
+            hits = []
+            for s in prs.values():
+                m = prstate.URL.search(s["url"])
+                if (s.get("branch") == entry["branch"]
+                        and (s.get("head_repo") or f"{m[1]}/{m[2]}").lower() == entry["repo"]
+                        and (s.get("sha") in shas or s.get("state") == "OPEN")):
+                    hits.append(s)
+            if hits:
+                s = max(hits, key=lambda s: (s.get("sha") in shas, s.get("state") == "OPEN", s["number"]))
+                do(subs.promote, entry["repo"], entry["branch"], s["url"],
+                   {"number": s["number"], "state": s["state"]})
+
+    def unsubscribed(self, url, s, label):
         c = self.cycle
-        if not to:
-            hint = resume_hint({"fields": {"owner": claim["conv"], "cwd": claim["worktree"]}})
-            if c.was(f"{url}:owner-gone") != s["sha"] and c.notify(
-                    f"{t['id']} needs {'+'.join(s['flags'])} and the session that pushed it is gone: {url}. "
-                    f"Reopen it with: {hint}"):
-                c.save_mark(f"{url}:owner-gone", s["sha"])
-        elif c.new_wake(f"{url} {to}", s["wake_key"], s) and run(
-                REASON, "send", to, f"{c.packet(s)}\ncos unwatch {url} stops these.")[0]:
-            c.woke(url, s["wake_key"], t, s, "claim", to=to)
-            c.save()
+        if s["state"] == "OPEN":
+            near = (c.on_branch(url, s) or set()) - self.leads
+            if not near:
+                self.unwatch(url, False)  # shortcut: its wake marks stay until it ends
+                return
+            c.mark(f"watch:{url}", 1)
+            if s["flags"]:
+                self.offer(url, near)
+        elif s["state"] in ("MERGED", "CLOSED"):
+            told = c.tell_ended(url, s, label, set())
+            c.pop_ended(url, s, label)
+            if told and c.was(f"{url}:ended-popped"):
+                self.unwatch(url, True)
+
+    def subscribed(self, url, s, label, pr, live, do):
+        c = self.cycle
+        everyone = [x for x in pr["subscribers"] if x["status"] != "declined"]
+
+        def probe(sub):
+            """The address the subscriber answers at now: its stored one when live, else its conversation's."""
+            to = sub.get("address") if sub.get("address") in live else c.address(sub["conv"])
+            if isinstance(to, str) and to and to != sub.get("address"):
+                do(_sub_fields, url, sub["conv"], address=to, address_at=prstate.now_iso())
+            return to
+
+        def recipient(sub):
+            return {"id": label, "lead": "-", "conv": sub["conv"], "fields": {"owner": sub["conv"]}}
+
+        if s["state"] in ("MERGED", "CLOSED"):
+            tell = set()
+            for sub in everyone:
+                to = probe(sub) if sub["status"] == "active" else None
+                if to is READ_FAILED:
+                    raise Unread
+                tell.add(to)
+            if everyone:
+                told = c.tell_ended(url, s, label, tell)
+                c.pop_ended(url, s, label)
+            if not everyone or (told and c.was(f"{url}:ended-popped")):  # declined-only ends silently
+                do(subs.end, url, s["state"])
+                self.unwatch(url, True)
+            return
+        if s["state"] != "OPEN":
+            return
+        back = []
+        for sub in everyone:
+            to = probe(sub) if sub["status"] == "offline" else None
+            if isinstance(to, str) and to:
+                do(subs.set_status, sub["conv"], "active", None, url)
+                back.append(sub)
+        if everyone and s["flags"] and c.new_wake(url, s["wake_key"], s):
+            self.walk(url, s, label, pr, everyone, probe, recipient, do)
+        elif back and pr.get("missed") and not pr.get("owner"):
+            first = back[0]
+            to = probe(first)
+            if not (isinstance(to, str) and to):
+                raise Unread
+            if run(REASON, "send", to, pr["missed"]["packet"])[0]:
+                c.woke(url, pr["missed"]["key"], recipient(first), s, "sub", to=to)
+                c.save()
+                do(subs.set_owner, url, first["conv"])
+                do(_missed, url, None)
+            else:
+                do(subs.set_status, first["conv"], "offline", "send failed", url)
+        c.mark(f"watch:{url}", 1)
+
+    def walk(self, url, s, label, pr, everyone, probe, recipient, do):
+        """Sends the WAKE to the owner while it is active and live; on gone or a failed send, marks it offline and
+        tries the other active subscribers in array order. The first that takes it becomes owner."""
+        c = self.cycle
+        order = [x for x in everyone if x["status"] == "active"]
+        held = next((x for x in order if x["conv"] == pr.get("owner")), None)
+        if held:
+            order.insert(0, order.pop(order.index(held)))
+
+        def packet(rest):
+            nxt = next((a for a in (probe(x) for x in rest) if isinstance(a, str) and a), None)
+            return (f"{c.packet(s)}\nYou own this wake. Next if you don't answer: {nxt or 'nobody'}.\n"
+                    f"cos unwatch {url} stops these.")
+
+        for i, sub in enumerate(order):
+            to = probe(sub)
+            if to is READ_FAILED:
+                raise Unread
+            if to is None:
+                do(subs.set_status, sub["conv"], "offline", "gone", url)
+            elif not run(REASON, "send", to, packet(order[i + 1:]))[0]:
+                do(subs.set_status, sub["conv"], "offline", "send failed", url)
+            else:
+                c.woke(url, s["wake_key"], recipient(sub), s, "sub", to=to)
+                c.save()
+                do(subs.set_owner, url, sub["conv"])
+                do(_missed, url, None)
+                return
+        do(subs.set_owner, url, None)
+        do(_missed, url, {"key": s["wake_key"], "packet": packet([])})
+        gone = [x for x in everyone if x["status"] == "offline"]
+        who, how = _reopen_text(gone)
+        if gone and c.was(f"{url}:owner-gone") != s["sha"] and c.notify(
+                f"{label} needs {'+'.join(s['flags'])} and {who}: {url}. {how}"):
+            c.save_mark(f"{url}:owner-gone", s["sha"])
 
     def offer(self, url, near):
         c = self.cycle
