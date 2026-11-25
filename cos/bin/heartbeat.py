@@ -1201,13 +1201,20 @@ class Untracked:
                 m = prstate.URL.search(url)
                 label = f"{m[1]}/{m[2]}#{s['number']}"
                 claim = self.claims.get(((s.get("head_repo") or f"{m[1]}/{m[2]}").lower(), s["branch"]))
-                to = c.address(claim["conv"]) if claim else None
+                declined = claim and claim.get("declined")
+                to = c.address(claim["conv"]) if claim and not declined else None
                 if to is READ_FAILED:
                     continue
                 conv = claim["conv"] if claim else ""
                 t = {"id": label, "lead": "-", "conv": conv or None, "fields": {"owner": conv}}
                 c.observe_all(url, s)
-                if s["state"] == "OPEN":
+                if declined:
+                    if s["state"] == "OPEN":
+                        c.mark(f"watch:{url}", 1)
+                    elif s["state"] in ("MERGED", "CLOSED"):
+                        release(url, s)
+                        self.unwatch(url, True)
+                elif s["state"] == "OPEN":
                     near = set() if claim else (c.on_branch(url, s) or set()) - self.leads
                     if not (claim or near):
                         self.unwatch(url, False)  # shortcut: its wake marks stay until it ends
@@ -1235,7 +1242,8 @@ class Untracked:
                     f"{t['id']} needs {'+'.join(s['flags'])} and the session that pushed it is gone: {url}. "
                     f"Reopen it with: {hint}"):
                 c.save_mark(f"{url}:owner-gone", s["sha"])
-        elif c.new_wake(f"{url} {to}", s["wake_key"], s) and run(REASON, "send", to, c.packet(s))[0]:
+        elif c.new_wake(f"{url} {to}", s["wake_key"], s) and run(
+                REASON, "send", to, f"{c.packet(s)}\ncos unwatch {url} stops these.")[0]:
             c.woke(url, s["wake_key"], t, s, "claim", to=to)
             c.save()
 

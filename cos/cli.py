@@ -130,12 +130,14 @@ HELP = (
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
             "`--take` takes over another session's watch")),
-        ("unwatch", "<PR url>", "stop watching it and drop its push claim", "w", ("unwatch <PR url>",), (
+        ("unwatch", "<PR url>", "stop watching it and decline its push claim", "w", ("unwatch <PR url>",), (
             "ends the watch `cos watch` opened",
+            "stops a push claim's wakes for good: the owner's later pushes leave it declined",
             "`cos watch` on the same PR later opens a new task")),
         ("claim-hook", "", "record this session as owner of each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
-            "the heartbeat then sends that branch's PR wake to this session alone")),
+            "the heartbeat then sends that branch's PR wake to this session alone",
+            "a claim `cos unwatch` declined stays declined through this session's pushes")),
         ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
          ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
             "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
@@ -501,16 +503,18 @@ def unwatch(args):
 def _release(url):
     owner, repo, _ = prstate.URL.search(url).groups()
     root = claim.state_root()
-    if not any(r == f"{owner}/{repo}".lower() for r, _ in claim.read_claims(root)):
+    claims = claim.read_claims(root)
+    if not any(r == f"{owner}/{repo}".lower() for r, _ in claims):
         return True
     s = prstate.state(url)
     if s is None:
         print(f"cos unwatch: gh read of {url} failed; its push claim stays", file=sys.stderr)
         return False
-    path = claim.claim_path(root, s.get("head_repo") or f"{owner}/{repo}", s["branch"])
-    if path.exists():
-        path.unlink()
-        print(f"released the push claim on {s['branch']}")
+    head = s.get("head_repo") or f"{owner}/{repo}"
+    held = claims.get((head.lower(), s["branch"]))
+    if held and not held.get("declined"):
+        prstate.save(claim.claim_path(root, head, s["branch"]), dict(held, declined=True))
+        print(f"declined the push claim on {s['branch']}: its owner's later pushes will not claim it")
     return True
 
 

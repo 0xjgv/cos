@@ -150,8 +150,9 @@ def main():
             held = read_claims(root).get((repo, branch)) or {}
             if (held.get("sha"), held.get("pushed")) == (sha, pushed):
                 continue
+            declined = {"declined": True} if held.get("declined") and held["conv"] == conv else {}
             save(path, {"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": worktree,
-                        "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push"})
+                        "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push", **declined})
 
 
 if __name__ == "__main__":
