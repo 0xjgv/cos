@@ -1,0 +1,218 @@
+import json
+import shutil
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import durable_harness
+from durable_harness import ingress, lit, wait_until
+from cos.bin import prstate
+
+GH = r'''
+import json, os, sys
+stub, args = os.environ["STUB"], sys.argv[1:]
+if args[:2] != ["api", "graphql"]:
+    sys.exit(1)
+vals = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("query="))
+with open(f"{stub}/gh.log", "a") as f:
+    f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
+if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
+    sys.exit(1)
+
+def load(name):
+    try:
+        with open(f"{stub}/{name}.json") as f:
+            return json.load(f)
+    except OSError:
+        return None
+
+data, i = {"v": {"login": "me"}}, 0
+while f"o{i}" in vals:
+    repo = f"{vals[f'o{i}']}-{vals[f'r{i}']}"
+    data[f"p{i}"] = ({"pullRequest": load(f"pr-{repo}-{vals[f'n{i}']}")} if f"n{i}" in vals else
+                     {"pullRequests": {"nodes": load(f"branch-{repo}-{vals[f'h{i}']}") or []}})
+    i += 1
+print(json.dumps({"data": data}))
+'''
+
+
+def url(owner, n):
+    return f"https://github.com/{owner}/r/pull/{n}"
+
+
+def node(owner, n, state="OPEN", sha="a1", branch="feat", **more):
+    return {"state": state, "number": n, "title": f"PR {n}", "url": url(owner, n), "headRefName": branch,
+            "headRefOid": sha, "baseRefName": "main", "baseRefOid": "b0", "headRepository": {"nameWithOwner": f"{owner}/r"},
+            "author": {"login": "me"}, "mergeable": "MERGEABLE", "reviewDecision": None, **more}
+
+
+def sub(n, sha, at):
+    return {"conv": f"claude-code:conv-{n}", "address": f"me/s{n}", "worktree": f"/w/{n}", "via": "push",
+            "push": {"sha": sha, "at": at}}
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class PollerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness()
+        (cls.h.dir / "gh.py").write_text(GH)
+        cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+        cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    def fixture(self, name, data):
+        (self.h.stubs / f"{name}.json").write_text(json.dumps(data))
+
+    def send(self, obj, key, handler, arg=None, idem=None):
+        return self.h.wait_completed(self.h.send(obj, key, handler, arg, idem))
+
+    def watch(self, owner, *keys):
+        for key in keys:
+            self.send("Poller", owner, "add", {"key": key})
+            self.addCleanup(self.send, "Poller", owner, "remove", {"key": key})
+
+    def rows(self, target):
+        return ingress.query(f"SELECT id, status, idempotency_key FROM sys_invocation WHERE target = {lit(target)}")
+
+    def inputs(self, target):
+        got = []
+        for row in self.rows(target):
+            entry = ingress.query(f"SELECT entry_json FROM sys_journal WHERE id = {lit(row['id'])} AND index = 0")
+            payload = json.loads(entry[0]["entry_json"])["Command"]["Input"]["payload"] if entry else []
+            got.append((row["idempotency_key"], json.loads(bytes(payload)) if payload else None))
+        return got
+
+    def slots(self, owner):
+        return sorted(int(r["idempotency_key"].rsplit(":", 1)[1]) for r in self.rows(f"Poller/{owner}/tick")
+                      if r["idempotency_key"].startswith(f"tick:{owner}:"))
+
+    def ticked(self, owner, n):
+        return len([r for r in self.rows(f"Poller/{owner}/tick") if r["status"] == "completed"]) >= n
+
+    def test_add_starts_one_loop_and_an_empty_poller_stops_it(self):
+        self.fixture("pr-loop-r-1", node("loop", 1))
+        self.send("Poller", "loop", "add", {"key": url("loop", 1)})
+        self.send("Poller", "loop", "start")
+        self.send("Poller", "loop", "start", idem="start-again")
+        wait_until(lambda: self.ticked("loop", 3))
+        slots = self.slots("loop")
+        self.assertEqual(slots, list(range(1, len(slots) + 1)))
+        self.send("Poller", "loop", "remove", {"key": url("loop", 1)})
+        wait_until(lambda: "due" not in self.h.state("Poller", "loop"))
+        stopped = self.slots("loop")
+        self.send("Poller", "loop", "tick", {"slot": stopped[-1]}, idem="stale")
+        time.sleep(2.5)
+        self.assertEqual(self.slots("loop"), stopped)
+        self.watch("loop", url("loop", 1))
+        wait_until(lambda: self.slots("loop")[-1] > stopped[-1] and self.ticked("loop", len(stopped) + 1))
+        self.assertEqual(self.slots("loop"), list(range(1, len(self.slots("loop")) + 1)))
+
+    def test_a_tick_observes_each_pr_once_per_slot_with_its_state(self):
+        prs = {1: node("obs", 1, sha="s1", mergeable="CONFLICTING"), 2: node("obs", 2, state="MERGED")}
+        for n, pr in prs.items():
+            self.fixture(f"pr-obs-r-{n}", pr)
+        self.watch("obs", url("obs", 1), url("obs", 2))
+        wait_until(lambda: all(len(self.inputs(f"PR/{url('obs', n)}/observe")) >= 2 for n in prs))
+        for n, pr in prs.items():
+            seen = self.inputs(f"PR/{url('obs', n)}/observe")
+            cycles = [arg["cycle"] for _, arg in seen]
+            self.assertEqual(len(set(cycles)), len(cycles))
+            for idem, arg in seen:
+                slot = arg["cycle"].split(":")[1]
+                self.assertEqual(idem, f"observe:{url('obs', n)}:obs:{slot}")
+                self.assertEqual(arg, {"s": dict(prstate.derive(pr), viewer="me"), "cycle": f"obs:{slot}",
+                                       "tracked": False})
+        self.assertEqual(seen[0][1]["s"]["state"], "MERGED")
+        self.assertEqual(self.inputs(f"PR/{url('obs', 1)}/observe")[0][1]["s"]["flags"], ["conflict"])
+
+    def test_a_failed_read_skips_the_tick_and_keeps_the_loop(self):
+        down = self.h.stubs / "gh-down-down"
+        down.touch()
+        self.fixture("pr-down-r-1", node("down", 1))
+        self.watch("down", url("down", 1))
+        wait_until(lambda: self.ticked("down", 2), timeout=30)
+        self.assertEqual(self.rows(f"PR/{url('down', 1)}/observe"), [])
+        self.assertGreaterEqual(self.h.log("stub/gh").count("o0=down"), 3)
+        down.unlink()
+        wait_until(lambda: self.rows(f"PR/{url('down', 1)}/observe"), timeout=30)
+
+    def test_a_branch_promotes_to_the_pr_at_its_push(self):
+        now = int(time.time())
+        self.fixture("branch-br-r-feat", [node("br", 3, sha="s2")])
+        self.fixture("pr-br-r-3", node("br", 3, sha="s2"))
+        self.addCleanup(self.send, "Poller", "br", "remove", {"key": url("br", 3)})
+        for s in (sub(1, "s1", now - 10), sub(2, "s2", now)):
+            self.send("Branch", "br/r feat", "subscribe", {"sub": s})
+        wait_until(lambda: self.h.state("Poller", "br").get("keys") == [url("br", 3)]
+                   and len(self.h.state("PR", url("br", 3)).get("subscribers", [])) == 2)
+        self.assertEqual(self.h.state("Branch", "br/r feat"), {})
+        got = self.h.state("PR", url("br", 3))["subscribers"]
+        self.assertEqual([(s["conv"][-1], s["via"], s["push"], s["status"]) for s in got],
+                         [("1", "push", {"sha": "s1", "at": now - 10}, "active"),
+                          ("2", "push", {"sha": "s2", "at": now}, "active")])
+        promotes = self.inputs("Branch/br/r feat/promote")
+        self.assertEqual({arg["url"] for _, arg in promotes}, {url("br", 3)})
+        self.assertTrue(all(idem.startswith("promote:https://github.com/br/r/tree/feat:br:") for idem, _ in promotes))
+
+    def test_a_reused_branch_promotes_to_the_new_pr_not_the_merged_one(self):
+        self.fixture("pr-re-r-1", node("re", 1, state="MERGED", sha="old"))
+        self.fixture("pr-re-r-2", node("re", 2, sha="new"))
+        self.fixture("branch-re-r-feat", [node("re", 2, sha="new")])
+        self.watch("re", url("re", 1))
+        self.addCleanup(self.send, "Poller", "re", "remove", {"key": url("re", 2)})
+        self.send("Branch", "re/r feat", "subscribe", {"sub": sub(1, "new", int(time.time()))})
+        wait_until(lambda: url("re", 2) in self.h.state("Poller", "re").get("keys", [])
+                   and not self.h.state("Branch", "re/r feat") and self.h.state("PR", url("re", 2)).get("subscribers"))
+        self.assertEqual([s["conv"] for s in self.h.state("PR", url("re", 2))["subscribers"]], ["claude-code:conv-1"])
+        self.assertNotIn("subscribers", self.h.state("PR", url("re", 1)))
+
+    def test_a_ledger_task_pr_is_observed_as_tracked(self):
+        ledger = self.h.dir / "state" / "L1"
+        ledger.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, ledger)
+        (ledger / "events.jsonl").write_text("")
+        (ledger / "board.json").write_text(json.dumps({"tasks": [
+            {"id": "a", "state": "active", "fields": {"pr": url("trk", 1)}},
+            {"id": "b", "state": "active", "fields": {"pr": url("trk", 2), "kind": "solo"}},
+            {"id": "c", "state": "done", "fields": {"pr": url("trk", 3)}}]}))
+        for n in (1, 2, 3):
+            self.fixture(f"pr-trk-r-{n}", node("trk", n))
+        self.watch("trk", *(url("trk", n) for n in (1, 2, 3)))
+        wait_until(lambda: all(self.inputs(f"PR/{url('trk', n)}/observe") for n in (1, 2, 3)))
+        self.assertEqual([{arg["tracked"] for _, arg in self.inputs(f"PR/{url('trk', n)}/observe")} for n in (1, 2, 3)],
+                         [{True}, {False}, {False}])
+
+    def test_a_failed_ledger_read_observes_every_pr_as_tracked(self):
+        ledger = self.h.dir / "state" / "L2"
+        ledger.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, ledger)
+        (ledger / "events.jsonl").write_text("")
+        self.fixture("pr-lgr-r-1", node("lgr", 1))
+        self.watch("lgr", url("lgr", 1))
+        wait_until(lambda: self.inputs(f"PR/{url('lgr', 1)}/observe"), timeout=30)
+        self.assertEqual({arg["tracked"] for _, arg in self.inputs(f"PR/{url('lgr', 1)}/observe")}, {True})
+
+    def test_prune_clears_a_branch_a_week_after_its_last_push(self):
+        self.send("Branch", "pr/r old", "subscribe", {"sub": sub(1, "a", 100)})
+        self.send("Branch", "pr/r live", "subscribe", {"sub": sub(1, "b", int(time.time()))})
+        self.addCleanup(self.send, "Poller", "pr", "remove", {"key": "https://github.com/pr/r/tree/live"})
+        wait_until(lambda: len(self.h.state("Poller", "pr").get("keys", [])) == 2)
+        self.send("Branch", "pr/r old", "prune")
+        self.send("Branch", "pr/r live", "prune")
+        self.assertEqual(self.h.state("Branch", "pr/r old"), {})
+        self.assertEqual(len(self.h.state("Branch", "pr/r live")["subscribers"]), 1)
+        wait_until(lambda: self.h.state("Poller", "pr").get("keys") == ["https://github.com/pr/r/tree/live"])
+
+    def test_promote_refuses_another_repos_pr(self):
+        with self.assertRaises(ingress.Error):
+            self.h.call("Branch", "o/r feat", "promote", {"url": "https://github.com/o/other/pull/1"})
+
+
+if __name__ == "__main__":
+    unittest.main()

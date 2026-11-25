@@ -10,6 +10,7 @@ from ..bin.prstate import pr_key
 RETENTION = timedelta(days=8)
 PRUNE = timedelta(days=7)
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
+TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 
 pr = restate.VirtualObject("PR", idempotency_retention=RETENTION)
 branch = restate.VirtualObject("Branch", idempotency_retention=RETENTION)
@@ -139,21 +140,28 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     return {"changed": True}
 
 
-@branch.handler()
-async def promote(ctx: restate.ObjectContext, arg: dict) -> None:
-    return None
-
-
 @branch.handler(name="prune")
 async def branch_prune(ctx: restate.ObjectContext) -> None:
-    return None
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    last = max((s["push"]["at"] for s in subs if s.get("push")), default=None)
+    if last is None or await ctx.time() < last + PRUNE.total_seconds():
+        return
+    key = BRANCH_KEY.fullmatch(ctx.key())
+    tree = f"https://github.com/{key[1]}/tree/{key[2]}"
+    ctx.clear_all()
+    ctx.object_send(poller_remove, key=owner_of(tree), arg={"key": tree}, idempotency_key=f"remove:{tree}:{last}")
 
 
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
     keys = await ctx.get("keys", type_hint=list) or []
-    if isinstance(arg, dict) and isinstance(arg.get("key"), str) and arg["key"] not in keys:
-        ctx.set("keys", sorted([*keys, arg["key"]]))
+    key = arg.get("key") if isinstance(arg, dict) else None
+    if not isinstance(key, str) or pr_key(key) != key and not TREE_KEY.fullmatch(key):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <pr_key or tree URL>}}")
+    if key not in keys:
+        ctx.set("keys", sorted([*keys, key]))
+    from .poller import begin
+    await begin(ctx)
 
 
 @poller.handler(name="remove")
@@ -162,12 +170,3 @@ async def poller_remove(ctx: restate.ObjectContext, arg: dict) -> None:
     if isinstance(arg, dict) and arg.get("key") in keys:
         ctx.set("keys", [k for k in keys if k != arg["key"]])
 
-
-@poller.handler()
-async def start(ctx: restate.ObjectContext) -> None:
-    return None
-
-
-@poller.handler()
-async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
-    return None
