@@ -217,6 +217,7 @@ ENV = """the environment cos reads
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
+  COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
                           the heartbeat's thresholds in minutes: see Heartbeat in the README"""
