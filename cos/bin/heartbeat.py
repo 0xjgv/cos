@@ -43,11 +43,6 @@ RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Ch
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 
 
-def solo_resume_text(pr):
-    return (f"cos-heartbeat: your session ended while it watched {pr}. Check your worktree and the PR "
-            f"(cos pr {pr}), then carry on; cos unwatch {pr} stops the watch.")
-
-
 NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
@@ -468,10 +463,6 @@ class Cycle:
         h = owner_hash(owner)
         if h is None:
             return "owner", []
-        if f.get("kind") == "solo":
-            t["conv"] = owner
-            to = self.address(owner)
-            return ("unread" if to is READ_FAILED else "gone" if to is None else "live"), []
         rows, mine = self.panes(t, h)
         if len(mine) > 1 or (rows and not mine):
             return "owner", mine
@@ -480,23 +471,17 @@ class Cycle:
         t["conv"] = worker_conversation(owner, t.get("lead") or t["id"])
         return ("live" if mine else "gone"), mine
 
-    def reopen(self, t, text, key):
-        task, lead, f = t["id"], t.get("lead") or t["id"], t.get("fields") or {}
-        if f.get("kind") != "solo":
-            refresh_includes(t, live=False)
-            return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(f["owner"]))[0]
-        n = self.ask(task, text, lead, key)
-        return n is not None and self.notify(
-            f"{task}: {lead} is gone and its PR {f.get('pr') or ''} waits on it. Reopen it with: {resume_hint(t)}; "
-            f"it reads #{n} with: LEDGER_DIR={shlex.quote(str(Path(LEDGER).resolve()))} ledger inbox --as {lead}")
+    def reopen(self, t, text):
+        lead, f = t.get("lead") or t["id"], t.get("fields") or {}
+        refresh_includes(t, live=False)
+        return run("rex-agents", "resume", "--name", lead, "--task", text, env=as_conversation(f["owner"]))[0]
 
     def reach(self, t, text, key):
         where = self.locate(t)[0] if self.live is not None else "unread"
-        solo = (t.get("fields") or {}).get("kind") == "solo"
         if where == "live" and self.to_lead(t, text):
             return True, "sent to its session"
-        if where == "gone" and self.reopen(t, text, key):
-            return True, "left in its inbox, and you got the line that reopens it" if solo else "reopened with it"
+        if where == "gone" and self.reopen(t, text):
+            return True, "reopened with it"
         n = self.ask(t["id"], text, t.get("lead") or t["id"], key)
         return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
@@ -714,7 +699,7 @@ class Cycle:
             try:
                 task, f = t.get("id"), t.get("fields") or {}
                 h, s = owner_hash(f.get("owner") or ""), snap["prs"].get(task) or {}
-                if (h is None or f.get("kind") == "solo" or t.get("state") not in ("active", "review", "blocked")
+                if (h is None or t.get("state") not in ("active", "review", "blocked")
                         or wait_status in ("waiting", "invalid") or self.resumed(task, f["owner"])
                         or (f.get("pr") and s.get("cycle") == snap["cycle"] and s.get("state") in ("MERGED", "CLOSED"))):
                     continue
@@ -734,7 +719,7 @@ class Cycle:
         task, lead, tstate = t["id"], t.get("lead") or t["id"], t.get("state")
         silent = tstate == "active" and since(t.get("updated")) >= SILENT_S
         f = t.get("fields") or {}
-        pr, owner, solo = f.get("pr") or "", f.get("owner") or "", f.get("kind") == "solo"
+        pr, owner = f.get("pr") or "", f.get("owner") or ""
         s = (snap["prs"].get(task) or {}) if pr else {}
         updated = prstate.epoch(s.get("updated_at") or "")
         if s.get("cycle") != snap["cycle"] or updated is None:
@@ -750,47 +735,35 @@ class Cycle:
             if self.sessions() is None and held < WHO_HOLD:
                 self.mark(f"{pr}:who-held", held + 1)
                 return False
-            if solo:
-                addr = self.address(owner) if owner else None
-                if addr is READ_FAILED:
+            h = owner_hash(owner)
+            mine = self.panes(t, h)[1] if h else []
+            conv = worker_conversation(owner, lead) if len(mine) == 1 else None
+            lead_to = self.address(conv) if conv else None
+            self.tell_ended(pr, s, task, {lead_to})
+            if state == "MERGED" and f.get("repo") and not self.was(f"{pr}:root"):
+                self.save_mark(f"{pr}:root", fast_forward(f["repo"]) or "-")
+            left = self.was(f"{pr}:root")
+            left = "" if left == "-" else left
+            n = self.was(f"{pr}:ended")
+            if not n:
+                n = self.ask("-", f"ended:{task}: {pr} {state.lower()}; the heartbeat closes its lead. "
+                             + (f"{left}; fast-forward it yourself once that is settled. " if left else "")
+                             + "Record its lessons, start what waited on it, then answer this item.",
+                             "driver", f"{pr}:ended")
+                if n is not None:
+                    self.save_mark(f"{pr}:ended", n)
+            chief = self.chief()[1]
+            if (chief or n is None) and not self.was(f"{pr}:ended-rang"):
+                line = f"ended:{task} {pr} {state.lower()}" + \
+                    ("; its ledger inbox item failed" + (f"; {left}" if left else "") if n is None
+                     else f" (ledger inbox #{n})")
+                if not ((chief and run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: {line}")[0])
+                        or self.notify(f"the chief was not rung: {line}")):
                     return False
-                if addr and not run(REASON, "send", addr, f"cos-heartbeat: {pr} {state.lower()}; its watch is closed. "
-                                  "Carry on with what waited on it, if anything.")[0]:
-                    self.alerts.add(f"no-worker:{task}")
-                    return False
-                to = "done" if state == "MERGED" else "dropped"
-                ok, out = run("ledger", "set", task, f"state={to}")[0], f"closed {task}: {pr} {state}, state={to}"
-                err, lead_to = "", None
-            else:
-                h = owner_hash(owner)
-                mine = self.panes(t, h)[1] if h else []
-                conv = worker_conversation(owner, lead) if len(mine) == 1 else None
-                lead_to = self.address(conv) if conv else None
-                self.tell_ended(pr, s, task, {lead_to})
-                if state == "MERGED" and f.get("repo") and not self.was(f"{pr}:root"):
-                    self.save_mark(f"{pr}:root", fast_forward(f["repo"]) or "-")
-                left = self.was(f"{pr}:root")
-                left = "" if left == "-" else left
-                n = self.was(f"{pr}:ended")
-                if not n:
-                    n = self.ask("-", f"ended:{task}: {pr} {state.lower()}; the heartbeat closes its lead. "
-                                 + (f"{left}; fast-forward it yourself once that is settled. " if left else "")
-                                 + "Record its lessons, start what waited on it, then answer this item.",
-                                 "driver", f"{pr}:ended")
-                    if n is not None:
-                        self.save_mark(f"{pr}:ended", n)
-                chief = self.chief()[1]
-                if (chief or n is None) and not self.was(f"{pr}:ended-rang"):
-                    line = f"ended:{task} {pr} {state.lower()}" + \
-                        ("; its ledger inbox item failed" + (f"; {left}" if left else "") if n is None
-                         else f" (ledger inbox #{n})")
-                    if not ((chief and run(REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: {line}")[0])
-                            or self.notify(f"the chief was not rung: {line}")):
-                        return False
-                    if n is None:
-                        self.mark(f"{pr}:ended", "-")
-                    self.save_mark(f"{pr}:ended-rang", 1)
-                ok, out, err = run("cos", "close", task)
+                if n is None:
+                    self.mark(f"{pr}:ended", "-")
+                self.save_mark(f"{pr}:ended-rang", 1)
+            ok, out, err = run("cos", "close", task)
             if ok:
                 self.pop_ended(pr, s, task, f"; {out.strip()}")
                 release(pr, s)
@@ -806,13 +779,13 @@ class Cycle:
         activity, observed = "unknown", False
         if where in ("owner", "vanished"):
             self.alerts.add(f"{where}:{task}")
-        elif where == "live" and not solo:
+        elif where == "live":
             records = self.records(mine[0])
             observed = records is not None
             activity = classify(records) if observed else "unknown"
             if t["conv"]:
                 self.show(t)
-        if activity == "waiting_input" or (not (solo or gone or observed) and self.was(f"alert:waiting:{task}")):
+        if activity == "waiting_input" or (not (gone or observed) and self.was(f"alert:waiting:{task}")):
             self.alerts.add(f"waiting:{task}")
 
         wake_id = f"{s.get('wake_key')}@{owner}"
@@ -826,8 +799,7 @@ class Cycle:
         def resume(text):
             if reminders:
                 text += "\nReminders you set, now due:\n" + "\n".join(f"#{n}: {r}" for n, r in reminders)
-            key = digest((wake_id if s else "resume") + "".join(f"#{n}" for n, _ in reminders))
-            ok = self.reopen(t, text, f"wake:{task}:{key}")
+            ok = self.reopen(t, text)
             if ok:
                 for n, _ in reminders:
                     self.mark(f"remind:#{n}", 1)
@@ -878,13 +850,11 @@ class Cycle:
         ci = self.ci_round(task, pr, owner, s) if due else None
         if gone and tstate in ("active", "review", "blocked"):
             if self.resumed(task, owner):
-                if solo and reminders:
-                    resume("cos-heartbeat: reminders you set came due while your session was closed.")
                 self.alerts.add(f"no-worker:{task}")
-            elif resume(self.packet(s, ci) if due else solo_resume_text(pr) if solo else RESUME_TEXT):
+            elif resume(self.packet(s, ci) if due else RESUME_TEXT):
                 self.mark(f"resume:{task}", owner)
                 if due:
-                    self.woke(pr, wake_id, t, s, "ask" if solo else "resume")
+                    self.woke(pr, wake_id, t, s, "resume")
                     self.counted(task, ci)
                 self.save()
             else:
@@ -922,7 +892,7 @@ class Cycle:
         sha = s["sha"][:7]
         self.escalate(task, pr, owner, s, wake_id)
         if s["ready"]:
-            if after != "-" or (not solo and not self.evidence(t, pr, s)):
+            if after != "-" or not self.evidence(t, pr, s):
                 pass
             elif self.was(f"{pr}:ready") != sha and not self.notify(
                     f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, "
@@ -942,7 +912,7 @@ class Cycle:
                         REASON, "send", chief, f"cos-heartbeat {Path(LEDGER).name}: ready to merge, told the human: "
                                                f"{task} #{s['number']} {pr} @ {sha}")[0]:
                     self.save_mark(f"{pr}:ready-told", sha)
-            if (self.was(f"{pr}:ready") == sha and self.was(f"{pr}:lessons-asked") != sha and not solo
+            if (self.was(f"{pr}:ready") == sha and self.was(f"{pr}:lessons-asked") != sha
                     and not gone and not blind and self.was(f"{pr}:wake")):
                 n = self.lessons(task)
                 if n is not None and (n or self.to_lead(t, NUDGE_TEXT)):
@@ -1097,9 +1067,14 @@ def release(pr, s):
         print(f"cos-heartbeat: {pr}: cannot end its subscriptions: {exc}", file=sys.stderr)
 
 
+SOLO = "solo"  # the retired solo-watch ledger: imported into the store once, never read as a board
+
+
 def ledgers():
+    """The state root and its ledgers, never the solo one: a legacy solo task is no lead (the heartbeat
+    imports it by reading <root>/solo directly)."""
     root = state_root()
-    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".") and d.name != SOLO) \
         if Path(root).is_dir() else []
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
 
@@ -1126,13 +1101,28 @@ def _missed(st, url, missed):
     st["prs"][url]["missed"] = missed
 
 
+def _reopen(st, url):
+    """An ended PR the heartbeat reads as OPEN again: the subscribers stay, the owner is for failover to pick."""
+    st["prs"][url].update(state="OPEN", ended_at=None, owner=None, missed=None)
+    subs.log(st, {"kind": "reopen", "url": url, "conv": None})
+
+
+# What the pop-up says of the offline subscribers, by the `why` they went offline with: (one, several).
+OFFLINE = {"gone": ("the session that pushed it is gone", "the sessions that pushed it are gone"),
+           "send failed": ("its session did not take the send", "its sessions did not take the send"),
+           "session ended": ("its session ended", "its sessions ended"),
+           None: ("its session is offline", "its sessions are offline")}
+
+
 def _reopen_text(subs_):
     # Newest subscriber first.
     hints = [resume_hint({"fields": {"owner": x["conv"], "cwd": x.get("worktree")}})
              for x in sorted(subs_, key=lambda x: x.get("since") or "", reverse=True)]
+    whys = {(x.get("offline") or {}).get("why") for x in subs_}  # mixed or unknown reasons read as offline
+    one, several = OFFLINE.get(whys.pop() if len(whys) == 1 else None, OFFLINE[None])
     if len(hints) == 1:
-        return "the session that pushed it is gone", f"Reopen it with: {hints[0]}"
-    return "the sessions that pushed it are gone", "Reopen one with: " + "; or ".join(hints)
+        return one, f"Reopen it with: {hints[0]}"
+    return several, "Reopen one with: " + "; or ".join(hints)
 
 
 # shortcut: a fork's PR is matched by the session's own repo only, so a session on a
@@ -1164,11 +1154,31 @@ class Untracked:
         self.cycle.prune_wakes()
         self.lease.close()
 
+    @staticmethod
+    def solo_tasks(root):
+        """The old solo ledger's tasks, for subs.migrate_solo; None when it is absent or cannot be read."""
+        ledger = Path(root) / SOLO
+        if not (ledger / "events.jsonl").exists():
+            return None
+        board = read_board(dict(os.environ, LEDGER_DIR=str(ledger)))
+        if board is None:
+            print(f"cos-heartbeat: {ledger}: ledger read failed; its watches are imported next cycle", file=sys.stderr)
+        return board and board["tasks"]
+
     def load(self):
-        """The subscriptions store, with old claims imported once; None, and no dispatch, when it cannot be read."""
+        """The subscriptions store, with old claims and solo watches imported once; None, and no dispatch,
+        when it cannot be read."""
         root = state_root()
         try:
-            subs.update(lambda st: subs.migrate_claims(st, root), root)
+            # shortcut: a solo ledger that cannot be read is retried next cycle, and the heartbeat never reads it
+            # as a board (ledgers()); one an old cos creates after migrated.solo is set is never imported.
+            tasks = None if "solo" in subs.read(root)["migrated"] else self.solo_tasks(root)
+
+            def migrate(st):
+                subs.migrate_claims(st, root)
+                if tasks is not None:
+                    subs.migrate_solo(st, tasks)
+            subs.update(migrate, root)
             return subs.read(root)
         except subs.Corrupt as exc:
             print(f"cos-heartbeat: subscriptions: {exc}", file=sys.stderr)
@@ -1226,7 +1236,10 @@ class Untracked:
         # shortcut: a branch entry whose branch never shows an open PR (none opened yet, or merged before
         # a cycle read it) is read every cycle until its `expires` (7 days after the last push).
         self.state = self.load()
-        for k in subs.keys(self.state) if self.state else []:
+        # A closed PR is read until subs.prune drops it, so one that reopens is seen (a merged one cannot).
+        ended = [u for u, pr in self.state["prs"].items() if pr.get("ended_at") and pr.get("state") == "CLOSED"] \
+            if self.state else []
+        for k in [*subs.keys(self.state), *ended] if self.state else []:
             m = TREE.fullmatch(k)
             if k not in self.tracked and not (m and (m[1].lower(), m[2]) in pairs):
                 keys.add(k)
@@ -1235,7 +1248,7 @@ class Untracked:
         return self.keys_read
 
     def unwatch(self, url, ended):
-        for k in [k for k in self.cycle.sent if k == f"watch:{url}" or
+        for k in [k for k in self.cycle.sent if k in (f"watch:{url}", f"ci-rounds:{url}") or
                   (ended and k.startswith((f"{url}:", f"{url} ")))]:
             del self.cycle.sent[k]
             self.cycle.changed = True
@@ -1283,9 +1296,11 @@ class Untracked:
                 label = f"{m[1]}/{m[2]}#{s['number']}"
                 c.observe_all(url, s)
                 pr = st["prs"].get(url)
-                if pr is None or pr.get("ended_at"):
+                if pr and pr.get("ended_at") and s["state"] == "OPEN":
+                    do(_reopen, url)
+                if pr is None:
                     self.unsubscribed(url, s, label)
-                else:
+                elif not pr.get("ended_at"):
                     self.subscribed(url, s, label, pr, live, do)
             except Unread:
                 continue
@@ -1378,6 +1393,10 @@ class Untracked:
             if isinstance(to, str) and to:
                 do(subs.set_status, sub["conv"], "active", None, url)
                 back.append(sub)
+        rounds = prstate.ci_rounds(c.sent, url, url)
+        if c.was(f"ci-rounds:{url}") and (not rounds or (pr.get("owner") and rounds.get("owner") != pr.get("owner"))
+                                          or (s.get("checks") or {}).get("rollup") == "SUCCESS"):
+            c.mark(f"ci-rounds:{url}", "")
         if everyone and s["flags"] and c.new_wake(url, s["wake_key"], s):
             self.walk(url, s, label, pr, everyone, probe, recipient, do)
         elif back and pr.get("missed") and not pr.get("owner"):
@@ -1392,7 +1411,34 @@ class Untracked:
                 do(_missed, url, None)
             else:
                 do(subs.set_status, first["conv"], "offline", "send failed", url)
+        if everyone:
+            self.tell_human(url, s, label, pr)
         c.mark(f"watch:{url}", 1)
+
+    def tell_human(self, url, s, label, pr):
+        """The pop-ups for a subscribed PR, each once per head: ready to merge, the same CI check red for
+        CI_ROUNDS_ALERT heads in a row under one owner, and a delivered WAKE whose flags stand after STALE_S.
+        shortcut: a failed pop-up is tried again next cycle and never raises an inbox item; no evidence
+        check, no stalled notice."""
+        c, sha = self.cycle, s["sha"][:7]
+        if s["ready"] and c.was(f"{url}:ready") != sha and c.notify(
+                f"{label} {s['title']} is ready to merge (review {s['review']}, "
+                f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'}): {url}"):
+            c.save_mark(f"{url}:ready", sha)
+        rounds = prstate.ci_rounds(c.sent, url, url)
+        if (rounds and rounds.get("owner") == pr.get("owner") and rounds["round"] >= prstate.CI_ROUNDS_ALERT
+                and c.was(f"{url}:ci-rounds-told") != rounds["sha"] and c.notify(
+                    f"{label} CI round {rounds['round']}: {', '.join(rounds['failed'])} failed again at "
+                    f"{rounds['sha'][:7]}: {url}. Read the PR (cos pr {url}), then re-brief its owner, take it "
+                    "over or tell the human.")):
+            c.save_mark(f"{url}:ci-rounds-told", rounds["sha"])
+        at, flags = c.was(f"{url}:woken-at"), "+".join(s["flags"])
+        if (flags and not c.new_wake(url, s["wake_key"], s) and at.isdigit() and time.time() - int(at) >= STALE_S
+                and c.was(f"{url}:unresolved-told") != sha and c.notify(
+                    f"{label} still needs {flags}: its WAKE went out {prstate.ago(time.time() - int(at))} ago and "
+                    f"nothing changed: {url}. Read the PR (cos pr {url}), then re-brief its owner, take it over "
+                    "or tell the human.")):
+            c.save_mark(f"{url}:unresolved-told", sha)
 
     def walk(self, url, s, label, pr, everyone, probe, recipient, do):
         """Sends the WAKE to the owner while it is active and live; on gone or a failed send, marks it offline and
@@ -1403,9 +1449,9 @@ class Untracked:
         if held:
             order.insert(0, order.pop(order.index(held)))
 
-        def packet(rest):
+        def packet(rest, ci=None):
             nxt = next((a for a in (probe(x) for x in rest) if isinstance(a, str) and a), None)
-            return (f"{c.packet(s)}\nYou own this wake. Next if you don't answer: {nxt or 'nobody'}.\n"
+            return (f"{c.packet(s, ci)}\nYou own this wake. Next if you don't answer: {nxt or 'nobody'}.\n"
                     f"cos unwatch {url} stops these.")
 
         for i, sub in enumerate(order):
@@ -1414,16 +1460,19 @@ class Untracked:
                 raise Unread
             if to is None:
                 do(subs.set_status, sub["conv"], "offline", "gone", url)
-            elif not run(REASON, "send", to, packet(order[i + 1:]))[0]:
+                continue
+            ci = c.ci_round(url, url, sub["conv"], s)
+            if not run(REASON, "send", to, packet(order[i + 1:], ci))[0]:
                 do(subs.set_status, sub["conv"], "offline", "send failed", url)
-            else:
-                c.woke(url, s["wake_key"], recipient(sub), s, "sub", to=to)
-                c.save()
-                do(subs.set_owner, url, sub["conv"])
-                do(_missed, url, None)
-                return
+                continue
+            c.woke(url, s["wake_key"], recipient(sub), s, "sub", to=to)
+            c.counted(url, ci)
+            c.save()
+            do(subs.set_owner, url, sub["conv"])
+            do(_missed, url, None)
+            return
         do(subs.set_owner, url, None)
-        do(_missed, url, {"key": s["wake_key"], "packet": packet([])})
+        do(_missed, url, {"key": s["wake_key"], "packet": packet([])})  # shortcut: no CI round line, and none counted
         gone = [x for x in everyone if x["status"] == "offline"]
         who, how = _reopen_text(gone)
         if gone and c.was(f"{url}:owner-gone") != s["sha"] and c.notify(
@@ -1587,17 +1636,13 @@ def show_board(ledger, live_read, env=None):
         return 1
     ids, activity, reads = [], {}, {}
     for r in rows:
-        t, f = r[0], r[0].get("fields") or {}
-        if f.get("kind") == "solo":
-            up = owner_hash(f.get("owner")) and isinstance(conversation_address(f["owner"]), str)
-        else:
-            mine, records = lead_pane(t, live, reads, env)
-            up = bool(mine)
-            if records is not None:
-                state = classify(records)
-                activity[t["id"]] = (f"working (no Rex status update for {HUNG_S // 60}+ min)" if state == "hung" else state,
-                                     root(records).get("msg"))
-        if up:
+        t = r[0]
+        mine, records = lead_pane(t, live, reads, env)
+        if records is not None:
+            state = classify(records)
+            activity[t["id"]] = (f"working (no Rex status update for {HUNG_S // 60}+ min)" if state == "hung" else state,
+                                 root(records).get("msg"))
+        if mine:
             ids.append(t["id"])
     print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows,
                          board.get("inbox"), activity))
