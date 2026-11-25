@@ -109,7 +109,8 @@ HELP = (
             "its decisions are recorded like `cos decide`")),
         ("watches", "[--json] [--serve]", "every PR the heartbeat watches, its owner and its wakes", "r",
          ("watches [--json]", "watches --serve [--port N]"), (
-            "one row per PR: watched by a ledger task, `cos watch`, a push claim or a declined claim; "
+            "one row per PR: watched by a ledger task or by subscribers (`<state root>/.sessions/subscriptions.json`), "
+            "each with its status (active, offline, declined) and whether it owns the wakes; "
             "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
             "heartbeat interval")),
@@ -136,16 +137,22 @@ HELP = (
         ("watch", "<PR url> [--take]", "subscribe this session to a PR's wakes", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
-            "adds this session to the PR's subscribers; the first one owns the wakes until a send to it fails",
-            "`--take` makes this session the owner")),
+            "adds this session to the end of the PR's subscribers in `<state root>/.sessions/subscriptions.json`; "
+            "the owner gets every wake until a send to it fails, then the next active subscriber becomes owner "
+            "(an owner that comes back does not take it again)",
+            "`--take` moves this session to the front and makes it owner")),
         ("unwatch", "<PR url> [--all]", "stop this session's wakes for a PR", "w", ("unwatch <PR url> [--all]",), (
-            "declines this session's subscription: the next subscriber takes the wakes",
+            "declines this session's subscription only: the next subscriber takes the wakes, and this session's "
+            "later pushes leave it declined",
             "`--all` declines every subscriber, for a shell with no agent session",
             "`cos watch` on the same PR later subscribes again")),
-        ("claim-hook", "", "record this session as owner of each branch it pushes", "w", ("claim-hook",), (
-            "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
-            "the heartbeat then sends that branch's PR wake to this session alone",
-            "a claim `cos unwatch` declined stays declined through this session's pushes")),
+        ("claim-hook", "", "subscribe this session to the PRs it pushes or creates", "w", ("claim-hook",), (
+            "a Claude Code hook, not a command to type: the README has the settings. It reads hook_event_name: "
+            "PostToolUse (git push, gh pr create) subscribes the session to the branch or PR; "
+            "SessionEnd marks its subscriptions offline; SessionStart with source resume marks them active "
+            "and prints the wake it missed",
+            "the heartbeat sends a PR's wake to its owner subscriber, and to the next one when a send fails",
+            "a subscription `cos unwatch` declined stays declined through this session's pushes")),
         ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
          ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
             "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
@@ -190,7 +197,8 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief and for a lead with no profile
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory,
+                          `cos queue` and `cos board --all` walk, PR subscriptions
+                          (.sessions/subscriptions.json), profile memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates

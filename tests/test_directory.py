@@ -295,18 +295,7 @@ print(dest)
         self.assertEqual(first["entries"][0]["task"], "task")
         self.assertIn("malformed", second["errors"][0])
 
-    def test_solo_owner_and_pr_replacement(self):
-        # `cos watch` no longer writes the solo ledger (it subscribes), so seed the task it used to make.
-        solo = dict(self.env, LEDGER_DIR=str(self.root / "solo"), LEDGER_AS="lead")
-        (self.root / "solo").mkdir()
-        self.run_cos("ledger", "new", "owner-repo-17", PR, "--lead", "lead", env=solo)
-        for owner in ("codex:solo-thread", "claude-code:new-chief"):
-            self.run_cos("ledger", "set", "owner-repo-17", "lead=lead", f"pr={PR}", "kind=solo", f"cwd={self.root}",
-                         f"owner={owner}", env=solo)
-        solo = self.entry(PR, "--all")
-        self.assertEqual(solo["owner"]["role"], "solo")
-        self.assertEqual(solo["owner"]["conversation"], {"harness": "claude-code", "id": "new-chief"})
-        self.assertIn({"harness": "codex", "id": "solo-thread"}, [a["conversation"] for a in solo["history"]])
+    def test_pr_replacement(self):
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")
         self.set("task", "pr=https://github.com/owner/repo/pull/18", "lead=next",

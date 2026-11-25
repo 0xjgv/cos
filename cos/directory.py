@@ -83,12 +83,10 @@ class Assignments:
         fields = task["fields"]
         name = task.get("lead")
         owner = fields.get("owner")
-        solo = fields.get("kind") == "solo"
-        value = owner if solo else fields.get("lead_conversation")
         current = {
-            "role": "solo" if solo else "lead",
+            "role": "lead",
             "name": name,
-            "conversation": native(value),
+            "conversation": native(fields.get("lead_conversation")),
             "assigning_conversation": native(owner),
             "profile": fields.get("lead_profile") or fields.get("profile"),
         }
