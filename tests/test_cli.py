@@ -38,8 +38,6 @@ def stub(folder, name, body):
 
 
 class Admin(BaseHTTPRequestHandler):
-    """A Restate admin API: /health answers, other paths reply from the server's replies dict, else 404."""
-
     def do_GET(self):
         self.reply(self.server.replies.get(self.path))
 
@@ -59,7 +57,6 @@ class Admin(BaseHTTPRequestHandler):
 
 
 def admin(test, replies=None):
-    """Starts an Admin server for test; returns its URL."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
     server.replies = replies or {}
     threading.Thread(target=server.serve_forever, daemon=True).start()

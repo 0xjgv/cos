@@ -1,7 +1,3 @@
-"""A real restate-server on free ports in a temp dir and a real `cos durable serve` registered with it, with stub
-gh, cos-gh and reason-network first on PATH: each logs its arguments to $STUB/<name>.log, prints $STUB/<name>.out
-and fails while $STUB/<name>-down exists."""
-
 import importlib.util
 import json
 import os
@@ -17,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cos.bin import ingress  # noqa: E402
+from cos.bin import ingress
 
 STUBS = ("gh", "cos-gh", "reason-network")
 
@@ -28,8 +24,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-def python():
-    """The command that runs Python with restate-sdk: this one, else uv with pyproject's dependencies."""
+def python_argv():
     if importlib.util.find_spec("restate"):
         return [sys.executable]
     uv = shutil.which("uv")
@@ -40,11 +35,10 @@ def python():
             *(arg for dep in deps for arg in ("--with", dep)), "python"]
 
 
-def missing():
-    """Why the harness cannot run here, or None."""
+def skip_reason():
     if not shutil.which("restate-server"):
         return "restate-server is not on PATH"
-    if not python():
+    if not python_argv():
         return "neither restate-sdk nor uv is installed"
     return None
 
@@ -106,7 +100,7 @@ class Harness:
         return proc
 
     def start_endpoint(self):
-        self.endpoint = self.spawn("durable", [*python(), "-m", "cos.cli", "durable", "serve", "--port", str(self.port)],
+        self.endpoint = self.spawn("durable", [*python_argv(), "-m", "cos.cli", "durable", "serve", "--port", str(self.port)],
                                    self.env, cwd=ROOT)
         wait_until(lambda: self.endpoint.poll() is not None or "registered " in self.log("durable"), timeout=120)
         if self.endpoint.poll() is not None:
@@ -144,8 +138,7 @@ class Harness:
         return ingress.query(f"SELECT id, target, status, completion_result FROM sys_invocation "
                              f"WHERE target LIKE {lit(target + '%')}")
 
-    def done(self, sent):
-        """Waits for the invocation a send accepted to complete; returns its sys_invocation row."""
+    def wait_completed(self, sent):
         sql = f"SELECT status, completion_result FROM sys_invocation WHERE id = {lit(sent['invocationId'])}"
         return wait_until(lambda: next((r for r in ingress.query(sql) if r["status"] == "completed"), None))
 

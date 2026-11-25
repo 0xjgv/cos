@@ -1,7 +1,3 @@
-"""Covers cos/bin/ingress.py against a stub HTTP server, and the PR, Branch and Poller objects through a real
-restate-server and `cos durable serve` (tests/durable_harness.py): subscribe, decline and get, deduped by conv and by
-idempotency key, and the Poller key set they keep."""
-
 import json
 import os
 import sys
@@ -12,8 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import durable_harness  # noqa: E402
-from durable_harness import ingress, wait_until  # noqa: E402
+import durable_harness
+from durable_harness import ingress, wait_until
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -98,7 +94,7 @@ def sub(n, **more):
     return {"conv": f"claude-code:conv-{n}", "address": f"me/s{n}", "worktree": f"/w/{n}", "via": "watch", **more}
 
 
-@unittest.skipIf(durable_harness.missing(), durable_harness.missing())
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class DurableTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -112,7 +108,7 @@ class DurableTests(unittest.TestCase):
         key = URL.format(n) if obj == "PR" else n
         arg = {"sub": s, "take": take} if obj == "PR" else {"sub": s}
         sent = self.h.send(obj, key, "subscribe", arg, idem or f"{obj}:{key}:{s['conv']}:{take}:{s.get('push')}")
-        return sent, self.h.done(sent)
+        return sent, self.h.wait_completed(sent)
 
     def subs(self, n, obj="PR"):
         return self.h.state(obj, URL.format(n) if obj == "PR" else n).get("subscribers", [])
@@ -159,7 +155,7 @@ class DurableTests(unittest.TestCase):
     def test_decline_one_stays_declined_until_a_take(self):
         self.subscribe(5, sub(1))
         self.subscribe(5, sub(2), take=True)
-        self.h.done(self.h.send("PR", URL.format(5), "decline", {"conv": "claude-code:conv-2"}, "decline:5:2"))
+        self.h.wait_completed(self.h.send("PR", URL.format(5), "decline", {"conv": "claude-code:conv-2"}, "decline:5:2"))
         self.assertEqual([(s["conv"][-1], s["status"]) for s in self.subs(5)], [("2", "declined"), ("1", "active")])
         self.assertNotIn("owner", self.h.state("PR", URL.format(5)))
         self.subscribe(5, sub(2, address="me/back"))
@@ -170,9 +166,9 @@ class DurableTests(unittest.TestCase):
     def test_decline_everyone_and_a_stranger(self):
         self.subscribe(6, sub(1))
         self.subscribe(6, sub(2))
-        self.h.done(self.h.send("PR", URL.format(6), "decline", {"conv": "claude-code:conv-9"}))
+        self.h.wait_completed(self.h.send("PR", URL.format(6), "decline", {"conv": "claude-code:conv-9"}))
         self.assertEqual([(s["conv"][-1], s["status"], s["via"]) for s in self.subs(6)][-1], ("9", "declined", "unwatch"))
-        self.h.done(self.h.send("PR", URL.format(6), "decline", {"conv": None}))
+        self.h.wait_completed(self.h.send("PR", URL.format(6), "decline", {"conv": None}))
         self.assertEqual({s["status"] for s in self.subs(6)}, {"declined"})
         self.subscribe(6, sub(9), idem="stranger")
         self.assertEqual(self.subs(6)[-1]["status"], "declined")
@@ -215,11 +211,11 @@ class DurableTests(unittest.TestCase):
             self.h.call("Branch", "O/r feat", "subscribe", {"sub": sub(3, push=push)})
 
     def test_poller_keys_and_a_restart_starts_each_poller(self):
-        self.h.done(self.h.send("Poller", "p", "add", {"key": "b"}))
-        self.h.done(self.h.send("Poller", "p", "add", {"key": "a"}))
-        self.h.done(self.h.send("Poller", "p", "add", {"key": "a"}))
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "b"}))
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "a"}))
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "a"}))
         self.assertEqual(self.h.state("Poller", "p"), {"keys": ["a", "b"]})
-        self.h.done(self.h.send("Poller", "p", "remove", {"key": "b"}))
+        self.h.wait_completed(self.h.send("Poller", "p", "remove", {"key": "b"}))
         self.assertEqual(self.h.state("Poller", "p"), {"keys": ["a"]})
         self.h.restart_endpoint()
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
