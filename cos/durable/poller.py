@@ -74,21 +74,20 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     prs = [got[k] for k in keys if pr_key(k) == k and got.get(k)]
     for key in keys:
         s = got.get(key)
-        if not s:
-            continue
         if pr_key(key) == key:
-            ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}", "tracked": key in mine},
-                            idempotency_key=f"observe:{key}:{owner}:{slot}")
+            if s:
+                ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}", "tracked": key in mine},
+                                idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.search(key)
-        if not m:
+        if not m or not s and not any(p.get("branch") == m[3] for p in prs):
             continue
         repo = f"{m[1]}/{m[2]}".lower()
         name = f"{repo} {m[3]}"
         subs = (await ctx.object_call(branch_get, key=name, arg=None)).get("subscribers") or []
         pushes = [x["push"] for x in subs if x.get("push")]
         sha = max(pushes, key=lambda p: p["at"])["sha"] if pushes else None
-        found = find_pr([*prs, s], repo, m[3], sha)
+        found = find_pr([*prs, s] if s else prs, repo, m[3], sha)
         if found and pr_key(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")

@@ -172,6 +172,18 @@ class PollerTests(unittest.TestCase):
         self.assertEqual([s["conv"] for s in self.h.state("PR", url("re", 2))["subscribers"]], ["claude-code:conv-1"])
         self.assertNotIn("subscribers", self.h.state("PR", url("re", 1)))
 
+    def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
+        self.fixture("pr-mg-r-5", node("mg", 5, state="MERGED", sha="x"))
+        self.fixture("pr-mg-r-6", node("mg", 6, state="MERGED", sha="y", branch="other"))
+        self.watch("mg", url("mg", 5), url("mg", 6))
+        self.send("Branch", "mg/r feat", "subscribe", {"sub": sub(1, "x", int(time.time()))})
+        self.send("Branch", "mg/r other", "subscribe", {"sub": sub(1, "z", int(time.time()))})
+        self.addCleanup(self.send, "Poller", "mg", "remove", {"key": "https://github.com/mg/r/tree/other"})
+        wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and not self.h.state("Branch", "mg/r feat"))
+        wait_until(lambda: "https://github.com/mg/r/tree/feat" not in self.h.state("Poller", "mg")["keys"])
+        self.assertEqual(self.h.state("Branch", "mg/r other")["subscribers"][0]["push"]["sha"], "z")
+        self.assertNotIn("subscribers", self.h.state("PR", url("mg", 6)))
+
     def test_a_ledger_task_pr_is_observed_as_tracked(self):
         ledger = self.h.dir / "state" / "L1"
         ledger.mkdir(parents=True)
