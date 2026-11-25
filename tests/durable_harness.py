@@ -75,7 +75,7 @@ class Harness:
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
         self.env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
-                        COS_POLL_S="1", COS_ACK_S="2", **self.urls, **(env or {}))
+                        **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
         self.patch = mock.patch.dict(os.environ, self.urls)
         self.patch.start()
         self.procs = []
