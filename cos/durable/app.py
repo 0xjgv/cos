@@ -5,7 +5,7 @@ import time
 import restate
 
 from ..bin import ingress
-from .objects import branch, poller, pr
+from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
