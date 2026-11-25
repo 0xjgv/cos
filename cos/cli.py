@@ -106,6 +106,12 @@ HELP = (
             "each line carries the id `cos decide` takes",
             "`--serve` opens the same queue as a page on 127.0.0.1 (token in its URL); "
             "its decisions are recorded like `cos decide`")),
+        ("watches", "[--json] [--serve]", "every PR the heartbeat watches, its owner and its wakes", "r",
+         ("watches [--json]", "watches --serve [--port N]"), (
+            "one row per PR: watched by a ledger task, `cos watch`, a push claim or a declined claim; "
+            "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
+            "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
+            "heartbeat interval")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
             "checks, review, open threads, flags and the last wake, from one GraphQL call",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
@@ -764,6 +770,8 @@ def main(argv=None):
         run("cos-heartbeat", ["--board", *rest], "cos board")
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
+    if command == "watches":
+        run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):
         print(f"{__version__} ({__commit__})" if __commit__ else __version__)
         return 0

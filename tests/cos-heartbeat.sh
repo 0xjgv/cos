@@ -2232,6 +2232,9 @@ claim o/r side claude-code:conv-o >/dev/null
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "claim, no session on its branch: the owner woken" ""
 lines "claim, no session on its branch: the owner woken" "me/owner WAKE ci-failed · PR #5"
+jq -e '.prs["https://github.com/o/r/pull/5"] | .state == "OPEN" and .branch == "side" and (.checked_at | length > 0)' \
+  "$tmp/state/.sessions/pr-state.json" >/dev/null ||
+  fail "claim: no snapshot for cos watches '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
 
 healthy
 { echo "$owner"; near me/u "$tmp/wt-side"; } | who_more

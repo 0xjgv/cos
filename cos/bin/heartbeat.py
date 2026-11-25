@@ -1193,6 +1193,14 @@ class Untracked:
             s = read.get(key)
             if isinstance(s, dict) and s.get("url"):
                 prs.setdefault(s["url"], s)
+        # The PRs read for claims, watches and sessions' branches, for cos watches to show.
+        checked = prstate.now_iso()
+        try:
+            prstate.save(c.sent_path.parent / "pr-state.json", {
+                "schema": prstate.SCHEMA, "checked_at": checked,
+                "prs": {url: dict(s, checked_at=checked) for url, s in prs.items()}})
+        except OSError as exc:
+            print(f"cos-heartbeat: cannot write {c.sent_path.parent}/pr-state.json: {exc}", file=sys.stderr)
         for url, s in sorted(prs.items()):
             try:
                 if url in self.tracked:

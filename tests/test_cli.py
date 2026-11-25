@@ -114,7 +114,7 @@ class HelpTests(unittest.TestCase):
 
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),
-                         set(cli.SCRIPTS) | set(cli.HANDLERS) | {"board", "queue", "decide", "version"})
+                         set(cli.SCRIPTS) | set(cli.HANDLERS) | {"board", "queue", "decide", "watches", "version"})
 
     def test_help_for_a_command_prints_its_usage_and_hints(self):
         for name in cli.COMMANDS:

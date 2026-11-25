@@ -1,0 +1,204 @@
+import hashlib
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ME = "claude-code:me"
+URL = "https://github.com/o/r/pull/{}"
+
+
+def stub(folder, name, body):
+    path = Path(folder) / name
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def snap(n, branch, state="OPEN", flags=()):
+    return {"state": state, "number": n, "title": f"PR {n}", "url": URL.format(n), "task_url": URL.format(n),
+            "branch": branch, "head_repo": "o/r", "sha": f"{n}" * 40, "review": "REVIEW_REQUIRED",
+            "mergeable": "MERGEABLE", "flags": list(flags), "threads": [{"id": "t"}] if "review-threads" in flags else [],
+            "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []}, "cycle": "1",
+            "updated_at": "2026-11-25T10:00:00Z", "committed_at": "2026-11-25T09:00:00Z",
+            "checked_at": "2026-11-25T10:00:00Z"}
+
+
+def claim_file(state, repo, branch, conv, **extra):
+    name = hashlib.sha256(f"{repo}\n{branch}".encode()).hexdigest()[:16]
+    path = state / ".sessions/claims" / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": f"/w/{branch}",
+                                "sha": "c" * 40, "pushed": 1795600000, "at": "2026-11-25T08:00:00Z", "via": "push",
+                                **extra}))
+
+
+class Watches(unittest.TestCase):
+    def setUp(self):
+        t = self.tmp = Path(tempfile.mkdtemp())
+        bin_ = t / "bin"
+        bin_.mkdir()
+        stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+                             f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
+        stub(bin_, "rex-agents", f'[ -e {t}/rex-down ] && exit 1; case $1 in status) cat {t}/workers.json ;; esac')
+        stub(bin_, "rex", "exit 1")
+        stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; exit 1')
+        stub(bin_, "reason-network", f'case $1 in who) [ -e {t}/who-down-$CLAUDE_CODE_SESSION_ID ] && exit 1; '
+                                     f'f={t}/who-$CLAUDE_CODE_SESSION_ID; '
+                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
+                                     f'*) echo "$*" >>{t}/wrote ;; esac')
+        self.env = {k: v for k, v in os.environ.items() if k not in (
+            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+                        REASON_NETWORK=str(bin_ / "reason-network"))
+        h = hashlib.sha256(ME.encode()).hexdigest()[:16]
+        (t / "workers.json").write_text(json.dumps({"workers": [{"name": "a", "owner": h, "session": "s", "block": "b"}]}))
+        (t / "xdg/rex-agents/workers" / h).mkdir(parents=True)
+        (t / "xdg/rex-agents/workers" / h / "a.json").write_text(json.dumps({"kind": "claude", "id": "conv-a"}))
+        for conv in ("conv-a", "live"):
+            (t / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
+                {"is_me": True, "status": "online", "address": f"me/{conv}@m", "since": 1}]}))
+
+        state = self.state = t / "state"
+
+        def ledger(name, tasks, asks=(), prs=None, wakes=()):
+            d = state / name
+            d.mkdir(parents=True)
+            events = []
+
+            def ev(kind, actor="driver", **f):
+                events.append({"seq": len(events) + 1, "v": 3, "at": f"2026-11-25T0{len(events) % 9}:00:00Z",
+                               "actor": actor, "kind": kind, **f})
+            for task, fields in tasks:
+                ev("new", task=task, title=f"Task {task}", lead=task)
+                ev("set", task=task, fields=dict(fields, state="active"))
+            for a in asks:
+                ev("ask", actor="heartbeat", task=None, to="driver", options=[], **a)
+            (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+            (d / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs or {}}))
+            (d / "wakes.jsonl").write_text("".join(json.dumps(w) + "\n" for w in wakes) + '{"torn": ')
+
+        ledger("cos-x", [("a", {"owner": ME, "pr": URL.format(1), "worktree": "/w/a"}),
+                         ("b", {"owner": ME, "pr": URL.format(2)})],
+               prs={"a": dict(snap(1, "a"), task="a"), "b": dict(snap(2, "b", flags=["review-threads"]), task="b")},
+               wakes=[{"v": 1, "kind": "wake", "id": "w1", "at": "2026-11-25T11:00:00Z", "task": "a", "lead": "a",
+                       "via": "lead", "pr": URL.format(1), "number": 1, "sha": "1" * 40, "flags": ["ci-failed"]},
+                      {"v": 1, "kind": "outcome", "wake": "w1", "at": "2026-11-25T11:30:00Z", "state": "OPEN",
+                       "sha": "9" * 40, "pushed": True, "cleared": ["ci-failed"], "still": [], "after_s": 1800}])
+        ledger("solo", [("o-r-3", {"owner": "claude-code:gone", "kind": "solo", "pr": URL.format(3), "cwd": "/w/3"})],
+               asks=[{"text": "no-worker:o-r-3: resume failed", "key": "alert:no-worker:o-r-3#1"}],
+               prs={"o-r-3": dict(snap(3, "three", flags=["review-threads"]), task="o-r-3")})
+        claim_file(state, "o/r", "c4", "claude-code:live")
+        claim_file(state, "o/r", "c5", "claude-code:gone", declined=True)
+        claim_file(state, "o/r", "c6", "claude-code:flaky")
+        claim_file(state, "o/r", "three", "claude-code:live")
+        (t / "who-down-flaky").touch()
+        (state / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "checked_at": "2026-11-25T10:00:00Z", "prs": {
+            URL.format(n): snap(n, b) for n, b in ((4, "c4"), (5, "c5"), (6, "c6"))}}))
+        (state / ".sessions/wakes.jsonl").write_text(json.dumps(
+            {"v": 1, "kind": "wake", "id": "w4", "at": "2026-11-25T12:00:00Z", "task": "o/r#4", "lead": "-",
+             "via": "claim", "to": "me/live@m", "pr": URL.format(4), "number": 4, "sha": "4" * 40,
+             "flags": ["pr-comments"]}) + "\n")
+
+    def cos(self, *args):
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env)
+
+    def data(self):
+        r = self.cos("watches", "--json")
+        return r, json.loads(r.stdout)
+
+    def test_rows_from_tasks_claims_and_a_declined_claim(self):
+        r, d = self.data()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual(sorted(rows), [f"o/r#{n}" for n in range(1, 7)])
+        self.assertEqual(rows["o/r#1"]["how"], "ledger task")
+        self.assertEqual(rows["o/r#3"]["how"], "cos watch + claim")
+        self.assertEqual(rows["o/r#4"]["how"], "claim")
+        self.assertEqual(rows["o/r#5"]["how"], "declined")
+        a = rows["o/r#1"]["watch"][0]
+        self.assertEqual((a["status"], a["address"], a["conv"], a["worktree"], a["task"]),
+                         ("live", "me/conv-a@m", "claude-code:conv-a", "/w/a", "a"))
+        four = rows["o/r#4"]
+        self.assertEqual((four["state"], four["checks"], four["branch"]), ("OPEN", "SUCCESS", "c4"))
+        self.assertEqual((four["watch"][0]["status"], four["watch"][0]["address"]), ("live", "me/live@m"))
+        self.assertEqual(four["push"], {"sha": "c" * 40, "at": "2026-11-25T09:46:40Z"})
+        self.assertEqual((four["wake"]["text"], four["wake"]["outcome"]),
+                         ("WAKE pr-comments @ 4444444 to me/live@m via claim", "open: no outcome yet"))
+        self.assertEqual(rows["o/r#1"]["wake"]["outcome"], "outcome: OPEN, pushed, cleared ci-failed after 30m")
+        self.assertEqual(rows["o/r#2"]["threads"], 1)
+        self.assertFalse(Path(self.tmp / "gh.log").exists())
+        self.assertFalse(Path(self.tmp / "wrote").exists())
+
+    def test_live_gone_and_unknown_owners_flag_the_row(self):
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual(rows["o/r#1"]["flags"], [])
+        self.assertEqual(rows["o/r#2"]["flags"], ["ledger task owner gone"])
+        three = rows["o/r#3"]
+        self.assertEqual(three["flags"], ["cos watch owner gone"])
+        self.assertEqual(three["alerts"], ["no-worker:o-r-3"])
+        self.assertEqual([(w["how"], w["status"], w["woken"]) for w in three["watch"]],
+                         [("cos watch", "gone", True), ("claim", "live", False)])
+        self.assertEqual(rows["o/r#5"]["flags"], [], "a declined claim's gone owner is not woken")
+        self.assertEqual(rows["o/r#6"]["flags"], ["claim owner unknown"])
+        self.assertEqual(rows["o/r#6"]["watch"][0]["detail"], "reason-network who failed")
+        self.assertEqual([x["label"] for x in d["rows"]][:3], ["o/r#2", "o/r#3", "o/r#6"])
+        text = self.cos("watches").stdout.splitlines()
+        self.assertTrue(text[0].startswith("o/r#2  LEDGER TASK OWNER GONE  ledger task cos-x/b gone"), text[0])
+
+    def test_events_newest_first(self):
+        _, d = self.data()
+        got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]
+        self.assertEqual(got, sorted(got, reverse=True))
+        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert"])
+        self.assertEqual(d["events"][-1]["pr"], URL.format(3))
+
+    def test_a_failed_rex_read_shows_unknown(self):
+        (self.tmp / "rex-down").touch()
+        r, d = self.data()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("rex-agents status --all failed", r.stderr)
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual(rows["o/r#1"]["watch"][0]["status"], "unknown")
+        self.assertEqual(rows["o/r#1"]["flags"], ["ledger task owner unknown"])
+        self.assertEqual(rows["o/r#3"]["watch"][0]["status"], "gone", "a solo session is read from Reason")
+
+    def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
+        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                                   "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+        self.addCleanup(server.stderr.close)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
+        url = server.stdout.readline().split()[3]
+        port, token = int(url.split(":")[2].split("/")[0]), url.split("?t=")[1]
+        host = f"127.0.0.1:{port}"
+
+        def call(method, path, headers):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            c.request(method, path, headers=headers)
+            r = c.getresponse()
+            return r.status, r.read()
+        self.assertEqual(call("GET", "/", {"Host": host})[0], 403)
+        self.assertEqual(call("GET", f"/?t={token}x", {"Host": host})[0], 403)
+        self.assertEqual(call("GET", f"/?t={token}", {"Host": f"evil.example:{port}"})[0], 403)
+        self.assertEqual(call("GET", "/data", {"Host": host})[0], 403)
+        status, page = call("GET", f"/?t={token}", {"Host": host})
+        self.assertEqual(status, 200)
+        self.assertIn(b"cos watches", page)
+        self.assertIn(b"setInterval(load, 330.0 * 1000)", page)
+        status, body = call("GET", "/data", {"Host": f"localhost:{port}", "X-Cos-Token": token})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["rows"]), 6)
+        self.assertEqual(call("POST", "/data", {"Host": host, "X-Cos-Token": token})[0], 405)
+
+
+if __name__ == "__main__":
+    unittest.main()
