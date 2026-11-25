@@ -33,5 +33,10 @@ bad=0
 while IFS= read -r line; do
   problem "fails: $line"
 done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' "$ev")
+jq -e '.review | type == "array" and length >= 1 and length <= 3
+  and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
+  problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
+jq -r 'def line: tostring | gsub("\\s+"; " ");
+  (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"

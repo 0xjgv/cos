@@ -63,6 +63,7 @@ HELP = (
             "[--session <name>] [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--session <name>] [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
+            "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
         ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
@@ -152,7 +153,8 @@ HELP = (
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
-            "run it before you approve: it fails on a stale SHA or a failing criterion",
+            "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
+            "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
@@ -197,6 +199,7 @@ ENV = """the environment cos reads
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the heartbeat job
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
+  COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
                           the heartbeat's thresholds in minutes: see Heartbeat in the README"""
 

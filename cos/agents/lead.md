@@ -56,7 +56,7 @@ Follow repository-required review gates. For new work, run these in order before
    ```
 
    Fix its findings, then `ledger say "$LEDGER_AS" "<its verdict>"`.
-4. **Open the PR**, then `ledger set "$LEDGER_AS" state=review pr=<url>`.
+4. **Open the PR**, then `ledger set "$LEDGER_AS" state=review pr=<url>`. Its body says what changed and why, then the evidence's `review` places and `open_risks`, in the body format your repo or profile sets: a reviewer should spend less time reading it than you spent writing it.
 
 Send `QUESTION:` only when a review exposes a scope or assumption conflict you cannot settle.
 
@@ -68,11 +68,12 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
 {"pr": "<PR url>", "sha": "<full 40-char SHA the commands ran on>",
  "criteria": [{"criterion": "<done criterion, as the brief words it>", "command": "<command you ran>",
    "exit_code": 0, "output_tail": "<last lines of its output>", "pass": true}],
+ "review": [{"where": "<file:line>", "why": "<what a reviewer should check there>"}],
  "assumptions": ["<choice that affects scope, compatibility or safety>"],
  "open_risks": ["<what remains unproven>"]}
 ```
 
-Give one entry per done criterion in the brief, in its order. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. The human hears your PR is ready only once it passes at the head; until then the heartbeat sends you its failing lines once per head. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
+Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in the ready notice and in `cos queue`, where approving merges the PR. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. The human hears your PR is ready only once it passes at the head; until then the heartbeat sends you its failing lines once per head. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
 
 ## Your PR
 

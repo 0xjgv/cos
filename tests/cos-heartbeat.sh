@@ -161,7 +161,7 @@ cat >"$tmp/bin/cos" <<'SH'
 #!/bin/sh
 if [ "$1" = evidence ]; then
   echo "$2" >>"$STUB/evidence-calls"
-  [ -e "$STUB/evidence-$2" ] || { echo "ok $2: 1 criteria pass at stub"; exit 0; }
+  [ -e "$STUB/evidence-$2" ] || { echo "ok $2: 1 criteria pass at stub"; cat "$STUB/evidence-ok-$2" 2>/dev/null; exit 0; }
   cat "$STUB/evidence-$2" >&2; exit 1
 fi
 [ "$1" = close ] || exit 2
@@ -764,9 +764,11 @@ sent "evidence: a criterion reading the PR fails, lead told" "$(ev_wake 3333333 
 beats "evidence: that verdict kept" ""
 log evidence-calls "evidence: that verdict, one check" "a"
 rm "$tmp/evidence-a"
+printf '%s\n' "review: bin/x:12: the retry loop" "unproven: not run on Linux" "noise: dropped" >"$tmp/evidence-ok-a"
 touch -t 203001010000 "$tmp/wt-a/.cos/evidence.json"
 beats "evidence: passes" ""
-notified "evidence: passes, ready" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green)"
+notified "evidence: passes, ready with what to review" "--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge (review APPROVED, checks green); review bin/x:12: the retry loop; unproven: not run on Linux"
+rm "$tmp/evidence-ok-a"
 log answered "evidence: passes, alert cleared" "answer 10 cleared --as heartbeat"
 log evidence-calls "evidence: rewritten file checked again" "a"
 beats "evidence: passed, next cycle" ""

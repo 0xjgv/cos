@@ -602,7 +602,9 @@ class Cycle:
                 if self.was(f"alert:evidence:{task}"):
                     self.alerts.add(f"evidence:{task}")
                 return False
-            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines}
+            m = {"pr": pr, "key": key, "sha": s["sha"], "ok": ok, "lines": [] if ok else lines,
+                 **{k: [prstate.one_line(x[len(k) + 2:]) for x in out.splitlines() if x.startswith(f"{k}: ")][:5]
+                    for k in ("review", "unproven")}}
             self.save_mark(f"{pr}:evidence", json.dumps(m, sort_keys=True))
         if m["ok"]:
             return True
@@ -923,7 +925,8 @@ class Cycle:
                 pass
             elif self.was(f"{pr}:ready") != sha and not self.notify(
                     f"{task}: #{s['number']} {s['title']} {pr} is ready to merge (review {s['review']}, "
-                    f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"):
+                    f"{'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"
+                    + prstate.focus(prstate.evidence(self.sent, pr))):
                 self.alerts.add(f"pr-ready:{task}")
             else:
                 if self.was(f"{pr}:ready") != sha:

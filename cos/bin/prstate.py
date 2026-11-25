@@ -458,6 +458,12 @@ def evidence(sent, url):
     return m if ok else None
 
 
+def focus(ev):
+    ev = ev or {}
+    return "".join(f"; review {x}" for x in ev.get("review") or []) + \
+        "".join(f"; unproven: {x}" for x in ev.get("unproven") or [])
+
+
 def escalated(s, sent, task, url):
     m, sha = ci_rounds(sent, task, url), s["sha"][:7]
     told = [kind for kind in ("unresolved", "ci-rounds")

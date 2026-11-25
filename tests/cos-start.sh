@@ -21,6 +21,8 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
+  board) cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+  inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
 f="$STUB/tasks/$2.json"
@@ -157,6 +159,23 @@ done
 printf '%s\n' '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"lesson","ledger":"cos-chief","seq":2,"task":"other","created":"2026-11-01T00:00:00Z","said":"2026-11-02T00:00:00Z","cause":"sentinel-cause"}' \
   '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"pr","cause":"sentinel-cause","pr":"https://github.com/o/r/pull/9","state":"open","code":true}' >"$tmp/state/distill/outcomes.jsonl"
 no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sentinel-cause "$@" || fail "$label"; }
+
+jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
+  fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
+jq -n '{schema: 1, cycle: "1", prs: ([range(1; 3) as $n | {key: "w\($n)", value: {state: "OPEN", number: $n,
+  title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)", task_url: "https://github.com/o/r/pull/\($n)",
+  sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
+  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}}}] | from_entries)}' >"$LEDGER_DIR/pr-state.json"
+held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
+  printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
+    "cos-start: hold a until one merges or closes, then rerun: ${s% }"; }
+COS_QUEUE_MAX=2 refuses "queue full" "$(held a "${ok_args[@]}")" a "${ok_args[@]}"
+COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-run)" a "${ok_args[@]}" --dry-run
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
+COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
+COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
+mv "$LEDGER_DIR/pr-state.json" "$tmp/pr-state.json"
+rm "$tmp/board"
 
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
