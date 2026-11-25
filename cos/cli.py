@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
-from .bin import chiefaddr, claim, pace, prstate
+from .bin import chiefaddr, pace, prstate, subs
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -133,14 +133,15 @@ HELP = (
          ("pace <every: 6m..60m> [--for <duration: up to 12h, default 8h>] | cos pace off",), (
             "`cos pace 30m --for 4h` runs a full cycle at most every 30 minutes for 4 hours",
             "`cos pace off` restores the normal pace; run it from the chief's shell")),
-        ("watch", "<PR url> [--take]", "have the heartbeat wake this session for its PR", "w",
+        ("watch", "<PR url> [--take]", "subscribe this session to a PR's wakes", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
-            "`--take` takes over another session's watch")),
-        ("unwatch", "<PR url>", "stop watching it and decline its push claim", "w", ("unwatch <PR url>",), (
-            "ends the watch `cos watch` opened",
-            "stops a push claim's wakes for good: the owner's later pushes leave it declined",
-            "`cos watch` on the same PR later opens a new task")),
+            "adds this session to the PR's subscribers; the first one owns the wakes until a send to it fails",
+            "`--take` makes this session the owner")),
+        ("unwatch", "<PR url> [--all]", "stop this session's wakes for a PR", "w", ("unwatch <PR url> [--all]",), (
+            "declines this session's subscription: the next subscriber takes the wakes",
+            "`--all` declines every subscriber, for a shell with no agent session",
+            "`cos watch` on the same PR later subscribes again")),
         ("claim-hook", "", "record this session as owner of each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
             "the heartbeat then sends that branch's PR wake to this session alone",
@@ -423,109 +424,71 @@ def pr(args):
     return 0
 
 
-def _solo(target):
-    owner, repo, number = prstate.URL.search(target).groups()
-    url = f"https://github.com/{owner}/{repo}/pull/{number}".lower()
-    ledger_dir = profile_config.state_root() / "solo"
-    ledger_dir.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, LEDGER_DIR=str(ledger_dir))
-    done = subprocess.run(["ledger", "board", "--all", "--json"], env=env, capture_output=True, text=True)
-    try:
-        tasks = json.loads(done.stdout)["tasks"]
-    except (ValueError, KeyError, TypeError):
-        print(f"cos watch: ledger board failed in {ledger_dir}", file=sys.stderr)
-        return None
-    task = next((t for t in tasks if t.get("state") not in ("done", "dropped")
-                 and (t.get("fields") or {}).get("pr") == url), None)
-    base = re.sub(r"[^a-z0-9-]", "-", f"{owner}-{repo}-{number}".lower())
-    ids = {t.get("id") for t in tasks}
-    names = (f"{base}-{n}" if n > 1 else base for n in range(1, len(ids) + 2))
-    task_id = task["id"] if task else next(name for name in names if name not in ids)
-    return url, env, task, task_id
-
-
-def _ledger(env, *argv):
-    print("ledger " + " ".join(argv), flush=True)
-    done = subprocess.run(["ledger", *argv], env=env, capture_output=True, text=True)
-    if done.returncode:
-        print(f"cos watch: ledger {argv[0]} failed: {(done.stderr or done.stdout).strip()}", file=sys.stderr)
-    return done.returncode == 0
-
-
 def watch(args):
-    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not prstate.URL.search(args[0]):
+    m = prstate.URL.search(args[0]) if args else None
+    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not m:
         print(usage("watch"), file=sys.stderr)
         return 2
-    found = _solo(args[0])
-    if not found:
-        return 1
-    url, env, task, task_id = found
-    owner = (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
-             f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    url = prstate.pr_key(f"https://github.com/{m[1]}/{m[2]}/pull/{m[3]}")
+    conv = _conv()
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
         who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
-        name = next(s["name"] for s in json.loads(who)["sessions"] if s.get("is_me"))
+        address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
-        name = ""
-    if not (owner and name):
+        address = ""
+    if not (conv and address):
         print("cos watch: no Reason session or conversation id for this shell; "
               "run it from the agent session that owns the PR", file=sys.stderr)
         return 1
-    env["LEDGER_AS"] = name
-    if task:
-        held = (task.get("fields") or {}).get("owner")
-        if held != owner and "--take" not in args:
-            print(f"cos watch: {url} is watched by {task.get('lead')} ({held}) as {task_id}; "
-                  f"rerun with --take to take it over", file=sys.stderr)
-            return 1
-    elif not _ledger(env, "new", "--lead", name, "--", task_id, url):
+    take = "--take" in args
+
+    def join(st):
+        held = next((s for s in (st["prs"].get(url) or {}).get("subscribers", []) if s["conv"] == conv), None)
+        was = held and held["status"]
+        subs.add_pr(st, url, subs.subscriber(conv, address, os.getcwd(), "watch"), take=take)
+        owner = subs.owner(st, url)
+        return was, next((s["address"] or s["conv"] for s in st["prs"][url]["subscribers"] if s["conv"] == owner), None)
+    try:
+        was, owner = subs.update(join, wait=30)
+    except (subs.Busy, subs.Corrupt, OSError, ValueError) as err:
+        print(f"cos watch: {err}", file=sys.stderr)
         return 1
-    state = task["state"] if task else "todo"
-    if not task or (task.get("fields") or {}).get("owner") != owner or task.get("lead") != name:
-        if not _ledger(env, "set", task_id, f"lead={name}", f"pr={url}", "kind=solo", f"cwd={os.getcwd()}",
-                       f"owner={owner}"):
-            return 1
-        if task:
-            _ledger(env, "say", task_id, f"taken over by {name} ({owner})")
-    for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("review",)}.get(state, ()):
-        if not _ledger(env, "set", task_id, f"state={step}"):
-            return 1
-    print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5½ minutes")
+    print(f"already watching {url}" if was == "active" and not take else f"watching {url}")
+    print("you own it" if owner == address else f"owner {owner}" if owner else
+          "no owner yet: the first wake goes to the first subscriber")
     return 0
 
 
+def _conv():
+    return (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
+            f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+
+
 def unwatch(args):
-    if len(args) != 1 or not prstate.URL.search(args[0]):
+    m = prstate.URL.search(args[0]) if args else None
+    if len(args) not in (1, 2) or args[1:] not in ([], ["--all"]) or not m:
         print(usage("unwatch"), file=sys.stderr)
         return 2
-    found = _solo(args[0])
-    if not found:
+    url = prstate.pr_key(f"https://github.com/{m[1]}/{m[2]}/pull/{m[3]}")
+    conv = None if "--all" in args else _conv()
+    if not conv and "--all" not in args:
+        print("cos unwatch: no conversation id for this shell; run it from the agent session that watches the PR, "
+              "or pass --all from a human shell to decline every subscriber", file=sys.stderr)
+        return 2
+
+    def leave(st):
+        live = [s for s in (st["prs"].get(url) or {}).get("subscribers", [])
+                if s["status"] != "declined" and conv in (None, s["conv"])]
+        subs.decline(st, url, conv)
+        return len(live)
+    try:
+        count = subs.update(leave, wait=30)
+    except (subs.Busy, subs.Corrupt, OSError, ValueError) as err:
+        print(f"cos unwatch: {err}", file=sys.stderr)
         return 1
-    url, env, task, task_id = found
-    released = _release(url)
-    if not task:
-        print(f"cos unwatch: {url} is not watched")
-        return 0 if released else 1
-    return 0 if _ledger(env, "set", task_id, "state=dropped") and released else 1
-
-
-def _release(url):
-    owner, repo, _ = prstate.URL.search(url).groups()
-    root = claim.state_root()
-    claims = claim.read_claims(root)
-    if not any(r == f"{owner}/{repo}".lower() for r, _ in claims):
-        return True
-    s = prstate.state(url)
-    if s is None:
-        print(f"cos unwatch: gh read of {url} failed; its push claim stays", file=sys.stderr)
-        return False
-    head = s.get("head_repo") or f"{owner}/{repo}"
-    held = claims.get((head.lower(), s["branch"]))
-    if held and not held.get("declined"):
-        prstate.save(claim.claim_path(root, head, s["branch"]), dict(held, declined=True))
-        print(f"declined the push claim on {s['branch']}: its owner's later pushes will not claim it")
-    return True
+    print(f"declined {count} subscriber{'' if count == 1 else 's'} on {url}" if count else f"{url} is not watched")
+    return 0
 
 
 def update(args):

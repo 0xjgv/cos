@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -295,6 +296,130 @@ class Queue(unittest.TestCase):
         self.env = clean
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    SUBS_PR = "https://github.com/o/r/pull/9"
+
+    def subscribe(self, ready=True, owner="claude-code:a", live=("me/a@m", "me/b@m"), stalled=False):
+        sys.path.insert(0, str(ROOT))
+        from cos.bin import subs
+        root = self.tmp / "state"
+
+        def fill(st):
+            for conv, address in (("claude-code:a", "me/a@m"), ("claude-code:b", "me/b@m")):
+                subs.add_pr(st, self.SUBS_PR, subs.subscriber(conv, address, "/w", "watch"))
+            if owner:
+                subs.set_owner(st, self.SUBS_PR, owner)
+        subs.update(fill, root=root)
+        entry = pr(9, ready, 3 * 3600 if stalled else 3600, 4 * 3600)
+        (root / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "prs": {self.SUBS_PR: entry}}))
+        (self.tmp / "who-").write_text(json.dumps({"person": "me", "sessions": [
+            {"address": a, "status": "online"} for a in live]}))
+        return subs, root
+
+    def decisions(self, subs, root):
+        return subs.decisions(subs.read(root), self.SUBS_PR)
+
+    def test_a_subscribed_pr_is_a_ready_item_and_a_ledger_task_hides_it(self):
+        self.subscribe()
+        item, = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["ledger"] == "subs"]
+        self.assertEqual((item["id"], item["kind"], item["pr"], item["sha"], item["lead"], item["task"]),
+                         ("subs:ready:o/r#9", "ready", self.SUBS_PR, "9" * 40, "me/a@m", None))
+        self.assertIn("merge #9 PR 9", item["ask"])
+        self.assertNotIn('"dir"', self.cos("queue", "--json").stdout)
+        self.assertIn("subs:ready:o/r#9", self.cos("queue").stdout)
+        done = subprocess.run(["ledger", "set", "p", f"pr={self.SUBS_PR}"], capture_output=True, text=True,
+                              env=dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="p"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("subs:ready:o/r#9", self.cos("queue").stdout)
+
+    def test_an_unreadable_ledger_lists_no_subscribed_pr(self):
+        self.subscribe()
+        (self.tmp / "state/cos-z").mkdir()
+        (self.tmp / "state/cos-z/events.jsonl").write_text("invalid\n")
+        got = self.cos("queue")
+        self.assertNotIn("subs:ready", got.stdout)
+        self.assertIn("cos-z: ledger read failed", got.stderr)
+        self.assertIn("is not in the queue", self.decide("subs:ready:o/r#9", "approve", code=1))
+        self.assertNotIn("pr merge", self.read("gh.log"))
+
+    def test_a_stalled_subscribed_pr_is_listed_and_approve_only_prints_it(self):
+        subs, root = self.subscribe(ready=False, stalled=True)
+        self.assertIn("subs:stalled:o/r#9", self.cos("queue").stdout)
+        out = self.decide("subs:stalled:o/r#9", "approve")
+        self.assertIn(f"merge it on GitHub: {self.SUBS_PR}", out)
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        self.assertEqual([d["verdict"] for d in self.decisions(subs, root)], ["approve"])
+
+    def test_approve_a_subscribed_pr_merges_it_and_records_one_decision(self):
+        subs, root = self.subscribe()
+        out = self.decide("subs:ready:o/r#9", "approve")
+        self.assertIn(f"merged {self.SUBS_PR} at 9999999 (squash)", out)
+        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+        self.assertEqual(merges, [f"pr merge {self.SUBS_PR} --squash --match-head-commit {'9' * 40}"])
+        d, = self.decisions(subs, root)
+        self.assertEqual({k: d[k] for k in ("id", "verdict", "reason", "sha", "kind", "by")},
+                         {"id": "subs:ready:o/r#9", "verdict": "approve", "reason": "", "sha": "9" * 40,
+                          "kind": "ready", "by": "human"})
+        self.assertNotIn("subs:ready:o/r#9", self.cos("queue").stdout)
+        self.assertIn("is not in the queue", self.decide("subs:ready:o/r#9", "approve", code=1))
+        self.assertEqual(len(self.decisions(subs, root)), 1)
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_a_failed_merge_records_no_subscribed_decision(self):
+        subs, root = self.subscribe()
+        (self.tmp / "merge-fails").write_text("")
+        self.assertIn("was not merged, nothing recorded", self.decide("subs:ready:o/r#9", "approve", code=1))
+        self.assertEqual(self.decisions(subs, root), [])
+        self.assertIn("subs:ready:o/r#9", self.cos("queue").stdout)
+
+    def test_a_duplicate_decision_is_refused_under_the_lock(self):
+        subs, root = self.subscribe(ready=False, stalled=True)
+        sys.path.insert(0, str(ROOT / "cos" / "bin"))
+        import review_queue
+        with mock.patch.dict(os.environ, self.env):
+            item, = [i for i in review_queue.queue()[0] if i["ledger"] == "subs"]
+            self.assertEqual(review_queue.act_subs(item, item["id"], "approve", "")[0], 0)
+            code, text = review_queue.act_subs(item, item["id"], "approve", "")  # a racing decider
+        self.assertEqual(code, 1)
+        self.assertIn("was decided at this head already; nothing recorded", text)
+        self.assertEqual(len(self.decisions(subs, root)), 1)
+
+    def test_a_new_head_lists_the_pr_again(self):
+        subs, root = self.subscribe()
+        self.decide("subs:ready:o/r#9", "approve")
+        entry = pr(9, True, 3600, 4 * 3600)
+        entry["sha"] = "8" * 40
+        (root / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "prs": {self.SUBS_PR: entry}}))
+        self.assertIn("subs:ready:o/r#9", self.cos("queue").stdout)
+
+    def test_reject_reaches_the_owner(self):
+        subs, root = self.subscribe(owner="claude-code:b")
+        out = self.decide("subs:ready:o/r#9", "reject", "--reason", "split it")
+        self.assertIn("told me/b@m", out)
+        self.assertEqual(self.read("sent").splitlines()[0],
+                         f"me/b@m cos decide: the human rejected your PR {self.SUBS_PR} @ 9999999: split it")
+        self.assertEqual(self.read("sent").count("the human rejected"), 1)
+        d, = self.decisions(subs, root)
+        self.assertEqual((d["verdict"], d["reason"]), ("reject", "split it"))
+
+    def test_reject_fails_over_to_the_next_live_subscriber(self):
+        self.subscribe(live=("me/b@m",))
+        out = self.decide("subs:ready:o/r#9", "reject", "--reason", "wrong base")
+        self.assertIn("told me/b@m", out)
+        self.assertTrue(self.read("sent").startswith("me/b@m cos decide: the human rejected"), self.read("sent"))
+
+    def test_reject_with_nobody_live_records_and_fails(self):
+        subs, root = self.subscribe(live=())
+        out = self.decide("subs:ready:o/r#9", "reject", "--reason", "ping them", code=1)
+        self.assertIn(f"no live subscriber of {self.SUBS_PR} received it; tell it yourself: ping them", out)
+        self.assertEqual(self.read("sent"), "")
+        self.assertEqual([d["verdict"] for d in self.decisions(subs, root)], ["reject"])
+
+    def test_a_declined_subscriber_gets_no_reject(self):
+        subs, root = self.subscribe()
+        subs.update(lambda st: subs.decline(st, self.SUBS_PR, "claude-code:a"), root=root)
+        self.assertIn("told me/b@m", self.decide("subs:ready:o/r#9", "reject", "--reason", "no"))
+        self.assertNotIn("me/a@m", self.read("sent"))
 
     def serve(self):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "

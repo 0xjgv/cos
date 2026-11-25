@@ -40,6 +40,11 @@ verdict, reason, the PR head sha, time), then acts:
                    leaves the queue until the PR's head moves
   prompt           records only and prints the pane; it never answers a prompt
   note             records only, on any kind
+A PR a `cos watch` subscription follows, with no ledger task, lists as subs:ready:<owner>/<repo>#<n> or
+subs:stalled:..., from subscriptions.json and .sessions/pr-state.json (a watched PR has no evidence
+requirement). Its decision goes to subscriptions.json through subs.decide: approve merges first and
+records one decision per head, and a reject goes to the owner, else the next live subscriber; when
+none is live it exits 1. Everything else about it is the same.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
 inside an agent (LEDGER_AS, COS_CHIEF_TOKEN, CLAUDECODE or CODEX_THREAD_ID set) and write nothing;
@@ -69,6 +74,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import heartbeat
 import prstate
+import subs
+from claim import state_root
 from heartbeat import read_json, run
 
 RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
@@ -81,7 +88,7 @@ REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
 
 
-def ledger_items(ledger, live, reads):
+def ledger_items(ledger, live, reads, tracked):
     env = dict(os.environ, LEDGER_DIR=ledger)
     board = heartbeat.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
@@ -92,6 +99,7 @@ def ledger_items(ledger, live, reads):
     tasks = {t.get("id"): t for t in board["tasks"]}
     sent = prstate.load(Path(ledger) / "heartbeat-sent.json")
     covered = set()
+    tracked.update(pr_urls(board))
 
     def add(kind, ref, t, at, ask, **extra):
         t = t or {}
@@ -142,6 +150,49 @@ def ledger_items(ledger, live, reads):
             kind, _, ref = alert.partition(":")
             if kind in COVERS and f"{name}:{COVERS[kind]}:{ref}" not in listed:
                 add("alert", f"#{i.get('n')}", tasks.get(ref), i.get("at"), i.get("text"), n=i.get("n"))
+    return items
+
+
+def pr_urls(board):
+    return {prstate.pr_key((t.get("fields") or {}).get("pr")) for t, *_ in heartbeat.open_rows(board)}
+
+
+def decided_subs(state, url, sha):
+    return any(d.get("sha") == sha and d.get("verdict") in subs.FINAL for d in subs.decisions(state, url))
+
+
+def subs_items(tracked):
+    """Ready and stalled items for subscribed open PRs no ledger task tracks, from the heartbeat's
+    .sessions/pr-state.json. None when the store is unreadable."""
+    try:
+        state = subs.read()
+    except (subs.Busy, subs.Corrupt, OSError) as exc:
+        print(f"cos queue: subscriptions: {exc}", file=sys.stderr)
+        return None
+    snap = prstate.load(Path(state_root()) / ".sessions" / "pr-state.json").get("prs") or {}
+    snap = {prstate.pr_key(k): v for k, v in snap.items() if isinstance(v, dict)}
+    items = []
+    for url, pr in state["prs"].items():
+        try:
+            s = snap.get(url) or {}
+            if pr.get("ended_at") or url in tracked or s.get("read_failed") or not s.get("sha") \
+                    or s.get("state") != "OPEN" or decided_subs(state, url, s["sha"]):
+                continue
+            owner = next((x.get("address") or x["conv"] for x in pr["subscribers"] if x["conv"] == pr.get("owner")), "")
+            line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
+            updated = prstate.epoch(s.get("updated_at") or "")
+            if s.get("ready"):
+                kind, at, ask = "ready", s.get("committed_at") or s.get("updated_at"), f"merge {line}"
+            elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
+                kind, at, ask = "stalled", s.get("updated_at"), f"no GitHub activity: {line}"
+            else:
+                continue
+            ref = url.split("github.com/")[1].replace("/pull/", "#", 1)
+            items.append({"id": f"subs:{kind}:{ref}", "ledger": "subs", "dir": None, "kind": kind, "task": None,
+                          "lead": owner or url, "at": at or "", "pr": url, "ask": prstate.one_line(ask),
+                          "sha": s["sha"], "diff": s.get("diff"), "status": pr_status(s), "t": None})
+        except (KeyError, TypeError, AttributeError) as exc:
+            print(f"cos queue: subs {url}: skipped, bad data: {exc!r}", file=sys.stderr)
     return items
 
 
@@ -239,15 +290,29 @@ def decided(task, sha, env):
 
 def queue(only=None, reads=None):
     root, found = heartbeat.ledgers()
-    found = [d for d in found if only in (None, Path(d).name)]
-    problems, items, reads = [], [], {} if reads is None else reads
+    every, found = found, [d for d in found if only in (None, Path(d).name)]
+    problems, items, reads, tracked, blind = [], [], {} if reads is None else reads, set(), False
     live = heartbeat.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     for ledger in found:
-        got = ledger_items(ledger, live, reads)
+        got = ledger_items(ledger, live, reads, tracked)
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
+            blind = True
+        items += got or []
+    if only in (None, "subs"):
+        for ledger in (every if only == "subs" else []):  # a subs-only read still needs every ledger's PRs
+            board = heartbeat.read_board(dict(os.environ, LEDGER_DIR=ledger))
+            if board is None:
+                problems.append(f"{ledger}: ledger read failed")
+                blind = True
+            else:
+                tracked.update(pr_urls(board))
+        # A ledger that cannot be read may track a subscribed PR and hold its merge for evidence: list none.
+        got = [] if blind else subs_items(tracked)
+        if got is None:
+            problems.append("subscriptions read failed")
         items += got or []
     now = time.time()
     items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
@@ -294,6 +359,8 @@ def decide(qid, verdict, reason, shown=None):
     if shown is not None and shown != item["sha"]:
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
+    if item["dir"] is None:
+        return act_subs(item, qid, verdict, reason)
     before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
     heartbeat.use_ledger(item["dir"])
     try:
@@ -363,6 +430,58 @@ def act(item, qid, verdict, reason, live):
     elif kind == "prompt":
         lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
                      f"rex block focus -s {item['session']} -b {item['block']}")
+    return 0, "\n".join(lines)
+
+
+def reach_subs(url, text):
+    """Send text to the PR's owner if live, else the next active subscriber that is. Returns its address or None.
+    shortcut: a failed send marks nobody offline (the heartbeat owns that); a subscriber with no live
+    address is looked up by conversation, and a failed Reason read counts as nobody live."""
+    pr = subs.read()["prs"].get(url) or {}
+    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list), heartbeat.REASON, "who", "--json")
+    if who is None:
+        return None
+    live = {x["address"] for x in who["sessions"] if x.get("address") and x.get("status") != "offline" and x.get("agent") != "cli"}
+    for sub in sorted(pr.get("subscribers", []), key=lambda x: x["conv"] != pr.get("owner")):
+        if sub["status"] != "active":
+            continue
+        to = sub.get("address") if sub.get("address") in live else heartbeat.conversation_address(sub["conv"])
+        if isinstance(to, str) and to and run(heartbeat.REASON, "send", to, text)[0]:
+            return to
+    return None
+
+
+def act_subs(item, qid, verdict, reason):
+    """cos decide on a subscribed PR: the decision goes to subscriptions.json, then the action."""
+    kind, url = item["kind"], item["pr"]
+    merged = None
+    if kind == "ready" and verdict == "approve":
+        ok, merged = merge(item)
+        if not ok:
+            return 1, f"cos decide: {url} was not merged, nothing recorded: {merged}"
+    done = f"merged {url}, but " if merged else ""
+    record = {"id": qid, "verdict": verdict, "reason": reason, "sha": item["sha"], "kind": kind,
+              "at": prstate.now_iso(), "by": "human"}
+    try:
+        recorded = subs.update(lambda st: subs.decide(st, url, record), wait=30)
+    except (subs.Busy, subs.Corrupt, OSError, KeyError) as exc:
+        return 1, f"cos decide: {done}decision not recorded: {exc}"
+    if not recorded:
+        return 1, f"cos decide: {done}{qid} was decided at this head already; nothing recorded"
+    lines = [f"recorded {verdict} {qid} in subscriptions.json"]
+    if merged:
+        lines.append(f"merged {url} at {item['sha'][:7]} ({merged})")
+    elif kind == "stalled" and verdict == "approve":
+        lines.append(f"merge it on GitHub: {url}")
+    elif verdict == "reject":
+        try:
+            to = reach_subs(url, REJECTED.format(pr=url, sha=item["sha"][:7], reason=reason))
+        except (subs.Busy, subs.Corrupt, OSError) as exc:
+            to = None
+            lines.append(f"cos decide: {exc}")
+        if not to:
+            return 1, "\n".join(lines + [f"cos decide: no live subscriber of {url} received it; tell it yourself: {reason}"])
+        lines.append(f"told {to}")
     return 0, "\n".join(lines)
 
 

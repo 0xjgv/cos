@@ -296,8 +296,13 @@ print(dest)
         self.assertIn("malformed", second["errors"][0])
 
     def test_solo_owner_and_pr_replacement(self):
-        self.run_cos("watch", PR, env=dict(self.env, CODEX_THREAD_ID="solo-thread"))
-        self.run_cos("watch", PR, "--take", env=dict(self.env, CLAUDE_CODE_SESSION_ID="new-chief"))
+        # `cos watch` no longer writes the solo ledger (it subscribes), so seed the task it used to make.
+        solo = dict(self.env, LEDGER_DIR=str(self.root / "solo"), LEDGER_AS="lead")
+        (self.root / "solo").mkdir()
+        self.run_cos("ledger", "new", "owner-repo-17", PR, "--lead", "lead", env=solo)
+        for owner in ("codex:solo-thread", "claude-code:new-chief"):
+            self.run_cos("ledger", "set", "owner-repo-17", "lead=lead", f"pr={PR}", "kind=solo", f"cwd={self.root}",
+                         f"owner={owner}", env=solo)
         solo = self.entry(PR, "--all")
         self.assertEqual(solo["owner"]["role"], "solo")
         self.assertEqual(solo["owner"]["conversation"], {"harness": "claude-code", "id": "new-chief"})
