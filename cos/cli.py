@@ -265,6 +265,7 @@ def launch_profile(args):
         if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR|COS_CHIEF_TOKEN)\b", terms):
             raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
         terms = terms.replace("PLUGIN", spec["plugin_dir"])
+        terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):

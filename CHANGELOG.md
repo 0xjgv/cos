@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A poteto session keeps poteto-mode after a context summary. A profile's new `inline` frontmatter key names files, absolute or under `PLUGIN/`, whose text `cos profile` and `cos start` append after the profile's terms in the system prompt. The packaged `poteto` profile inlines pstack's `skills/poteto-mode/SKILL.md` and `docs/harness/claude-code.md`, and its terms no longer ask the session to read them. Before, the terms asked for a read at start and after each summary: 27 of 28 sessions read at start, but 2 of 5 compactions followed by work never re-read, and those sessions ran 103 and 28 tool calls without the skill. A missing file refuses the launch. A codex profile that sets the key is refused. A SessionStart hook was tried instead and dropped: Claude Code shows a model only a 2 KB preview of hook output, and the skill and adapter are 17 KB.
+- The poteto profile runs `/deslop`, `control-ui` and `control-cli` when the session has them, and falls back to `simplify`, the `agent-browser` CLI and a shell only for one it lacks. Before, it always swapped them, so sessions ran `simplify` where `deslop` was installed.
+
 ## 0.9.0
 
 - `cos unwatch <url>` stops a push claim's wakes for good. It now marks the PR's claim `"declined": true` instead of deleting it, and prints that the owner's later pushes will not claim it; a second unwatch changes nothing. Before, the same session's next `git push` wrote the claim again and the wakes came back. When a declined claim's own conversation pushes, the hook records the push and keeps the claim declined, so another session's no-op push of that commit cannot take it; another conversation's own push replaces it with a live claim. The heartbeat still reads a declined claim's PR but reads no owner address, sends no WAKE, raises no owner-gone pop-up and offers it to no session on the branch, and when the PR merges or closes it removes the claim and its marks with no line and no pop-up. Each claim WAKE now ends with `cos unwatch <url> stops these.`; a lead's or `cos watch` session's packet is unchanged.

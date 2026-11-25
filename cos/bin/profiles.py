@@ -18,7 +18,7 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
+CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode", "inline")
 
 
 class Error(Exception):
@@ -43,7 +43,7 @@ def find(name):
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split skill and plugin lists on commas."""
+    """Read the frontmatter and terms. Split skill, plugin and inline lists on commas."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -54,7 +54,7 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
-    for key in ("skills", "plugins"):
+    for key in ("skills", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if not body.strip():
@@ -149,13 +149,24 @@ def plugin_dir(name, plugins):
     return first
 
 
+def inline_files(name, entries, plugin):
+    """The files whose text follows the terms, so it rides the system prompt and outlasts a context summary."""
+    found = []
+    for entry in entries:
+        file = Path(plugin + entry[len("PLUGIN"):] if entry.startswith("PLUGIN/") else entry)
+        if not file.is_absolute() or not file.is_file():
+            raise Error(f"profile {name}: no file {file} to inline")
+        found.append(str(file))
+    return found
+
+
 def resolve(name="", harness=None, worktree=None):
     meta, path, terms = {}, None, ""
     if name:
         path = find(name)
         meta, terms = parse(path)
     out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={},
+    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
                permission_mode=meta.get("permission_mode", ""))
     if not name:
         return out
@@ -165,6 +176,7 @@ def resolve(name="", harness=None, worktree=None):
             raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
         return out
     out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
+    out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])
     out["settings"] = settings(meta, name, path, worktree)
     return out
 

@@ -70,12 +70,14 @@ codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 [[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
 # The profile's terms, harness and Claude Code settings, from profiles.py; with no profile, the default harness.
 set_profile() {
-  local out
+  local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" 2>&1) ||
     die "$out"
   eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
+  inline=()
+  while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   [[ -n $profile ]] || return 0
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
@@ -175,6 +177,8 @@ terms_steps() {
     local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
     [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
     step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#$chief#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
+    # Each inlined file follows a blank line, as cos profile joins them.
+    (( ! ${#inline[@]} )) || step profile-inline "awk $(q 'FNR == 1 { print "" } 1') $(q "${inline[@]}") >> $(q "$dest")"
   fi
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
