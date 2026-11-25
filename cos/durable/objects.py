@@ -1,14 +1,22 @@
+import os
 import re
+import sys
 import time
 from datetime import timedelta
+from pathlib import Path
 
 import restate
 
 from ..bin.identities import conversation
 from ..bin.prstate import pr_key
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
+import heartbeat
+
 RETENTION = timedelta(days=8)
 PRUNE = timedelta(days=7)
+RUN = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=2))
+KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 
@@ -56,6 +64,145 @@ def watch_key(ctx, key):
     ctx.object_send(poller_add, key=owner_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
 
 
+def ack_delay():
+    try:
+        seconds = os.environ.get("COS_ACK_S")
+        return timedelta(seconds=float(seconds)) if seconds else timedelta(minutes=int(os.environ.get("COS_ACK_MIN") or 15))
+    except ValueError:
+        return timedelta(minutes=15)
+
+
+def lookup(conv: str) -> dict:
+    address = heartbeat.conversation_address(conv, timeout=60)
+    return {"read": address is not heartbeat.READ_FAILED, "address": address if isinstance(address, str) else ""}
+
+
+def send(address: str, text: str) -> bool:
+    return heartbeat.run(heartbeat.REASON, "send", address, text, timeout=60)[0]
+
+
+def popup(text: str) -> bool:
+    who = heartbeat.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
+                              heartbeat.REASON, "who", "--json", timeout=60)
+    me = who and who.get("person")
+    return bool(me) and heartbeat.run(heartbeat.REASON, "send", "--notify", me, text, timeout=60)[0]
+
+
+def build_packet(s: dict) -> str:
+    return heartbeat.Cycle.packet(s)
+
+
+def keep(marks, key, value):
+    return dict(list({**{k: v for k, v in marks.items() if k != key}, key: value}.items())[-KEPT:])
+
+
+def candidates(subs, owner):
+    return sorted((s for s in subs if s["status"] == "active"), key=lambda s: s["conv"] != owner)
+
+
+def mark(subs, conv, **fields):
+    return [dict(s, **fields) if s["conv"] == conv else s for s in subs]
+
+
+def offline(subs, conv, why, at):
+    return [dict(s, status="offline", offline={"why": why, "at": at}) if s["conv"] == conv and s["status"] == "active"
+            else s for s in subs]
+
+
+def wake_text(key, base, rest):
+    after = (rest[0]["address"] or rest[0]["conv"]) if rest else "none"
+    return f"{base}\nYou own this wake. Next if you don't answer: {after}.\ncos unwatch {key} stops these."
+
+
+async def nobody(ctx, key, wake_key, base, subs):
+    ctx.clear("owner")
+    ctx.clear("pending")
+    missed = {"key": wake_key, "packet": base}
+    if await ctx.get("missed", type_hint=dict) != missed:
+        ctx.set("missed", missed)
+        ctx.set("wake", missed)
+    sha, flags = wake_key.split("/")[:2]
+    notified = await ctx.get("notified", type_hint=dict) or {}
+    gone = sorted((s for s in subs if s["status"] == "offline"), key=lambda s: -((s.get("push") or {}).get("at") or 0))
+    if sha in notified or not gone:
+        return False
+    hints = [heartbeat.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone]
+    text = f"cos {key} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: " + "; ".join(hints)
+    if await ctx.run_typed(f"popup:{sha}", popup, RUN, text):
+        ctx.set("notified", keep(notified, sha, True))
+    return False
+
+
+async def deliver(ctx, key, wake_key, base):
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    owner = await ctx.get("owner", type_hint=str)
+    while True:
+        found = candidates(subs, owner)
+        if not found:
+            return await nobody(ctx, key, wake_key, base, subs)
+        target, rest = found[0], found[1:]
+        looked = await ctx.run_typed(f"addr:{wake_key}:{target['conv']}", lookup, RUN, target["conv"])
+        if not looked["read"]:
+            return None
+        now = iso(await ctx.time())
+        if not looked["address"]:
+            subs = offline(subs, target["conv"], "gone", now)
+            ctx.set("subscribers", subs)
+            continue
+        sent = await ctx.run_typed(f"send:{wake_key}:{target['conv']}", send, RUN, looked["address"],
+                                   wake_text(key, base, rest))
+        if not sent:
+            subs = offline(subs, target["conv"], "send failed", now)
+            ctx.set("subscribers", subs)
+            continue
+        ctx.set("subscribers", mark(subs, target["conv"], address=looked["address"]))
+        ctx.set("owner", target["conv"])
+        ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, wake_key, target["conv"]))
+        ctx.set("wake", {"key": wake_key, "packet": base})
+        ctx.set("pending", {"key": wake_key, "to": target["conv"], "at": now})
+        ctx.clear("missed")
+        ctx.object_send(timeout, key=key, arg={"key": wake_key}, send_delay=ack_delay(),
+                        idempotency_key=f"timeout:{key}:{wake_key}:{target['conv']}:{now}")
+        return True
+
+
+async def revive(ctx):
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    for sub in subs:
+        if sub["status"] != "offline" or (sub.get("offline") or {}).get("why") not in ("gone", "send failed"):
+            continue
+        looked = await ctx.run_typed(f"live:{sub['conv']}", lookup, RUN, sub["conv"])
+        if looked["address"]:
+            subs = mark(subs, sub["conv"], status="active", offline=None, address=looked["address"])
+            ctx.set("subscribers", subs)
+
+
+async def end(ctx, key, state):
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    told = await ctx.get("told", type_hint=dict) or {}
+    label = "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    text = (f"cos-heartbeat: {label} {key} {state.lower()}; nothing more comes for it. "
+            "Carry on with what waited on it, if anything.")
+    now, done = iso(await ctx.time()), True
+    for sub in subs:
+        if sub["status"] == "declined" or sub["conv"] in told:
+            continue
+        looked = await ctx.run_typed(f"addr:end:{sub['conv']}", lookup, RUN, sub["conv"])
+        address = looked["address"] or sub["address"]
+        if not address and not looked["read"] or address and not await ctx.run_typed(
+                f"end:{sub['conv']}", send, RUN, address, text):
+            done = False
+            continue
+        told = {**told, sub["conv"]: now}
+        ctx.set("told", told)
+    ctx.clear("pending")
+    ctx.clear("missed")
+    if done:
+        ctx.set("ended", {"at": now})
+        ctx.object_send(pr_prune, key=key, arg=None, send_delay=PRUNE, idempotency_key=f"prune:{key}:{now}")
+        ctx.object_send(poller_remove, key=owner_of(key), arg={"key": key}, idempotency_key=f"remove:{key}:{now}")
+
+
 @pr.handler()
 async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     url = ctx.key()
@@ -65,13 +212,23 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     take = arg.get("take") is True
     subs = await ctx.get("subscribers", type_hint=list) or []
     merged = merge(subs, new, take)
-    owns = take and await ctx.get("owner", type_hint=str) != new["conv"]
-    if merged is None and not owns:
+    owner = await ctx.get("owner", type_hint=str)
+    owns = take and owner != new["conv"]
+    before = next((s["push"]["at"] for s in subs if s["conv"] == new["conv"] and s.get("push")), -1)
+    acks = bool(new["push"]) and new["push"]["at"] > before and owner == new["conv"] \
+        and await ctx.get("pending", type_hint=dict) is not None
+    missed = await ctx.get("missed", type_hint=dict)
+    if merged is None and not owns and not acks and not missed:
         return {"changed": False}
     if merged is not None:
         ctx.set("subscribers", merged)
     if owns:
         ctx.set("owner", new["conv"])
+    if acks:
+        ctx.clear("pending")
+    delivered = bool(missed) and await deliver(ctx, url, missed["key"], missed["packet"]) is True
+    if merged is None and not owns and not acks and not delivered:
+        return {"changed": False}
     watch_key(ctx, url)
     return {"changed": True}
 
@@ -96,22 +253,65 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 @pr.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    return None
+    s = arg.get("s") if isinstance(arg, dict) else None
+    if not isinstance(s, dict) or not isinstance(s.get("state"), str) or not isinstance(s.get("flags"), list) \
+            or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
+            or not isinstance(s.get("sha"), str):
+        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle, tracked}} with a derived state")
+    key = ctx.key()
+    if arg.get("tracked"):
+        return
+    if s["state"] in ("MERGED", "CLOSED"):
+        if not await ctx.get("ended", type_hint=dict):
+            await end(ctx, key, s["state"])
+        return
+    if await ctx.get("ended", type_hint=dict):
+        ctx.clear("ended")
+        ctx.clear("told")
+        ctx.clear("delivered")
+    if not s["flags"]:
+        ctx.clear("missed")
+        ctx.clear("pending")
+        return
+    wake_key = s["wake_key"]
+    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
+        return
+    await revive(ctx)
+    ctx.clear("pending")
+    wake = await ctx.get("wake", type_hint=dict)
+    base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
+        f"packet:{wake_key}", build_packet, RUN, s)
+    await deliver(ctx, key, wake_key, base)
 
 
 @pr.handler()
 async def ack(ctx: restate.ObjectContext, arg: dict) -> None:
-    return None
+    pending = await ctx.get("pending", type_hint=dict)
+    if pending and isinstance(arg, dict) and (pending["key"], pending["to"]) == (arg.get("key"), arg.get("conv")):
+        ctx.clear("pending")
 
 
 @pr.handler()
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
-    return None
+    pending = await ctx.get("pending", type_hint=dict)
+    wake = await ctx.get("wake", type_hint=dict)
+    if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") or not wake \
+            or wake["key"] != pending["key"]:
+        return
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    now = iso(await ctx.time())
+    ctx.set("subscribers", offline(subs, pending["to"], "no ack", now))
+    ctx.clear("pending")
+    if await deliver(ctx, ctx.key(), wake["key"], wake["packet"]) is None:
+        ctx.set("pending", pending)
+        ctx.object_send(timeout, key=ctx.key(), arg={"key": wake["key"]}, send_delay=ack_delay(),
+                        idempotency_key=f"timeout:{ctx.key()}:{wake['key']}:{pending['to']}:retry:{now}")
 
 
 @pr.handler(name="prune")
 async def pr_prune(ctx: restate.ObjectContext) -> None:
-    return None
+    if await ctx.get("ended", type_hint=dict):
+        ctx.clear_all()
 
 
 @pr.handler(kind="shared")

@@ -118,7 +118,8 @@ class PollerTests(unittest.TestCase):
         for n, pr in prs.items():
             self.fixture(f"pr-obs-r-{n}", pr)
         self.watch("obs", url("obs", 1), url("obs", 2))
-        wait_until(lambda: all(len(self.inputs(f"PR/{url('obs', n)}/observe")) >= 2 for n in prs))
+        wait_until(lambda: len(self.inputs(f"PR/{url('obs', 1)}/observe")) >= 2
+                   and self.inputs(f"PR/{url('obs', 2)}/observe"))
         for n, pr in prs.items():
             seen = self.inputs(f"PR/{url('obs', n)}/observe")
             cycles = [arg["cycle"] for _, arg in seen]
@@ -175,9 +176,9 @@ class PollerTests(unittest.TestCase):
     def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
         self.fixture("pr-mg-r-5", node("mg", 5, state="MERGED", sha="x"))
         self.fixture("pr-mg-r-6", node("mg", 6, state="MERGED", sha="y", branch="other"))
-        self.watch("mg", url("mg", 5), url("mg", 6))
         self.send("Branch", "mg/r feat", "subscribe", {"sub": sub(1, "x", int(time.time()))})
         self.send("Branch", "mg/r other", "subscribe", {"sub": sub(1, "z", int(time.time()))})
+        self.watch("mg", url("mg", 5), url("mg", 6))
         self.addCleanup(self.send, "Poller", "mg", "remove", {"key": "https://github.com/mg/r/tree/other"})
         wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and not self.h.state("Branch", "mg/r feat"))
         wait_until(lambda: "https://github.com/mg/r/tree/feat" not in self.h.state("Poller", "mg")["keys"])
