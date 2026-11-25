@@ -330,7 +330,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:fable:high owner=claude-code:chief-conv" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
@@ -602,7 +602,7 @@ terms5="$rbrief.recover-5.terms.md"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
 [[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "profile recover: skill not inlined once: $(cat "$terms5")"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
-grep -qF -- "--model claude-fable-5-2 --effort high" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
+grep -qF -- "--model claude-opus-5-5 --effort medium" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
 grep -qF -- "--settings $psettings" "$tmp/log" || fail "profile recover: no settings: $(cat "$tmp/log")"
 # --recover keeps the task's harness and refuses --harness.
 refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable

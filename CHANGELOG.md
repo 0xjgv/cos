@@ -2,6 +2,7 @@
 
 ## 0.9.0
 
+- The packaged `poteto` profile launches on `claude:opus:medium`. Before, it launched on `claude:fable:high`.
 - A poteto session keeps poteto-mode after a context summary. A profile's new `inline` frontmatter key names files, absolute or under `PLUGIN/`, whose text `cos profile` and `cos start` append after the profile's terms in the system prompt. The packaged `poteto` profile inlines pstack's `skills/poteto-mode/SKILL.md` and `docs/harness/claude-code.md`, and its terms no longer ask the session to read them. Before, the terms asked for a read at start and after each summary: 27 of 28 sessions read at start, but 2 of 5 compactions followed by work never re-read, and those sessions ran 103 and 28 tool calls without the skill. A missing file refuses the launch. A codex profile that sets the key is refused. A SessionStart hook was tried instead and dropped: Claude Code shows a model only a 2 KB preview of hook output, and the skill and adapter are 17 KB.
 - The poteto profile runs `/deslop`, `control-ui` and `control-cli` when the session has them, and falls back to `simplify`, the `agent-browser` CLI and a shell only for one it lacks. Before, it always swapped them, so sessions ran `simplify` where `deslop` was installed.
 
