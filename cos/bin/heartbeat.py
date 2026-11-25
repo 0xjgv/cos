@@ -1193,13 +1193,15 @@ class Untracked:
             s = read.get(key)
             if isinstance(s, dict) and s.get("url"):
                 prs.setdefault(s["url"], s)
-        # The PRs read for claims, watches and sessions' branches, for cos watches to show.
-        checked = prstate.now_iso()
+        # The PRs read for claims, watches and sessions' branches, for cos watches to show; a cycle
+        # with a failed read keeps the last good entries, marked read_failed.
+        checked, path = prstate.now_iso(), c.sent_path.parent / "pr-state.json"
+        old = (prstate.load(path).get("prs") or {}) if any(read.get(k) is None for k in self.keys_read) else {}
         try:
-            prstate.save(c.sent_path.parent / "pr-state.json", {
-                "schema": prstate.SCHEMA, "checked_at": checked,
-                "prs": {url: dict(s, checked_at=checked) for url, s in prs.items()}})
-        except OSError as exc:
+            prstate.save(path, {"schema": prstate.SCHEMA, "checked_at": checked, "prs": {
+                **{url: dict(e, read_failed=True) for url, e in old.items() if isinstance(e, dict)},
+                **{url: dict(s, checked_at=checked) for url, s in prs.items()}}})
+        except (OSError, TypeError, ValueError) as exc:
             print(f"cos-heartbeat: cannot write {c.sent_path.parent}/pr-state.json: {exc}", file=sys.stderr)
         for url, s in sorted(prs.items()):
             try:

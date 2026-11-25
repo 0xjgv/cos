@@ -2235,6 +2235,12 @@ lines "claim, no session on its branch: the owner woken" "me/owner WAKE ci-faile
 jq -e '.prs["https://github.com/o/r/pull/5"] | .state == "OPEN" and .branch == "side" and (.checked_at | length > 0)' \
   "$tmp/state/.sessions/pr-state.json" >/dev/null ||
   fail "claim: no snapshot for cos watches '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
+touch "$tmp/gh-down"
+beats "claim: a failed read keeps the snapshot" ""
+rm "$tmp/gh-down"
+jq -e '.prs["https://github.com/o/r/pull/5"] | .state == "OPEN" and .read_failed == true' \
+  "$tmp/state/.sessions/pr-state.json" >/dev/null ||
+  fail "claim: a failed read dropped the snapshot '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
 
 healthy
 { echo "$owner"; near me/u "$tmp/wt-side"; } | who_more

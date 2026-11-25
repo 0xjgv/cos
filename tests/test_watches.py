@@ -159,6 +159,32 @@ class Watches(unittest.TestCase):
         self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert"])
         self.assertEqual(d["events"][-1]["pr"], URL.format(3))
 
+    def test_a_claim_skips_an_older_pr_on_its_branch_and_a_session_row_needs_a_watch_mark(self):
+        snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
+        snapshot["prs"][URL.format(7)] = dict(snap(7, "c8", state="MERGED"))
+        snapshot["prs"][URL.format(9)] = snap(9, "nine")
+        snapshot["prs"][URL.format(10)] = snap(10, "ten")
+        (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
+        claim_file(self.state, "o/r", "c8", "claude-code:gone")
+        (self.state / ".sessions/heartbeat-sent.json").write_text(json.dumps({f"watch:{URL.format(9)}": "1"}))
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertNotIn("o/r#7", rows)
+        self.assertEqual((rows["o/r:c8"]["state"], rows["o/r:c8"]["flags"]), ("", []))
+        self.assertEqual((rows["o/r#9"]["how"], rows["o/r#9"]["flags"], rows["o/r#9"]["state"]),
+                         ("session", ["no claim or task"], "OPEN"))
+        self.assertNotIn("o/r#10", rows, "a PR read but not watched is no row")
+
+    def test_a_failed_inbox_read_keeps_the_rows(self):
+        stub(self.tmp / "bin", "ledger", f'case $1 in inbox) exit 1 ;; esac; exec {sys.executable} -c "import sys; '
+                                         f'sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; '
+                                         f'sys.exit(main())" "$@"')
+        r, d = self.data()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ledger inbox read failed", r.stderr)
+        self.assertEqual(len(d["rows"]), 6)
+        self.assertNotIn("alert", [e["kind"] for e in d["events"]])
+
     def test_a_failed_rex_read_shows_unknown(self):
         (self.tmp / "rex-down").touch()
         r, d = self.data()

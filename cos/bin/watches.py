@@ -10,7 +10,7 @@ One row per PR, from what the heartbeat writes; no gh call and no write. How it 
   cos watch    a solo task cos watch opened (its session is woken)
   claim        a push claim (cos claim-hook, .sessions/claims) on the PR's branch
   declined     a push claim cos unwatch declined: nothing is sent for it
-  session      a PR the heartbeat read for a session on its branch, with no claim or task
+  session      a PR with no claim or task the heartbeat watches (its watch: mark) for a session on its branch
 The owner is the session the heartbeat wakes: the task's lead or solo session, else the claim's.
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
@@ -46,7 +46,7 @@ from claim import read_claims
 from heartbeat import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
-INTERVAL_S = float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330)
+INTERVAL_S = max(30.0, float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330))
 
 
 def jsonl(path):
@@ -103,10 +103,12 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
     env = dict(os.environ, LEDGER_DIR=ledger)
     name = Path(ledger).name
     board = heartbeat.read_board(env)
-    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
-    if board is None or inbox is None:
+    if board is None:
         problems.append(f"{ledger}: ledger read failed")
         return
+    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
+    if inbox is None:
+        problems.append(f"{ledger}: ledger inbox read failed: its alerts are not shown")
     prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
     for s in prs.values():
         if isinstance(s, dict) and s.get("url") and not s.get("read_failed"):
@@ -130,7 +132,7 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
             row["snapshot"] = row["snapshot"] or review_queue.matched(prs.get(t["id"]), url) or None
         except (KeyError, TypeError, AttributeError) as exc:
             problems.append(f"{name} {t.get('id')}: skipped, bad data: {exc!r}")
-    for i in inbox:
+    for i in inbox or []:
         if not isinstance(i, dict) or i.get("from") != "heartbeat":
             continue
         key = i.get("key") or ""
@@ -171,10 +173,12 @@ def new_row(key, url):
     return {"key": key, "url": url, "watch": [], "snapshot": None, "claim": None}
 
 
-def find_pr(snaps, repo, branch):
-    """The newest snapshot entry for a branch: an open PR before an ended one."""
-    hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo]
-    hits.sort(key=lambda s: (s.get("state") == "OPEN", s.get("checked_at") or ""))
+def find_pr(snaps, repo, branch, sha):
+    """The claim's PR: the snapshot entry for its branch at the claim's sha, else the newest open one.
+    An ended PR at another sha is an older PR on a reused branch."""
+    hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo
+            and (s.get("sha") == sha or s.get("state") == "OPEN")]
+    hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("checked_at") or ""))
     return hits[-1] if hits else None
 
 
@@ -197,7 +201,7 @@ def report():
     at_sha = {e["sha"]: e["pr"] for e in events if e["ledger"] == ".sessions" and e["kind"] == "wake"}
     at_sha.update({v: prstate.pr_key(k[:-len(":owner-gone")]) for k, v in sent.items() if k.endswith(":owner-gone")})
     for (repo, branch), c in sorted(read_claims(root).items()):
-        s = find_pr(snaps, repo, branch)
+        s = find_pr(snaps, repo, branch, c.get("sha"))
         url = s["url"] if s else at_sha.get(c.get("sha")) or f"https://github.com/{repo}/tree/{branch}"
         key = prstate.pr_key(url) or url
         row = rows.setdefault(key, new_row(key, url))
@@ -206,14 +210,12 @@ def report():
                                  conv=c["conv"], worktree=c.get("worktree") or ""))
         row["claim"] = {k: c.get(k) for k in ("conv", "worktree", "sha", "pushed", "at", "declined")}
         row["snapshot"] = row["snapshot"] or s
-    for s in session_prs.values():
-        key = prstate.pr_key(s.get("url")) if isinstance(s, dict) else None
-        if key and key not in rows and s.get("state") == "OPEN":
-            rows[key] = dict(new_row(key, s["url"]), snapshot=s, watch=[{"how": "session"}])
+    # The heartbeat marks an untracked PR watch: only while it watches it: here, for a session on its branch.
+    by_key = {prstate.pr_key(s.get("url")): s for s in session_prs.values() if isinstance(s, dict)}
     for k in sent:
         key = prstate.pr_key(k[len("watch:"):]) if k.startswith("watch:") else None
         if key and key not in rows:
-            rows[key] = dict(new_row(key, k[len("watch:"):]), watch=[{"how": "session"}])
+            rows[key] = dict(new_row(key, k[len("watch:"):]), snapshot=by_key.get(key), watch=[{"how": "session"}])
     last = {}
     outcomes = {e["wake"]: e for e in events if e["kind"] == "outcome"}
     for e in events:
@@ -375,9 +377,11 @@ function render() {
   $("count").textContent = data.rows.length + " PRs · " + bad + " flagged · " + data.events.length + " events";
 }
 async function load() {
-  const r = await fetch("/data", {headers: {"X-Cos-Token": token}});
-  if (!r.ok) { $("status").textContent = "cannot read: HTTP " + r.status; return; }
-  data = await r.json();
+  try {
+    const r = await fetch("/data", {headers: {"X-Cos-Token": token}});
+    if (!r.ok) { $("status").textContent = "cannot read: HTTP " + r.status + " " + (await r.text()) + "; rows below are old"; return; }
+    data = await r.json();
+  } catch (e) { $("status").textContent = "cannot read: " + e + "; rows below are old"; return; }
   $("status").textContent = (data.problems || []).join("; ");
   $("when").textContent = "read " + new Date().toLocaleTimeString() + " · refreshes every " + Math.round(data.interval) + "s";
   render();
@@ -401,7 +405,10 @@ class Page(review_queue.Page):
         if url.path == "/":
             return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
         if url.path == "/data":
-            rows, events, problems = report()
+            try:
+                rows, events, problems = report()
+            except Exception as exc:  # bad state must show on the page, not drop the connection
+                return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
             return self.reply(200, {"rows": rows, "events": events, "problems": problems, "interval": INTERVAL_S})
         self.reply(404, {"ok": False, "message": "not found"})
 
