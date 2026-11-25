@@ -167,7 +167,7 @@ closed PRs for a reopen. A confirmed reopen returns the PR and its history
 to the working directory.
 
 The directory also lists each matched PR's subscribers in Restate's `PR` object
-(every PR with no target; `--archive` selects ended ones), with the subscription's
+(every PR with no target; `--archive` selects ended ones: Restate's `ended`, or a last confirmed state of closed or merged from the cached observations), with the subscription's
 status and the owner marked, so a push claim's owner is visible; a Branch object
 shows only with no target. An admin API that does not answer shows as an
 error and leaves the exit status alone.

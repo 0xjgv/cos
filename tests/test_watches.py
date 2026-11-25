@@ -273,6 +273,28 @@ class Watches(unittest.TestCase):
         self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
+    def test_a_branch_reused_after_a_merge_keeps_its_claim_row_and_the_newest_push(self):
+        snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
+        snapshot["prs"][URL.format(7)] = dict(snap(7, "c6", state="MERGED"))
+        (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
+        old, new = {"sha": "7" * 40, "at": 1795000000}, {"sha": "6" * 40, "at": 1795600000}
+        self.admin.rows = state_rows("Branch", "o/r c6", subscribers=[
+            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertNotIn("o/r#7", rows)
+        self.assertEqual([(w["how"], w["conv"]) for w in rows["o/r#6"]["watch"]],
+                         [("claim", "claude-code:flaky"), ("restate:push", "claude-code:other"),
+                          ("restate:push", "claude-code:live")])
+        self.assertEqual(rows["o/r#6"]["state"], "OPEN")
+        self.admin.rows = state_rows("Branch", "o/r c9", subscribers=[
+            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
+        snapshot["prs"][URL.format(7)]["branch"] = "c9"
+        snapshot["prs"][URL.format(8)] = dict(snap(8, "c9"), sha="6" * 40)
+        (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
+        _, d = self.data()
+        self.assertIn("o/r#8", {x["label"]: x for x in d["rows"]}, "the newest push picks the open PR, not the merged one")
+
     def test_an_unreachable_restate_leaves_its_rows_out_and_says_why(self):
         self.admin.rows = state_rows("PR", URL.format(11), subscribers=[subscriber("claude-code:other")])
         self.admin.shutdown()

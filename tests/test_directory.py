@@ -364,6 +364,25 @@ print(dest)
         self.assertEqual(json.loads(self.run_cos("directory", "--json", "chief"))["restate"]["prs"], [])
         self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["restate"]["prs"], [])
 
+    def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):
+        merged, closed = "https://github.com/owner/repo/pull/17", "https://github.com/owner/repo/pull/18"
+        at = {"checked_at": "2026-11-25T10:00:00Z"}
+        (self.root / ".sessions").mkdir()
+        (self.root / ".sessions/pr-state.json").write_text(json.dumps({"prs": {"a": dict(
+            at, url=merged, state="MERGED")}}))
+        (self.ledger / "pr-state.json").write_text(json.dumps({"prs": {"b": dict(at, url=closed, state="CLOSED")}}))
+        self.admin.rows = (state_rows("PR", merged, subscribers=[subscriber("claude-code:new-lead")])
+                           + state_rows("PR", closed, subscribers=[subscriber("claude-code:new-lead")])
+                           + state_rows("PR", "https://github.com/owner/repo/pull/19",
+                                        subscribers=[subscriber("claude-code:new-lead")]))
+
+        def keys(*args):
+            return [p["key"] for p in json.loads(self.run_cos("directory", "--json", *args))["restate"]["prs"]]
+        self.assertEqual(keys(), ["https://github.com/owner/repo/pull/19"])
+        self.assertEqual(keys(PR), [])
+        self.assertEqual(keys("--archive"), [merged, closed])
+        self.assertEqual(keys("--archive", PR), [merged])
+
     def test_a_task_target_shows_the_restate_subscribers_of_its_pr(self):
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")

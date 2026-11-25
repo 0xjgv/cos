@@ -211,11 +211,13 @@ def read_restate(rows, by_branch, snaps, contacts):
         if kind == "PR":
             url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
         else:
-            push = next((s["push"] for s in subs if isinstance(s.get("push"), dict)), None) or {}
-            snap = find_pr(snaps, repo, branch, push.get("sha"))
+            pushes = [s["push"] for s in subs if isinstance(s.get("push"), dict) and isinstance(s["push"].get("at"), int)]
+            snap = find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
             url = f"https://github.com/{repo}/tree/{branch}"
-        row_key = prstate.pr_key(snap["url"]) if snap and kind == "Branch" else key if kind == "PR" else (
-            by_branch.get((repo, branch)) or url)
+        row_key = key if kind == "PR" else by_branch.get((repo, branch)) or (
+            prstate.pr_key(snap["url"]) if snap else None) or url
+        if kind == "Branch" and (repo, branch) in by_branch:
+            snap = None
         if row_key not in rows and (snap or {}).get("state") in ("CLOSED", "MERGED"):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))

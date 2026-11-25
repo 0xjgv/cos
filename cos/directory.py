@@ -169,8 +169,28 @@ def ledger_section(ledger, target, archive):
     return section
 
 
-def restate_section(sections, target, archive):
-    """Subscribers of the PR and Branch objects in Restate: the PRs of the matched tasks, or one PR, or all."""
+def cached_states(ledgers):
+    """The last confirmed state of each PR in the ledgers' and the state root's cached observations."""
+    states = {}
+    for ledger in ledgers:
+        ledger = Path(ledger)
+        for read in (lambda: prstate.directory_cache(ledger),
+                     lambda: prstate.snapshot_observations(json_file(ledger / "pr-state.json", {})),
+                     lambda: prstate.snapshot_observations(json_file(ledger.parent / ".sessions/pr-state.json", {}))):
+            try:
+                found = read()
+            except (OSError, ValueError, AttributeError, TypeError):
+                continue
+            for url, entry in found.items():
+                state = observed_state(entry, False)["state"]
+                if state:
+                    states.setdefault(url, state)
+    return states
+
+
+def restate_section(sections, ledgers, target, archive):
+    """Subscribers of the PR and Branch objects in Restate: the PRs of the matched tasks, or one PR, or all.
+    A PR is ended when Restate says so or its last confirmed GitHub state is closed or merged."""
     out = {"error": None, "prs": []}
     try:
         objects = ingress.objects("PR", "Branch")
@@ -178,9 +198,10 @@ def restate_section(sections, target, archive):
         return dict(out, error=str(exc))
     matched = {e["pr"]["url"] for section in sections for e in section["entries"] if e["pr"]}
     wanted = prstate.pr_key(target)
+    cached = cached_states(ledgers)
     for (kind, key), state in sorted(objects.items()):
         subs = [s for s in ingress.subscribers(state) if native(s["conv"])]
-        if not subs or bool(state.get("ended")) != archive:
+        if not subs or bool(state.get("ended") or cached.get(key) in ("CLOSED", "MERGED")) != archive:
             continue
         if target and (target == "chief" or key != wanted and key not in matched):
             continue
@@ -290,14 +311,16 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
+    ledgers = []
     try:
-        sections = [ledger_section(d, args.target, args.archive) for d in directories(args.all)]
+        ledgers = list(directories(args.all))
+        sections = [ledger_section(d, args.target, args.archive) for d in ledgers]
         errors = []
     except (OSError, Refuse, ValueError) as exc:
         sections, errors = [], [str(exc)]
     if args.target:
         sections = [s for s in sections if args.target == "chief" or s["entries"] or s["errors"]]
-    restate = restate_section(sections, args.target, args.archive)
+    restate = restate_section(sections, ledgers, args.target, args.archive)
     if args.json:
         print(json.dumps({"ledgers": sections, "errors": errors, "restate": restate}, indent=2))
     else:
