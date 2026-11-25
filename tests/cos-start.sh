@@ -306,7 +306,11 @@ refuses "unknown profile" "cos-start: no profile 'nope': cos profiles lists them
 refuses "profile path" "cos-start: no profile '../lead': cos profiles lists them" "${p_args[@]}" --profile ../lead
 refuses "profile, no plugin" "$needs_plugin" "${p_args[@]}" --profile poteto
 pstack="$tmp/plug ins/pstack/1.0"
-mkdir -p "$pstack" "$HOME/.claude/plugins"
+mkdir -p "$pstack/skills/poteto-mode" "$pstack/docs/harness" "$HOME/.claude/plugins"
+skill_line='SKILL BODY: follow the playbook.'
+adapter_line='ADAPTER BODY: Task is Agent.'
+printf -- '---\nname: poteto-mode\n---\n%s\n' "$skill_line" >"$pstack/skills/poteto-mode/SKILL.md"
+printf '%s\n' "$adapter_line" >"$pstack/docs/harness/claude-code.md"
 jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
 export COS_LEAD_CONFIG="$tmp/work config"
@@ -332,8 +336,12 @@ grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
 grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "profile: no chief in the lead-only terms"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
-grep -qF -- "read \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
-grep -q -e PLUGIN -e CHIEF -e '^use_when:' -e '^---$' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
+grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
+[[ $(grep -cxF -- "$skill_line" "$tmp/brief p.terms.md") == 1 && $(grep -cxF -- "$adapter_line" "$tmp/brief p.terms.md") == 1 ]] ||
+  fail "profile: inlined files not once: $(cat "$tmp/brief p.terms.md")"
+[[ $(grep -nxF -- "$skill_line" "$tmp/brief p.terms.md" | cut -d: -f1) -lt $(grep -nxF -- "$adapter_line" "$tmp/brief p.terms.md" | cut -d: -f1) ]] ||
+  fail "profile: inlined files out of order"
+grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
 [[ -d $memory ]] || fail "profile: no memory dir $memory"
 [[ $(grep -c -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
@@ -550,6 +558,7 @@ terms5="$rbrief.recover-5.terms.md"
 [[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$terms5") == 1 ]] || fail "profile recover: lead-only terms not once"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
+[[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "profile recover: skill not inlined once: $(cat "$terms5")"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
 grep -qF -- "--model claude-fable-5-2 --effort high" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
 grep -qF -- "--settings $psettings" "$tmp/log" || fail "profile recover: no settings: $(cat "$tmp/log")"

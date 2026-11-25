@@ -1,5 +1,5 @@
 """Covers cos/bin/profiles.py: the harness grammar, a user profile winning a name clash, and the Claude Code
-settings a profile's skills, plugins and memory turn into, and its permission mode."""
+settings a profile's skills, plugins and memory turn into, its permission mode, and the files it inlines."""
 
 import json
 import os
@@ -54,7 +54,9 @@ class ResolveTests(unittest.TestCase):
             (self.claude / "skills" / skill / "SKILL.md").touch()
         (self.claude / "skills/not-a-skill").mkdir()
         self.plugin = self.tmp / "pstack"
-        self.plugin.mkdir()
+        for file in ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md"):
+            (self.plugin / file).parent.mkdir(parents=True, exist_ok=True)
+            (self.plugin / file).write_text(file)
         (self.claude / "plugins").mkdir()
         (self.claude / "plugins/installed_plugins.json").write_text(json.dumps({"plugins": {
             "pstack@cursor-plugins": [{"scope": "user", "installPath": str(self.plugin)}],
@@ -83,6 +85,16 @@ class ResolveTests(unittest.TestCase):
             "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False},
             "autoMemoryDirectory": str(self.tmp / "home/mem")})
 
+    def test_inline_names_plugin_and_absolute_files_in_order(self):
+        extra = self.tmp / "extra.md"
+        extra.touch()
+        self.profile("inl", f"plugins: pstack@cursor-plugins\ninline: PLUGIN/docs/harness/claude-code.md, {extra}\n")
+        self.assertEqual(profiles.resolve("inl")["inline"], [str(self.plugin / "docs/harness/claude-code.md"), str(extra)])
+        self.profile("bare", "description: d\n")
+        self.assertEqual(profiles.resolve("bare")["inline"], [])
+        self.assertEqual(profiles.resolve("poteto")["inline"],
+                         [str(self.plugin / "skills/poteto-mode/SKILL.md"), str(self.plugin / "docs/harness/claude-code.md")])
+
     def test_an_empty_plugins_list_turns_every_plugin_off(self):
         self.profile("none", "description: d\nplugins:\n")
         self.assertEqual(profiles.resolve("none")["settings"]["enabledPlugins"],
@@ -93,10 +105,18 @@ class ResolveTests(unittest.TestCase):
         self.profile("codex", "harness: codex:gpt-6.1-sol\nskills: craft\nmemory: /m\n")
         self.profile("relative", "memory: mem\n")
         self.profile("codex-mode", "harness: codex:gpt-6.1-sol\npermission_mode: plan\n")
+        self.profile("codex-inline", "harness: codex:gpt-6.1-sol\ninline: /etc/hosts\n")
+        self.profile("gone", "plugins: pstack@cursor-plugins\ninline: PLUGIN/nope.md\n")
+        self.profile("no-plugin", "inline: PLUGIN/skills/poteto-mode/SKILL.md\n")
+        self.profile("rel", "inline: notes.md\n")
         for name, error in (("missing", "profile missing needs the Claude Code plugin nope@x: claude plugin install nope@x"),
                             ("codex", "profile codex: skills, memory apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("codex-mode", "profile codex-mode: permission_mode apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("relative", "profile relative: memory must be an absolute path: mem"),
+                            ("codex-inline", "profile codex-inline: inline apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
+                            ("gone", f"profile gone: no file {self.plugin}/nope.md to inline"),
+                            ("no-plugin", "profile no-plugin: no file /skills/poteto-mode/SKILL.md to inline"),
+                            ("rel", "profile rel: no file notes.md to inline"),
                             ("../x", "no profile '../x': cos profiles lists them"),
                             ("absent", "no profile 'absent': cos profiles lists them")):
             with self.assertRaises(profiles.Error, msg=name) as caught:

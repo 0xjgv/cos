@@ -245,8 +245,9 @@ class ProfileLaunchTests(unittest.TestCase):
         for workdir, skill in ((self.repo, "other"), (self.cwd, "nested")):
             (workdir / ".claude/skills" / skill).mkdir(parents=True)
             (workdir / ".claude/skills" / skill / "SKILL.md").touch()
+        (plugin / "SKILL.md").write_text("# Skill\nFollow it.\n")
         profile_dir = self.profile("poteto", "harness: claude:sonnet:high\nplugins: trial@sample\n"
-                                   "skills: craft\nmemory: ./memory\n", "- Read `PLUGIN/SKILL.md`.")
+                                   "skills: craft\nmemory: ./memory\ninline: PLUGIN/SKILL.md\n", "- Read `PLUGIN/SKILL.md`.")
         (profile_dir / "LEAD.md").write_text("Report to CHIEF.\n")
         for key in ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
             self.env[key] = "inherited"
@@ -268,7 +269,7 @@ class ProfileLaunchTests(unittest.TestCase):
             "enabledPlugins": {"trial@sample": True},
             "skillOverrides": {"nested": "off", "other": "off"},
         })
-        self.assertEqual(args[6:], [f"--append-system-prompt=- Read `{plugin}/SKILL.md`.\n"])
+        self.assertEqual(args[6:], [f"--append-system-prompt=- Read `{plugin}/SKILL.md`.\n\n# Skill\nFollow it.\n"])
         self.assertTrue((profile_dir / "memory").is_dir())
         self.assertFalse((self.tmp / "state").exists())
 
