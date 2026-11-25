@@ -7,14 +7,14 @@ name = "cos"
 dynamic = ["version"]
 description = "The chief of staff's tools: heartbeat, start, close, evidence, retro, distill and prompts"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["restate-sdk[serve]==1.4.2"]
 
 [project.scripts]
 cos = "cos.cli:main"
 ledger = "cos.ledger.cli:main"
 
 [tool.setuptools]
-packages = ["cos", "cos.ledger"]
+packages = ["cos", "cos.durable", "cos.ledger"]
 
 [tool.setuptools.package-data]
 cos = ["bin/*", "shims/*", "agents/*.md", "agents/profiles/*/*", "launchd/*.plist", "install.sh"]

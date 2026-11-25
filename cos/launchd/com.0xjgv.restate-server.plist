@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.0xjgv.restate-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__RESTATE_SERVER__</string>
+    <string>--no-logo</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>WorkingDirectory</key>
+  <string>__STATE__/.restate</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>RESTATE_NODE_NAME</key>
+    <string>cos</string>
+    <key>RESTATE_BASE_DIR</key>
+    <string>__STATE__/.restate</string>
+    <key>RESTATE_LISTEN_MODE</key>
+    <string>tcp</string>
+    <key>RESTATE_BIND_IP</key>
+    <string>127.0.0.1</string>
+    <key>RESTATE_BIND_PORT</key>
+    <string>15122</string>
+    <key>RESTATE_INGRESS__BIND_PORT</key>
+    <string>18080</string>
+    <key>RESTATE_ADMIN__BIND_PORT</key>
+    <string>19070</string>
+    <key>RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE</key>
+    <string>256 MiB</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/cos/restate-server-launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/cos/restate-server-launchd.log</string>
+</dict>
+</plist>
