@@ -47,7 +47,7 @@ class ResolveTests(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
-        for key in ("COS_LEAD_CONFIG", "COS_STATE", "XDG_STATE_HOME"):
+        for key in ("COS_LEAD_CONFIG", "COS_STATE", "XDG_STATE_HOME", "CODEX_HOME"):
             os.environ.pop(key, None)
         for skill in ("craft", "other", "agent-browser", "teammates"):
             (self.claude / "skills" / skill).mkdir(parents=True)
@@ -100,12 +100,58 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("none")["settings"]["enabledPlugins"],
                          {"pstack@cursor-plugins": False, "wio@wio": False})
 
+    def test_poteto_sol_uses_the_enabled_codex_plugins_reported_version(self):
+        codex_home = self.tmp.resolve() / "codex settings"
+        os.environ["CODEX_HOME"] = str(codex_home)
+        cache = codex_home / "plugins/cache/pstack-claude/pstack"
+        files = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
+        for version in ("0.9.155", "1.0.0"):
+            for file in files:
+                target = cache / version / file
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(version)
+        entry = {"pluginId": "pstack@pstack-claude", "enabled": True, "version": "0.9.155",
+                 "source": {"path": "/marketplace/checkout"}}
+        worktree = self.tmp / "worktree"
+        worktree.mkdir()
+        with mock.patch.object(profiles.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps({"installed": [entry]})
+            got = profiles.resolve("poteto-sol", worktree=worktree)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], ["codex", "plugin", "list", "--marketplace", "pstack-claude", "--json"])
+            self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs["cwd"], worktree)
+            self.assertEqual(got["harness"], "codex:gpt-6.2-sol:high")
+            self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
+            self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in files])
+            self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
+            (cache / "0.9.155" / files[1]).unlink()
+            with self.assertRaisesRegex(profiles.Error, "no file .*codex-tools.md to inline"):
+                profiles.resolve("poteto-sol")
+            for installed in ([], [{**entry, "enabled": False}]):
+                run.return_value.stdout = json.dumps({"installed": installed, "available": [entry]})
+                with self.assertRaisesRegex(profiles.Error, "needs the installed and enabled Codex plugin"):
+                    profiles.resolve("poteto-sol")
+
+    def test_codex_profile_can_inline_an_absolute_file_without_a_plugin(self):
+        file = self.tmp / "extra.md"
+        file.touch()
+        self.profile("codex-inline", f"harness: codex:gpt-6.2-sol\ninline: {file}\n")
+        self.assertEqual(profiles.resolve("codex-inline")["inline"], [str(file)])
+
+    def test_inline_plugin_relative_path_requires_a_plugin_even_when_the_root_file_exists(self):
+        file = self.tmp / "extra.md"
+        file.touch()
+        self.profile("missing-root", f"harness: codex:gpt-6.2-sol\ninline: PLUGIN{file}\n")
+        with self.assertRaisesRegex(profiles.Error, "requires a plugin"):
+            profiles.resolve("missing-root")
+
     def test_refusals(self):
         self.profile("missing", "plugins: nope@x\n")
         self.profile("codex", "harness: codex:gpt-6.1-sol\nskills: craft\nmemory: /m\n")
         self.profile("relative", "memory: mem\n")
         self.profile("codex-mode", "harness: codex:gpt-6.1-sol\npermission_mode: plan\n")
-        self.profile("codex-inline", "harness: codex:gpt-6.1-sol\ninline: /etc/hosts\n")
+        self.profile("claude-with-codex-plugin", "codex_plugin: pstack@pstack-claude\n")
         self.profile("gone", "plugins: pstack@cursor-plugins\ninline: PLUGIN/nope.md\n")
         self.profile("no-plugin", "inline: PLUGIN/skills/poteto-mode/SKILL.md\n")
         self.profile("rel", "inline: notes.md\n")
@@ -113,9 +159,9 @@ class ResolveTests(unittest.TestCase):
                             ("codex", "profile codex: skills, memory apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("codex-mode", "profile codex-mode: permission_mode apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("relative", "profile relative: memory must be an absolute path: mem"),
-                            ("codex-inline", "profile codex-inline: inline apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
+                            ("claude-with-codex-plugin", "profile claude-with-codex-plugin: codex_plugin applies to codex harnesses only, not claude:opus:medium"),
                             ("gone", f"profile gone: no file {self.plugin}/nope.md to inline"),
-                            ("no-plugin", "profile no-plugin: no file /skills/poteto-mode/SKILL.md to inline"),
+                            ("no-plugin", "profile no-plugin: PLUGIN/skills/poteto-mode/SKILL.md requires a plugin"),
                             ("rel", "profile rel: no file notes.md to inline"),
                             ("../x", "no profile '../x': cos profiles lists them"),
                             ("absent", "no profile 'absent': cos profiles lists them")):

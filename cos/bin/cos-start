@@ -78,11 +78,21 @@ set_profile() {
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
   while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
+  durable_terms=0
+  [[ $kind != codex || ${#inline[@]} == 0 ]] || durable_terms=1
   [[ -n $profile ]] || return 0
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
 }
-(( recover )) || set_profile "$repo"
+if (( ! recover )); then
+  existing_worktree=""
+  if [[ -n $profile ]] || (( dry )); then
+    existing_worktree=$(git -C "$repo" worktree list --porcelain |
+      awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
+    [[ -d $existing_worktree ]] || existing_worktree=""
+  fi
+  set_profile "${existing_worktree:-$repo}"
+fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
@@ -132,6 +142,7 @@ set_sysprompt() {
     echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile $profile's" >&2
   sysprompt=1
   [[ $help == *--append-system-prompt-file* ]] && return
+  (( ! durable_terms )) || die "profile $profile needs rex-agents launch --append-system-prompt-file: update rex-agents"
   sysprompt=0
   echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
 }
@@ -142,7 +153,9 @@ check_terms_file() {
 }
 if (( ! recover )); then
   set_sysprompt
-  grep -qF -- "$marker" "$brief" || check_terms_file "$brief"
+  if (( durable_terms )) || ! grep -qF -- "$marker" "$brief"; then
+    check_terms_file "$brief"
+  fi
 fi
 
 errf=$(mktemp "${TMPDIR:-/tmp}/cos-start.XXXXXX") || die "mktemp failed"
@@ -168,10 +181,10 @@ fail() {
 terms_steps() {
   local dest=$1 op='>>' had=0
   terms_file=""
-  if (( sysprompt )) && { (( recover )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
+  if (( sysprompt )) && { (( recover || durable_terms )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
     terms_file=${1%.md}.terms.md dest=${1%.md}.terms.md op='>'
   fi
-  (( recover )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
+  (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
   if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
@@ -195,6 +208,7 @@ launch_steps() {
     --env COS_ROLE=lead)
   [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
+  [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   if [[ -n $settings_json ]] && (( settings )); then
     [[ -z $memory_dir ]] || step memory "mkdir -p $(q "$memory_dir")"
@@ -326,18 +340,15 @@ fi
 step worktree "cd $(q "$repo") && wt-impl $(q "$branch")"
 if (( dry )); then
   # shortcut: mirrors wt-impl's layout for a plain branch name; update if wt-impl moves worktrees.
-  wt=$(git -C "$repo" worktree list --porcelain |
-    awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
-  [[ -n $wt ]] ||
-    wt=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")/.worktrees/$branch
+  wt=${existing_worktree:-$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")/.worktrees/$branch}
 else
   wt=$(tail -n 1 <<<"$step_out")
   [[ -d $wt ]] || fail worktree "wt-impl printed no worktree: '$wt'" "cd $(q "$repo") && wt-impl $(q "$branch")"
   # wt-impl may resolve the name to another branch; cos-close removes this one.
   branch=$(git -C "$wt" branch --show-current)
 fi
-# The early resolve against --repo validated the profile; the lead's skills come from the worktree it launches in.
-set_profile "$wt"
+# Claude Code skills come from the worktree the lead launches in.
+[[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"})

@@ -394,6 +394,48 @@ grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --a
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
 
+# Codex profiles with inline files require the developer-instruction channel, even with a legacy brief.
+export CODEX_HOME="$tmp/codex settings"
+sol_skill="$CODEX_HOME/plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
+mkdir -p "$sol_skill/references"
+printf 'Pstack skill.\n' >"$sol_skill/SKILL.md"
+printf 'Codex adapter.\n' >"$sol_skill/references/codex-tools.md"
+cat >"$tmp/bin/codex" <<'SH'
+#!/bin/sh
+[ "$*" = "plugin list --marketplace pstack-claude --json" ] || exit 2
+[ "$(pwd -P)" = "$(cat "$STUB/plugin-cwd")" ] || exit 3
+cat "$STUB/codex-plugins.json"
+SH
+chmod +x "$tmp/bin/codex"
+printf '%s\n' "$repo" >"$tmp/plugin-cwd"
+printf 'Try Sol.\n' >"$tmp/brief sol.md"
+sed 's/CHIEF/old\/chief/g' "$root/agents/lead.md" >>"$tmp/brief sol.md"
+cp "$tmp/brief sol.md" "$tmp/legacy-sol.md"
+sol_args=(sol --repo "$repo" --branch feat-sol --title "Lead sol" --brief "$tmp/brief sol.md" --done D)
+printf '{"installed":[]}\n' >"$tmp/codex-plugins.json"
+refuses "Sol, no plugin" "cos-start: profile poteto-sol needs the installed and enabled Codex plugin pstack@pstack-claude" "${sol_args[@]}" --profile poteto-sol
+printf '{"installed":[{"pluginId":"pstack@pstack-claude","version":"0.9","enabled":true}]}\n' >"$tmp/codex-plugins.json"
+touch "$tmp/old-rex"
+refuses "Sol, old rex" "cos-start: profile poteto-sol needs rex-agents launch --append-system-prompt-file: update rex-agents" "${sol_args[@]}" --profile poteto-sol
+[[ ! -e $tmp/tasks/sol && ! -e $repo/.worktrees/feat-sol ]] || fail "Sol refusals changed state"
+rm "$tmp/old-rex"
+sol_worktree="$repo/.worktrees/feat-sol"
+git -C "$repo" worktree add -q -b feat-sol "$sol_worktree"
+printf '%s\n' "$sol_worktree" >"$tmp/plugin-cwd"
+start sol --profile poteto-sol --dry-run >/dev/null || fail "Sol profile: dry run exited $?"
+[[ ! -e $tmp/log && ! -e $tmp/tasks/sol ]] || fail "Sol dry run changed state"
+start sol --profile poteto-sol >/dev/null || fail "Sol profile: exited $?"
+grep -qF -- "--model gpt-6.2-sol --effort high --task-file $tmp/brief sol.md --append-system-prompt-file $tmp/brief sol.terms.md" "$tmp/log" ||
+  fail "Sol: missing developer instructions: $(cat "$tmp/log")"
+grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "Sol: got a Claude flag"
+grep -qF -- "--env CODEX_HOME=$CODEX_HOME" "$tmp/log" || fail "Sol: lost the caller's Codex configuration"
+grep -qF -- "profile=poteto-sol harness=codex:gpt-6.2-sol:high owner=" "$tmp/log" || fail "Sol: missing ledger fields"
+grep -qxF -- '## Poteto lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
+grep -qF -- "$sol_skill" "$tmp/brief sol.terms.md" || fail "Sol: missing Codex plugin path"
+cmp -s <(tail -n 3 "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n") || fail "Sol: inlined files out of order"
+cmp -s "$tmp/brief sol.md" "$tmp/legacy-sol.md" || fail "Sol: changed the legacy brief"
+unset CODEX_HOME
+
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"
 rm -f "$tmp/log"

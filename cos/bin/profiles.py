@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,7 +19,7 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode", "inline")
+CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
 
 
 class Error(Exception):
@@ -149,10 +150,43 @@ def plugin_dir(name, plugins):
     return first
 
 
+def codex_plugin_dir(name, plugin, worktree):
+    match = re.fullmatch(r"([a-zA-Z0-9][a-zA-Z0-9_-]*)@([a-zA-Z0-9][a-zA-Z0-9_-]*)", plugin)
+    if not match:
+        raise Error(f"profile {name}: codex_plugin must be plugin@marketplace: {plugin}")
+    slug, marketplace = match.groups()
+    try:
+        result = subprocess.run(["codex", "plugin", "list", "--marketplace", marketplace, "--json"],
+                                cwd=worktree, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                check=True, timeout=10)
+        installed = json.loads(result.stdout)["installed"]
+        if not isinstance(installed, list):
+            raise ValueError("expected an installed plugin list")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise Error(f"profile {name}: cannot read installed plugins; check `codex plugin list --marketplace {marketplace}`")
+    for entry in installed:
+        if not isinstance(entry, dict) or entry.get("pluginId") != plugin or entry.get("enabled") is not True:
+            continue
+        version = entry.get("version")
+        if not isinstance(version, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", version):
+            raise Error(f"profile {name}: no valid installed version for Codex plugin {plugin}")
+        # The CLI's source.path is the marketplace checkout. Codex loads the versioned cache.
+        config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        cache = str((Path(worktree or ".") / config).resolve() / "plugins/cache" / marketplace / slug / version)
+        if re.search(r"[#&\\\n]", cache):
+            raise Error(f"profile {name}: cannot substitute Codex plugin path: {cache!r}")
+        if not Path(cache).is_dir():
+            raise Error(f"profile {name}: Codex plugin {plugin} is missing its installed cache at {cache}")
+        return cache
+    raise Error(f"profile {name} needs the installed and enabled Codex plugin {plugin}")
+
+
 def inline_files(name, entries, plugin):
     """The files whose text follows the terms, so it rides the system prompt and outlasts a context summary."""
     found = []
     for entry in entries:
+        if entry.startswith("PLUGIN/") and not plugin:
+            raise Error(f"profile {name}: {entry} requires a plugin")
         file = Path(plugin + entry[len("PLUGIN"):] if entry.startswith("PLUGIN/") else entry)
         if not file.is_absolute() or not file.is_file():
             raise Error(f"profile {name}: no file {file} to inline")
@@ -174,10 +208,14 @@ def resolve(name="", harness=None, worktree=None):
         given = [k for k in CLAUDE_ONLY if k in meta]
         if given:
             raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
-        return out
-    out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
+        if "codex_plugin" in meta:
+            out["plugin_dir"] = codex_plugin_dir(name, meta["codex_plugin"], worktree)
+    else:
+        if "codex_plugin" in meta:
+            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
+        out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
+        out["settings"] = settings(meta, name, path, worktree)
     out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])
-    out["settings"] = settings(meta, name, path, worktree)
     return out
 
 

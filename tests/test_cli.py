@@ -172,6 +172,7 @@ class PromptTests(unittest.TestCase):
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:fable:high\n  use when: .+\n  avoid when: .+$")
+        self.assertRegex(got.stdout, r"(?m)^poteto-sol: .+\n  harness: codex:gpt-6.2-sol:high\n  use when: .+\n  avoid when: .+$")
         names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
         self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
         self.assertNotIn("---", got.stdout)
@@ -222,6 +223,10 @@ class ProfileLaunchTests(unittest.TestCase):
         path = self.bin / name
         path.write_text(f"#!{sys.executable}\n"
                         "import json, os, sys\n"
+                        "if sys.argv[1:3] == ['plugin', 'list']:\n"
+                        "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
+                        "        print(plugins.read())\n"
+                        "    sys.exit(0)\n"
                         "keys = ('LEDGER_DIR', 'LEDGER_AS', 'COS_CHIEF_TOKEN', 'REX_AGENTS_RECORD')\n"
                         "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
                         " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
@@ -294,6 +299,35 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(tomllib.loads("\n".join(args[3::2])), {
             "model_reasoning_effort": "xhigh", "developer_instructions": terms + "\n",
         })
+
+    def test_poteto_sol_inlines_the_codex_skill_and_adapter_in_the_standalone_prompt(self):
+        self.harness("codex")
+        codex_home = self.tmp / "codex settings"
+        skill = codex_home / "plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
+        (skill / "references").mkdir(parents=True)
+        (skill / "SKILL.md").write_text("Pstack skill.\n")
+        (skill / "references/codex-tools.md").write_text("Codex adapter.\n")
+        plugins = self.tmp / "codex-plugins.json"
+        plugins.write_text(json.dumps({"installed": [
+            {"pluginId": "pstack@pstack-claude", "version": "0.9", "enabled": True},
+        ]}))
+        self.env.update(CODEX_HOME=str(codex_home), TEST_CODEX_PLUGINS=str(plugins))
+        got = self.launch("poteto-sol")
+        self.assertEqual(got.returncode, 7, got.stderr)
+        run = json.loads(got.stdout)
+        self.assertEqual(run["role"], ["profile", "poteto-sol"])
+        self.assertEqual(run["cwd"], str(self.cwd))
+        args = run["args"]
+        self.assertEqual(args[:2], ["--model", "gpt-6.2-sol"])
+        self.assertEqual(args[2::2], ["-c", "-c"])
+        config = tomllib.loads("\n".join(args[3::2]))
+        instructions = config.pop("developer_instructions")
+        self.assertEqual(config, {"model_reasoning_effort": "high"})
+        self.assertIn(str(skill), instructions)
+        self.assertIn('reasoning_effort: "medium"', instructions)
+        self.assertTrue(instructions.endswith("\nPstack skill.\n\nCodex adapter.\n"))
+        self.assertNotIn("Poteto lead terms", instructions)
+        self.assertFalse((self.tmp / "state").exists())
 
     def test_refuses_missing_profiles_and_legacy_lead_terms(self):
         self.assertEqual(self.launch("--help").returncode, 0)
