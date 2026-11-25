@@ -537,17 +537,24 @@ the worktree or moving its HEAD does not. A failed `who` read wakes no session, 
 close waits for a good read at most 3 cycles, then closes. Marks for PRs no
 ledger tracks live in `<state root>/.sessions`, served by one heartbeat at a time.
 
-The hook goes in `~/.claude/settings.json` (Claude Code skips it for a command
-with no `git` part):
+The hooks go in `~/.claude/settings.json` (Claude Code skips a `Bash(git *)` handler for a
+command with no `git` part, and `Bash(git *)` does not match `gh`, so `gh pr create` has its own):
 
 ```json
-{"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [
-  {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}]}}
+{"hooks": {
+ "PostToolUse": [{"matcher": "Bash", "hooks": [
+   {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"},
+   {"type": "command", "if": "Bash(gh *)", "command": "cos claim-hook"}]}],
+ "SessionStart": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}],
+ "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
 
-It reads the hook's `session_id`, `cwd` and `tool_input.command`, never stores the
-command, prints nothing and exits 0 on every error. A Codex session claims a PR
-with `cos watch`.
+It reads the hook's `hook_event_name`, `session_id` and `cwd`, never stores the command, prints
+nothing and exits 0 on every error (failures go to `<state root>/.sessions/hook.log`).
+`PostToolUse` subscribes the session to a branch after a `git push` to a github.com remote that
+is not the default branch, and to a PR after `gh pr create` prints its URL. `SessionEnd` marks the
+session's subscriptions offline. `SessionStart` with `source: resume` marks them active again and
+prints the wake packet it missed, if any. A Codex session subscribes with `cos watch`.
 
 **Lessons.** When a PR first turns ready, its lead was woken on it and its
 task holds no `lesson:` line, the lead is asked once per head to record them
