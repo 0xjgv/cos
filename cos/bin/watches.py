@@ -15,10 +15,12 @@ The owner is the session the heartbeat wakes: the task's lead or solo session, e
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
 A row is flagged when a session the heartbeat wakes for an open PR is gone or unknown (a claim with no PR
-read is not flagged), or when only a session on its branch, no claim or task, watches it.
+read is not flagged), when a woken lead's pane is live with no Reason session (the heartbeat cannot reach
+it), or when only a session on its branch, no claim or task, watches it.
 
-Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions) and
-each inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks).
+Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions), each
+inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks), and the solo
+ledger's watches opened, state changes and notes (the heartbeat's ready: lines among them).
 
 --serve binds 127.0.0.1 (port N, default any free one) with cos queue --serve's checks: every request
 needs the token printed in its URL and a Host of 127.0.0.1:<port> or localhost:<port>, else 403.
@@ -142,6 +144,16 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
                        "alert": key[6:].rpartition("#")[0] if subject else "",
                        "task": t.get("id") or i.get("task") or "", "pr": prstate.pr_key((t.get("fields") or {}).get("pr")),
                        "status": i.get("status") or "", "text": prstate.one_line(i.get("text"))})
+    if name == "solo":  # cos watch's ledger: each watch opened, its state changes and the heartbeat's notes
+        for e in jsonl(Path(ledger) / "events.jsonl"):
+            f = e.get("fields") if isinstance(e.get("fields"), dict) else {}
+            text = (f"opened by {e.get('actor')}" if e.get("kind") == "new" else f"state {f['state']}" if "state" in f
+                    else e.get("text") if e.get("kind") == "say" else None)
+            if text:
+                t = tasks.get(e.get("task")) or {}
+                events.append({"at": e.get("at") or "", "kind": e["kind"], "ledger": name, "task": e.get("task") or "",
+                               "pr": prstate.pr_key((t.get("fields") or {}).get("pr")), "status": "",
+                               "text": prstate.one_line(text)})
     read_wakes(Path(ledger) / "wakes.jsonl", name, events)
 
 
@@ -247,6 +259,8 @@ def finish(row, wake, alerts, sent, watched):
     flags = [f"{w['how']} owner {w['status']}" for w in row["watch"]
              if w["woken"] and w.get("status") in ("gone", "unknown")
              and (s.get("state") == "OPEN" or (not s and (w["how"] != "claim" or watched)))]
+    flags += [f"{w['how']} owner has no Reason session" for w in row["watch"]
+              if w["woken"] and w.get("detail") == "pane live, no Reason session" and s.get("state", "OPEN") == "OPEN"]
     flags += ["no claim or task"] if "session" in hows else []
     told = next((v for k, v in sent.items() if k.endswith(":owner-gone") and prstate.pr_key(k[:-11]) == row["key"]), "")
     return {

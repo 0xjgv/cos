@@ -156,8 +156,16 @@ class Watches(unittest.TestCase):
         _, d = self.data()
         got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]
         self.assertEqual(got, sorted(got, reverse=True))
-        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert"])
-        self.assertEqual(d["events"][-1]["pr"], URL.format(3))
+        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert", "set", "new"])
+        self.assertEqual([e["pr"] for e in d["events"][-3:]], [URL.format(3)] * 3)
+        self.assertEqual(d["events"][-1]["text"], "opened by driver")
+
+    def test_a_lead_pane_with_no_reason_session_is_flagged(self):
+        (self.tmp / "who-conv-a").unlink()
+        _, d = self.data()
+        one = next(x for x in d["rows"] if x["label"] == "o/r#1")
+        self.assertEqual((one["watch"][0]["status"], one["watch"][0]["detail"]), ("live", "pane live, no Reason session"))
+        self.assertEqual(one["flags"], ["ledger task owner has no Reason session"])
 
     def test_a_claim_skips_an_older_pr_on_its_branch_and_a_session_row_needs_a_watch_mark(self):
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
