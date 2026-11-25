@@ -10,17 +10,23 @@ import time
 from pathlib import Path
 
 try:
-    from identities import conversation
-    from prstate import now_iso, save
+    import subs
+    from identities import as_conversation, conversation
+    from prstate import now_iso, pr_key
 except ImportError:
-    from .identities import conversation
-    from .prstate import now_iso, save
+    from . import subs
+    from .identities import as_conversation, conversation
+    from .prstate import now_iso, pr_key
 
 FRESH_S = 600
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
+GH_VALUE = ("-R", "--repo", "--hostname")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+# github.com over https, ssh://, scp-style, or an ssh host alias (github.com-work), as cos-gh accepts.
+GITHUB = re.compile(r"(?:[\w.+-]+://)?(?:[^@/]+@)?github\.com(?:-[\w.-]+)?[:/]")
+PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+")
 
 
 def state_root():
@@ -85,10 +91,11 @@ def git_push(words, here):
     return here, (args[0] if args else None), args[1:]
 
 
-def pushes(command, cwd):
+def segments(command, cwd):
+    """Each command of a shell line as (words, directory), following `cd`."""
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
-    here, found, words = cwd, [], []
+    here, words = cwd, []
     for token in [*lex, ";"]:
         if not re.fullmatch(r"[;&|()<>]+", token):
             words.append(token)
@@ -97,10 +104,36 @@ def pushes(command, cwd):
             words.pop()  # the fd of 2>&1
         if words[:1] == ["cd"] and len(words) > 1:
             here = os.path.join(here, os.path.expanduser(words[1]))
-        push = git_push(words, here)
-        if push:
-            found.append(push)
+        yield words, here
         words = []
+
+
+def pushes(command, cwd):
+    return [push for words, here in segments(command, cwd) if (push := git_push(words, here))]
+
+
+def gh_words(args):
+    """gh's subcommand words: its flags (and the values of -R, --repo, --hostname) skipped, as cos/shims/gh does."""
+    words, value = [], False
+    for w in args:
+        if value:
+            value = False
+        elif w in GH_VALUE:
+            value = True
+        elif not w.startswith("-"):
+            words.append(w)
+    return words
+
+
+def creates_pr(command, cwd):
+    """The directory of each `gh pr create` in the line."""
+    found = []
+    for words, here in segments(command, cwd):
+        i = 0
+        while i < len(words) and re.match(r"[A-Za-z_]\w*=", words[i]):
+            i += 1
+        if words[i:i + 1] and os.path.basename(words[i]) == "gh" and gh_words(words[i + 1:])[:2] == ["pr", "create"]:
+            found.append(here)
     return found
 
 
@@ -109,7 +142,10 @@ def proven(here, remote, refspecs):
     if remote is None:
         remote = head and git(here, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{head}")
     url = remote and git(here, "remote", "get-url", "--push", remote)
-    m = url and re.search(r"([^/:]+)/([^/:]+?)(?:\.git)?/*$", url)
+    if not (url and GITHUB.match(url)):
+        return []  # a local or other remote never gets a PR on github.com
+    default = (git(here, "symbolic-ref", "-q", "--short", f"refs/remotes/{remote}/HEAD") or "").removeprefix(f"{remote}/")
+    m = re.search(r"([^/:]+)/([^/:]+?)(?:\.git)?/*$", url)
     repo = f"{m[1]}/{m[2]}".lower() if m else ""
     if not REPO.fullmatch(repo):
         return []
@@ -121,6 +157,10 @@ def proven(here, remote, refspecs):
             dst = dst[len("refs/heads/"):]
         if not src or not dst or dst.startswith("refs/"):
             continue
+        # A push to the default branch opens no PR. Unknown default (no refs/remotes/<r>/HEAD, as after
+        # `git remote add`): refuse main and master, the two usual names.
+        if (dst == default) if default else dst in ("main", "master"):
+            continue
         tracking = f"refs/remotes/{remote}/{dst}"
         entry = git(here, "reflog", "show", "-n1", "--date=unix", "--format=%gd%x00%gs", tracking) or ""
         at = re.search(r"@\{(\d+)\}\x00update by push$", entry)
@@ -131,36 +171,119 @@ def proven(here, remote, refspecs):
     return found
 
 
-def main():
-    hook = json.load(sys.stdin)
+def reason_address(conv):
+    """The Reason address of this conversation, or None: `who --json` as the conversation, its is_me session."""
+    exe = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+    base = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    try:
+        done = subprocess.run([exe, "who", "--json"], capture_output=True, text=True, timeout=2,
+                              stdin=subprocess.DEVNULL, env=as_conversation(conv, base))
+        sessions = json.loads(done.stdout)["sessions"] if done.returncode == 0 else []
+        live = [x for x in sessions if x.get("is_me") and x.get("status") != "offline"]
+        return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
+        return None  # the heartbeat fills the address in
+
+
+def post_tool(hook, conv):
     command, cwd = hook["tool_input"]["command"], hook["cwd"]
-    if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
+    if not (isinstance(command, str) and isinstance(cwd, str)):
         return
-    conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
-    if not conversation(conv):
+    added = []
+    if "push" in command:
+        for here, remote, refspecs in pushes(command, cwd):
+            worktree = git(here, "rev-parse", "--show-toplevel")
+            for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
+                # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
+                # its push to the next session that runs `git push` here within FRESH_S; snapshot the
+                # reflog in a PreToolUse hook if that happens.
+                added.append((repo, branch, worktree, {"sha": sha, "at": pushed}))
+    out = hook.get("tool_response")
+    # shortcut: tool_response is probably {"stdout": ...} but is unconfirmed (docs checked 2026-11-25); a
+    # string is read as the output too. Log one real payload and drop the guess.
+    text = out.get("stdout") if isinstance(out, dict) else out
+    urls = PR_URL.findall(text) if isinstance(text, str) and "create" in command else []
+    creates = creates_pr(command, cwd)
+    if creates and not urls:
+        log_failure("PostToolUse", ValueError("gh pr create printed no PR URL in tool_response"))
+    # One create takes the last URL; several pair with the URLs in order, or none do.
+    pairs = zip(creates, urls) if len(creates) == len(urls) else [(creates[0], urls[-1])] if len(creates) == 1 and urls else []
+    for here, url in pairs:
+        added.append((url, None, git(here, "rev-parse", "--show-toplevel") or cwd, None))
+    if not added:
         return
-    root = state_root()
-    for here, remote, refspecs in pushes(command, cwd):
-        worktree = git(here, "rev-parse", "--show-toplevel")
-        for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
-            # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
-            # its push to the next session that runs `git push` here within FRESH_S; snapshot the
-            # reflog in a PreToolUse hook if that happens.
-            path = claim_path(root, repo, branch)
-            held = read_claims(root).get((repo, branch)) or {}
-            if (held.get("sha"), held.get("pushed")) == (sha, pushed):
-                continue
-            declined = {"declined": True} if held.get("declined") and held["conv"] == conv else {}
-            save(path, {"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": worktree,
-                        "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push", **declined})
+    address = reason_address(conv)
+
+    def write(st):
+        for a, branch, worktree, push in added:
+            if branch:
+                subs.add_branch(st, a, branch, subs.subscriber(conv, address, worktree, "push", push))
+            elif not any(s["conv"] == conv and s["status"] == "declined"
+                         for s in (st["prs"].get(pr_key(a)) or {}).get("subscribers", [])):
+                # add_pr would revive a declined subscriber; only an explicit watch may.
+                subs.add_pr(st, a, subs.subscriber(conv, address, worktree, "pr-create"))
+    subs.update(write, wait=5)
+
+
+def session_end(hook, conv):
+    if subs.store().exists():
+        subs.update(lambda st: subs.set_status(st, conv, "offline", why="session ended"), wait=1)  # SessionEnd has 1.5 s
+
+
+def session_start(hook, conv):
+    if hook.get("source") != "resume" or not subs.store().exists():
+        return
+    address, packets = reason_address(conv), []
+
+    def back(st):
+        subs.set_status(st, conv, "active")
+        for entry in [*st["prs"].values(), *st["branches"].values()]:
+            for sub in entry["subscribers"]:
+                if sub["conv"] == conv and sub["status"] != "declined" and address:
+                    sub.update(address=address, address_at=now_iso())
+        for url, pr in st["prs"].items():
+            mine = any(s["conv"] == conv and s["status"] != "declined" for s in pr["subscribers"])
+            # A returning subscriber never takes over a live owner: it replays only an unowned PR's packet.
+            if (mine and pr.get("owner") in (None, conv)
+                    and isinstance(pr.get("missed"), dict) and isinstance(pr["missed"].get("packet"), str)):
+                packets.append(pr["missed"]["packet"])
+                subs.set_owner(st, url, conv)
+                pr["missed"] = None
+    subs.update(back, wait=5)
+    if packets:
+        print("\n\n".join(packets))  # Claude Code adds SessionStart stdout to the resumed session's context
+
+
+HANDLERS = {"PostToolUse": post_tool, "SessionEnd": session_end, "SessionStart": session_start}
+
+
+def log_failure(event, err):
+    # shortcut: hook.log only grows; rotate it if failures ever pile up.
+    line = f"{now_iso()} {event} {type(err).__name__}: {err}".replace("\n", " ")
+    try:
+        file = Path(state_root()) / ".sessions" / "hook.log"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with open(file, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def main():
+    event = "?"
+    try:
+        hook = json.load(sys.stdin)
+        event = hook["hook_event_name"]
+        conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
+        if conversation(conv) and event in HANDLERS:
+            HANDLERS[event](hook, conv)
+    except Exception as err:
+        log_failure(event, err)
 
 
 if __name__ == "__main__":
     if sys.argv[1:]:
         print("usage: cos claim-hook", file=sys.stderr)
         sys.exit(2)
-    try:
-        main()
-    except Exception:
-        pass
+    main()
     sys.exit(0)
