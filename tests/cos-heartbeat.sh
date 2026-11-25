@@ -130,6 +130,7 @@ case "$1" in
          | map(.is_me = (.conv == $me) | del(.conv)))' ;;
   send)
     [ -e "$STUB/send-down" ] && exit 1
+    [ -e "$STUB/send-down-$(echo "$2" | tr / _)" ] && exit 1
     [ -e "$STUB/ring-down" ] && [ "$2" != --notify ] && exit 1
     shift; echo "$*" >>"$STUB/notified"
     { jq -c keys "$LEDGER_DIR/heartbeat-sent.json" 2>/dev/null || echo none; } >>"$STUB/sent-seen"
@@ -259,7 +260,7 @@ healthy() {
   workers a b c other
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
-  rm -f "$tmp/notified" "$tmp/send-down" "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
+  rm -f "$tmp/notified" "$tmp/send-down" "$tmp"/send-down-* "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down"
@@ -2213,14 +2214,26 @@ beats "solo gone, reminder once" ""
 swakes="$tmp/state/.sessions/wakes.jsonl"
 lines() { split_bells; [[ $(grep -E '^(me|you)/|^--notify' "$tmp/notified" 2>/dev/null | cut -d' ' -f1-6) == "$2" ]] ||
   fail "$1: sent '$(cat "$tmp/notified" 2>/dev/null)', want '$2'"; rm -f "$tmp/notified"; }
-claim() {
-  local f
-  f=$tmp/state/.sessions/claims/$(printf '%s\n%s' "$1" "$2" | shasum -a 256 | cut -c 1-16).json
-  mkdir -p "${f%/*}"
-  jq -nc --arg r "$1" --arg b "$2" --arg c "$3" --arg w "${4:-/w/$2}" '{v: 1, repo: $r, branch: $b, conv: $c,
-    worktree: $w, sha: "1111111aaaa", at: "2026-11-23T13:38:00Z", via: "push"}' >"$f"
-  echo "$f"
+# sub <conv> <address|""> [worktree] [status] [since]: one subscriber as the store keeps it.
+sub() { jq -nc --arg c "$1" --arg a "$2" --arg w "${3:-/w/side}" --arg s "${4:-active}" --arg t "${5:-2026-11-23T13:38:00Z}" '{
+  conv: $c, address: (if $a == "" then null else $a end), address_at: null, worktree: $w, via: "push", status: $s,
+  since: $t, push: {sha: "1111111aaaa", at: 1795607607}}
+  + if $s == "offline" then {offline: {at: $t, why: "gone"}} else {} end'; }
+# subs_store branch <branch> <sub>... or subs_store pr <number> <sub>...: seeds subscriptions.json.
+subs_store() {
+  local kind=$1 where=$2; shift 2
+  mkdir -p "$tmp/state/.sessions"
+  jq -n --arg kind "$kind" --arg w "$where" '($ARGS.positional | map(fromjson)) as $s
+    | {v: 1, migrated: {claims: "x"}, prs: {}, branches: {}}
+    | if $kind == "branch" then .branches["o/r \($w)"] = {repo: "o/r", branch: $w, expires: "2099-01-01T00:00:00Z", subscribers: $s}
+      else .prs["https://github.com/o/r/pull/\($w)"] = {repo: "o/r", head_repo: "o/r", branch: "side", number: ($w | tonumber),
+        state: "OPEN", ended_at: null, owner: null, missed: null, subscribers: $s, decisions: []} end' \
+    --args "$@" >"$tmp/state/.sessions/subscriptions.json"
 }
+store=$tmp/state/.sessions/subscriptions.json
+pr5=https://github.com/o/r/pull/5
+# in_store <label> <jq filter>: the filter holds for subscriptions.json, with prs[pr5] as `.p`.
+in_store() { jq -e --arg u "$pr5" ".p = .prs[\$u] | $2" "$store" >/dev/null || fail "$1: store '$(cat "$store")'"; }
 git init -q -b side "$tmp/wt-side"
 git init -q -b other "$tmp/wt-other"
 owner='{"address": "me/owner", "name": "owner", "conv": "conv-o", "machine": "m", "status": "idle", "since": 1, "repo": "o/root", "branch": "main", "cwd": "/root"}'
@@ -2230,7 +2243,7 @@ who_more() { jq -s . >"$tmp/who-more.json"; }
 
 healthy
 echo "$owner" | who_more
-claim o/r side claude-code:conv-o >/dev/null
+subs_store branch side "$(sub claude-code:conv-o "")"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "claim, no session on its branch: the owner woken" ""
 lines "claim, no session on its branch: the owner woken" "me/owner WAKE ci-failed · PR #5"
@@ -2253,13 +2266,13 @@ jq -e '(.prs["https://github.com/o/r/pull/5"] | .state == "MERGED" and (.read_fa
 
 healthy
 { echo "$owner"; near me/u "$tmp/wt-side"; } | who_more
-c=$(claim o/r side claude-code:conv-o)
+subs_store branch side "$(sub claude-code:conv-o "")"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "incident: the claim's owner, not the session in the worktree" ""
 [[ $(tail -n 1 "$tmp/notified") == "cos unwatch https://github.com/o/r/pull/5 stops these." ]] ||
   fail "claim: the packet does not end with the unwatch line: '$(cat "$tmp/notified")'"
 lines "incident: the claim's owner, not the session in the worktree" "me/owner WAKE ci-failed · PR #5"
-jq -se 'length == 1 and (.[0] | .via == "claim" and .to == "me/owner" and .conv == "claude-code:conv-o"
+jq -se 'length == 1 and (.[0] | .via == "sub" and .to == "me/owner" and .conv == "claude-code:conv-o"
   and .owner == "claude-code:conv-o" and .task == "o/r#5" and .pr == "https://github.com/o/r/pull/5")' "$swakes" >/dev/null ||
   fail "incident: wake log '$(cat "$swakes")'"
 beats "claim: once per key" ""
@@ -2271,11 +2284,11 @@ pr 5 MERGED head=side; rm "$tmp/branch-side"
 touch "$tmp/ring-down"
 beats "claim: merged, the owner's line fails" ""
 lines "claim: merged, the owner's line fails" "--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
-[[ -e $c ]] || fail "claim: merged, the owner's line fails: claim removed"
+in_store "claim: merged, the owner's line fails" '.p.ended_at == null'
 rm "$tmp/ring-down"
 beats "claim: merged" ""
 lines "claim: merged" "me/owner cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing"
-[[ ! -e $c ]] || fail "claim: merged: claim kept"
+in_store "claim: merged" '.p.ended_at != null and .p.state == "MERGED"'
 jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
   fail "claim: merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
 beats "claim: merged, told once" ""
@@ -2283,7 +2296,7 @@ lines "claim: merged, told once" ""
 
 healthy
 near me/u "$tmp/wt-side" | who_more
-c=$(claim o/r side claude-code:conv-gone "/w/side x")
+subs_store branch side "$(sub claude-code:conv-gone "" "/w/side x")"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "claim, owner gone" ""
 grep -qxF -e "--notify me cos o/r#5 needs ci-failed and the session that pushed it is gone: https://github.com/o/r/pull/5. Reopen it with: cd '/w/side x' && claude --resume conv-gone" "$tmp/notified" ||
@@ -2292,11 +2305,12 @@ lines "claim, owner gone: no bystander" "--notify me cos o/r#5 needs ci-failed"
 pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "claim, owner gone: once a head" ""
 lines "claim, owner gone: once a head" ""
-[[ -e $c ]] || fail "claim, owner gone: claim removed"
+in_store "claim, owner gone" '.p.ended_at == null and .p.owner == null and .p.missed.key != null
+  and .p.subscribers[0].status == "offline"'
 
 healthy
 echo "$owner" | who_more
-claim o/r side claude-code:conv-o >/dev/null
+subs_store branch side "$(sub claude-code:conv-o "")"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 touch "$tmp/who-down-conv-o"
 beats "claim, the owner's Reason read fails" ""
@@ -2309,8 +2323,7 @@ lines "claim, the owner's Reason read back" "me/owner WAKE ci-failed · PR #5"
 
 healthy
 { echo "$owner"; near me/u "$tmp/wt-side"; } | who_more
-c=$(claim o/r side claude-code:conv-o)
-jq -c '.declined = true' "$c" >"$tmp/declined" && mv "$tmp/declined" "$c"
+subs_store branch side "$(sub claude-code:conv-o "" /w/side declined)"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 rm -f "$tmp/who-calls"
 beats "declined claim, owner live: nothing sent" ""
@@ -2319,14 +2332,14 @@ lines "declined claim, owner live: nothing sent" ""
 ! grep -qx 'who conv-o' "$tmp/who-calls" || fail "declined claim: the owner's Reason address read"
 jq -e 'has("watch:https://github.com/o/r/pull/5")' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
   fail "declined claim: no watch mark '$(cat "$tmp/state/.sessions/heartbeat-sent.json" 2>/dev/null)'"
-jq -c '.conv = "claude-code:conv-gone"' "$c" >"$tmp/declined" && mv "$tmp/declined" "$c"
+subs_store branch side "$(sub claude-code:conv-gone "" /w/side declined)"
 pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "declined claim, owner gone: no pop-up" ""
 lines "declined claim, owner gone: no pop-up" ""
 pr 5 MERGED head=side; rm "$tmp/branch-side"
 beats "declined claim: merged" ""
 lines "declined claim: merged" ""
-[[ ! -e $c ]] || fail "declined claim: merged: claim kept"
+in_store "declined claim: merged" '.p.ended_at != null'
 jq -e 'keys | map(select(contains("pull/5"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
   fail "declined claim: merged: marks kept '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
 
@@ -2349,7 +2362,7 @@ lines "no claim, another key on the same head" ""
 
 healthy
 echo "$owner" | who_more
-claim o/r side claude-code:conv-o >/dev/null
+subs_store branch side "$(sub claude-code:conv-o "")"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "who fails: the claim woken first" ""
 lines "who fails: the claim woken first" "me/owner WAKE ci-failed · PR #5"
@@ -2378,7 +2391,7 @@ rm "$tmp/who-down"
 for m in me:3 me:30 other:3; do
   healthy
   echo "$owner" | who_more
-  claim o/r side claude-code:conv-o >/dev/null
+  subs_store branch side "$(sub claude-code:conv-o "")"
   pr 5 OPEN head=side; cp "$tmp/pr-5" "$tmp/branch-side"
   beats "merged by $m: watched" ""
   pr 5 MERGED head=side merger=$m; rm "$tmp/branch-side"
@@ -2387,6 +2400,100 @@ for m in me:3 me:30 other:3; do
   [[ $m == me:3 ]] || want+=$'\n'"--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
   lines "merged by $m" "$want"
 done
+second='{"address": "me/second", "name": "second", "conv": "conv-p", "machine": "m", "status": "idle", "since": 1, "repo": "o/root", "branch": "main", "cwd": "/root"}'
+back_one='{"address": "me/g1", "name": "g1", "conv": "conv-g1", "machine": "m", "status": "idle", "since": 1, "repo": "o/root", "branch": "main", "cwd": "/root"}'
+two_live() {
+  healthy
+  { echo "$owner"; echo "$second"; } | who_more
+  subs_store pr 5 "$(sub claude-code:conv-o me/owner)" "$(sub claude-code:conv-p me/second)"
+  pr 5 OPEN head=side failed=test
+}
+
+two_live
+beats "two live subscribers" ""
+grep -qxF "You own this wake. Next if you don't answer: me/second." "$tmp/notified" ||
+  fail "two live subscribers: the packet names no fallback: '$(cat "$tmp/notified" 2>/dev/null)'"
+lines "two live subscribers: one send, to the first" "me/owner WAKE ci-failed · PR #5"
+in_store "two live subscribers" '.p.owner == "claude-code:conv-o" and (.p.subscribers | map(.status) == ["active", "active"])'
+jq -se 'length == 1 and (.[0] | .via == "sub" and .to == "me/owner" and .owner == "claude-code:conv-o")' "$swakes" >/dev/null ||
+  fail "two live subscribers: wake log '$(cat "$swakes")'"
+beats "two live subscribers: later cycle, same head" ""
+lines "two live subscribers: later cycle, same head" ""
+pr 5 OPEN head=side failed=test threads=1
+beats "two live subscribers: a new key, the owner is sticky" ""
+lines "two live subscribers: a new key, the owner is sticky" "me/owner WAKE ci-failed+review-threads · PR #5"
+
+two_live
+touch "$tmp/send-down-me_owner"
+beats "owner's send fails" ""
+lines "owner's send fails: the second gets it in the same cycle" "me/second WAKE ci-failed · PR #5"
+in_store "owner's send fails" '.p.owner == "claude-code:conv-p" and (.p.subscribers | map(.conv) == ["claude-code:conv-o", "claude-code:conv-p"])
+  and .p.subscribers[0].status == "offline" and .p.subscribers[0].offline.why == "send failed" and .p.subscribers[1].status == "active"'
+rm "$tmp/send-down-me_owner"
+pr 5 OPEN head=side failed=test threads=1
+beats "old owner back live: set active, the new owner keeps the wake" ""
+lines "old owner back live: set active, the new owner keeps the wake" "me/second WAKE ci-failed+review-threads · PR #5"
+in_store "old owner back live" '.p.owner == "claude-code:conv-p" and (.p.subscribers | map(.status) == ["active", "active"])'
+jq -se 'map(select(.kind == "wake") | .to) == ["me/second", "me/second"]' "$swakes" >/dev/null || fail "old owner back live: wake log '$(cat "$swakes")'"
+
+two_live
+cp "$store" "$tmp/store.before"
+touch "$tmp/who-down" "$tmp/send-down-me_owner"
+beats "who down: nothing" ""
+lines "who down: nothing sent" ""
+cmp -s "$tmp/store.before" "$store" || fail "who down: the store changed: '$(cat "$store")'"
+[[ ! -e $tmp/state/.sessions/heartbeat-sent.json && ! -e $swakes ]] || fail "who down: marks or wakes written"
+rm "$tmp/who-down" "$tmp/send-down-me_owner"
+
+healthy
+echo "$owner" | who_more
+subs_store pr 5 "$(sub claude-code:conv-g1 "" /w/a active 2026-11-23T13:00:00Z)" "$(sub claude-code:conv-g2 "" /w/b active 2026-11-23T14:00:00Z)"
+pr 5 OPEN head=side failed=test
+beats "all gone" ""
+grep -qxF -e "--notify me cos o/r#5 needs ci-failed and the sessions that pushed it are gone: https://github.com/o/r/pull/5. Reopen one with: cd /w/b && claude --resume conv-g2; or cd /w/a && claude --resume conv-g1" "$tmp/notified" ||
+  fail "all gone: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+lines "all gone: one pop-up, no packet" "--notify me cos o/r#5 needs ci-failed"
+in_store "all gone" '.p.owner == null and (.p.missed.packet | startswith("WAKE ci-failed")) and (.p.subscribers | map(.status) == ["offline", "offline"])
+  and (.p.subscribers | map(.offline.why) == ["gone", "gone"])'
+pr 5 OPEN head=side failed=test threads=1
+beats "all gone: once a head" ""
+lines "all gone: once a head" ""
+in_store "all gone, a later key" '.p.missed.packet | startswith("WAKE ci-failed+review-threads")'
+{ echo "$owner"; echo "$back_one"; } | who_more
+pr 5 OPEN head=side
+beats "one back: it gets the missed packet" ""
+lines "one back: it gets the missed packet" "me/g1 WAKE ci-failed+review-threads · PR #5"
+in_store "one back" '.p.owner == "claude-code:conv-g1" and .p.missed == null and (.p.subscribers | map(.status) == ["active", "offline"])
+  and .p.subscribers[0].address == "me/g1"'
+beats "one back: delivered once" ""
+lines "one back: delivered once" ""
+
+two_live
+subs_store pr 5 "$(sub claude-code:conv-o me/owner)" "$(sub claude-code:conv-p me/second)" "$(sub claude-code:conv-q "" /w/q offline)"
+pr 5 MERGED head=side
+beats "merged, three subscribers" ""
+lines "merged, three subscribers: each active one told, one pop-up" "me/owner cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing
+me/second cos-heartbeat: o/r#5 https://github.com/o/r/pull/5 merged; nothing
+--notify me cos o/r#5 merged: https://github.com/o/r/pull/5"
+in_store "merged, three subscribers" '.p.ended_at != null and .p.state == "MERGED" and .p.owner == null'
+beats "merged, three subscribers: told once" ""
+lines "merged, three subscribers: told once" ""
+
+healthy
+echo "$owner" | who_more
+mkdir -p "$tmp/state/.sessions"
+printf '{"v": 1, "prs": {' >"$store"
+cp "$store" "$tmp/store.before"
+pr 5 OPEN head=side failed=test
+beats "corrupt store" ""
+[[ $(grep -c '^--notify me cos subscriptions: .*subscriptions.json' "$tmp/notified") == 1 ]] ||
+  fail "corrupt store: notified '$(cat "$tmp/notified" 2>/dev/null)'"
+rm "$tmp/notified"
+beats "corrupt store, once" ""
+lines "corrupt store, once" ""
+cmp -s "$tmp/store.before" "$store" || fail "corrupt store: the file changed: '$(cat "$store")'"
+[[ ! -e $swakes ]] || fail "corrupt store: wake logged"
+
 healthy
 near me/u-inbox "$tmp/wt-side" agent=cli tier=turn | who_more
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
@@ -2431,13 +2538,12 @@ lines "branch sessions: lead's conversation unknown" "me/cos-x cos-heartbeat cos
 mv "$tmp/b.json" "$tmp/xdg/rex-agents/workers/$(hash claude-code:chief-1)/b.json"
 beats "branch sessions: lead's conversation back" ""
 lines "branch sessions: lead's conversation back" "me/b-2 WAKE ci-failed+review-threads · PR #2"
-c=$(claim o/r feat-b claude-code:conv-r)
+subs_store branch feat-b "$(sub claude-code:conv-r me/r)"
 pr 2 MERGED head=feat-b
 beats "branch sessions: merged" ""
 lines "branch sessions: merged" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
 me/cos-x cos-heartbeat cos-x: ended:b https://github.com/o/r/pull/2 merged
 --notify me cos-x b merged: https://github.com/o/r/pull/2;"
-[[ ! -e $c ]] || fail "branch sessions: merged: its claim kept"
 beats "branch sessions: merged, told once" ""
 lines "branch sessions: merged, told once" ""
 rm -f "$LEDGER_DIR/heartbeat-sent.json" "$tmp/closed"
