@@ -339,14 +339,45 @@ class PRWakeTests(unittest.TestCase):
         self.assertEqual(self.state(117), {})
         self.assertIn("subscribers", self.state(118))
 
-    def test_a_reopened_pr_wakes_again(self):
+    def test_a_reopened_pr_wakes_again_for_the_same_state(self):
         self.subscribe(119, 1)
-        self.observe(119, state="CLOSED", flags=())
+        self.observe(119)
+        self.observe(119, "c2", state="CLOSED", flags=())
         self.assertIn("ended", self.state(119))
-        self.observe(119, "c2")
+        self.observe(119, "c3")
         st = self.state(119)
         self.assertEqual([k for k in ("ended", "told") if k in st], [])
-        self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1"])
+        self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1", "a119/s1"])
+        self.assertTrue(self.sends(119)[2].split(" ", 2)[2].startswith("WAKE ci-failed"))
+
+    def test_a_pr_that_turns_healthy_before_the_timeout_does_not_fail_over(self):
+        self.subscribe(125, 1, 2)
+        self.observe(125)
+        self.observe(125, "c2", flags=())
+        self.assertNotIn("pending", self.state(125))
+        self.settled(125, 1)
+        self.assertEqual(len(self.sends(125)), 1)
+        self.assertEqual(self.statuses(125), [("1", "active", None), ("2", "active", None)])
+
+    def test_an_end_notice_with_no_address_waits_for_a_successful_read(self):
+        self.subscribe(126, 1)
+        self.live(126, 2)
+        self.h.call("PR", URL.format(126), "subscribe", {"sub": sub(126, 2, address="")})
+        self.flag("who-down")
+        self.observe(126, state="MERGED", flags=())
+        self.assertEqual(list(self.state(126)["told"]), [conv(126, 1)])
+        self.assertNotIn("ended", self.state(126))
+        self.flag("who-down", False)
+        self.observe(126, "c2", state="MERGED", flags=())
+        self.assertEqual([e.split()[1] for e in self.sends(126)], ["a126/s1", "a126/s2"])
+        self.assertIn("ended", self.state(126))
+
+    def test_an_end_notice_with_no_session_and_no_address_is_given_up(self):
+        self.subscribe(127, 1)
+        self.h.call("PR", URL.format(127), "subscribe", {"sub": sub(127, 2, address="")})
+        self.observe(127, state="MERGED", flags=())
+        self.assertEqual([e.split()[1] for e in self.sends(127)], ["a127/s1"])
+        self.assertIn("ended", self.state(127))
 
 
 if __name__ == "__main__":

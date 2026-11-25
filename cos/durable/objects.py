@@ -188,7 +188,8 @@ async def end(ctx, key, state):
             continue
         looked = await ctx.run_typed(f"addr:end:{sub['conv']}", lookup, RUN, sub["conv"])
         address = looked["address"] or sub["address"]
-        if address and not await ctx.run_typed(f"end:{sub['conv']}", send, RUN, address, text):
+        if not address and not looked["read"] or address and not await ctx.run_typed(
+                f"end:{sub['conv']}", send, RUN, address, text):
             done = False
             continue
         told = {**told, sub["conv"]: now}
@@ -266,8 +267,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if await ctx.get("ended", type_hint=dict):
         ctx.clear("ended")
         ctx.clear("told")
+        ctx.clear("delivered")
     if not s["flags"]:
         ctx.clear("missed")
+        ctx.clear("pending")
         return
     wake_key = s["wake_key"]
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
