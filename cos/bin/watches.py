@@ -8,25 +8,34 @@ the heartbeat sent.
 One row per PR, from what the heartbeat writes; no gh call and no write. How it is watched:
   ledger task  an open task with a pr field in a ledger (its lead is woken)
   cos watch    a solo task cos watch opened (its session is woken)
-  claim        a push claim (cos claim-hook, .sessions/claims) on the PR's branch
-  declined     a push claim cos unwatch declined: nothing is sent for it
-  session      a PR with no claim or task the heartbeat watches (its watch: mark) for a session on its branch
-The owner is the session the heartbeat wakes: the task's lead or solo session, else the claim's.
+  sub:<via>    one subscriber of the PR in .sessions/subscriptions.json, via push, pr-create, watch or start;
+               a push with no PR yet is read through its branch. Each carries its status (active, offline with
+               its {at, why} record, or declined), whether it is the PR's owner, its stored address and
+               worktree, and whether its session is live, gone or unknown (live)
+  session      a PR with no subscriber or task the heartbeat watches (its watch: mark) for a session on its branch
+The owner is the session the heartbeat wakes: the task's lead or solo session, else the PR's owner
+subscriber (none when the PR has none, and none for a PR a task tracks).
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
-A row is flagged when a session the heartbeat wakes for an open PR is gone or unknown (a claim with no PR
-read is not flagged), when a woken lead's pane is live with no Reason session (the heartbeat cannot reach
-it), or when only a session on its branch, no claim or task, watches it.
+A row is flagged when a session the heartbeat wakes for an open PR is gone or unknown (a subscriber with no
+PR read is not flagged), when a woken lead's pane is live with no Reason session (the heartbeat cannot reach
+it), when the PR has a missed wake (no subscriber could be reached), or when only a session on its branch, no
+subscriber or task, watches it.
 
 Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions), each
-inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks), and the solo
-ledger's watches opened, state changes and notes (the heartbeat's ready: lines among them).
+inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks), each line of
+.sessions/subscriptions.jsonl (subscribe, decline, offline, online, owner, failover, decision, promote, end,
+prune, migrate), and the solo ledger's watches opened, state changes and notes (the heartbeat's ready: lines
+among them).
+
+A subscriptions.json that cannot be read (corrupt, or locked for longer than the wait) is a problem line
+and exit 1; the other rows still show.
 
 --serve binds 127.0.0.1 (port N, default any free one) with cos queue --serve's checks: every request
 needs the token printed in its URL and a Host of 127.0.0.1:<port> or localhost:<port>, else 403.
 The page only reads, so it runs inside an agent too.
 
-Not shown: a PR on a branch with no claim, no task and no session on it (gh would be needed to find it).
+Not shown: a PR on a branch with no subscriber, no task and no session on it (gh would be needed to find it).
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -44,7 +53,7 @@ from urllib.parse import parse_qs, urlsplit
 import heartbeat
 import prstate
 import review_queue
-from claim import read_claims
+import subs
 from heartbeat import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
@@ -184,16 +193,73 @@ def outcome_text(r):
 
 
 def new_row(key, url):
-    return {"key": key, "url": url, "watch": [], "snapshot": None, "claim": None}
+    return {"key": key, "url": url, "watch": [], "snapshot": None, "owner": "", "missed": None, "decisions": 0,
+            "ended": False, "in_prs": False}
 
 
 def find_pr(snaps, repo, branch, sha):
-    """The claim's PR: the snapshot entry for its branch at the claim's sha, else the newest open one.
+    """A branch entry's PR: the snapshot entry for its branch at the push's sha, else the newest open one.
     An ended PR at another sha is an older PR on a reused branch."""
     hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo
             and (s.get("sha") == sha or s.get("state") == "OPEN")]
     hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("checked_at") or ""))
     return hits[-1] if hits else None
+
+
+def sub_watcher(contacts, sub, owner):
+    got = contacts.solo(sub["conv"])
+    push = sub.get("push")
+    return {"how": f"sub:{sub.get('via')}", "status": sub["status"], "offline": sub.get("offline"),
+            "owner": sub["conv"] == owner, "conv": sub["conv"], "address": sub.get("address"),
+            "live": got["status"], "live_address": got.get("address"), "detail": got.get("detail"),
+            "worktree": sub.get("worktree") or "",
+            "push": {"sha": push.get("sha") or "", "at": iso(push.get("at"))} if push else None}
+
+
+def sub_text(e):
+    kind, conv = e.get("kind"), e.get("conv") or "-"
+    return prstate.one_line({
+        "subscribe": f"{conv} subscribed via {e.get('via')}", "decline": f"{conv} declined",
+        "offline": f"{conv} offline: {e.get('why') or '-'}", "online": f"{conv} online",
+        "owner": f"owner {conv} (was {e.get('from') or '-'})",
+        "failover": f"failover to {conv} (was {e.get('from') or '-'})",
+        "decision": f"decision {e.get('verdict')} @ {(e.get('sha') or '')[:7]} ({e.get('id')})",
+        "promote": f"promoted from {e.get('from')}", "end": f"ended: {e.get('state')}", "prune": "pruned",
+        "migrate": f"migrated {e.get('count')} from {e.get('source')}",
+    }.get(kind) or f"{kind} {conv}")
+
+
+def read_subs(root, contacts, rows, events, problems, snaps, at_sha):
+    """One row per subscribed PR, and per branch entry not yet promoted (its PR found as a claim's was)."""
+    try:
+        state = subs.read(root)
+    except (subs.Corrupt, subs.Busy, OSError) as exc:
+        problems.append(f"subscriptions: {exc}")
+        return
+    # The newest observation of a PR wins: a completed task's ledger can hold an older one than .sessions.
+    by_url = {prstate.pr_key(s.get("url")): s for s in sorted(snaps, key=lambda s: s.get("checked_at") or "")}
+    where = {}  # a branch entry's tree URL -> its row, for the feed
+    for url, pr in state["prs"].items():
+        row = rows.setdefault(url, new_row(url, url))
+        row.update(owner=pr.get("owner") or "", missed=pr.get("missed"), decisions=len(pr["decisions"]),
+                   ended=bool(pr.get("ended_at")), in_prs=True)
+        row["watch"] += [sub_watcher(contacts, sub, row["owner"]) for sub in pr["subscribers"]]
+        row["snapshot"] = row["snapshot"] or by_url.get(url)
+    for entry in state["branches"].values():
+        pushes = [s["push"] for s in entry["subscribers"] if s.get("push")]
+        sha = max(pushes, key=lambda p: p.get("at") or 0).get("sha") if pushes else None
+        s = find_pr(snaps, entry["repo"], entry["branch"], sha)
+        tree = f"https://github.com/{entry['repo']}/tree/{entry['branch']}"
+        url = s["url"] if s else at_sha.get(sha) or tree
+        key = prstate.pr_key(url) or url
+        row = rows.setdefault(key, new_row(key, url))
+        row["watch"] += [dict(sub_watcher(contacts, sub, None), branch=entry["branch"]) for sub in entry["subscribers"]]
+        row["snapshot"] = row["snapshot"] or s
+        where[tree] = key
+    for e in jsonl(subs.store(root).with_suffix(".jsonl")):
+        url = e.get("url") or ""
+        events.append({"at": e.get("at") or "", "kind": e.get("kind") or "", "ledger": ".sessions", "task": "",
+                       "pr": where.get(url) or prstate.pr_key(url) or url, "status": "", "text": sub_text(e)})
 
 
 def report():
@@ -210,20 +276,11 @@ def report():
     snaps += [s for s in session_prs.values() if isinstance(s, dict) and s.get("url")]
     sent = prstate.load(home / "heartbeat-sent.json")
     read_wakes(home / "wakes.jsonl", ".sessions", events)
-    # With no snapshot (a heartbeat older than this page), a claim's PR is the one woken or reported
-    # gone at the claim's sha.
+    # With no snapshot (a heartbeat older than this page), a branch entry's PR is the one woken or reported
+    # gone at its push's sha.
     at_sha = {e["sha"]: e["pr"] for e in events if e["ledger"] == ".sessions" and e["kind"] == "wake"}
     at_sha.update({v: prstate.pr_key(k[:-len(":owner-gone")]) for k, v in sent.items() if k.endswith(":owner-gone")})
-    for (repo, branch), c in sorted(read_claims(root).items()):
-        s = find_pr(snaps, repo, branch, c.get("sha"))
-        url = s["url"] if s else at_sha.get(c.get("sha")) or f"https://github.com/{repo}/tree/{branch}"
-        key = prstate.pr_key(url) or url
-        row = rows.setdefault(key, new_row(key, url))
-        declined = bool(c.get("declined"))
-        row["watch"].append(dict(contacts.solo(c["conv"]), how="declined" if declined else "claim", branch=branch,
-                                 conv=c["conv"], worktree=c.get("worktree") or ""))
-        row["claim"] = {k: c.get(k) for k in ("conv", "worktree", "sha", "pushed", "at", "declined")}
-        row["snapshot"] = row["snapshot"] or s
+    read_subs(root, contacts, rows, events, problems, snaps, at_sha)
     # The heartbeat marks an untracked PR watch: only while it watches it: here, for a session on its branch.
     by_key = {prstate.pr_key(s.get("url")): s for s in session_prs.values() if isinstance(s, dict)}
     for k in sent:
@@ -241,30 +298,32 @@ def report():
             alerts.setdefault(e["pr"], []).append(e["alert"])
     out = []
     for key, row in rows.items():
-        out.append(finish(row, last.get(key), alerts.get(key) or [], sent,
-                          any(k.startswith("watch:") and prstate.pr_key(k[6:]) == key for k in sent)))
+        out.append(finish(row, last.get(key), alerts.get(key) or [], sent))
     out.sort(key=lambda r: (not r["flags"], not r["state"], r["label"].lower()))
     events.sort(key=lambda e: e["at"], reverse=True)
     return out, events, problems
 
 
-def finish(row, wake, alerts, sent, watched):
-    """watched: the heartbeat marks an untracked PR watched while it reads it open."""
-    s, claim = row["snapshot"] or {}, row["claim"] or {}
+def finish(row, wake, alerts, sent):
+    s = row["snapshot"] or {}
     m = prstate.URL.search(row["url"])
     label = f"{m[1]}/{m[2]}#{m[3]}" if m else row["url"].split("github.com/", 1)[-1].replace("/tree/", ":")
     hows = [w["how"] for w in row["watch"]]
-    # The heartbeat wakes every task's owner, and a claim's owner only when no task tracks the PR.
+    # The heartbeat wakes every task's owner, and the PR's owner subscriber only when no task tracks the PR.
     tracked = any(h in ("ledger task", "cos watch") for h in hows)
     for w in row["watch"]:
-        w["woken"] = w["how"] in ("ledger task", "cos watch") or (w["how"] == "claim" and not tracked)
-    flags = [f"{w['how']} owner {w['status']}" for w in row["watch"]
-             if w["woken"] and w.get("status") in ("gone", "unknown")
-             and (s.get("state") == "OPEN" or (not s and (w["how"] != "claim" or watched)))]
+        w["woken"] = w["how"] in ("ledger task", "cos watch") or (w["how"].startswith("sub:") and w["owner"] and not tracked)
+
+    def is_open(w):  # a subscriber's PR with no read is open while the store has not ended it
+        return s.get("state") == "OPEN" or (not s and (not w["how"].startswith("sub:") or row["in_prs"] and not row["ended"]))
+    flags = [f"{w['how']} owner {w.get('live') or w['status']}" for w in row["watch"]
+             if w["woken"] and (w.get("live") or w.get("status")) in ("gone", "unknown") and is_open(w)]
     flags += [f"{w['how']} owner has no Reason session" for w in row["watch"]
               if w["woken"] and w.get("detail") == "pane live, no Reason session" and s.get("state", "OPEN") == "OPEN"]
-    flags += ["no claim or task"] if "session" in hows else []
+    flags += ["missed wake"] if row["missed"] and not row["ended"] else []
+    flags += ["no subscriber or task"] if "session" in hows else []
     told = next((v for k, v in sent.items() if k.endswith(":owner-gone") and prstate.pr_key(k[:-11]) == row["key"]), "")
+    pushes = [w["push"] for w in row["watch"] if w.get("push")]
     return {
         "key": row["key"], "url": row["url"] if m else "", "label": label, "number": int(m[3]) if m else None,
         "title": s.get("title") or "", "branch": s.get("branch") or next(
@@ -273,8 +332,9 @@ def finish(row, wake, alerts, sent, watched):
         "read_failed": bool(s.get("read_failed")),
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
-        "watch": row["watch"], "how": " + ".join(dict.fromkeys(hows)), "claim": row["claim"],
-        "push": {"sha": claim.get("sha") or "", "at": iso(claim.get("pushed"))} if claim else
+        "watch": row["watch"], "how": " + ".join(dict.fromkeys(hows)), "owner": row["owner"], "missed": row["missed"],
+        "decisions": row["decisions"],
+        "push": max(pushes, key=lambda p: p["at"]) if pushes else
                 {"sha": s.get("sha") or "", "at": s.get("committed_at") or ""},
         "wake": wake, "alerts": alerts, "owner_gone_told": told or "", "flags": flags,
     }
@@ -285,13 +345,15 @@ def iso(epoch):
 
 
 def watcher(w):
-    return w["how"] + (f" {w['ledger']}/{w['task']}" if w.get("task") else "") + ("" if w.get("woken") else " (not woken)")
+    return (w["how"] + (f" {w['ledger']}/{w['task']}" if w.get("task") else "") + (" owner" if w.get("owner") else "")
+            + ("" if w.get("woken") else " (not woken)"))
 
 
 def line(r):
     parts = [r["label"], ",".join(r["flags"]).upper() or ("ok" if r["state"] else "no PR read")]
-    parts += [f"{watcher(w)} {w.get('status') or '-'} {w.get('conv') or '-'} {w.get('address') or ''}".rstrip()
-              for w in r["watch"]]
+    parts += [f"{watcher(w)} {w.get('status') or '-'}{'/' + w['live'] if w.get('live') else ''} {w.get('conv') or '-'} "
+              f"{w.get('address') or w.get('live_address') or ''}".rstrip() for w in r["watch"]]
+    parts += [f"decisions {r['decisions']}"] if r["decisions"] else []
     if r["state"]:
         parts.append(f"{r['state']} checks {r['checks']} review {r['review']} "
                      f"flags {'+'.join(r['flags_pr']) or '-'} threads {r['threads']}"
@@ -322,7 +384,7 @@ th,td{text-align:left;vertical-align:top;padding:.4rem .5rem;border-bottom:1px s
 th{font-size:.8em;color:var(--muted);font-weight:600}
 tr.bad td{background:var(--badbg)}
 .flag{color:var(--bad);font-weight:700}
-.live{color:var(--ok);font-weight:600}.gone{color:var(--bad);font-weight:700}.unknown{color:var(--warn);font-weight:600}
+.live,.active{color:var(--ok);font-weight:600}.offline{color:var(--warn);font-weight:600}.declined{color:var(--muted)}.gone{color:var(--bad);font-weight:700}.unknown{color:var(--warn);font-weight:600}
 .meta{color:var(--muted);font-size:.85em}
 code{font:12px ui-monospace,monospace}
 a{color:var(--accent)}
@@ -360,16 +422,18 @@ function rowEl(r) {
   r.watch.forEach(x => {
     const div = el("div"), head = el("div");
     head.append(el("strong", x.how), " " + (x.task ? x.ledger + "/" + x.task + " (" + x.state + ") " : ""),
-                el("span", x.status || "-", x.status || ""), (x.address ? " " + x.address : "") + (x.detail ? " (" + x.detail + ")" : ""),
-                x.woken ? "" : el("span", " not woken", "meta"));
+                el("span", x.status || "-", x.status || ""), x.live ? el("span", " " + x.live, x.live) : "",
+                (x.address || x.live_address ? " " + (x.address || x.live_address) : "") + (x.detail ? " (" + x.detail + ")" : ""),
+                x.owner ? el("strong", " owner") : "", x.woken ? "" : el("span", " not woken", "meta"));
     div.append(head);
-    [x.conv ? el("code", x.conv) : null, meta(x.worktree)].filter(p => p).forEach(p => { const d = el("div"); d.append(p); div.append(d); });
+    [x.conv ? el("code", x.conv) : null, meta(x.worktree), x.offline ? meta("offline " + x.offline.at + ": " + (x.offline.why || "-")) : null].filter(p => p).forEach(p => { const d = el("div"); d.append(p); div.append(d); });
     div.style.marginBottom = ".35rem";
     owners.append(div);
   });
-  if (r.owner_gone_told) owners.append(meta("human told the claim owner is gone @ " + r.owner_gone_told.slice(0, 7)));
+  if (r.owner_gone_told) owners.append(meta("human told the owner is gone @ " + r.owner_gone_told.slice(0, 7)));
   tr.append(
-    cell(pr, flags, meta(r.title), meta(r.branch)),
+    cell(pr, flags, meta(r.title), meta(r.branch), meta(r.decisions ? r.decisions + " decisions" : ""),
+         r.missed ? el("span", "missed wake " + (r.missed.key || ""), "flag") : null),
     owners,
     cell(r.state ? el("span", r.state + " · checks " + r.checks + " · review " + r.review) : meta("no snapshot"),
          r.state ? meta("mergeable " + (r.mergeable || "-") + " · flags " + (r.flags_pr.join("+") || "-") + " · threads " + r.threads) : null,

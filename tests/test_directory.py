@@ -309,6 +309,50 @@ print(dest)
         self.assertEqual(self.entry(PR)["owner"]["conversation"]["id"], "one")
         self.assertEqual(self.entry("next")["owner"]["conversation"]["id"], "two")
 
+    def write_store(self, owner="claude-code:new-lead"):
+        sub = {"address": None, "address_at": None, "worktree": "/w", "via": "push", "since": "2026-11-25T08:00:00Z"}
+        entry = {"repo": "Owner/Repo", "head_repo": "Owner/Repo", "branch": "b", "number": 17, "state": "OPEN",
+                 "ended_at": None, "owner": owner, "missed": None, "decisions": [], "subscribers": [
+                     dict(sub, conv="claude-code:new-lead", status="active"),
+                     dict(sub, conv="claude-code:old", status="offline", offline={"at": "2026-11-25T09:00:00Z", "why": "gone"}),
+                     dict(sub, conv="claude-code:other", status="declined")]}
+        path = self.root / ".sessions/subscriptions.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"v": 1, "migrated": {}, "branches": {}, "prs": {PR.lower(): entry}}))
+        return path
+
+    def test_subscribers_of_a_pr_with_no_task(self):
+        self.write_store()
+        got = json.loads(self.run_cos("directory", PR, "--json"))
+        self.assertEqual(got["errors"], [])
+        entry, = got["subscriptions"]
+        self.assertEqual((entry["pr"], entry["owner"]), (PR.lower(), {"harness": "claude-code", "id": "new-lead"}))
+        lead, old, other = entry["subscribers"]
+        self.assertEqual((lead["status"], lead["owner"], lead["via"], lead["contact"]),
+                         ("active", True, "push", {"status": "live", "address": "me/new-lead"}))
+        self.assertEqual((old["status"], old["owner"], old["offline"], old["contact"]["status"]),
+                         ("offline", False, {"at": "2026-11-25T09:00:00Z", "why": "gone"}, "offline"))
+        self.assertEqual(other["status"], "declined")
+        human = self.run_cos("directory", PR)
+        self.assertIn(f"{PR.lower()} (OPEN), subscribed", human)
+        self.assertIn("subscriber claude-code:new-lead · via push · active · owner · live · me/new-lead", human)
+        self.assertEqual(json.loads(self.run_cos("directory", PR, "--archive", "--json"))["subscriptions"], [])
+        self.assertEqual(json.loads(self.run_cos("directory", "task", "--json"))["subscriptions"], [])
+        self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["subscriptions"]), 1)
+
+    def test_a_corrupt_store_is_an_error_and_ledger_results_stay(self):
+        self.new_task("task")
+        self.set("task", f"pr={PR}")
+        path = self.write_store()
+        path.write_text("{")
+        got = json.loads(self.run_cos("directory", PR, "--json", status=1))
+        self.assertIn(str(path), got["errors"][0])
+        self.assertEqual(got["subscriptions"], [])
+        self.assertEqual(got["ledgers"][0]["entries"][0]["task"], "task")
+        self.assertIn("subscriptions:", self.run_cos("directory", PR, status=1))
+        self.assertEqual(json.loads(self.run_cos("directory", "task", "--json"))["errors"], [], "a task target skips the store")
+        self.assertEqual(path.read_text(), "{")
+
 
 if __name__ == "__main__":
     unittest.main()

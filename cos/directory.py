@@ -1,4 +1,9 @@
-"""Read task assignments, cached GitHub observations, and current Reason addresses."""
+"""Read task assignments, cached GitHub observations, and current Reason addresses.
+
+A PR's subscribers (.sessions/subscriptions.json) are listed under "subscriptions", one entry per subscribed
+PR: each subscriber with its status, offline record, owner flag and via, and its session as Reason shows it.
+It is read from the store, not a ledger, so a push-claim owner shows with no task. A store that cannot be
+read is an error (exit 1); the ledger results still print."""
 import argparse
 import json
 import os
@@ -7,7 +12,7 @@ import time
 from functools import cache
 from pathlib import Path
 
-from .bin import chiefaddr, identities, prstate
+from .bin import chiefaddr, identities, prstate, subs
 from .bin.leases import lease_status
 from .ledger import model
 from .ledger.cli import Refuse, open_store
@@ -211,7 +216,37 @@ def person_line(person):
     return " · ".join(parts)
 
 
-def human(sections, target, archive):
+def subscriber(sub, owner):
+    return {"conversation": native(sub["conv"]), "status": sub["status"], "offline": sub.get("offline"),
+            "owner": sub["conv"] == owner, "via": sub.get("via"), "stored_address": sub.get("address"),
+            "worktree": sub.get("worktree"), "contact": resolve(sub["conv"])}
+
+
+def subscriptions(target, archive):
+    """The store's PRs that match the target (all, with none; a PR URL) and `archive` (ended or not)."""
+    wanted = target and (prstate.pr_key(target) or target)
+    if target and "github.com/" not in target:
+        return []  # a task ID or lead name matches no PR: the store is not read
+    state = subs.read()
+    found = [(url, pr, pr.get("owner")) for url, pr in state["prs"].items()]
+    found += [(f"https://github.com/{e['repo']}/tree/{e['branch']}", e, None) for e in state["branches"].values()]
+    return [{"pr": url, "state": pr.get("state"), "owner": native(owner),
+             "subscribers": [subscriber(sub, owner) for sub in pr["subscribers"]]}
+            for url, pr, owner in found
+            if (not target or wanted == url) and bool(pr.get("ended_at")) == archive]
+
+
+def subscriber_line(sub):
+    parts = [f"subscriber {sub['conversation']['harness']}:{sub['conversation']['id']}", f"via {sub['via'] or '-'}", sub["status"]]
+    parts += ["owner"] if sub["owner"] else []
+    if sub["offline"]:
+        parts.append(f"offline {sub['offline']['at']}: {sub['offline']['why'] or '-'}")
+    contact = sub["contact"]
+    parts += [contact["status"], contact.get("address") or sub["stored_address"] or "", contact.get("detail") or ""]
+    return " · ".join(p for p in parts if p)
+
+
+def human(sections, target, archive, found=()):
     lines = []
     for section in sections:
         if target and target != "chief" and not section["entries"] and not section["errors"]:
@@ -231,7 +266,10 @@ def human(sections, target, archive):
             lines.append(f"    {person_line(owner)}")
             if len(entry["history"]) > 1:
                 lines.extend(f"    {a['at']} #{a['event']} {person_line(a)}" for a in entry["history"][:-1])
-    if not any(s["entries"] for s in sections) and target != "chief":
+    for entry in found:
+        lines.append(f"{entry['pr']} ({entry['state'] or 'no PR read'}), subscribed")
+        lines.extend(f"  {subscriber_line(sub)}" for sub in entry["subscribers"])
+    if not any(s["entries"] for s in sections) and not found and target != "chief":
         lines.append("No archived PRs match." if archive else "No tasks or working PRs match.")
     if not lines:
         lines.append("No ledgers found.")
@@ -253,8 +291,15 @@ def main(argv):
         sections, errors = [], [str(exc)]
     if args.target:
         sections = [s for s in sections if args.target == "chief" or s["entries"] or s["errors"]]
+    found = []
+    if args.target != "chief":
+        try:
+            found = subscriptions(args.target, args.archive)
+        except (subs.Corrupt, subs.Busy, OSError, ValueError) as exc:
+            errors.append(f"subscriptions: {exc}")
     if args.json:
-        print(json.dumps({"ledgers": sections, "errors": errors}, indent=2))
+        print(json.dumps({"ledgers": sections, "subscriptions": found, "errors": errors}, indent=2))
     else:
-        print("\n".join(errors) if errors else human(sections, args.target, args.archive))
+        print("\n".join(errors) if errors and not sections and not found else
+              human(sections, args.target, args.archive, found) + "".join(f"\n{e}" for e in errors))
     return int(bool(errors or any(s["errors"] for s in sections)))
