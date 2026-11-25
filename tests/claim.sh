@@ -87,11 +87,14 @@ done
 [[ $(field conv) == claude-code:s-6 ]] || fail "bad payloads changed the claim: $(cat "$claim")"
 
 jq '.declined = true' "$claim" >"$tmp/declined" && mv "$tmp/declined" "$claim"
-cp "$claim" "$tmp/kept"
 git -C "$tmp/wt" commit -q --allow-empty -m five
 hook "a declined claim, its owner's next push" s-6 "$tmp/wt" "git push origin $branch"
-[[ $(git -C "$tmp/wt" rev-parse "origin/$branch") == "$(git -C "$tmp/wt" rev-parse HEAD)" ]] || fail "declined claim: the push did not land"
-cmp -s "$tmp/kept" "$claim" || fail "declined claim: its owner's push changed it: $(cat "$claim")"
+jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
+  '.conv == "claude-code:s-6" and .declined == true and .sha == $sha' "$claim" >/dev/null ||
+  fail "declined claim: its owner's push did not keep it declined at the new head: $(cat "$claim")"
+cp "$claim" "$tmp/kept"
+hook "a declined claim, another session's no-op push" s-9 "$tmp/wt" "git push origin $branch"
+cmp -s "$tmp/kept" "$claim" || fail "declined claim: a no-op push took it: $(cat "$claim")"
 git -C "$tmp/wt" commit -q --allow-empty -m six
 hook "a declined claim, another session's push" s-9 "$tmp/wt" "git push origin $branch"
 jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \

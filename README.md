@@ -513,7 +513,7 @@ ready notice goes out.
    that reopens it (`cd <worktree> && claude --resume <id>`), and the claim stays.
    `cos unwatch <url>` declines the claim: it stays, marked `"declined": true`, and
    the heartbeat still reads the PR but sends nothing for it, to the owner, the human
-   or a session on the branch. The owner's later pushes leave it declined; another
+   or a session on the branch. The owner's later pushes are recorded and leave it declined; another
    session's push replaces it with a live claim.
 3. No claim: each live session on this machine whose Reason repo and branch are
    the PR's head and whose cwd has that branch checked out gets one line per PR,
