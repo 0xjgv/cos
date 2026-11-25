@@ -2234,6 +2234,22 @@ claim o/r side claude-code:conv-o >/dev/null
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
 beats "claim, no session on its branch: the owner woken" ""
 lines "claim, no session on its branch: the owner woken" "me/owner WAKE ci-failed · PR #5"
+jq -e '.prs["https://github.com/o/r/pull/5"] | .state == "OPEN" and .branch == "side" and (.checked_at | length > 0)' \
+  "$tmp/state/.sessions/pr-state.json" >/dev/null ||
+  fail "claim: no snapshot for cos watches '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
+touch "$tmp/gh-down"
+beats "claim: a failed read keeps the snapshot" ""
+rm "$tmp/gh-down"
+jq -e '.prs["https://github.com/o/r/pull/5"] | .state == "OPEN" and .read_failed == true' \
+  "$tmp/state/.sessions/pr-state.json" >/dev/null ||
+  fail "claim: a failed read dropped the snapshot '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
+jq '.prs["https://github.com/o/r/pull/9"] = {state: "OPEN", url: "https://github.com/o/r/pull/9"}' \
+  "$tmp/state/.sessions/pr-state.json" >"$tmp/snap" && mv "$tmp/snap" "$tmp/state/.sessions/pr-state.json"
+pr 5 MERGED head=side; rm "$tmp/branch-side"
+beats "claim: merged, the snapshot read again" ""
+jq -e '(.prs["https://github.com/o/r/pull/5"] | .state == "MERGED" and (.read_failed | not))
+  and (.prs | has("https://github.com/o/r/pull/9") | not)' "$tmp/state/.sessions/pr-state.json" >/dev/null ||
+  fail "claim: merged: snapshot '$(cat "$tmp/state/.sessions/pr-state.json" 2>/dev/null)'"
 
 healthy
 { echo "$owner"; near me/u "$tmp/wt-side"; } | who_more
