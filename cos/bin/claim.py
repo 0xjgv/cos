@@ -22,6 +22,7 @@ FRESH_S = 600
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
+GH_VALUE = ("-R", "--repo", "--hostname")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 # github.com over https, ssh://, scp-style, or an ssh host alias (github.com-work), as cos-gh accepts.
 GITHUB = re.compile(r"(?:[\w.+-]+://)?(?:[^@/]+@)?github\.com(?:-[\w.-]+)?[:/]")
@@ -111,6 +112,19 @@ def pushes(command, cwd):
     return [push for words, here in segments(command, cwd) if (push := git_push(words, here))]
 
 
+def gh_words(args):
+    """gh's subcommand words: its flags (and the values of -R, --repo, --hostname) skipped, as cos/shims/gh does."""
+    words, value = [], False
+    for w in args:
+        if value:
+            value = False
+        elif w in GH_VALUE:
+            value = True
+        elif not w.startswith("-"):
+            words.append(w)
+    return words
+
+
 def creates_pr(command, cwd):
     """The directory of each `gh pr create` in the line."""
     found = []
@@ -118,7 +132,7 @@ def creates_pr(command, cwd):
         i = 0
         while i < len(words) and re.match(r"[A-Za-z_]\w*=", words[i]):
             i += 1
-        if words[i + 1:i + 3] == ["pr", "create"] and os.path.basename(words[i]) == "gh":
+        if words[i:i + 1] and os.path.basename(words[i]) == "gh" and gh_words(words[i + 1:])[:2] == ["pr", "create"]:
             found.append(here)
     return found
 

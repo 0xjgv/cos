@@ -198,6 +198,19 @@ fire s-32 '{"hook_event_name": "PostToolUse", "cwd": "'"$tmp/wt"'", "tool_input"
 [[ $(jq -r --arg pr "$pr" '[.prs[$pr].subscribers[].conv] | join(",")' "$store") == claude-code:s-30,claude-code:s-32 ]] ||
   fail "gh pr create with a string tool_response: $(cat "$store")"
 
+# gh's own options before or inside the subcommand do not hide the create.
+n=50
+for cmd in "gh -R o/r pr create --fill" "gh --repo=o/r pr create" "gh -Ro/r pr create" "gh pr create -R o/r" "gh --hostname github.com pr create"; do
+  n=$((n + 1))
+  fire "s-$n" '{"hook_event_name": "PostToolUse", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "'"$cmd"'"},
+    "tool_response": {"stdout": "https://github.com/o/r/pull/20\n"}}' >/dev/null
+  jq -e --arg c "claude-code:s-$n" '.prs["https://github.com/o/r/pull/20"].subscribers | any(.conv == $c)' "$store" >/dev/null ||
+    fail "$cmd: did not subscribe: $(cat "$store")"
+done
+fire s-60 '{"hook_event_name": "PostToolUse", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "gh -R o/r pr view create"},
+  "tool_response": {"stdout": "https://github.com/o/r/pull/20\n"}}' >/dev/null
+! jq -e '.prs["https://github.com/o/r/pull/20"].subscribers | any(.conv == "claude-code:s-60")' "$store" >/dev/null ||
+  fail "gh pr view create subscribed"
 # A failed create (no URL) is logged; a declined subscriber stays declined; two creates pair with two URLs.
 grep -q 'PostToolUse ValueError: gh pr create printed no PR URL' "$hooklog" || fail "no log line for a create with no URL: $(cat "$hooklog")"
 fire s-34 '{"hook_event_name": "PostToolUse", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "gh pr create"},
