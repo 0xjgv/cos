@@ -57,7 +57,8 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
-at_version() { [ "$("$bin_dir/$1" version 2>/dev/null)" = "$wheel_version" ]; }
+# `cos version` prints `<version> (<commit>)`, `ledger version` the version alone.
+at_version() { v=$("$bin_dir/$1" version 2>/dev/null) && [ "${v%% *}" = "$wheel_version" ]; }
 case $release in
 /*) ;;
 *) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
@@ -90,7 +91,7 @@ if [ -d "$(uv tool dir)/ledger" ]; then
 fi
 for cmd in cos ledger; do
     installed=$("$bin_dir/$cmd" version) || die "installed $cmd does not run"
-    [ "$installed" = "$wheel_version" ] || die "installed $cmd reported $installed"
+    [ "${installed%% *}" = "$wheel_version" ] || die "installed $cmd reported $installed"
 done
 echo "Installed $bin_dir/cos and $bin_dir/ledger: $wheel_version"
 # Stop what the old install left running and reload this cos's launchd jobs on the new code.

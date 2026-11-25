@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__
+from . import __commit__, __version__
 from . import teammate as teammate_loop
 from .bin import chiefaddr, claim, pace, prstate
 from .bin import profiles as profile_config
@@ -49,7 +49,7 @@ HELP = (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "does nothing when that version is already installed; needs a gh login that can read the repo",
             "after installing, runs `cos install-launchd --refresh`")),
-        ("version", "", "print the cos version", "r", ("version",), (
+        ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
             "`cos --version` prints the same",
             "`cos doctor` prints it with the install path")),
     )),
@@ -766,7 +766,7 @@ def main(argv=None):
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
     if command in ("version", "--version"):
-        print(__version__)
+        print(f"{__version__} ({__commit__})" if __commit__ else __version__)
         return 0
     if command in HANDLERS:
         return HANDLERS[command](rest)
