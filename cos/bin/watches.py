@@ -236,7 +236,8 @@ def read_subs(root, contacts, rows, events, problems, snaps, at_sha):
     except (subs.Corrupt, subs.Busy, OSError) as exc:
         problems.append(f"subscriptions: {exc}")
         return
-    by_url = {prstate.pr_key(s.get("url")): s for s in reversed(snaps)}
+    # The newest observation of a PR wins: a completed task's ledger can hold an older one than .sessions.
+    by_url = {prstate.pr_key(s.get("url")): s for s in sorted(snaps, key=lambda s: s.get("checked_at") or "")}
     where = {}  # a branch entry's tree URL -> its row, for the feed
     for url, pr in state["prs"].items():
         row = rows.setdefault(url, new_row(url, url))

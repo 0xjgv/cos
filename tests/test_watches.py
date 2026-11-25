@@ -274,6 +274,16 @@ class Watches(unittest.TestCase):
         self.assertEqual(four["flags"], ["missed wake"])
         self.assertEqual(four["missed"], {"key": "k", "packet": "p"})
 
+    def test_the_newest_observation_of_a_subscribed_pr_wins_over_an_older_ledger_one(self):
+        file = self.state / "cos-x/pr-state.json"
+        snapshot = json.loads(file.read_text())
+        snapshot["prs"]["old"] = dict(snap(4, "c4", state="CLOSED"), sha="a" * 40, checked_at="2026-11-24T10:00:00Z")
+        file.write_text(json.dumps(snapshot))
+        _, d = self.data()
+        four = next(x for x in d["rows"] if x["label"] == "o/r#4")
+        self.assertEqual((four["state"], four["sha"], four["checked_at"]),
+                         ("OPEN", "4" * 40, "2026-11-25T10:00:00Z"), "a reopened PR is not shown as the old CLOSED one")
+
     def test_watches_and_directory_list_the_same_subscribers(self):
         _, d = self.data()
         row = next(x for x in d["rows"] if x["label"] == "o/r#4")
