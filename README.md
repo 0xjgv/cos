@@ -30,7 +30,14 @@ The installer fetches `checksums.txt` and `cos-<version>-py3-none-any.whl` with
 anonymous `curl`, then with `gh release download`, checks the wheel's SHA-256, keeps
 it under `~/.local/share/cos/releases` (`COS_HOME`) and installs it with
 `uv tool install` into `uv tool dir --bin` (`COS_BIN_DIR`), usually `~/.local/bin`.
-uv fetches a Python 3.11 or later when none is installed.
+uv fetches a Python 3.11 or later when none is installed, and the wheel's one
+dependency, `restate-sdk[serve]`, from PyPI, so an install needs the network.
+The durable jobs run restate-server, which comes from Homebrew:
+
+```sh
+brew install restatedev/tap/restate-server
+```
+
 Pin a release with `COS_VERSION`:
 
 ```sh
@@ -43,8 +50,11 @@ nothing when that version is already installed. Every install then runs
 `cos install-launchd --refresh`: it stops this install's heartbeat loops and
 retired commands (such as an old `cos teammate serve`), removes launchd jobs that
 run this cos but that it no longer ships, and reloads only the jobs this cos
-already has, with their own `PATH` and `REX_SERVER`. A job loaded with the same
-file keeps running, and a job disabled in launchd stays off. An install into other
+already has, with their own `PATH`, `REX_SERVER` and restate-server state dir. A job loaded with the same
+file keeps running, and a job disabled in launchd stays off; the durable job is
+restarted (`launchctl kickstart -k`) even then, so it serves the new code. A refresh
+installs no job this cos did not have: after the first update that ships the
+restate-server and durable jobs, run `cos install-launchd` once. An install into other
 directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on
 `cos update`. To uninstall, run
 `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
@@ -106,8 +116,11 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos teammates [--json] [--all]` | Each teammate `cos teammate ask` reaches from this directory (see [Teammates](#teammates)), nearest first, then the global ones: name, description, scope (`global` or its dir). `--all` lists every teammate that has answered on this machine. Exits 1 when a record or its profile cannot be read |
 | `cos teammates --report [--since <time>]` | One JSON line per teammate that has answered on this machine, from its `requests.jsonl` at or after `--since` (all without it): `requests`, `answered`, `errors`, `senders`, `cost_usd` (tidy runs included), `cost_per_answer`, `median_s`, `memory_lines`, `index_lines`, `versions` (per `role`: requests, errors, lessons) and `lessons` (each with the `role` of the answer it corrects). `cos distill` reads it. Exits 1 when a record cannot be read |
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
-| `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
-| `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), and the weekend `cos distill`. First stops this install's heartbeat loops and retired commands and removes its retired jobs; leaves a loaded job with the same file running and a disabled one off |
+| `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, the heartbeat, restate-server and durable launchd jobs loaded, `restate-server` on PATH and its admin API answering, `rex`, `reason-network`, and that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
+| `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), the weekend `cos distill`, and two kept running from login: `restate-server` (the binary on PATH; state in `<state root>/.restate`, RocksDB capped at 256 MiB, ingress `127.0.0.1:18080`, admin `:19070`, node `:15122`) and `cos durable serve` (`127.0.0.1:19080`, with the heartbeat's `PATH`). First stops this install's heartbeat loops and retired commands and removes its retired jobs; leaves a loaded job with the same file running and a disabled one off. Without `restate-server` on PATH it skips that job and exits 1 |
+| `cos durable serve [--port N]` | The Restate endpoint (`cos/durable/`) on 127.0.0.1 (port 19080): the `PR`, `Branch` and `Poller` objects that will route PR wakes. On start it registers itself with restate-server's admin API (retried for 60 s, else exit 1) and sends `Poller.start` to each owner it knows. Subscriptions are stored, not yet acted on. launchd runs it |
+| `cos durable register [--port N]` | Registers the endpoint with restate-server's admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), as `serve` does on start. Exits 1 when the server refuses or does not answer |
+| `cos durable status` | Whether restate-server's admin API answers, the deployment that serves `PR`, and how many `PR`, `Branch` and `Poller` objects hold state, from the admin SQL API. Exits 1 on a problem |
 | `cos ledger <verb> [args]` | Runs [ledger](#ledger): the same code and output as `ledger <verb>` |
 | `cos help [<command>\|env]` | The commands grouped by stage of work (set up, run, observe, steer, finish, learn, records), each tagged `[read]` or `[writes]`, and `[LEDGER_DIR]` when it acts on the ledger `$LEDGER_DIR` names. `cos help <command>` prints its usage and hints; `cos help env` the environment cos reads |
 | `cos version` | Prints the version and the commit the install was built from, as `0.9.0 (16002b9)`. The commit ends in `-dirty` when the build had uncommitted changes |
@@ -743,13 +756,14 @@ a line in the report, never a failed run.
 
 | File | Purpose |
 |---|---|
-| `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `update` |
-| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address; `claim.py` writes push claims (`cos claim-hook`) and reads them for the heartbeat |
+| `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
+| `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `app.py` serves them and registers the deployment |
+| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address; `claim.py` writes push claims (`cos claim-hook`) and reads them for the heartbeat; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
-| `cos/launchd/` | The distill and heartbeat launchd job templates |
+| `cos/launchd/` | The distill, heartbeat, restate-server and durable launchd job templates |
 | `docs/heartbeat-daemon.md` | Design of the heartbeat that outlives chiefs |
-| `tests/` | Bash tests per tool, `test_cli.py` for the command and `test_ledger.py` for ledger |
+| `tests/` | Bash tests per tool, `test_cli.py` for the command, `test_ledger.py` for ledger, and `test_durable.py` for the Restate objects through `durable_harness.py` (a real restate-server and `cos durable serve` on free ports) |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums; `cos/install.sh` links the installer into the wheel for `cos update` |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |
