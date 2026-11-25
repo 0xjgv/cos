@@ -50,7 +50,7 @@ nothing when that version is already installed. Every install then runs
 `cos install-launchd --refresh`: it stops this install's heartbeat loops and
 retired commands (such as an old `cos teammate serve`), removes launchd jobs that
 run this cos but that it no longer ships, and reloads only the jobs this cos
-already has, with their own `PATH` and `REX_SERVER`. A job loaded with the same
+already has, with their own `PATH`, `REX_SERVER` and restate-server state dir. A job loaded with the same
 file keeps running, and a job disabled in launchd stays off; the durable job is
 restarted (`launchctl kickstart -k`) even then, so it serves the new code. A refresh
 installs no job this cos did not have: after the first update that ships the

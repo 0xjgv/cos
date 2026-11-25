@@ -48,7 +48,7 @@ HELP = (
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs; "
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
-            "with their PATH and REX_SERVER, and restarts `cos durable serve` on the new code")),
+            "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
         ("durable", "serve|register|status", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
@@ -789,11 +789,17 @@ def install_launchd(args):
     # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
     # A refresh runs from an installer whose shell may not be that one, so it keeps the job's own.
     env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
+    state = profile_config.state_root()
     if refresh:
         beat = _cos_job(agents / f"{HEARTBEAT_LABEL}.plist", cos) or {}
         env.update(beat.get("EnvironmentVariables", {}))
+        try:
+            server = plistlib.loads((agents / f"{RESTATE_LABEL}.plist").read_bytes())
+            state = Path(server["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
+        except (OSError, plistlib.InvalidFileException, KeyError, TypeError):
+            pass
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
-              "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(profile_config.state_root()),
+              "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or ""}
     for label, what in jobs:
         agent = agents / f"{label}.plist"

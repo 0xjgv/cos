@@ -780,7 +780,8 @@ class LaunchdTests(unittest.TestCase):
             other = agents / "com.0xjgv.ssh-keys.plist"
             other.write_text(beat.read_text().replace(str(root / "tools/cos"), "/usr/bin/ssh-add"))
             beat.write_text(beat.read_text().replace("<integer>330</integer>", "<integer>60</integer>"))
-            shell = dict(env, PATH=f"{root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere")
+            shell = dict(env, PATH=f"{root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere",
+                         COS_STATE=str(root / "elsewhere"))
             got = cos(["install-launchd", "--refresh"], argv0=root / "tools/cos", env=shell)
             self.assertEqual(got.returncode, 0, got.stderr)
             text = beat.read_text()
@@ -790,6 +791,8 @@ class LaunchdTests(unittest.TestCase):
             self.assertFalse(distill.exists(), "a refresh installs no job this cos did not have")
             self.assertFalse(retired.exists())
             self.assertTrue(other.exists())
+            self.assertIn(f"<string>{root}/state/.restate</string>", (agents / "com.0xjgv.restate-server.plist").read_text())
+            self.assertFalse((root / "elsewhere").exists())
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
                              f"bootout gui/{uid} {retired}\nprint-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\n"
