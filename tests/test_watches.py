@@ -109,7 +109,7 @@ class Watches(unittest.TestCase):
                        "via": "lead", "pr": URL.format(1), "number": 1, "sha": "1" * 40, "flags": ["ci-failed"]},
                       {"v": 1, "kind": "outcome", "wake": "w1", "at": "2026-11-25T11:30:00Z", "state": "OPEN",
                        "sha": "9" * 40, "pushed": True, "cleared": ["ci-failed"], "still": [], "after_s": 1800}])
-        ledger("solo", [("o-r-3", {"owner": "claude-code:gone", "kind": "solo", "pr": URL.format(3), "cwd": "/w/3"})],
+        ledger("cos-y", [("o-r-3", {"owner": "claude-code:gone", "pr": URL.format(3), "worktree": "/w/3"})],
                asks=[{"text": "no-worker:o-r-3: resume failed", "key": "alert:no-worker:o-r-3#1"}],
                prs={"o-r-3": dict(snap(3, "three", flags=["review-threads"]), task="o-r-3")})
         live = subscriber("claude-code:live", address="me/live@m")
@@ -150,7 +150,7 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), [f"o/r#{n}" for n in range(1, 7)])
         self.assertEqual(rows["o/r#1"]["how"], "ledger task")
-        self.assertEqual(rows["o/r#3"]["how"], "cos watch + sub:push")
+        self.assertEqual(rows["o/r#3"]["how"], "ledger task + sub:push")
         self.assertEqual(rows["o/r#4"]["how"], "sub:push")
         self.assertEqual([w["status"] for w in rows["o/r#5"]["watch"]], ["declined"])
         a = rows["o/r#1"]["watch"][0]
@@ -181,10 +181,10 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#1"]["flags"], [])
         self.assertEqual(rows["o/r#2"]["flags"], ["ledger task owner gone"])
         three = rows["o/r#3"]
-        self.assertEqual(three["flags"], ["cos watch owner gone"])
+        self.assertEqual(three["flags"], ["ledger task owner gone"])
         self.assertEqual(three["alerts"], ["no-worker:o-r-3"])
         self.assertEqual([(w["how"], w.get("live") or w["status"], w["woken"]) for w in three["watch"]],
-                         [("cos watch", "gone", True), ("sub:push", "live", False)])
+                         [("ledger task", "gone", True), ("sub:push", "live", False)])
         self.assertEqual(rows["o/r#4"]["flags"], [], "a gone subscriber that is not the owner is not woken")
         self.assertEqual(rows["o/r#5"]["flags"], [], "a declined subscriber's gone session is not woken")
         self.assertEqual(rows["o/r#6"]["flags"], ["sub:push owner unknown"])
@@ -198,9 +198,7 @@ class Watches(unittest.TestCase):
         got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]
         self.assertEqual(got, sorted(got, reverse=True))
         self.assertEqual([e["kind"] for e in d["events"]],
-                         ["wake", "outcome", "wake", "offline", "subscribe", "subscribe", "alert", "set", "new"])
-        self.assertEqual([e["pr"] for e in d["events"][-3:]], [URL.format(3)] * 3)
-        self.assertEqual(d["events"][-1]["text"], "opened by driver")
+                         ["wake", "outcome", "wake", "offline", "subscribe", "subscribe", "alert"])
         offline, tree, pr = d["events"][3:6]
         self.assertEqual((offline["pr"], offline["text"]), (URL.format(4), "claude-code:gone offline: send failed"))
         self.assertEqual((tree["pr"], pr["pr"]), (URL.format(3), URL.format(4)), "a branch entry's feed line follows its row")
@@ -260,7 +258,6 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(rows["o/r#1"]["watch"][0]["status"], "unknown")
         self.assertEqual(rows["o/r#1"]["flags"], ["ledger task owner unknown"])
-        self.assertEqual(rows["o/r#3"]["watch"][0]["status"], "gone", "a solo session is read from Reason")
 
     def test_only_the_owner_is_woken_and_a_missed_wake_flags_the_row(self):
         store = json.loads((self.state / ".sessions/subscriptions.json").read_text())

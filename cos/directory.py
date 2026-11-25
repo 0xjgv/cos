@@ -83,12 +83,10 @@ class Assignments:
         fields = task["fields"]
         name = task.get("lead")
         owner = fields.get("owner")
-        solo = fields.get("kind") == "solo"
-        value = owner if solo else fields.get("lead_conversation")
         current = {
-            "role": "solo" if solo else "lead",
+            "role": "lead",
             "name": name,
-            "conversation": native(value),
+            "conversation": native(fields.get("lead_conversation")),
             "assigning_conversation": native(owner),
             "profile": fields.get("lead_profile") or fields.get("profile"),
         }
@@ -182,7 +180,8 @@ def directories(all_ledgers):
     state = (Path(selected).resolve().parent if selected else
              Path(os.environ.get("COS_STATE") or
                   Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos"))
-    roots = {d.resolve() for d in state.iterdir() if d.is_dir() and not d.name.startswith(".")
+    # `solo` is the retired `cos watch` ledger: nobody writes it, and the heartbeat imports its open tasks.
+    roots = {d.resolve() for d in state.iterdir() if d.is_dir() and not d.name.startswith(".") and d.name != "solo"
              and any((d / f).exists() for f in ("events.jsonl", "chief.lock", chiefaddr.NAME))} if state.is_dir() else set()
     if selected:
         roots.add(open_store().root.resolve())

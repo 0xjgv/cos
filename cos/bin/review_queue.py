@@ -86,6 +86,8 @@ AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAU
 REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
+REJECTED_SUBS = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
+                 "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 
 
 def ledger_items(ledger, live, reads, tracked):
@@ -113,7 +115,7 @@ def ledger_items(ledger, live, reads, tracked):
     for t, after, _, _ in heartbeat.open_rows(board):
         try:
             f = t.get("fields") or {}
-            if live is not None and f.get("kind") != "solo":
+            if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
                 if records is not None and heartbeat.classify(records) == "waiting_input":
                     r = heartbeat.root(records)
@@ -130,7 +132,7 @@ def ledger_items(ledger, live, reads, tracked):
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
                 ev = prstate.evidence(sent, url)
-                if after == "-" and (f.get("kind") == "solo" or (ev and ev["ok"] and ev["sha"] == s["sha"])):
+                if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
             elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
@@ -238,8 +240,8 @@ def ledger_cards(ledger, live, reads, needs):
             f = t.get("fields") or {}
             url = f.get("pr") or ""
             s = matched(prs.get(t["id"]), url)
-            worker = "solo" if f.get("kind") == "solo" else "unknown"
-            if live is not None and worker != "solo":
+            worker = "unknown"
+            if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else heartbeat.classify(records) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
@@ -475,7 +477,7 @@ def act_subs(item, qid, verdict, reason):
         lines.append(f"merge it on GitHub: {url}")
     elif verdict == "reject":
         try:
-            to = reach_subs(url, REJECTED.format(pr=url, sha=item["sha"][:7], reason=reason))
+            to = reach_subs(url, REJECTED_SUBS.format(pr=url, sha=item["sha"][:7], reason=reason))
         except (subs.Busy, subs.Corrupt, OSError) as exc:
             to = None
             lines.append(f"cos decide: {exc}")

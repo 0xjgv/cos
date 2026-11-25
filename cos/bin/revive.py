@@ -46,9 +46,6 @@ def revive_ledger(ledger, live, dry):
         say = lambda msg: print(f"{label}/{task}: {msg}")
         owner = f.get("owner") or ""
         h = hb.owner_hash(owner)
-        if f.get("kind") == "solo":
-            say("skipped: a cos watch session; rex-agents cannot reopen it")
-            continue
         if h is None:
             say("skipped: no owner recorded")
             continue

@@ -1,6 +1,6 @@
 # PR subscriptions: plan
 
-Status: draft, 2026-11-25. Nothing here is built. Each decision has a tag. **Settled** means the user asked for it. **Proposed** means this plan suggests it. **Open** means it needs an answer before the build.
+Status: phases 1 to 3 are built on the `subs` branch (2026-11-25); phase 4 (leads) is not. Written before the build, so the sections below describe the design. Each decision has a tag. **Settled** means the user asked for it. **Proposed** means this plan suggests it. **Open** means it needs an answer before the build.
 
 ## Goal
 

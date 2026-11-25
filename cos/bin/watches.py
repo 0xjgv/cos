@@ -7,13 +7,12 @@ the heartbeat sent.
 
 One row per PR, from what the heartbeat writes; no gh call and no write. How it is watched:
   ledger task  an open task with a pr field in a ledger (its lead is woken)
-  cos watch    a solo task cos watch opened (its session is woken)
   sub:<via>    one subscriber of the PR in .sessions/subscriptions.json, via push, pr-create, watch or start;
                a push with no PR yet is read through its branch. Each carries its status (active, offline with
                its {at, why} record, or declined), whether it is the PR's owner, its stored address and
                worktree, and whether its session is live, gone or unknown (live)
   session      a PR with no subscriber or task the heartbeat watches (its watch: mark) for a session on its branch
-The owner is the session the heartbeat wakes: the task's lead or solo session, else the PR's owner
+The owner is the session the heartbeat wakes: the task's lead, else the PR's owner
 subscriber (none when the PR has none, and none for a PR a task tracks).
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
@@ -25,8 +24,7 @@ subscriber or task, watches it.
 Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions), each
 inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks), each line of
 .sessions/subscriptions.jsonl (subscribe, decline, offline, online, owner, failover, decision, promote, end,
-prune, migrate), and the solo ledger's watches opened, state changes and notes (the heartbeat's ready: lines
-among them).
+prune, migrate).
 
 A subscriptions.json that cannot be read (corrupt, or locked for longer than the wait) is a problem line
 and exit 1; the other rows still show.
@@ -88,7 +86,7 @@ class Contacts:
     def __init__(self, live, problems):
         self.live, self.reads, self.problems = live, {}, problems
 
-    def solo(self, conv):
+    def session(self, conv):
         if not owner_hash(conv or ""):
             return {"status": "unknown", "address": None, "detail": "no conversation recorded"}
         if conv not in self.reads:
@@ -107,7 +105,7 @@ class Contacts:
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")
         if not any((w["name"], w["owner"]) == (t.get("lead") or t["id"], owner) for w in self.live):
             return {"status": "gone", "address": None, "detail": "no rex-agents pane"}
-        got = self.solo(conv) if conv else {"status": "unknown", "detail": "no conversation recorded"}
+        got = self.session(conv) if conv else {"status": "unknown", "detail": "no conversation recorded"}
         detail = {"gone": "pane live, no Reason session"}.get(got["status"], got.get("detail"))
         return dict({"status": "live", "address": got.get("address")}, **({"detail": detail} if detail else {}))
 
@@ -134,14 +132,11 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
         if not key:
             continue
         try:
-            solo = f.get("kind") == "solo"
-            conv = f.get("owner") if solo else (f.get("lead_conversation")
-                                                or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"]))
+            conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
             row = rows.setdefault(key, new_row(key, url))
-            row["watch"].append(dict(contacts.solo(conv) if solo else contacts.lead(t, conv),
-                                     how="cos watch" if solo else "ledger task", ledger=name, task=t["id"],
+            row["watch"].append(dict(contacts.lead(t, conv), how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
-                                     worktree=f.get("cwd" if solo else "worktree") or ""))
+                                     worktree=f.get("worktree") or ""))
             row["snapshot"] = row["snapshot"] or review_queue.matched(prs.get(t["id"]), url) or None
         except (KeyError, TypeError, AttributeError) as exc:
             problems.append(f"{name} {t.get('id')}: skipped, bad data: {exc!r}")
@@ -155,16 +150,6 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
                        "alert": key[6:].rpartition("#")[0] if subject else "",
                        "task": t.get("id") or i.get("task") or "", "pr": prstate.pr_key((t.get("fields") or {}).get("pr")),
                        "status": i.get("status") or "", "text": prstate.one_line(i.get("text"))})
-    if name == "solo":  # cos watch's ledger: each watch opened, its state changes and the heartbeat's notes
-        for e in jsonl(Path(ledger) / "events.jsonl"):
-            f = e.get("fields") if isinstance(e.get("fields"), dict) else {}
-            text = (f"opened by {e.get('actor')}" if e.get("kind") == "new" else f"state {f['state']}" if "state" in f
-                    else e.get("text") if e.get("kind") == "say" else None)
-            if text:
-                t = tasks.get(e.get("task")) or {}
-                events.append({"at": e.get("at") or "", "kind": e["kind"], "ledger": name, "task": e.get("task") or "",
-                               "pr": prstate.pr_key((t.get("fields") or {}).get("pr")), "status": "",
-                               "text": prstate.one_line(text)})
     read_wakes(Path(ledger) / "wakes.jsonl", name, events)
 
 
@@ -207,7 +192,7 @@ def find_pr(snaps, repo, branch, sha):
 
 
 def sub_watcher(contacts, sub, owner):
-    got = contacts.solo(sub["conv"])
+    got = contacts.session(sub["conv"])
     push = sub.get("push")
     return {"how": f"sub:{sub.get('via')}", "status": sub["status"], "offline": sub.get("offline"),
             "owner": sub["conv"] == owner, "conv": sub["conv"], "address": sub.get("address"),

@@ -51,7 +51,6 @@ task() { # id state owner [kind]
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
-  task solo active "$me" solo; echo ,
   task idle todo "$me"; echo ,
   task finished done "$me"
   echo ']}'
@@ -89,7 +88,6 @@ grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
-grep -q '^cos-a/solo: skipped: a cos watch session' <<<"$out" || fail "solo: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qF "cos-a: chief: cd /repo/x && LEDGER_DIR=$a cos chief --resume chief-1" <<<"$out" || fail "chief line: $out"
 
