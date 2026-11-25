@@ -39,6 +39,9 @@ class InstallTests(unittest.TestCase):
         if r.returncode:
             raise RuntimeError(f"scripts/package.sh failed: {r.stderr}")
         cls.cos_version = Path(r.stdout.strip()).name.removeprefix("cos-").removesuffix("-py3-none-any.whl")
+        commit = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty", "--exclude", "*"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        cls.cos_shows = f"{cls.cos_version} ({commit})"
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -96,7 +99,7 @@ class InstallTests(unittest.TestCase):
         self.install()
         # The refresh ran and left the machine's own jobs, which run another cos, alone.
         self.assertFalse((self.tmp / "launchctl.log").exists())
-        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_version, self.cos_version))
+        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_shows, self.cos_version))
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)
         for name in ("shims/git", "shims/gh", "bin/cos-gh"):
@@ -107,7 +110,7 @@ class InstallTests(unittest.TestCase):
         self.private_repo()
         wheel = f"cos-{self.cos_version}-py3-none-any.whl"
         self.assertIn(f"Installed {self.bin}/cos and {self.bin}/ledger: {self.cos_version}", self.install())
-        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_version, self.cos_version))
+        self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_shows, self.cos_version))
         calls = self.log.read_text().splitlines()
         self.assertEqual([c.split()[0] for c in calls], ["curl", "gh", "curl", "gh"])
         self.assertTrue(calls[1].startswith("gh release download -R 0xjgv/cos -p checksums.txt -O "), calls)

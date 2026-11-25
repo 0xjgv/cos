@@ -10,7 +10,8 @@ src=$(mktemp -d)
 trap 'rm -rf "$src"' 0
 trap 'exit 1' HUP INT TERM
 cp -R pyproject.toml install.sh cos "$src/"
-sed -i.bak "s/^__version__ = \".*\"$/__version__ = \"$version\"/" "$src/cos/__init__.py" && rm "$src/cos/__init__.py.bak"
+commit=$(git describe --always --dirty --exclude '*')
+sed -i.bak -e "s/^__version__ = \".*\"$/__version__ = \"$version\"/" -e "s/^__commit__ = \".*\"$/__commit__ = \"$commit\"/" "$src/cos/__init__.py" && rm "$src/cos/__init__.py.bak"
 rm -rf "$out" && mkdir -p "$out"
 uv build --quiet --wheel --out-dir "$out" "$src"
 rm -f "$out/.gitignore"

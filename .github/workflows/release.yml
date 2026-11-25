@@ -37,7 +37,7 @@ jobs:
         run: |
           COS_DOWNLOAD_BASE="$PWD/dist" COS_HOME="$RUNNER_TEMP/home" COS_BIN_DIR="$RUNNER_TEMP/bin" \
             UV_TOOL_DIR="$RUNNER_TEMP/tools" sh dist/install.sh
-          test "$("$RUNNER_TEMP/bin/cos" version)" = "${GITHUB_REF_NAME#v}"
+          test "$("$RUNNER_TEMP/bin/cos" version)" = "${GITHUB_REF_NAME#v} ($(git rev-parse --short HEAD))"
           test "$("$RUNNER_TEMP/bin/ledger" version)" = "${GITHUB_REF_NAME#v}"
 
       - name: Publish
