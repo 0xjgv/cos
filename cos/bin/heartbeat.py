@@ -253,9 +253,9 @@ def as_reason(conv):
     return as_conversation(conv, env)
 
 
-def conversation_address(conv):
+def conversation_address(conv, timeout=None):
     who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                    REASON, "who", "--json", env=as_reason(conv))
+                    REASON, "who", "--json", env=as_reason(conv), timeout=timeout)
     if who is None:
         return READ_FAILED
     live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
