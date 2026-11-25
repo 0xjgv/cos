@@ -132,6 +132,20 @@ if [[ $workers != "[]" ]]; then
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: rex-agents resume --name $lead"
+# The human reviews what leads ship. With COS_QUEUE_MAX PRs already waiting on them (cos queue's ready
+# and stalled items, every ledger), another lead only grows the pile; an unreadable queue only warns.
+if (( ! recover )); then
+  max=${COS_QUEUE_MAX:-5}
+  [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
+  if waiting=$(python3 "$pkg/bin/review_queue.py" queue --json 2>/dev/null |
+    jq -er 'arrays | map(select(.kind == "ready" or .kind == "stalled") | .pr) | join(" ")' 2>/dev/null); then
+    read -ra waiting <<<"$waiting"
+    (( ${#waiting[@]} < max )) || die "${#waiting[@]} PRs wait on the human (COS_QUEUE_MAX=$max): ${waiting[*]}
+cos-start: hold $lead until one merges or closes, then rerun: $(q "${invoked_as[@]}" "${argv[@]}")"
+  else
+    echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
+  fi
+fi
 
 set_sysprompt() {
   local help
