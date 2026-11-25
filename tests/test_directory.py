@@ -295,6 +295,14 @@ print(dest)
         self.assertEqual(first["entries"][0]["task"], "task")
         self.assertIn("malformed", second["errors"][0])
 
+    def test_the_retired_solo_ledger_is_not_searched(self):
+        self.new_task("task")
+        solo = dict(self.env, LEDGER_DIR=str(self.root / "solo"), LEDGER_AS="lead")
+        (self.root / "solo").mkdir()
+        self.run_cos("ledger", "new", "owner-repo-17", PR, "--lead", "legacy", env=solo)
+        self.assertEqual([s["entries"][0]["task"] for s in self.listing("task", "--all")], ["task"])
+        self.assertEqual(self.listing("legacy", "--all"), [])
+
     def test_pr_replacement(self):
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")
