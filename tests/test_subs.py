@@ -123,7 +123,10 @@ class Subs(unittest.TestCase):
         bad = ["not json", "", "[]", "null", '{"v": 2, "prs": {}, "branches": {}, "migrated": {}}',
                '{"v": 1, "prs": {}}', '{"v": 1, "prs": {"u": 1}, "branches": {}, "migrated": {}}',
                json.dumps({**subs.empty(), "branches": {"o/r b": {"subscribers": [{"conv": "no id", "status": "active"}]}}}),
-               json.dumps({**subs.empty(), "prs": {URL: {"subscribers": [], "decisions": {}}}}), good[:-3]]
+               json.dumps({**subs.empty(), "prs": {URL: {"subscribers": [], "decisions": {}}}}),
+               json.dumps({**subs.empty(), "branches": {"o/r b": {"subscribers": []}}}),
+               json.dumps({**subs.empty(), "prs": {URL: {"subscribers": [], "decisions": [], "owner": 3}}}),
+               json.dumps({**subs.empty(), "prs": {URL: {"subscribers": [], "decisions": [], "missed": "x"}}}), good[:-3]]
         self.file.parent.mkdir(parents=True)
         for text in bad:
             self.file.write_text(text)
@@ -253,6 +256,9 @@ class Subs(unittest.TestCase):
         self.assertIsNone(subs.owner(s, URL))
         with self.assertRaises(ValueError):
             subs.set_owner(s, URL, C)
+        subs.decline(s, URL, A)
+        with self.assertRaises(ValueError):
+            subs.set_owner(s, URL, A)
         with self.assertRaises(KeyError):
             subs.set_owner(s, "https://github.com/o/r/pull/99", A)
 
@@ -331,6 +337,25 @@ class Subs(unittest.TestCase):
         subs.promote(s, "o/r", "gone", URL, {})  # no branch entry: fields only, no event
         self.assertEqual(s["_events"][-1]["kind"], "promote")
 
+    def test_promote_clears_an_owner_it_declines(self):
+        s = subs.empty()
+        subs.add_pr(s, URL, sub(A), take=True)
+        declined = sub(A, via="push", push=pushed("s1"))
+        declined["status"] = "declined"
+        subs.add_branch(s, "o/r", "feat", declined)
+        subs.promote(s, "o/r", "feat", URL, {})
+        self.assertEqual((s["prs"][URL]["subscribers"][0]["status"], subs.owner(s, URL)), ("declined", None))
+
+    def test_watching_an_ended_pr_opens_it_again(self):
+        s = subs.empty()
+        subs.add_pr(s, URL, sub(A))
+        subs.end(s, URL, "CLOSED")
+        self.assertEqual(subs.keys(s), [])
+        subs.add_pr(s, URL, sub(B))
+        self.assertEqual((subs.keys(s), s["prs"][URL]["state"], s["prs"][URL]["ended_at"]), ([URL], "OPEN", None))
+        subs.end(s, URL, "MERGED")
+        self.assertEqual(s["prs"][URL]["state"], "MERGED")
+
     def test_keys_are_open_prs_then_branches(self):
         s = subs.empty()
         subs.add_pr(s, URL, sub(A))
@@ -399,6 +424,14 @@ class Subs(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), first)
         migrations = [json.loads(line) for line in self.file.with_suffix(".jsonl").read_text().splitlines()]
         self.assertEqual([(m["kind"], m["count"]) for m in migrations if m["kind"] == "migrate"], [("migrate", 3)])
+
+    def test_migrate_claims_counts_only_appended_subscribers(self):
+        claim_file(self.tmp, CLAIMS[0])
+        self.up(lambda s: subs.add_branch(s, "acme/dotfiles", "main", sub(CLAIMS[0]["conv"], via="push", push=pushed("x"))))
+        self.up(lambda s: subs.migrate_claims(s, self.tmp))
+        self.assertEqual(len(self.state()["branches"]["acme/dotfiles main"]["subscribers"]), 1)
+        migrate = [json.loads(line) for line in self.file.with_suffix(".jsonl").read_text().splitlines()][-1]
+        self.assertEqual((migrate["kind"], migrate["count"]), ("migrate", 0))
 
     def test_migrate_claims_with_no_claims_still_records_itself(self):
         self.up(lambda s: subs.migrate_claims(s, self.tmp))

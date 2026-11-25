@@ -19,6 +19,9 @@ address_at, worktree, via (push, pr-create, watch or start), status (active, off
 and, only when set, push {sha, at} and offline {at, why}. A declined subscriber stays declined: set_status,
 promote and add_branch never undo it, only add_pr (an explicit watch or start) does.
 
+read() and update() raise Corrupt and Busy, and let an OSError through when the state directory or lock
+file cannot be made or opened (a read-only directory): a hook treats it like Busy.
+
 Functions that take a PR URL canonicalize it and raise ValueError for a URL that is no PR. Writers that
 target one PR (set_owner, decide) raise KeyError when it is not subscribed; decline, end and set_status do
 nothing for one.
@@ -89,9 +92,13 @@ def _invalid(state):
             if not (isinstance(subs, list) and all(isinstance(s, dict) and conversation(s.get("conv"))
                                                    and s.get("status") in STATUSES for s in subs)):
                 return f"{name}[{key!r}] has no valid subscribers"
+    for key, entry in state["branches"].items():
+        if not all(isinstance(entry.get(field), str) for field in ("repo", "branch")):
+            return f"branches[{key!r}] has no repo and branch"
     for key, pr in state["prs"].items():
-        if not (isinstance(pr.get("decisions"), list) and all(isinstance(d, dict) for d in pr["decisions"])):
-            return f"prs[{key!r}] has no valid decisions"
+        if not (isinstance(pr.get("decisions"), list) and all(isinstance(d, dict) for d in pr["decisions"])
+                and isinstance(pr.get("owner"), (str, type(None))) and isinstance(pr.get("missed"), (dict, type(None)))):
+            return f"prs[{key!r}] has bad decisions, owner or missed"
     return None
 
 
@@ -208,11 +215,13 @@ def _put(entry, sub):
             held["push"] = sub["push"]
         if sub.get("worktree"):
             held["worktree"] = sub["worktree"]
-    if sub.get("address") and (sub["address_at"] or "") >= (held.get("address_at") or ""):
-        held.update(address=sub["address"], address_at=sub["address_at"])
+    if sub.get("address") and (sub.get("address_at") or "") >= (held.get("address_at") or ""):
+        held.update(address=sub["address"], address_at=sub.get("address_at"))
     if sub["status"] == "declined":
         held["status"] = "declined"
         held.pop("offline", None)
+        if entry.get("owner") == held["conv"]:
+            entry["owner"] = None
     return False
 
 
@@ -264,8 +273,8 @@ def add_branch(state, repo, branch, sub):
 
 def _own(state, url, conv, take=False):
     pr = state["prs"][url]
-    if conv is not None and not any(s["conv"] == conv for s in pr["subscribers"]):
-        raise ValueError(f"{conv} is not subscribed to {url}")
+    if conv is not None and not any(s["conv"] == conv and s["status"] != "declined" for s in pr["subscribers"]):
+        raise ValueError(f"{conv} is not a subscriber of {url}, or declined it")
     prev, pr["owner"] = pr.get("owner"), conv
     if prev != conv:
         _event(state, "failover" if prev and conv and not take else "owner", url, conv, **{"from": prev})
@@ -274,9 +283,12 @@ def _own(state, url, conv, take=False):
 def add_pr(state, url, sub, take=False):
     """Subscribe `sub` to a PR; True when appended. A conv already listed keeps its place, is refreshed
     and, as an explicit watch, becomes active again even from declined. take moves it to the front and
-    makes it owner."""
+    makes it owner. Watching an ended PR opens it again, so the heartbeat reads it (a reopened PR, or a
+    merged one, whose end notice then goes out once more)."""
     url = _k(url)
     pr = _pr(state, url)
+    if pr.get("ended_at"):
+        pr.update(state="OPEN", ended_at=None)
     new = _put(pr, sub)
     held = next(s for s in pr["subscribers"] if s["conv"] == sub["conv"])
     if new or held["status"] != "active":
@@ -412,15 +424,15 @@ def migrate_claims(state, root):
         sub["since"] = c.get("at") or sub["since"]
         if c.get("declined"):
             sub["status"] = "declined"
-        _branch(state, repo, branch, sub)
-        count += 1
+        count += _branch(state, repo, branch, sub)
     state["migrated"]["claims"] = now_iso()
     log(state, {"kind": "migrate", "source": "claims", "count": count})
 
 
 def migrate_solo(state, tasks):
     """Import open solo ledger tasks (state review, active or blocked, with fields pr and owner) as
-    prs[url] subscribers, via watch, once. The address stays empty until the heartbeat looks it up."""
+    prs[url] subscribers, via watch, once. The address stays empty until the heartbeat looks it up, and
+    no owner is set: the first wake starts at the head of the array."""
     if "solo" in state["migrated"]:
         return
     count = 0
