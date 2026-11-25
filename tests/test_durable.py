@@ -211,12 +211,17 @@ class DurableTests(unittest.TestCase):
             self.h.call("Branch", "O/r feat", "subscribe", {"sub": sub(3, push=push)})
 
     def test_poller_keys_and_a_restart_starts_each_poller(self):
-        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "b"}))
-        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "a"}))
-        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": "a"}))
-        self.assertEqual(self.h.state("Poller", "p"), {"keys": ["a", "b"]})
-        self.h.wait_completed(self.h.send("Poller", "p", "remove", {"key": "b"}))
-        self.assertEqual(self.h.state("Poller", "p"), {"keys": ["a"]})
+        a, b = "https://github.com/p/r/pull/1", "https://github.com/p/r/tree/feat/x"
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": b}))
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": a}))
+        self.h.wait_completed(self.h.send("Poller", "p", "add", {"key": a}))
+        self.assertEqual(self.h.state("Poller", "p")["keys"], [a, b])
+        self.h.wait_completed(self.h.send("Poller", "p", "remove", {"key": b}))
+        self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
+        for bad in ("a", "https://github.com/P/r/pull/1/", "https://github.com/p/r/tree/", None):
+            with self.assertRaises(ingress.Error):
+                self.h.call("Poller", "p", "add", {"key": bad})
+        self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
         self.h.restart_endpoint()
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
 
