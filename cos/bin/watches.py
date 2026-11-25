@@ -23,7 +23,7 @@ subscriber or task, watches it.
 
 Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions), each
 inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks), each line of
-.sessions/subscriptions.jsonl (subscribe, decline, offline, online, owner, failover, decision, promote, end,
+.sessions/subscriptions.jsonl (subscribe, decline, offline, online, owner, failover, decision, promote, end, reopen,
 prune, migrate).
 
 A subscriptions.json that cannot be read (corrupt, or locked for longer than the wait) is a problem line
@@ -209,7 +209,7 @@ def sub_text(e):
         "owner": f"owner {conv} (was {e.get('from') or '-'})",
         "failover": f"failover to {conv} (was {e.get('from') or '-'})",
         "decision": f"decision {e.get('verdict')} @ {(e.get('sha') or '')[:7]} ({e.get('id')})",
-        "promote": f"promoted from {e.get('from')}", "end": f"ended: {e.get('state')}", "prune": "pruned",
+        "promote": f"promoted from {e.get('from')}", "end": f"ended: {e.get('state')}", "reopen": "reopened", "prune": "pruned",
         "migrate": f"migrated {e.get('count')} from {e.get('source')}",
     }.get(kind) or f"{kind} {conv}")
 
