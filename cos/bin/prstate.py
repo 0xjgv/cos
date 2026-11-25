@@ -459,7 +459,6 @@ def evidence(sent, url):
 
 
 def focus(ev):
-    """What the lead's evidence says to read first and what it left unproven, as one line's tail."""
     ev = ev or {}
     return "".join(f"; review {x}" for x in ev.get("review") or []) + \
         "".join(f"; unproven: {x}" for x in ev.get("unproven") or [])

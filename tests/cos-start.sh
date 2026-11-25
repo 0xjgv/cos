@@ -21,7 +21,6 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
-  # cos queue's reads: $STUB/board is every ledger's board, empty by default.
   board) cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
   inbox) echo '[]'; exit 0 ;;
 esac
@@ -161,7 +160,6 @@ printf '%s\n' '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"lesson","ledger":"cos-
   '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"pr","cause":"sentinel-cause","pr":"https://github.com/o/r/pull/9","state":"open","code":true}' >"$tmp/state/distill/outcomes.jsonl"
 no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sentinel-cause "$@" || fail "$label"; }
 
-# Two PRs wait on the human (stalled: open, nothing for their leads, quiet for hours).
 jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
   fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
 jq -n '{schema: 1, cycle: "1", prs: ([range(1; 3) as $n | {key: "w\($n)", value: {state: "OPEN", number: $n,

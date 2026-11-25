@@ -33,7 +33,6 @@ bad=0
 while IFS= read -r line; do
   problem "fails: $line"
 done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' "$ev")
-# The human reads these first, from the ready notice and cos queue, instead of the whole diff.
 jq -e '.review | type == "array" and length >= 1 and length <= 3
   and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
