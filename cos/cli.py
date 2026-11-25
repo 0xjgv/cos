@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
-from .bin import chiefaddr, claim, pace, prstate
+from .bin import chiefaddr, claim, ingress, pace, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -26,6 +26,8 @@ SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-sta
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
+RESTATE_LABEL = "com.0xjgv.restate-server"
+DURABLE_LABEL = "com.0xjgv.cos-durable"
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
@@ -36,15 +38,25 @@ HELP = (
     ("SET UP", (
         ("doctor", "", "check this machine's cos setup", "r", ("doctor",), (
             "run it after every install or update",
-            "exits 1 on a problem: a missing rex, reason-network or gh login, an unloaded heartbeat job")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: heartbeat and distill", "w",
+            "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
+            "a Restate admin API that does not answer")),
+        ("install-launchd", "[--refresh]", "install the launchd jobs: heartbeat, distill, restate-server, durable", "w",
          ("install-launchd [--refresh]",), (
-            "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00",
+            "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00, "
+            "restate-server and `cos durable serve` kept running",
             "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values",
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs; "
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
-            "with their PATH and REX_SERVER")),
+            "with their PATH and REX_SERVER, and restarts `cos durable serve` on the new code")),
+        ("durable", "serve|register|status", "run the Restate endpoint that holds PR subscriptions", "w",
+         ("durable serve [--port N]", "durable register [--port N]", "durable status"), (
+            "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
+            "installs both",
+            "`serve` registers itself with the admin API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) "
+            "on start; `register` does only that",
+            "`status` prints whether restate-server answers, the deployment, and how many PR, Branch and Poller "
+            "objects hold state; exits 1 on a problem")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "does nothing when that version is already installed; needs a gh login that can read the repo",
@@ -197,6 +209,8 @@ ENV = """the environment cos reads
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the heartbeat job
+  COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080)
+  COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
@@ -539,6 +553,44 @@ def update(args):
     return subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
 
 
+def durable(args):
+    sub, rest = (args[0], args[1:]) if args else ("", [])
+    port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
+        else None
+    if not (sub in ("serve", "register") and (not rest or port) or sub == "status" and not rest):
+        print(usage("durable"), file=sys.stderr)
+        return 2
+    port = int(port or ingress.PORT)
+    if sub == "serve":
+        from .durable.app import serve
+        return serve(port)
+    if sub == "register":
+        try:
+            ingress.register(ingress.endpoint(port))
+        except ingress.Error as e:
+            print(f"cos durable register: {e}", file=sys.stderr)
+            return 1
+        print(f"registered {ingress.endpoint(port)}")
+        return 0
+    try:
+        ingress.health()
+        print(f"restate admin {ingress.admin_url()}: up")
+        served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
+        rows = ingress.query("SELECT service_name, COUNT(DISTINCT service_key) AS n FROM state "
+                             "WHERE service_name IN ('PR', 'Branch', 'Poller') GROUP BY service_name")
+    except ingress.Error as e:
+        print(f"PROBLEM {e}")
+        return 1
+    for d in served:
+        print(f"deployment {d.get('uri')}: {d.get('id')}")
+    if not served:
+        print("PROBLEM no deployment serves PR: run `cos durable register`")
+    counts = {row.get("service_name"): row.get("n") for row in rows}
+    for name in ("PR", "Branch", "Poller"):
+        print(f"{name} objects: {counts.get(name, 0)}")
+    return 0 if served else 1
+
+
 def _output(*command):
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=20)
@@ -622,9 +674,18 @@ def doctor(args):
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
-        loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{HEARTBEAT_LABEL}") is not None
-        line(f"launchd {HEARTBEAT_LABEL}: loaded" if loaded else
-             f"launchd {HEARTBEAT_LABEL}: not loaded; run `cos install-launchd`", problem=not loaded)
+        for label in (HEARTBEAT_LABEL, RESTATE_LABEL, DURABLE_LABEL):
+            loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{label}") is not None
+            line(f"launchd {label}: loaded" if loaded else
+                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not loaded)
+        restate = shutil.which("restate-server")
+        line(f"restate-server: {restate}" if restate else
+             "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
+        try:
+            ingress.health()
+            line(f"restate admin {ingress.admin_url()}: up")
+        except ingress.Error as e:
+            line(f"restate admin: {e}", problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -715,7 +776,9 @@ def install_launchd(args):
     domain = f"gui/{os.getuid()}"
     agents = home / "Library/LaunchAgents"
     jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
-            (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"))
+            (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"),
+            (RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
+            (DURABLE_LABEL, "cos durable serve: kept running on 127.0.0.1:19080"))
     labels = {label for label, _ in jobs}
     for agent in sorted(agents.glob("*.plist")):
         if agent.stem not in labels and _cos_job(agent, cos):
@@ -730,10 +793,16 @@ def install_launchd(args):
         beat = _cos_job(agents / f"{HEARTBEAT_LABEL}.plist", cos) or {}
         env.update(beat.get("EnvironmentVariables", {}))
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
-              "__REX_SERVER__": env["REX_SERVER"]}
+              "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(profile_config.state_root()),
+              "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or ""}
     for label, what in jobs:
         agent = agents / f"{label}.plist"
-        if refresh and not _cos_job(agent, cos):
+        if refresh and not _cos_job(agents / f"{DURABLE_LABEL}.plist" if label == RESTATE_LABEL else agent, cos):
+            continue
+        if label == RESTATE_LABEL and not values["__RESTATE_SERVER__"]:
+            print("cos install-launchd: restate-server is not on PATH: brew install restatedev/tap/restate-server",
+                  file=sys.stderr)
+            failed = True
             continue
         disabled = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True, text=True).stdout
         if f'"{label}" => disabled' in disabled:
@@ -745,9 +814,16 @@ def install_launchd(args):
             text = text.replace(key, value)
         loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
         if loaded and agent.exists() and agent.read_text() == text:
-            print(f"Unchanged {agent} ({what})")
+            if not (refresh and label == DURABLE_LABEL):
+                print(f"Unchanged {agent} ({what})")
+            elif subprocess.run(["launchctl", "kickstart", "-k", f"{domain}/{label}"]).returncode:
+                print(f"cos install-launchd: launchctl kickstart -k {domain}/{label} failed", file=sys.stderr)
+                failed = True
+            else:
+                print(f"Restarted {agent} ({what})")
             continue
         (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
+        (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
         agent.write_text(text)
         subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
         if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
@@ -761,7 +837,7 @@ def install_launchd(args):
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
             "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
-            "install-launchd": install_launchd, "ledger": ledger_main, "update": update}
+            "install-launchd": install_launchd, "durable": durable, "ledger": ledger_main, "update": update}
 
 
 def main(argv=None):

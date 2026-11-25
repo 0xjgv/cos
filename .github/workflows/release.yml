@@ -22,6 +22,14 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
+      - name: Install restate-server
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/restate-server.tar.xz" \
+            https://github.com/restatedev/restate/releases/download/v1.8.1/restate-server-x86_64-unknown-linux-musl.tar.xz
+          echo "56f12ccc54ee227657d4d8b070622849977444425184ee242a33e3ccc28bf745  $RUNNER_TEMP/restate-server.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/restate-server.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/restate-server-x86_64-unknown-linux-musl" >>"$GITHUB_PATH"
+
       - name: Check the tag is on main
         run: git merge-base --is-ancestor HEAD origin/main
 
