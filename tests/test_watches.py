@@ -28,13 +28,33 @@ def snap(n, branch, state="OPEN", flags=()):
             "checked_at": "2026-11-25T10:00:00Z"}
 
 
-def claim_file(state, repo, branch, conv, **extra):
-    name = hashlib.sha256(f"{repo}\n{branch}".encode()).hexdigest()[:16]
-    path = state / ".sessions/claims" / f"{name}.json"
+PUSH = {"sha": "c" * 40, "at": 1795600000}
+
+
+def subscriber(conv, status="active", via="push", **extra):
+    return dict({"conv": conv, "address": None, "address_at": None, "worktree": f"/w/{conv.split(':')[1]}", "via": via,
+                 "status": status, "since": "2026-11-25T08:00:00Z", "push": PUSH}, **extra)
+
+
+def pr_entry(n, branch, subscribers, owner=None, **extra):
+    return dict({"repo": "o/r", "head_repo": "o/r", "branch": branch, "number": n, "state": "OPEN", "ended_at": None,
+                 "owner": owner, "missed": None, "subscribers": subscribers, "decisions": []}, **extra)
+
+
+def branch_entry(branch, subscribers):
+    return {"repo": "o/r", "branch": branch, "expires": "2026-12-02T08:00:00Z", "subscribers": subscribers}
+
+
+def write_store(state, prs=None, branches=None):
+    """subscriptions.json: prs {n: entry}, branches [entry]."""
+    path = state / ".sessions/subscriptions.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": f"/w/{branch}",
-                                "sha": "c" * 40, "pushed": 1795600000, "at": "2026-11-25T08:00:00Z", "via": "push",
-                                **extra}))
+    path.write_text(json.dumps({"v": 1, "migrated": {}, "prs": {URL.format(n): e for n, e in (prs or {}).items()},
+                                "branches": {f"o/r {e['branch']}": e for e in branches or []}}))
+
+
+def write_events(state, *events):
+    (state / ".sessions/subscriptions.jsonl").write_text("".join(json.dumps(dict(e, v=1)) + "\n" for e in events))
 
 
 class Watches(unittest.TestCase):
@@ -92,16 +112,27 @@ class Watches(unittest.TestCase):
         ledger("solo", [("o-r-3", {"owner": "claude-code:gone", "kind": "solo", "pr": URL.format(3), "cwd": "/w/3"})],
                asks=[{"text": "no-worker:o-r-3: resume failed", "key": "alert:no-worker:o-r-3#1"}],
                prs={"o-r-3": dict(snap(3, "three", flags=["review-threads"]), task="o-r-3")})
-        claim_file(state, "o/r", "c4", "claude-code:live")
-        claim_file(state, "o/r", "c5", "claude-code:gone", declined=True)
-        claim_file(state, "o/r", "c6", "claude-code:flaky")
-        claim_file(state, "o/r", "three", "claude-code:live")
+        live = subscriber("claude-code:live", address="me/live@m")
+        write_store(state, prs={
+            4: pr_entry(4, "c4", [live, subscriber("claude-code:gone", status="offline", address="me/gone@m",
+                                                   offline={"at": "2026-11-25T09:00:00Z", "why": "send failed"})],
+                        owner="claude-code:live", decisions=[{"id": "d1", "verdict": "note"}]),
+            5: pr_entry(5, "c5", [subscriber("claude-code:gone", status="declined")]),
+            6: pr_entry(6, "c6", [subscriber("claude-code:flaky")], owner="claude-code:flaky")},
+            branches=[branch_entry("three", [subscriber("claude-code:live")])])
+        write_events(state,
+                     {"at": "2026-11-25T08:30:00Z", "kind": "subscribe", "url": URL.format(4), "conv": "claude-code:live",
+                      "via": "push"},
+                     {"at": "2026-11-25T09:00:00Z", "kind": "offline", "url": URL.format(4), "conv": "claude-code:gone",
+                      "why": "send failed"},
+                     {"at": "2026-11-25T08:40:00Z", "kind": "subscribe", "url": "https://github.com/o/r/tree/three",
+                      "conv": "claude-code:live", "via": "push"})
         (t / "who-down-flaky").touch()
         (state / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "checked_at": "2026-11-25T10:00:00Z", "prs": {
             URL.format(n): snap(n, b) for n, b in ((4, "c4"), (5, "c5"), (6, "c6"))}}))
         (state / ".sessions/wakes.jsonl").write_text(json.dumps(
             {"v": 1, "kind": "wake", "id": "w4", "at": "2026-11-25T12:00:00Z", "task": "o/r#4", "lead": "-",
-             "via": "claim", "to": "me/live@m", "pr": URL.format(4), "number": 4, "sha": "4" * 40,
+             "via": "sub", "to": "me/live@m", "pr": URL.format(4), "number": 4, "sha": "4" * 40,
              "flags": ["pr-comments"]}) + "\n")
 
     def cos(self, *args):
@@ -112,25 +143,33 @@ class Watches(unittest.TestCase):
         r = self.cos("watches", "--json")
         return r, json.loads(r.stdout)
 
-    def test_rows_from_tasks_claims_and_a_declined_claim(self):
+    def test_rows_from_tasks_and_subscribers(self):
         r, d = self.data()
         self.assertEqual(r.returncode, 1, "the flaky owner's failed Reason read is a problem")
         self.assertEqual(d["problems"], ["reason-network who failed for claude-code:flaky: its watchers show unknown"])
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), [f"o/r#{n}" for n in range(1, 7)])
         self.assertEqual(rows["o/r#1"]["how"], "ledger task")
-        self.assertEqual(rows["o/r#3"]["how"], "cos watch + claim")
-        self.assertEqual(rows["o/r#4"]["how"], "claim")
-        self.assertEqual(rows["o/r#5"]["how"], "declined")
+        self.assertEqual(rows["o/r#3"]["how"], "cos watch + sub:push")
+        self.assertEqual(rows["o/r#4"]["how"], "sub:push")
+        self.assertEqual([w["status"] for w in rows["o/r#5"]["watch"]], ["declined"])
         a = rows["o/r#1"]["watch"][0]
         self.assertEqual((a["status"], a["address"], a["conv"], a["worktree"], a["task"]),
                          ("live", "me/conv-a@m", "claude-code:conv-a", "/w/a", "a"))
         four = rows["o/r#4"]
         self.assertEqual((four["state"], four["checks"], four["branch"]), ("OPEN", "SUCCESS", "c4"))
-        self.assertEqual((four["watch"][0]["status"], four["watch"][0]["address"]), ("live", "me/live@m"))
+        owner, offline = four["watch"]
+        self.assertEqual((owner["status"], owner["live"], owner["owner"], owner["address"], owner["live_address"]),
+                         ("active", "live", True, "me/live@m", "me/live@m"))
+        self.assertEqual((owner["conv"], owner["worktree"], owner["woken"]), ("claude-code:live", "/w/live", True))
+        self.assertEqual((offline["status"], offline["live"], offline["owner"], offline["woken"]),
+                         ("offline", "gone", False, False))
+        self.assertEqual(offline["offline"], {"at": "2026-11-25T09:00:00Z", "why": "send failed"})
+        self.assertEqual((four["owner"], four["decisions"], four["missed"]), ("claude-code:live", 1, None))
         self.assertEqual(four["push"], {"sha": "c" * 40, "at": "2026-11-25T09:46:40Z"})
+        self.assertEqual(owner["push"], four["push"])
         self.assertEqual((four["wake"]["text"], four["wake"]["outcome"]),
-                         ("WAKE pr-comments @ 4444444 to me/live@m via claim", "open: no outcome yet"))
+                         ("WAKE pr-comments @ 4444444 to me/live@m via sub", "open: no outcome yet"))
         self.assertEqual(rows["o/r#1"]["wake"]["outcome"], "outcome: OPEN, pushed, cleared ci-failed after 30m")
         self.assertEqual(rows["o/r#2"]["threads"], 1)
         self.assertFalse(Path(self.tmp / "gh.log").exists())
@@ -144,10 +183,11 @@ class Watches(unittest.TestCase):
         three = rows["o/r#3"]
         self.assertEqual(three["flags"], ["cos watch owner gone"])
         self.assertEqual(three["alerts"], ["no-worker:o-r-3"])
-        self.assertEqual([(w["how"], w["status"], w["woken"]) for w in three["watch"]],
-                         [("cos watch", "gone", True), ("claim", "live", False)])
-        self.assertEqual(rows["o/r#5"]["flags"], [], "a declined claim's gone owner is not woken")
-        self.assertEqual(rows["o/r#6"]["flags"], ["claim owner unknown"])
+        self.assertEqual([(w["how"], w.get("live") or w["status"], w["woken"]) for w in three["watch"]],
+                         [("cos watch", "gone", True), ("sub:push", "live", False)])
+        self.assertEqual(rows["o/r#4"]["flags"], [], "a gone subscriber that is not the owner is not woken")
+        self.assertEqual(rows["o/r#5"]["flags"], [], "a declined subscriber's gone session is not woken")
+        self.assertEqual(rows["o/r#6"]["flags"], ["sub:push owner unknown"])
         self.assertEqual(rows["o/r#6"]["watch"][0]["detail"], "reason-network who failed")
         self.assertEqual([x["label"] for x in d["rows"]][:3], ["o/r#2", "o/r#3", "o/r#6"])
         text = self.cos("watches").stdout.splitlines()
@@ -157,9 +197,14 @@ class Watches(unittest.TestCase):
         _, d = self.data()
         got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]
         self.assertEqual(got, sorted(got, reverse=True))
-        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert", "set", "new"])
+        self.assertEqual([e["kind"] for e in d["events"]],
+                         ["wake", "outcome", "wake", "offline", "subscribe", "subscribe", "alert", "set", "new"])
         self.assertEqual([e["pr"] for e in d["events"][-3:]], [URL.format(3)] * 3)
         self.assertEqual(d["events"][-1]["text"], "opened by driver")
+        offline, tree, pr = d["events"][3:6]
+        self.assertEqual((offline["pr"], offline["text"]), (URL.format(4), "claude-code:gone offline: send failed"))
+        self.assertEqual((tree["pr"], pr["pr"]), (URL.format(3), URL.format(4)), "a branch entry's feed line follows its row")
+        self.assertEqual(pr["text"], "claude-code:live subscribed via push")
 
     def test_a_lead_pane_with_no_reason_session_is_flagged(self):
         (self.tmp / "who-conv-a").unlink()
@@ -168,30 +213,33 @@ class Watches(unittest.TestCase):
         self.assertEqual((one["watch"][0]["status"], one["watch"][0]["detail"]), ("live", "pane live, no Reason session"))
         self.assertEqual(one["flags"], ["ledger task owner has no Reason session"])
 
-    def test_a_claim_skips_an_older_pr_on_its_branch_and_a_session_row_needs_a_watch_mark(self):
+    def test_a_branch_entry_skips_an_older_pr_on_its_branch_and_a_session_row_needs_a_watch_mark(self):
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
         snapshot["prs"][URL.format(7)] = dict(snap(7, "c8", state="MERGED"))
         snapshot["prs"][URL.format(9)] = snap(9, "nine")
         snapshot["prs"][URL.format(10)] = snap(10, "ten")
         (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
-        claim_file(self.state, "o/r", "c8", "claude-code:gone")
+        store = json.loads((self.state / ".sessions/subscriptions.json").read_text())
+        store["branches"]["o/r c8"] = branch_entry("c8", [subscriber("claude-code:gone")])
+        (self.state / ".sessions/subscriptions.json").write_text(json.dumps(store))
         (self.state / ".sessions/heartbeat-sent.json").write_text(json.dumps({f"watch:{URL.format(9)}": "1"}))
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertNotIn("o/r#7", rows)
         self.assertEqual((rows["o/r:c8"]["state"], rows["o/r:c8"]["flags"]), ("", []))
         self.assertEqual((rows["o/r#9"]["how"], rows["o/r#9"]["flags"], rows["o/r#9"]["state"]),
-                         ("session", ["no claim or task"], "OPEN"))
+                         ("session", ["no subscriber or task"], "OPEN"))
         self.assertNotIn("o/r#10", rows, "a PR read but not watched is no row")
 
-    def test_a_claim_pr_kept_through_a_failed_read_says_so(self):
+    def test_a_subscribed_pr_kept_through_a_failed_read_says_so(self):
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
         snapshot["prs"][URL.format(4)]["read_failed"] = True
         (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
         _, d = self.data()
         four = next(x for x in d["rows"] if x["label"] == "o/r#4")
         self.assertEqual((four["state"], four["read_failed"]), ("OPEN", True))
-        self.assertIn("o/r#4  ok  claim live claude-code:live me/live@m  OPEN checks SUCCESS review REVIEW_REQUIRED flags - "
+        self.assertIn("o/r#4  ok  sub:push owner active/live claude-code:live me/live@m  sub:push (not woken) offline/gone "
+                      "claude-code:gone me/gone@m  decisions 1  OPEN checks SUCCESS review REVIEW_REQUIRED flags - "
                       "threads 0 (last read failed; as read 2026-11-25T10:00:00Z)", self.cos("watches").stdout)
 
     def test_a_failed_inbox_read_keeps_the_rows(self):
@@ -213,6 +261,53 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#1"]["watch"][0]["status"], "unknown")
         self.assertEqual(rows["o/r#1"]["flags"], ["ledger task owner unknown"])
         self.assertEqual(rows["o/r#3"]["watch"][0]["status"], "gone", "a solo session is read from Reason")
+
+    def test_only_the_owner_is_woken_and_a_missed_wake_flags_the_row(self):
+        store = json.loads((self.state / ".sessions/subscriptions.json").read_text())
+        pr = store["prs"][URL.format(4)]
+        pr["owner"] = None
+        pr["missed"] = {"key": "k", "packet": "p"}
+        (self.state / ".sessions/subscriptions.json").write_text(json.dumps(store))
+        _, d = self.data()
+        four = next(x for x in d["rows"] if x["label"] == "o/r#4")
+        self.assertEqual([w["woken"] for w in four["watch"]], [False, False], "with no owner, nobody is woken")
+        self.assertEqual(four["flags"], ["missed wake"])
+        self.assertEqual(four["missed"], {"key": "k", "packet": "p"})
+
+    def test_watches_and_directory_list_the_same_subscribers(self):
+        _, d = self.data()
+        row = next(x for x in d["rows"] if x["label"] == "o/r#4")
+        code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; "
+                f"sys.exit(cli.main(['directory', {URL.format(4)!r}, '--json']))")
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             env=dict(self.env, LEDGER_DIR=str(self.state / "cos-x")))
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        entry, = json.loads(got.stdout)["subscriptions"]
+        self.assertEqual(entry["pr"], URL.format(4))
+        convs = [f"{s['conversation']['harness']}:{s['conversation']['id']}" for s in entry["subscribers"]]
+        self.assertEqual(convs, [w["conv"] for w in row["watch"]])
+        for w, s in zip(row["watch"], entry["subscribers"]):
+            self.assertEqual((w["status"], w["owner"], w["offline"]), (s["status"], s["owner"], s["offline"]))
+            self.assertEqual(w["how"], f"sub:{s['via']}")
+            self.assertEqual({"live": "live", "gone": "offline"}[w["live"]], s["contact"]["status"])
+        self.assertEqual([s["status"] for s in entry["subscribers"]], ["active", "offline"])
+        self.assertEqual(entry["subscribers"][0]["contact"]["address"], "me/live@m")
+        self.assertEqual(entry["owner"], {"harness": "claude-code", "id": "live"})
+        human = subprocess.run([sys.executable, "-c", code.replace(", '--json'", "")], capture_output=True, text=True,
+                               env=dict(self.env, LEDGER_DIR=str(self.state / "cos-x"))).stdout
+        self.assertIn("subscriber claude-code:live · via push · active · owner · live · me/live@m", human)
+        self.assertIn("subscriber claude-code:gone · via push · offline · offline 2026-11-25T09:00:00Z: send failed", human)
+
+    def test_a_corrupt_store_is_a_problem_and_stays_as_it_was(self):
+        file = self.state / ".sessions/subscriptions.json"
+        file.write_text('{"v": 1, "prs": ')
+        r, d = self.data()
+        self.assertEqual(r.returncode, 1)
+        problem, = [p for p in d["problems"] if p.startswith("subscriptions:")]
+        self.assertIn(str(file), problem)
+        self.assertIn(problem, r.stderr)
+        self.assertEqual(file.read_text(), '{"v": 1, "prs": ')
+        self.assertEqual(sorted(x["label"] for x in d["rows"]), ["o/r#1", "o/r#2", "o/r#3"], "task rows still show")
 
     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
