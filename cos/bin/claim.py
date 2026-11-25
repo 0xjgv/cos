@@ -248,6 +248,8 @@ def session_start(hook, conv):
                     and isinstance(pr.get("missed"), dict) and isinstance(pr["missed"].get("packet"), str)):
                 packets.append(pr["missed"]["packet"])
                 subs.set_owner(st, url, conv)
+                # The heartbeat records this as the key's delivery, so it does not send the packet again.
+                pr["replayed"] = {"key": pr["missed"].get("key"), "conv": conv, "address": address, "at": now_iso()}
                 pr["missed"] = None
     subs.update(back, wait=5)
     if packets:

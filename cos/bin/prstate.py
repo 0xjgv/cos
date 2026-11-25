@@ -343,6 +343,14 @@ def observe_directory(ledger, cache, urls, read, snapshot):
         save(Path(ledger) / DIRECTORY_FILE, cache)
 
 
+def age_no_checks(s, prev, checked):
+    """A head with no checks counts as green once it has stayed unchecked NO_CHECKS_S (prev: its last entry)."""
+    if s["checks"]["rollup"] == "NONE":
+        s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or checked
+        if time.time() - (epoch(s["no_checks_since"]) or time.time()) >= NO_CHECKS_S:
+            settle(s, True)
+
+
 def refresh(snapshot, board, read=None):
     old = load(snapshot).get("prs") or {}
     cycle = f"{time.time():.6f}"
@@ -360,11 +368,7 @@ def refresh(snapshot, board, read=None):
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
             prs[tid] = s = dict(s, task=tid, lead=t.get("lead") or tid, task_url=url, cycle=cycle, checked_at=checked)
-            if s["checks"]["rollup"] == "NONE":
-                prev = old.get(tid) or {}
-                s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or checked
-                if time.time() - (epoch(s["no_checks_since"]) or time.time()) >= NO_CHECKS_S:
-                    settle(s, True)
+            age_no_checks(s, old.get(tid) or {}, checked)
     for tid, entry in old.items():
         at = epoch(entry.get("checked_at") or "")
         if tid not in prs and at and time.time() - at < ENDED_KEPT_S:

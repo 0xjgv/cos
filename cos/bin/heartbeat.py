@@ -1101,6 +1101,10 @@ def _missed(st, url, missed):
     st["prs"][url]["missed"] = missed
 
 
+def _replayed(st, url, replayed):
+    st["prs"][url]["replayed"] = replayed
+
+
 def _reopen(st, url):
     """An ended PR the heartbeat reads as OPEN again: the subscribers stay, the owner is for failover to pick."""
     st["prs"][url].update(state="OPEN", ended_at=None, owner=None, missed=None)
@@ -1264,7 +1268,10 @@ class Untracked:
         # that finds nothing may just have no open PR, so it keeps nothing).
         checked, path = prstate.now_iso(), c.sent_path.parent / "pr-state.json"
         failed = {prstate.pr_key(k) for k in self.keys_read if prstate.pr_key(k) and read.get(k) is None}
-        old = (prstate.load(path).get("prs") or {}) if failed else {}
+        old = prstate.load(path).get("prs") or {}
+        for url in prs:
+            prs[url] = dict(prs[url])  # the read is shared with the ledger cycles
+            prstate.age_no_checks(prs[url], old.get(url) if isinstance(old.get(url), dict) else {}, checked)
         try:
             prstate.save(path, {"schema": prstate.SCHEMA, "checked_at": checked, "prs": {
                 **{url: dict(e, read_failed=True) for url, e in old.items()
@@ -1397,6 +1404,14 @@ class Untracked:
         if c.was(f"ci-rounds:{url}") and (not rounds or (pr.get("owner") and rounds.get("owner") != pr.get("owner"))
                                           or (s.get("checks") or {}).get("rollup") == "SUCCESS"):
             c.mark(f"ci-rounds:{url}", "")
+        rep = pr.get("replayed")
+        if isinstance(rep, dict):
+            # The hook replayed a missed packet to a resumed session: that delivery counts, so the same key is
+            # not sent again (a newer key, with new activity, still is).
+            if rep.get("key") == s["wake_key"] and c.new_wake(url, s["wake_key"], s):
+                c.woke(url, s["wake_key"], recipient({"conv": rep.get("conv")}), s, "sub", to=rep.get("address"))
+                c.save()
+            do(_replayed, url, None)
         if everyone and s["flags"] and c.new_wake(url, s["wake_key"], s):
             self.walk(url, s, label, pr, everyone, probe, recipient, do)
         elif back and pr.get("missed") and not pr.get("owner"):

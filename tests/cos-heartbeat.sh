@@ -2338,6 +2338,17 @@ pr 5 OPEN head=side failed=test threads=1
 beats "all gone: once a head" ""
 lines "all gone: once a head" ""
 in_store "all gone, a later key" '.p.missed.packet | startswith("WAKE ci-failed+review-threads")'
+# The hook replayed the missed packet to a resumed g1 (as cos claim-hook does on SessionStart): that is its delivery.
+cp "$store" "$tmp/store-before-replay"
+jq --arg u "$pr5" '.prs[$u] |= (.replayed = {key: .missed.key, conv: "claude-code:conv-g1", address: "me/g1"}
+  | .owner = "claude-code:conv-g1" | .missed = null | .subscribers[0].status = "active")' "$store" >"$tmp/s" && mv "$tmp/s" "$store"
+{ echo "$owner"; echo "$back_one"; } | who_more
+beats "replayed by the hook: not sent again" ""
+lines "replayed by the hook: not sent again" ""
+in_store "replayed by the hook" '.p.replayed == null and .p.owner == "claude-code:conv-g1"'
+jq -se 'map(select(.kind == "wake" and .to == "me/g1" and .via == "sub")) | length == 1' "$swakes" >/dev/null ||
+  fail "replayed by the hook: not logged as delivered: $(cat "$swakes")"
+mv "$tmp/store-before-replay" "$store"
 { echo "$owner"; echo "$back_one"; } | who_more
 pr 5 OPEN head=side
 beats "one back: it gets the missed packet" ""
@@ -2450,6 +2461,14 @@ lines "subscribed ready: once a head" ""
 pr 5 OPEN head=side review=APPROVED sha=2222222bbbb
 beats "subscribed ready: a new head" ""
 lines "subscribed ready: a new head" "--notify me cos o/r#5 PR 5"
+# A head with no checks is ready once it has stayed unchecked a while, as for a ledger task.
+pr 5 OPEN head=side review=APPROVED sha=3333333cccc ci=none
+beats "subscribed, no checks yet: not ready" ""
+lines "subscribed, no checks yet: not ready" ""
+jq --arg u "$pr5" --arg at "$(ago 3)" '.prs[$u].no_checks_since = $at' "$tmp/state/.sessions/pr-state.json" >"$tmp/snap" &&
+  mv "$tmp/snap" "$tmp/state/.sessions/pr-state.json"
+beats "subscribed, no checks for 3 minutes: ready" ""
+notified "subscribed, no checks for 3 minutes: ready" "--notify me cos o/r#5 PR 5 is ready to merge (review APPROVED, no checks): $pr5"
 
 # A subscriber offline for a failed send is not called gone; one that ended says so.
 one_live

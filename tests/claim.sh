@@ -250,6 +250,7 @@ jq -e --arg pr "$pr" '.prs[$pr].missed.key == "k1" and .prs[$pr].subscribers[2].
 out=$(fire s-30 '{"hook_event_name": "SessionStart", "source": "resume"}')
 [[ $out == $'PACKET one\nline two' ]] || fail "SessionStart resume printed '$out'"
 jq -e --arg pr "$pr" '.prs[$pr] | .owner == "claude-code:s-30" and .missed == null
+  and .replayed.key == "k1" and .replayed.conv == "claude-code:s-30"
   and .subscribers[0].status == "active" and (.subscribers[0] | has("offline") | not)' "$store" >/dev/null ||
   fail "SessionStart resume: $(cat "$store")"
 [[ -z $(fire s-30 '{"hook_event_name": "SessionStart", "source": "resume"}') ]] || fail "the missed packet printed twice"
