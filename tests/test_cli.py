@@ -926,6 +926,9 @@ class WatchTests(unittest.TestCase):
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"address": "me/other", "is_me": false}, {"address": "me/fix-login", "is_me": true}]}'""")
+        stub(bin_dir, "gh", f'case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; *) exit 1 ;; esac')
+        pr = dict(PrTests.PR, url=self.URL, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
+        (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
         self.server.seen, self.server.replies = [], {}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -988,15 +991,24 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.server.seen[0][3], {"conv": "claude-code:conv-1"})
         got = self.run_cos("unwatch", self.URL, replies={"decline": [(200, {"changed": False})]})
         self.assertEqual(got.stdout, f"cos unwatch: this session already declined {self.URL}\n")
-        got = self.run_cos("unwatch", self.URL, env=dict(self.env, CLAUDE_CODE_SESSION_ID=""), replies={
-            "decline": [(200, {"changed": True})]})
+        outside = dict(self.env, CLAUDE_CODE_SESSION_ID="")
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={
+            "get": [(200, {"subscribers": [self.OTHER]})], "decline": [(200, {"changed": True}), (200, {"changed": False})]})
         self.assertEqual((got.returncode, got.stdout), (0, f"declined {self.URL} for every subscriber: later pushes "
                                                            f"and watches stay declined until cos watch {self.URL} --take\n"))
-        self.key(0, f"decline:{self.URL}:*")
-        self.assertEqual(self.server.seen[0][3], {"conv": None})
-        got = self.run_cos("unwatch", self.URL, env=dict(self.env, CLAUDE_CODE_SESSION_ID=""), replies={
-            "decline": [(200, {"changed": False})]})
+        self.assertEqual([(k, h, b) for k, h, _, b in self.server.seen],
+                         [("o%2Fr%20Feat%2F7", "get", None), (self.KEY, "decline", {"conv": "codex:t-9"}),
+                          (self.KEY, "decline", {"conv": None})])
+        run = self.key(1, f"decline:{self.URL}:codex:t-9").rsplit(":", 1)[1]
+        self.assertEqual(self.key(2, f"decline:{self.URL}:*"), f"decline:{self.URL}:*:{run}")
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={
+            "get": [(200, {})], "decline": [(200, {"changed": False})]})
         self.assertEqual(got.stdout, f"cos unwatch: {self.URL} has no active subscriber to decline\n")
+        (self.root / "pr.json").write_text("{}")
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={})
+        self.assertEqual((got.returncode, got.stdout, self.server.seen), (1, "", []))
+        self.assertIn(f"cos unwatch: gh read of {self.URL} failed, so its pushed branch's subscribers stay; "
+                      "nothing declined", got.stderr)
         got = self.run_cos("unwatch", self.URL, replies={"decline": [(500, {"message": "down"})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
         self.assertIn(f"cos unwatch: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/decline: HTTP 500",

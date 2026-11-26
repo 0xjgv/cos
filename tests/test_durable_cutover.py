@@ -174,6 +174,22 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.cos("unwatch", key).stdout, f"cos unwatch: {key} has no active subscriber to decline\n")
         self.assertEqual(self.sends(key), [])
 
+    def test_unwatch_outside_a_session_declines_a_branch_subscriber_before_its_promotion(self):
+        key, wt = url("uw", 1), self.repo("uw")
+        sha, _ = self.push(wt)
+        pr = failing("uw", 1, sha=sha)
+        self.fixture("pr-uw-r-1", pr)
+        self.live("u-1", "me/u1")
+        self.hook(wt, "u-1")
+        wait_until(lambda: self.subs("Branch", "uw/r feat"))
+        self.assertEqual(self.cos("unwatch", key).stdout, f"declined {key} for every subscriber: later pushes and "
+                                                          f"watches stay declined until cos watch {key} --take\n")
+        self.fixture("branch-uw-r-feat", [pr])
+        wait_until(lambda: self.subs("PR", key) and not self.h.state("Branch", "uw/r feat"))
+        self.assertEqual([(s["conv"], s["status"]) for s in self.subs("PR", key)], [("claude-code:u-1", "declined")])
+        time.sleep(2)
+        self.assertEqual(self.sends(key), [])
+
     def test_migrate_moves_claims_and_solo_watches_once(self):
         home, wt = self.state / ".sessions", self.repo("mg")
         claims = home / "claims"

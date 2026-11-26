@@ -499,15 +499,22 @@ def unwatch(args):
     if not url:
         print(usage("unwatch"), file=sys.stderr)
         return 2
-    conv = _conv() or None
+    conv, run = _conv() or None, uuid.uuid4().hex[:12]
+    s = None if conv else prstate.state(url)
+    if not (conv or s):
+        print(f"cos unwatch: gh read of {url} failed, so its pushed branch's subscribers stay; nothing declined",
+              file=sys.stderr)
+        return 1
+    branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
     try:
-        done = ingress.call("PR", url, "decline", {"conv": conv},
-                            idem=f"decline:{url}:{conv or '*'}:{uuid.uuid4().hex[:12]}")
+        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get"))] if branch else []
+        changed = [ingress.call("PR", url, "decline", {"conv": c}, idem=f"decline:{url}:{c or '*'}:{run}")["changed"]
+                   for c in [*pending, conv]]
     except ingress.Error as e:
         print(f"cos unwatch: {e}", file=sys.stderr)
         return 1
     print(f"declined {url} for {'this session' if conv else 'every subscriber'}: later pushes and watches stay "
-          f"declined until cos watch {url} --take" if done["changed"] else
+          f"declined until cos watch {url} --take" if any(changed) else
           f"cos unwatch: this session already declined {url}" if conv else
           f"cos unwatch: {url} has no active subscriber to decline")
     return 0
