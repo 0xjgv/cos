@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -390,7 +391,9 @@ def save(path, data):
             f.write(json.dumps(data, indent=1) + "\n")
         os.replace(tmp, path)
     except BaseException:
-        os.unlink(tmp)
+        # A stop's SystemExit can land just after the rename; a failed unlink must not replace it.
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
         raise
 
 
