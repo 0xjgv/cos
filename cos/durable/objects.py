@@ -436,20 +436,22 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
         raise restate.TerminalError(f"Branch.subscribe: {arg!r} has no push")
     push = new["push"]
     promoted = await ctx.get("pr", type_hint=dict)
+    forwarded = False
     if promoted:
+        # The forward only acks a pending wake at once. The push still waits on the branch for the poller, which
+        # moves it to the PR at its sha: the PR may have merged unseen, and the branch been reused for a new one.
         sub = {name: new[name] for name in ("conv", "address", "worktree", "via", "push")}
         got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": sub, "take": False, "branch": True})
-        if not got.get("ended"):
-            if push["at"] > promoted["at"]:
-                ctx.set("pr", dict(promoted, at=push["at"]))
-                prune_later(ctx, push)
-            return {"changed": got["changed"]}
-        ctx.clear("pr")
+        forwarded = got["changed"]
+        if got.get("ended"):
+            ctx.clear("pr")
+        elif push["at"] > promoted["at"]:
+            ctx.set("pr", dict(promoted, at=push["at"]))
     subs = await ctx.get("subscribers", type_hint=list) or []
     old = next((s["push"] for s in subs if s["conv"] == new["conv"] and s.get("push")), None)
     merged = None if old and (old == new["push"] or old["at"] > new["push"]["at"]) else merge(subs, new)
     if merged is None:
-        return {"changed": False}
+        return {"changed": forwarded}
     ctx.set("subscribers", merged)
     prune_later(ctx, push)
     watch_key(ctx, f"https://github.com/{key[1]}/tree/{key[2]}")

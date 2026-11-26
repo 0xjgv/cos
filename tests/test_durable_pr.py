@@ -504,7 +504,20 @@ class BranchPushTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(301), [("1", "active", None), ("2", "active", None)])
         self.assertEqual(("pending" in st, st["owner"], st["subscribers"][0]["push"], len(self.sends(301))),
                          (False, conv(301, 1), {"sha": "p2", "at": 20}, 1))
-        self.assertNotIn("subscribers", self.h.state("Branch", "o/r feat"))
+
+    def test_a_push_forwarded_to_an_open_pr_still_waits_on_the_branch_for_the_poller(self):
+        # The PR may have merged on GitHub with no read yet, and the branch been reused: the poller must still see it.
+        self.push(305, 1, "s1", 10, branch="unseen")
+        self.promote(305, branch="unseen")
+        wait_until(lambda: self.state(305).get("subscribers"))
+        self.push(305, 1, "s2", 20, branch="unseen")
+        self.assertEqual(self.state(305)["subscribers"][0]["push"], {"sha": "s2", "at": 20})
+        self.assertEqual([s["push"] for s in self.h.state("Branch", "o/r unseen")["subscribers"]],
+                         [{"sha": "s2", "at": 20}])
+        wait_until(lambda: "https://github.com/o/r/tree/unseen" in self.h.state("Poller", "o").get("keys", []))
+        self.promote(306, branch="unseen")
+        wait_until(lambda: self.state(306).get("subscribers"))
+        self.assertEqual(self.state(306)["subscribers"][0]["push"], {"sha": "s2", "at": 20})
 
     def test_a_push_after_the_pr_ended_stays_on_the_branch_for_its_next_pr(self):
         self.push(302, 1, "q1", 10, branch="reuse")
