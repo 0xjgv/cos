@@ -346,8 +346,8 @@ healthy
 workers a c other
 beats "review lead gone: resumed" ""
 resumed "review lead gone: resumed" "b"
-[[ $(cat "$tmp/resumed-beside") == block:seat && $(cat "$tmp/rex-new") == cos-x ]] ||
-  fail "no chief pane: not resumed beside a seat made in cos-x: $(cat "$tmp/resumed-beside" "$tmp/rex-new" 2>/dev/null)"
+[[ $(cat "$tmp/resumed-beside") == block:seat && $(cat "$tmp/rex-new") == cos-x-seat ]] ||
+  fail "no chief pane: not resumed beside a seat made in cos-x-seat: $(cat "$tmp/resumed-beside" "$tmp/rex-new" 2>/dev/null)"
 beats "still gone next cycle" "ops: no-worker:b"
 resumed "still gone next cycle" ""
 workers a b c other
@@ -1901,7 +1901,7 @@ kill "$pid"; wait "$pid" 2>/dev/null || true
 got=$(cat "$tmp/out")
 [[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got', stderr $(cat "$tmp/loop-err"), workers $(ls "$tmp"/workers.json*)"
 [[ ! -e $tmp/workers.json.1 ]] || fail "loop: fired before the alert cleared and came back"
-no_worker_hint="resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why"
+no_worker_hint="resume failed or its live pane has no Reason session: cos start --recover <lead> to see why"
 [[ $(cat "$tmp/asked") == "ask - no-worker:c: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:c#1" ]] ||
   fail "loop: asked '$(cat "$tmp/asked")'"
 bells "loop: one bell" "--notify me cos-x no chief is live: ops: no-worker:c; ledger inbox #10"

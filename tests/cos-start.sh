@@ -212,7 +212,7 @@ status=0
 err=$(start a 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 ]] || fail "launch down: exited $status"
 [[ $err == "cos-start: launch failed: rex-agents: error: Rex is down"* ]] || fail "launch down: stderr '$err'"
-[[ $err == *"cos-start: command: python3 "*"/leadpane.py cos-chief rex-agents launch "* ]] || fail "launch down: no command in '$err'"
+[[ $err == *"cos-start: command: python3 "*"/leadpane.py rex-agents launch "* ]] || fail "launch down: no command in '$err'"
 [[ $err == *"cos-start: rerun: $root/bin/cos-start a --repo "* ]] || fail "launch down: no rerun in '$err'"
 err=$(COS_INVOKED_AS="cos start" start a 2>&1 >/dev/null) && fail "launch down via cos start: exited 0"
 [[ $err == *"cos-start: rerun: cos start a --repo "* ]] || fail "launch down via cos start: no rerun in '$err'"
@@ -296,17 +296,17 @@ echo "a $(printf '%s' claude-code:other-chief | shasum -a 256 | cut -c 1-16)" >"
 refuses "another conversation's worker" "cos-start: a live worker named a belongs to another conversation: choose another lead name" a "${ok_args[@]}"
 : >"$tmp/workers"
 echo active >"$tmp/tasks/a"
-refuses "no worker" "cos-start: task a is active with no live worker: rex-agents resume --name a" a "${ok_args[@]}"
+refuses "no worker" "cos-start: task a is active with no live worker: cos start --recover a" a "${ok_args[@]}"
 
 export COS_LEAD_CONFIG="$tmp/work config"
-# The chief's pane is gone: the lead opens beside the seat cos makes in the --session session.
+# The chief's pane is gone: the lead opens beside the seat cos makes in Rex session cos-chief-seat.
 echo '{"block": "block:gone"}' >"$LEDGER_DIR/chief.lock"
 rm -f "$tmp/log" "$tmp/rex-log"
-dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --session cos-x --dry-run) || fail "dry run: exited $?"
+dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/rex-log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
-out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b --session cos-x) || fail "start b: exited $?"
+out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b) || fail "start b: exited $?"
 [[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
   fail "start b: chief session and lease token not recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
@@ -316,11 +316,11 @@ $out"
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file in $dry"
 [[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-x --block block:seat-cos-x launch --name b "* ]] ||
-  fail "--session: not beside the seat: $(tail -n 1 "$tmp/argv")"
-[[ $(jq -c '[.[] | select(.label == "cos-x") | .windows[].label]' "$tmp/rex.json") == '["cos-seat"]' ]] ||
-  fail "--session: no seat: $(cat "$tmp/rex.json")"
-grep -q -- --new-session "$tmp/log" && fail "--session: a lead in a session of its own: $(cat "$tmp/log")"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat launch --name b "* ]] ||
+  fail "seat: not beside the seat: $(tail -n 1 "$tmp/argv")"
+[[ $(jq -c '[.[] | select(.label == "cos-chief-seat") | .windows[].label]' "$tmp/rex.json") == '["cos-seat"]' ]] ||
+  fail "seat: none made: $(cat "$tmp/rex.json")"
+grep -q -- --new-session "$tmp/log" && fail "seat: a lead in a session of its own: $(cat "$tmp/log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
@@ -330,16 +330,20 @@ placed() { # lead, then the pane and placement its launch must get
   [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session $2 --block $3 launch --name $1 "*"$4" ]] ||
     fail "placement $1: $(tail -n 1 "$tmp/argv")"
 }
-placed p1 session:cos-chief block:seat-cos-chief SendFeedback
-placed p2 session:cos-chief block:seat-cos-chief SendFeedback
-[[ $(grep -c '^rex new ' "$tmp/rex-log") == 2 ]] || fail "placement: seat not reused: $(cat "$tmp/rex-log")"
+placed p1 session:cos-chief-seat block:seat-cos-chief-seat SendFeedback
+placed p2 session:cos-chief-seat block:seat-cos-chief-seat SendFeedback
+[[ $(grep -c '^rex new ' "$tmp/rex-log") == 1 ]] || fail "placement: seat not reused: $(cat "$tmp/rex-log")"
 echo '{"block": "block:chief"}' >"$LEDGER_DIR/chief.lock"
 chief_tab '[{"block_id": "block:other", "label": "shell"}]'
 placed p3 session:c block:chief "SendFeedback --tab"
-chief_tab "$(jq -nc '[range(5) as $i | {block_id: "block:w\($i)", label: "rex-agents:h:w\($i)"}]')"
+me=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
+workers_of() { jq -nc --arg o "$1" --argjson n "$2" '[range($n) as $i | {block_id: "block:w\($i)", label: "rex-agents:\($o):w\($i)"}]'; }
+chief_tab "$(workers_of "$me" 5)"
 placed p4 session:c block:chief SendFeedback
-chief_tab "$(jq -nc '[range(6) as $i | {block_id: "block:w\($i)", label: "rex-agents:h:w\($i)"}]')"
+chief_tab "$(workers_of "$me" 6)"
 placed p5 session:c block:chief "SendFeedback --tab"
+chief_tab "$(workers_of 0123456789abcdef 1)"
+placed p6 session:c block:chief "SendFeedback --tab"
 chief_tab
 
 unset COS_LEAD_CONFIG
@@ -562,6 +566,9 @@ refuses "recover live" "cos-start: r has a live worker: recovery is for a lost c
 : >"$tmp/workers"
 
 touch "$tmp/resumable"
+# rex-agents' record of r: launched beside its driver, so its resume needs a pane.
+mkdir -p "$tmp/home/.local/state/rex-agents/workers/$me"
+echo '{"kind": "claude", "id": "conv-r", "new_session": false}' >"$tmp/home/.local/state/rex-agents/workers/$me/r.json"
 rm -f "$tmp/log"
 out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
@@ -570,6 +577,17 @@ out=$(recover) || fail "recover resumable: exited $?"
   fail "recover resumable: ran $(cat "$tmp/log")"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:c --block block:chief resume --name r --task "* ]] ||
   fail "recover resumable: not beside the chief's pane: $(tail -n 1 "$tmp/argv")"
+chief_tab '[{"block_id": "block:other", "label": "shell"}]'
+: >"$tmp/workers"
+recover >/dev/null || fail "recover, chief's tab full: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat resume --name r --task "* ]] ||
+  fail "recover, chief's tab full: not beside the seat: $(tail -n 1 "$tmp/argv")"
+chief_tab
+echo '{"kind": "claude", "id": "conv-r", "new_session": "cos-chief"}' >"$tmp/home/.local/state/rex-agents/workers/$me/r.json"
+: >"$tmp/workers"
+recover >/dev/null || fail "recover, an older lead: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r --task "* ]] || fail "recover, an older lead: placed $(tail -n 1 "$tmp/argv")"
+rm "$tmp/home/.local/state/rex-agents/workers/$me/r.json"
 rm "$tmp/resumable"
 : >"$tmp/workers"
 jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"

@@ -5,8 +5,8 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--session <name>] [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]
-       cos start --recover <lead> [--session <name>] [--dry-run]"
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]
+       cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
 
@@ -21,12 +21,12 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
-repo="" branch="" title="" brief="" done_text="" session="" dry=0 mode="" profile="" harness=""
+repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness=""
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
     --code-mode) mode=codemode; shift; continue ;;
-    --repo|--branch|--title|--brief|--done|--session|--profile|--harness) (( $# >= 2 )) || die "$usage" ;;
+    --repo|--branch|--title|--brief|--done|--profile|--harness) (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
   case $1 in
@@ -35,7 +35,6 @@ while (( $# )); do
     --title) title=$2 ;;
     --brief) brief=$2 ;;
     --done) done_text=$2 ;;
-    --session) session=$2 ;;
     --profile) profile=$2 ;;
     --harness) harness=$2 ;;
   esac
@@ -60,8 +59,6 @@ if (( ! recover )); then
     list|rm|done|prune|-*) die "branch name is a wt-impl subcommand: $branch" ;;
   esac
 fi
-session=${session:-$(basename "$LEDGER_DIR")}
-[[ $session =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "invalid session name: $session"
 terms=$pkg/agents/lead.md
 marker=$(grep -m 1 CHIEF "$terms" 2>/dev/null) || die "no CHIEF line in $terms"
 marker=${marker%%CHIEF*}
@@ -131,7 +128,7 @@ if [[ $workers != "[]" ]]; then
   die "a live worker named $lead belongs to another conversation: choose another lead name"
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
-  die "task $lead is $state with no live worker: rex-agents resume --name $lead"
+  die "task $lead is $state with no live worker: cos start --recover $lead"
 if (( ! recover )); then
   max=${COS_QUEUE_MAX:-5}
   [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
@@ -210,8 +207,8 @@ terms_steps() {
 }
 launch_steps() {
   step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
-  # leadpane.py aims it at the chief's pane, else the seat in Rex session $session.
-  local launch=(python3 "$pkg/bin/leadpane.py" "$session" rex-agents launch --name "$lead" --cwd "$1"
+  # leadpane.py aims it at the chief's pane, else the ledger's seat pane.
+  local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
   [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
@@ -268,7 +265,7 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
-  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" "$session" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then

@@ -81,6 +81,10 @@ echo '{"records": []}' >"$tmp/b-husk.status"
 touch "$tmp/lost-lost"
 echo '{"session_id": "chief-1", "token": "t"}' >"$a/chief-address.json"
 
+# rex-agents' records: each lead launched beside its driver, so its resume is placed.
+export XDG_STATE_HOME="$tmp/xdg"
+mkdir -p "$tmp/xdg/rex-agents/workers/$h"
+for n in husk gone lost; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
 out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
@@ -95,7 +99,7 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
-[[ $(sort -u "$tmp/resumed-beside") == block:seat && $(sort -u "$tmp/rex-new") == cos-a ]] ||
+[[ $(sort -u "$tmp/resumed-beside") == block:seat && $(sort -u "$tmp/rex-new") == cos-a-seat ]] ||
   fail "resumed beside: $(cat "$tmp/resumed-beside") in a seat made in $(cat "$tmp/rex-new")"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"

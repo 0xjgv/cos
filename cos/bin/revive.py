@@ -65,28 +65,27 @@ def revive_ledger(ledger, live, dry):
                 say("live")
                 continue
         resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
-        placed = resume
-        if not dry:
-            # Placed before a husk closes, so a lead with nowhere to go keeps its pane.
-            try:
-                placed = leadpane.placed(ledger, label, resume)
-            except leadpane.Error as exc:
-                say(f"failed: no pane to open it beside: {exc}")
-                failed += 1
-                continue
-        if mine:
-            close = ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
+        close = mine and ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
+        if close:
             say(f"husk: {shlex.join(close)}")
-            if not dry:
-                ok, _, err = hb.run(*close, env=env)
-                if not ok:
-                    say(f"failed: closing its husk: {err.strip()}")
-                    failed += 1
-                    continue
         say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
             continue
-        ok, _, err = hb.run(*placed, env=hb.as_conversation(owner, env))
+        try:
+            with leadpane.lock(ledger):
+                # Placed before a husk closes, so a lead with nowhere to go keeps its pane.
+                placed = leadpane.placed(ledger, resume, owner)
+                if close:
+                    ok, _, err = hb.run(*close, env=env)
+                    if not ok:
+                        say(f"failed: closing its husk: {err.strip()}")
+                        failed += 1
+                        continue
+                ok, _, err = hb.run(*placed, env=hb.as_conversation(owner, env))
+        except (leadpane.Error, OSError) as exc:
+            say(f"failed: no pane to open it beside: {exc}")
+            failed += 1
+            continue
         err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"
         if ok:
             say("resumed")

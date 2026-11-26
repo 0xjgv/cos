@@ -81,8 +81,8 @@ HELP = (
             "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--session <name>] [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]",
-            "start --recover <lead> [--session <name>] [--dry-run]"), (
+            "[--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]",
+            "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
