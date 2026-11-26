@@ -79,7 +79,7 @@ def revive_ledger(ledger, live, dry):
                     return None, f"closing its husk: {err.strip()}"
             return hb.run(*argv, env=hb.as_conversation(owner, env))[::2]
         try:
-            ok, err = leadpane.run(ledger, resume, reopen, owner)
+            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None)
         except (leadpane.Error, OSError) as exc:
             say(f"failed: no pane to open it beside: {exc}")
             failed += 1

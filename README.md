@@ -186,24 +186,27 @@ or closed by name: `cos close` refuses it and the heartbeat raises `owner:<task>
 until the chief sets it.
 
 **Lead panes.** A lead opens as a pane in the chief's tab, beside the chief's pane: the block `cos chief`
-recorded in `$LEDGER_DIR/chief.lock` (its `REX_BLOCK`), kept after the chief quits while Rex still has it.
-`cos start`, `cos start --recover`, the heartbeat's resume and `cos revive` place leads through
-`cos/bin/leadpane.py`, under the ledger's `leadpane.lock`, passing that pane to rex-agents as `--session` and
-`--block`, so a resume from launchd, outside Rex, lands there too, and a restarted chief's new pane takes over.
-rex-agents lays the tab out: the chief keeps 2/3 of the width for up to three leads and half from the fourth,
-and the leads fill balanced columns of up to three on its right. Measured on a 281x71 tab, a lead pane is 94
-columns wide for one to three leads and 69 for four to six, where a Claude Code permission prompt reads whole.
-rex-agents grids only its caller's own workers, so a tab takes another lead only while every other pane in it
-is a worker of the chief's own conversation (the one `chief-address.json` records under the lease's token) and
-they number under six. Otherwise a launch opens in its own tab of the chief's session (`--tab`). With no chief
-pane in Rex, each lead opens in its own tab of the Rex session `<ledger>-leads` (`--new-session`; one such
-session per chief conversation, as rex-agents shares a session only within one). A resume replays its
-launch's placement and takes neither flag, so a lead that does not fit the chief's tab, such as an earlier
-chief's, resumes beside a shell cos opens in a new tab of `<ledger>-leads` and closes once the resume
-returns, leaving the lead the tab. A closed lead's space goes to its neighbours; nothing re-flows, and the
-chief's share only grows. A role worker launched `--with <lead>` splits that lead's cell. A lead launched
-before this change, or with `--with` or `--group`, resumes where its record says. A bare `rex-agents resume`
-cannot place a lead launched beside the chief: use `cos start --recover` or `cos revive`.
+recorded in `$LEDGER_DIR/chief.lock` (its `REX_BLOCK`), while that chief holds the lease. `cos start`,
+`cos start --recover`, the heartbeat's resume and `cos revive` place leads through `cos/bin/leadpane.py`,
+under the ledger's `leadpane.lock` (waited on for at most a minute), passing that pane to rex-agents as
+`--session` and `--block`, so a resume from launchd, outside Rex, lands there too. rex-agents opens the pane:
+the chief keeps 2/3 of the width for up to three leads and half from the fourth, and the leads fill balanced
+columns of up to three on its right; after each open cos rebalances those columns, so a lead closed earlier
+leaves no uneven cell (nothing re-flows on a close itself, and the chief's border never moves). Measured on a
+281x71 tab, a lead pane is 94 columns wide for one to three leads and 69 for four to six, where a Claude Code
+permission prompt reads whole. rex-agents grids only its caller's own workers in the area right of its
+driver, so the chief's tab takes another lead only while it is the chief on the left and, on the right,
+workers of the chief's own conversation (the one `chief-address.json` records under the lease's token),
+fewer than six of them leads (a worker launched `--with` a lead does not count). Otherwise a launch opens in
+its own tab of the chief's session (`--tab`). With no live chief, each lead opens in its own tab of the Rex
+session `<ledger>-leads` (`--new-session`; one such session per chief conversation, as rex-agents shares a
+session only within one; a ledger name too long for Rex's 64 characters is cut and keeps a digest). A resume
+replays its launch's placement and takes neither flag, so a lead that does not fit the chief's tab, such as
+an earlier chief's, resumes beside a shell cos opens in a new tab of its conversation's `<ledger>-leads`
+session and closes once the resume returns, leaving the lead the tab. A lead launched before this change, or
+by cos while no chief was live (`--new-session`) or past six (`--tab`), resumes where rex-agents recorded it:
+rex-agents' resume has no placement override. A bare `rex-agents resume` cannot place a lead launched beside
+the chief: use `cos start --recover` or `cos revive`.
 
 ## Teammates
 

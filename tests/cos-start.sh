@@ -98,6 +98,7 @@ case $1 in
   new) edit --arg l "$2" '. + [{session_id: "session:\($l)", label: $l, windows: [{layers: [{blocks: [{block_id: "block:scratch-\($l)", label: "shell"}]}]}]}]'
     echo "{\"session_id\": \"session:$2\", \"initial_windows\": [{\"block_ids\": [\"block:scratch-$2\"]}]}" ;;
   block) edit --arg b "$4" '(.[].windows[].layers[].blocks) |= map(select(.block_id != $b))' ;;
+  api) cat >>"$STUB/rex-api" ;;
   *) exit 2 ;;
 esac
 SH
@@ -201,11 +202,20 @@ COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"
 mv "$LEDGER_DIR/pr-state.json" "$tmp/pr-state.json"
 rm "$tmp/board"
 
-# The chief's pane, as cos chief records it in chief.lock, alone in its tab.
-chief_tab() { jq -n --argjson extra "${1:-[]}" '[{session_id: "session:c", label: "core", windows: [{layers: [{blocks:
-  ([{block_id: "block:chief", label: "shell"}] + $extra)}]}]}]' >"$tmp/rex.json"; }
+# The chief's pane, as cos chief records it in chief.lock, on the left of its tab with any extra panes in a
+# column on its right; a background process holds the lease, as a live chief does.
+chief_tab() { jq -n --argjson extra "${1:-[]}" '
+  def col: if length == 1 then {block_id: .[0].block_id}
+    else {split: {direction: "vertical", ratio: 0.5, before: {block_id: .[0].block_id}, after: (.[1:] | col)}} end;
+  [{session_id: "session:c", label: "core", windows: [{layers: [{blocks: ([{block_id: "block:chief", label: "shell"}] + $extra),
+    layout: (if ($extra | length) == 0 then {block_id: "block:chief"}
+      else {split: {direction: "horizontal", ratio: 0.67, before: {block_id: "block:chief"}, after: ($extra | col)}} end)}]}]}]' >"$tmp/rex.json"; }
 chief_tab
-echo '{"pid": 1, "session": null, "block": "block:chief", "token": "t"}' >"$LEDGER_DIR/chief.lock"
+echo '{"pid": 1, "session": null, "block": "block:chief"}' >"$LEDGER_DIR/chief.lock"
+python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3600)' \
+  "$LEDGER_DIR/chief.lock" &
+lease=$!
+trap 'kill $lease 2>/dev/null; wait $lease 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
@@ -335,11 +345,50 @@ placed p3 session:c block:chief "SendFeedback --tab"
 me=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
 workers_of() { jq -nc --arg o "$1" --argjson n "$2" '[range($n) as $i | {block_id: "block:w\($i)", label: "rex-agents:\($o):w\($i)"}]'; }
 chief_tab "$(workers_of "$me" 5)"
+rm -f "$tmp/rex-api"
 placed p4 session:c block:chief SendFeedback
+grep -q '"session.move_block"\|move_block' "$tmp/rex-log" && grep -q '"block_id": *"block:w' "$tmp/rex-api" ||
+  fail "placement p4: the leads beside the chief not rebalanced: $(cat "$tmp/rex-api" 2>/dev/null)"
 chief_tab "$(workers_of "$me" 6)"
 placed p5 session:c block:chief "SendFeedback --tab"
 chief_tab "$(workers_of 0123456789abcdef 1)"
 placed p6 session:c block:chief "SendFeedback --tab"
+# A worker launched --with a lead takes a pane but is no lead: five leads and one beside them still fit.
+mkdir -p "$tmp/home/.local/state/rex-agents/workers/$me"
+echo '{"kind": "claude", "id": "x", "beside": "w0"}' >"$tmp/home/.local/state/rex-agents/workers/$me/w5.json"
+chief_tab "$(workers_of "$me" 6)"
+placed p7 session:c block:chief SendFeedback
+rm "$tmp/home/.local/state/rex-agents/workers/$me/w5.json"
+# rex-agents grids only the area right of its driver: a chief with a lead on its left splits again.
+chief_tab "$(workers_of "$me" 1)"
+jq '.[0].windows[0].layers[0].layout |= {split: (.split + {before: .split.after, after: .split.before})}' "$tmp/rex.json" >"$tmp/rex.new" &&
+  mv "$tmp/rex.new" "$tmp/rex.json"
+placed p8 session:c block:chief "SendFeedback --tab"
+# A chief that quit holds no lease: its pane, which another chief may hold by now, is no anchor.
+kill $lease; wait $lease 2>/dev/null || true
+chief_tab
+printf 'Do p9.\n' >"$tmp/brief p9.md"
+start p9 >/dev/null || fail "placement p9: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p9 "* ]] || fail "placement p9: $(tail -n 1 "$tmp/argv")"
+python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3600)' \
+  "$LEDGER_DIR/chief.lock" &
+lease=$!
+# cos revive replaces a husk: the husk's pane does not count against the six.
+[[ $(cd "$root/bin" && python3 - "$me" <<'PY'
+import leadpane, sys
+mine = [{"block_id": f"b{i}", "label": f"rex-agents:{sys.argv[1]}:l{i}"} for i in range(6)]
+col = {"block_id": "b0"}
+for i in range(1, 6):
+    col = {"split": {"direction": "vertical", "ratio": 0.5, "before": col, "after": {"block_id": f"b{i}"}}}
+w = {"layers": [{"blocks": [{"block_id": "chief"}] + mine,
+                 "layout": {"split": {"direction": "horizontal", "ratio": 0.5, "before": {"block_id": "chief"}, "after": col}}}]}
+owner = "claude-code:chief-conv"
+print(leadpane.fits(w, "chief", owner), leadpane.fits(w, "chief", owner, ignore="b3"))
+PY
+) == "False True" ]] || fail "a husk counted against the six"
+long=$(printf 'l%.0s' {1..64})
+[[ $(cd "$root/bin" && python3 -c 'import leadpane, sys; print(leadpane.leads_label("/x/" + sys.argv[1]))' "$long") =~ ^l{48}-[0-9a-f]{8}-leads$ ]] ||
+  fail "a 64-character ledger name: no bounded leads label"
 chief_tab
 
 unset COS_LEAD_CONFIG

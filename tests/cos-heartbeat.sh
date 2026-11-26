@@ -163,7 +163,7 @@ if [ "$1 $2" = "--timeout 8s" ]; then
     "new --json") echo "$2" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
     "block -s") echo "$4" >>"$STUB/rex-closed" ;;
     "session $(cat "$STUB/pane-live" 2>/dev/null || echo none)")
-      jq -n --arg b "$3" '{session_id: "session:chief", windows: [{layers: [{blocks: [{block_id: $b, label: "shell"}]}]}]}' ;;
+      jq -n --arg b "$3" '{session_id: "session:chief", windows: [{layers: [{blocks: [{block_id: $b, label: "shell"}], layout: {block_id: $b}}]}]}' ;;
     *) echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
   esac
   exit
@@ -354,10 +354,18 @@ resumed "still gone next cycle" ""
 workers a b c other
 beats "lead back" ""
 workers a c other
-echo '{"block": "block:chief"}' >"$LEDGER_DIR/chief.lock"; echo block:chief >"$tmp/pane-live"; rm -f "$tmp/resumed-beside"
+# A live chief (lease held, its address recorded under the same token) whose pane Rex lists.
+echo '{"session_id": "chief-1", "token": "tk"}' >"$LEDGER_DIR/chief-address.json"; echo block:chief >"$tmp/pane-live"
+python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk", "block": "block:chief"}, f); f.flush()
+print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+pane_chief=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+rm -f "$tmp/resumed-beside"
 beats "gone again: resumed again" ""
 [[ $(cat "$tmp/resumed-beside") == block:chief ]] || fail "chief pane live: not resumed beside it: $(cat "$tmp/resumed-beside" 2>/dev/null)"
-rm "$LEDGER_DIR/chief.lock"
+kill $pane_chief; wait $pane_chief 2>/dev/null || true
+rm -f "$LEDGER_DIR/chief.lock" "$LEDGER_DIR/chief-address.json" "$tmp/held"
 resumed "gone again: resumed again" "b"
 workers a b
 touch "$tmp/resume-down"
