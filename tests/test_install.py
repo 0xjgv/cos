@@ -50,7 +50,9 @@ class InstallTests(unittest.TestCase):
         skip = ("COS_CHIEF_TOKEN", "LEDGER_AS", "LEDGER_DIR", "COS_VERSION", "GH_TOKEN", "GITHUB_TOKEN")
         self.env = {k: v for k, v in os.environ.items() if k not in skip}
         self.env.update(COS_DOWNLOAD_BASE=str(self.dist), COS_HOME=str(self.tmp / "home"), COS_BIN_DIR=str(self.bin),
-                        UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin))
+                        UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin),
+                        CLAUDE_CONFIG_DIR=str(self.tmp / "claude"))
+        self.env.pop("COS_LEAD_CONFIG", None)
         for flag, want in (([], "tools"), (["--bin"], "bin")):
             got = self.uv("dir", *flag).stdout.strip()
             self.assertEqual(Path(got).resolve(), (self.tmp / want).resolve())
@@ -105,6 +107,53 @@ class InstallTests(unittest.TestCase):
         for name in ("shims/git", "shims/gh", "bin/cos-gh"):
             self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
         self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
+
+    def test_links_the_teammates_skill_only_where_none_of_the_users_own_is(self):
+        link = self.tmp / "claude/skills/teammates"
+        self.install()
+        pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        ours = str(pkg / "skills/teammates")
+        self.assertEqual(os.readlink(link), ours)
+        self.assertTrue((link / "SKILL.md").is_file())
+
+        def again(target=None, own_dir=False):
+            """Put `target` (a link) or a user's directory at the link, then install again."""
+            link.unlink() if link.is_symlink() else shutil.rmtree(link)
+            if own_dir:
+                link.mkdir()
+                (link / "SKILL.md").write_text("mine")
+            else:
+                link.symlink_to(target)
+            (self.bin / "ledger").unlink()  # not up to date, so it installs again
+            self.install()
+
+        # A link into an older cos install, or a dangling one (a moved checkout), is renewed.
+        old = self.tmp / "old/lib/python3.12/site-packages/cos/skills/teammates"
+        old.mkdir(parents=True)
+        for target in (old, self.tmp / "gone/skills/teammates"):
+            again(target)
+            self.assertEqual(os.readlink(link), ours)
+        # The user's own link (a checkout) or directory is left alone.
+        checkout = self.tmp / "Code/cos/skills/teammates"
+        checkout.mkdir(parents=True)
+        again(checkout)
+        self.assertEqual(os.readlink(link), str(checkout))
+        again(own_dir=True)
+        self.assertEqual((link / "SKILL.md").read_text(), "mine")
+        # An up-to-date run puts back a missing link.
+        shutil.rmtree(link)
+        self.install()
+        self.assertEqual(os.readlink(link), ours)
+        # A lead config dir gets its own link; one that cannot be written warns and the install goes on.
+        leads, blocked = self.tmp / "leads", self.tmp / "blocked"
+        blocked.write_text("")
+        self.env.update(COS_LEAD_CONFIG=str(leads), CLAUDE_CONFIG_DIR=str(blocked))
+        (self.bin / "ledger").unlink()
+        r = subprocess.run(["sh", str(self.dist / "install.sh")], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.readlink(leads / "skills/teammates"), ours)
+        self.assertIn(f"cos install: could not link the teammates skill at {blocked}/skills/teammates", r.stderr)
+        self.assertEqual(self.version("ledger"), self.cos_version)
 
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
