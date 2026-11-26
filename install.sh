@@ -57,11 +57,25 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
+# Link the installed teammates skill where Claude Code and leads read skills. A link into a cos
+# install (this one or an older one) is renewed; the user's own directory or link is left alone.
+link_skill() {
+    skill=$("$(uv tool dir)/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills", "teammates"))') ||
+        die "cannot find the installed cos package"
+    link=${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/skills/teammates
+    if [ -L "$link" ]; then
+        case $(readlink "$link") in */site-packages/cos/skills/teammates) ;; *) return 0 ;; esac
+    elif [ -e "$link" ]; then
+        return 0
+    fi
+    mkdir -p "${link%/*}" && ln -sfn "$skill" "$link" || die "could not link the teammates skill at $link"
+}
 # `cos version` prints `<version> (<commit>)`, `ledger version` the version alone.
 at_version() { v=$("$bin_dir/$1" version 2>/dev/null) && [ "${v%% *}" = "$wheel_version" ]; }
 case $release in
 /*) ;;
 *) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+       link_skill
        echo "$bin_dir/cos is already up to date: $wheel_version"
        exit 0
    fi
@@ -93,6 +107,7 @@ for cmd in cos ledger; do
     installed=$("$bin_dir/$cmd" version) || die "installed $cmd does not run"
     [ "${installed%% *}" = "$wheel_version" ] || die "installed $cmd reported $installed"
 done
+link_skill
 echo "Installed $bin_dir/cos and $bin_dir/ledger: $wheel_version"
 # Stop what the old install left running and reload this cos's launchd jobs on the new code.
 "$bin_dir/cos" install-launchd --refresh || die "installed, but the service refresh failed: run \`cos install-launchd\`"

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A poteto lead's subagents follow your `~/.claude/rules/pstack-models.md`. The packaged `poteto` profile no longer sets them: its **Models.** line (every subagent on `opus` at `medium`, never `xhigh`) and the matching claim in its description are gone. Before, a lead read both that line and the rule, which disagreed. The lead itself still runs `claude:opus:medium`.
+- The install links the `teammates` skill. The skill moves to `cos/skills/teammates/` and ships in the wheel, and `install.sh` (so `make install` and `cos update`) links it to `${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-~/.claude}}/skills/teammates` when nothing is there or a link into a cos install is, leaving your own directory or link alone. Before, it shipped nowhere and was linked only by hand, so no lead could load the skill its profile kept on.
+- The lead terms name the agent-browser guide a lead can load: the `agent-browser-core` or `agent-browser` skill, whichever its list has, else `agent-browser skills get core`. Before, they named an `agent-browser` skill, which a lead on a machine with only `agent-browser-core` never had.
+
 ## 0.9.0
 
 - A closed Claude Code session stops holding its PRs. `cos claim-hook` is now also a `SessionEnd` hook and a `SessionStart` hook on `resume` (the README has the settings). When a session ends, each PR where it is an active subscriber gets `PR.session` with `live: false`: it turns `offline` (`session ended`), stops being the owner, and a wake waiting on its ack goes to the next active subscriber at once instead of after `COS_ACK_MIN` (15 minutes). When `claude --resume` reopens it, those PRs get `live: true`: it is active again, a live owner keeps its PR, and with no owner a wake that went missed while nobody could take it is printed into the resumed session and recorded as delivered to it, with no Reason send. A session seen live at a later wake is active again too. The ack timer now names the hand-off it was armed for, so a wake handed on early is not failed over again by its first timer. One admin query finds the session's PRs, the `SessionEnd` path spends at most 0.8 s of Claude Code's 1.5 s, and a failure costs one `.sessions/hook.log` line. Branch subscribers are not touched.

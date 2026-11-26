@@ -72,10 +72,14 @@ cos doctor     # check the machine
 One install gives two commands from one wheel, `cos` and `ledger`, at one
 version. It also uninstalls a standalone `ledger` uv tool if one is left: that
 tool's record still claims the `ledger` command, so uninstalling it later would
-delete cos's `ledger`.
+delete cos's `ledger`. It links the `teammates` skill it ships into
+`${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-~/.claude}}/skills/teammates`, so every
+Claude Code session and lead can load it, an up-to-date rerun included; it
+renews a link into a cos install and leaves your own directory or link there
+alone.
 
-`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `COS_HOME`, so a
-trial install can go to a throwaway directory. It points the installer's
+`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME` and
+`CLAUDE_CONFIG_DIR`, so a trial install can go to a throwaway directory. It points the installer's
 `COS_DOWNLOAD_BASE` (the release base URL, or a directory holding the assets) at
 `dist/`, and a directory is always installed, since a rebuilt wheel may keep its
 version. The wheel's version is the latest `v*` tag reachable from HEAD (`make release`
@@ -253,11 +257,10 @@ so only its `memory/` carries over.
 - Find: `cos teammates` lists each teammate `ask` reaches from the current
   directory, with its scope. `--all` lists every one that has answered on this
   machine.
-- Tell: the skill `skills/teammates/` tells an agent to do that before it
-  guesses. cos does not install it. Link it into each skills directory your
-  agents load: `ln -s <cos checkout>/skills/teammates ~/.claude/skills/teammates`,
-  the same under any other `CLAUDE_CONFIG_DIR`, and under `~/.codex/skills/`.
-  A profile's `skills` list never turns it off.
+- Tell: the skill `cos/skills/teammates/` tells an agent to do that before it
+  guesses. The install links it into Claude Code's skills (see [Install](#install));
+  for Codex, link the installed copy into `~/.codex/skills/` yourself. A
+  profile's `skills` list never turns it off.
 
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
 `run.lock` (held around each model run, so two never write `memory/` at once),
