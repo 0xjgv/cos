@@ -9,7 +9,7 @@ import restate
 
 from ..bin.identities import conversation
 from ..bin.ingress import watched
-from ..bin.prstate import no_checks, pr_key
+from ..bin.prstate import no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import heartbeat
@@ -337,12 +337,19 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
+        ctx.clear("settle")
         return
     wake_key = s["wake_key"]
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
-    await revive(ctx)
     ctx.clear("pending")
+    due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
+    if not due:
+        ctx.set("settle", settle)
+        ctx.object_send(hurry, key=owner_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
+        return
+    ctx.clear("settle")
+    await revive(ctx)
     wake = await ctx.get("wake", type_hint=dict)
     base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
         f"packet:{wake_key}", build_packet, RUN, s)
@@ -486,6 +493,14 @@ async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("keys", sorted([*keys, key]))
     from .poller import begin
     await begin(ctx)
+
+
+@poller.handler()
+async def hurry(ctx: restate.ObjectContext) -> None:
+    from .poller import HOT, schedule
+    due, now = await ctx.get("due", type_hint=float), await ctx.time()
+    if due is not None and due > now + HOT.total_seconds():
+        schedule(ctx, await ctx.get("slot", type_hint=int) + 1, now, HOT)
 
 
 @poller.handler(name="remove")
