@@ -33,25 +33,6 @@ def state_root():
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
-def claim_path(root, repo, branch):
-    name = hashlib.sha256(f"{repo.lower()}\n{branch}".encode()).hexdigest()[:16]
-    return Path(root) / ".sessions" / "claims" / f"{name}.json"
-
-
-def read_claims(root):
-    found = {}
-    for path in sorted((Path(root) / ".sessions" / "claims").glob("*.json")):
-        try:
-            c = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if (isinstance(c, dict) and isinstance(c.get("repo"), str) and REPO.fullmatch(c["repo"])
-                and isinstance(c.get("branch"), str) and c["branch"] and conversation(c.get("conv"))
-                and path == claim_path(root, c["repo"], c["branch"])):
-            found[(c["repo"].lower(), c["branch"])] = c
-    return found
-
-
 def git(here, *args):
     try:
         done = subprocess.run(["git", "-C", here, *args], capture_output=True, text=True, timeout=10,
@@ -117,13 +98,6 @@ def github_repo(here, remote):
 def defaults(here, remote):
     head = git(here, "symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD") or ""
     return [head[len(f"refs/remotes/{remote}/"):]] if head else ["main", "master"]
-
-
-def subscribable(worktree, repo, branch):
-    if not (worktree and os.path.isdir(worktree)):
-        return branch not in ("main", "master")
-    return any(github_repo(worktree, r) == repo and branch not in defaults(worktree, r)
-               for r in (git(worktree, "remote") or "").split())
 
 
 def proven(here, remote, refspecs):

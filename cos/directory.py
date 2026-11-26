@@ -170,13 +170,12 @@ def ledger_section(ledger, target, archive):
 
 
 def cached_states(ledgers):
-    """The last confirmed state of each PR in the ledgers' and the state root's cached observations."""
+    """The last confirmed state of each PR in the ledgers' cached observations."""
     states = {}
     for ledger in ledgers:
         ledger = Path(ledger)
         for read in (lambda: prstate.directory_cache(ledger),
-                     lambda: prstate.snapshot_observations(json_file(ledger / "pr-state.json", {})),
-                     lambda: prstate.snapshot_observations(json_file(ledger.parent / ".sessions/pr-state.json", {}))):
+                     lambda: prstate.snapshot_observations(json_file(ledger / "pr-state.json", {}))):
             try:
                 found = read()
             except (OSError, ValueError, AttributeError, TypeError):
