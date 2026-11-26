@@ -716,9 +716,14 @@ rm "$tmp/reason-down"
 rm "$LEDGER_DIR/heartbeat-sent.json"
 "$root/bin/cos-heartbeat" >"$tmp/out" &
 pid=$!
-sleep 1
+# The first cycle can take seconds on a loaded machine: wait for its reminder, then for two more cycles' PR reads,
+# so a cycle after the reminder has run in full and a second reminder would show.
+for _ in {1..300}; do [[ -s $tmp/notified ]] && break; sleep 0.1; done
+reads=$(grep -c . "$tmp/graphql-calls")
+for _ in {1..300}; do (( $(grep -c . "$tmp/graphql-calls") >= reads + 2 )) && break; sleep 0.1; done
 kill "$pid" 2>/dev/null || fail "reminder loop: exited with '$(cat "$tmp/out")'"
 wait "$pid" 2>/dev/null || true
+(( $(grep -c . "$tmp/graphql-calls") >= reads + 2 )) || fail "reminder loop: no cycle ran after the reminder"
 notified "reminder loop" "--notify me cos-x #3 waits on you: Merge?"
 
 ready="--notify me cos-x a: #1 PR 1 https://github.com/o/r/pull/1 is ready to merge"

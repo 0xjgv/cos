@@ -175,9 +175,14 @@ jq -n --arg u https://github.com/o/r/pull/ '
    (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
    (call("6")): {changed: true, packet: null}}' >"$log.replies"
 serve "$log"
+# session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 session() {
   local label=$1 payload=$2 want=$3 out
-  out=$(printf '%s' "$payload" | python3 "$root/bin/claim.py" 2>&1) || fail "$label: hook exited $?"
+  rm -f "$tmp/took"
+  out=$(printf '%s' "$payload" | python3 -c 'import subprocess, sys, time
+t = time.monotonic(); rc = subprocess.run(sys.argv[2:]).returncode
+open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" 2>&1) ||
+    fail "$label: hook exited $?"
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
 sql="SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' AND strpos(value_utf8, '\"claude-code:s-1\"') > 0"
@@ -205,9 +210,9 @@ done
 [[ ! -s $log ]] || fail "SessionStart startup or a bad session id sent $(cat "$log")"
 for hang in /query /restate/send/; do
   printf %s "$hang" >"$log.hang"
-  start=$(python3 -c 'import time; print(time.time())')
   session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-  python3 -c "import sys, time; sys.exit(time.time() - $start > 1.3)" || fail "SessionEnd, $hang hangs: took over 1.3 s"
+  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 1.3) }' ||
+    fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 1.3 s"
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
     fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
 done

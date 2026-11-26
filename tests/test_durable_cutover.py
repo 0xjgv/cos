@@ -121,6 +121,8 @@ class CutoverTests(unittest.TestCase):
         self.hook(wt, "s-1")
         wait_until(lambda: self.sends(key))
         self.assertEqual(self.sends(key), [f"send me/s1 {wake(pr, key)}"])
+        # The stub logs the send inside PR.observe, before the handler sets owner and pending.
+        wait_until(lambda: "pending" in self.h.state("PR", key))
         st = self.h.state("PR", key)
         self.assertEqual([(s["conv"], s["via"], s["worktree"], s["push"], s["status"]) for s in st["subscribers"]],
                          [("claude-code:s-1", "push", str(wt), {"sha": sha, "at": at}, "active")])
