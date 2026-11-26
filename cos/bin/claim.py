@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+import time
+
+# SessionEnd's budget counts from here, before the imports: on a loaded machine
+# the hook took 0.5-1 s to send its first request.
+STARTED = time.monotonic()
+
 import hashlib
 import json
 import os
@@ -6,7 +12,6 @@ import re
 import shlex
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 try:
@@ -164,7 +169,7 @@ def subscribed(conv, status, timeout):
 
 
 def ended(conv):
-    stop = time.monotonic() + END_S
+    stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
     for key in subscribed(conv, "active", left()):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
