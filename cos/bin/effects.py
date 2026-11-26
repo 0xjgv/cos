@@ -3,6 +3,7 @@ heartbeat.py and cos/durable; it imports neither."""
 import fcntl
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -30,6 +31,13 @@ def run(*command, env=None, timeout=None):
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, "", str(exc)
     return done.returncode == 0, done.stdout, done.stderr
+
+
+def request_reviewers(pr, number, who):
+    m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
+    args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
+    return bool(m) and run(str(Path(__file__).resolve().parent / "cos-gh"), pr, "api", "-X", "POST",
+                           f"repos/{m[1]}/{m[2]}/pulls/{number}/requested_reviewers", *args)[0]
 
 
 GIT_S = 30

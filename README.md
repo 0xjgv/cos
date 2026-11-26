@@ -72,10 +72,14 @@ cos doctor     # check the machine
 One install gives two commands from one wheel, `cos` and `ledger`, at one
 version. It also uninstalls a standalone `ledger` uv tool if one is left: that
 tool's record still claims the `ledger` command, so uninstalling it later would
-delete cos's `ledger`.
+delete cos's `ledger`. It links the `teammates` skill it ships into
+`${CLAUDE_CONFIG_DIR:-~/.claude}/skills/teammates`, and into `$COS_LEAD_CONFIG`'s
+when that is set, so Claude Code sessions and leads can load it, an up-to-date
+rerun included. It renews a link into a cos install or a dangling one, leaves
+your own directory or link there alone, and only warns when it cannot link.
 
-`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `COS_HOME`, so a
-trial install can go to a throwaway directory. It points the installer's
+`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME` and
+`CLAUDE_CONFIG_DIR`, so a trial install can go to a throwaway directory. It points the installer's
 `COS_DOWNLOAD_BASE` (the release base URL, or a directory holding the assets) at
 `dist/`, and a directory is always installed, since a rebuilt wheel may keep its
 version. The wheel's version is the latest `v*` tag reachable from HEAD (`make release`
@@ -118,7 +122,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, the heartbeat, restate-server and durable launchd jobs loaded, `restate-server` on PATH and its admin API answering, no Restate invocation `paused` or `backing-off` (each one a problem line with its target, attempts, last failure and the `restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch wait behind it), `rex`, `reason-network`, that `cos` and `ledger` on PATH are this install's. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), the weekend `cos distill`, and two kept running from login: `restate-server` (the binary on PATH; state in `<state root>/.restate`, RocksDB capped at 256 MiB, ingress `127.0.0.1:18080`, admin `:19070`, node `:15122`) and `cos durable serve` (`127.0.0.1:19080`, with the heartbeat's `PATH`). First stops this install's heartbeat loops and retired commands and removes its retired jobs; leaves a loaded job with the same file running and a disabled one off. Without `restate-server` on PATH it skips that job and exits 1 |
-| `cos durable serve [--port N]` | The Restate endpoint (`cos/durable/`) on 127.0.0.1 (port 19080): the `PR`, `Branch` and `Poller` objects that route PR wakes. On start it registers itself with restate-server's admin API (retried for 60 s, else exit 1) and sends `Poller.start` to each owner it knows. `PR.observe` holds a new wake key until a later read finds it again with no checks pending, so one burst of activity split across two reads sends one WAKE naming all of it and a failed check waits for the checks still running; a conflict alone goes at once, and a held wake goes `COS_SETTLE_MAX_MIN` minutes (10) after the hold began, however often its key changed, so a hung check or a stream of comments cannot hold it. It sends each WAKE to one subscriber (the PR's owner, else the first active one), names the next one in the packet, and fails over to it when the owner does not ack within `COS_ACK_MIN` minutes (15; `COS_ACK_S` seconds overrides it), its session ends or its send fails; a merged or closed PR gets one end notice per non-declined subscriber. Each owner's `Poller` reads its subscribed PRs and pushed branches from GitHub every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it holds a pushed branch with no PR yet, one of its PRs that no ledger task tracks has checks running or a head committed in the last 30 minutes, or a PR holds a wake for its confirming read (`PR.observe` sends `Poller.hurry`), batched as the heartbeat reads, on a durable timer that a failed read never stops; it hands each PR's state to `PR.observe`, marked tracked when an open ledger task (not a `cos watch` one) holds the PR or a ledger board cannot be read, and moves a branch's subscribers onto the PR at their newest push, else its open PR, never an older merged one; a PR that merged or closed before a read saw it open is matched at that push when the poller already reads it. The branch then keeps that PR's URL and also sends each later push straight to `PR.subscribe`, so the owner's push acks its wake with no poll in between; the push still waits on the branch for the poller to match to the PR at its sha, so a branch reused after a merge no read has seen yet finds its new PR. A branch is dropped 7 days after its last push. launchd runs it |
+| `cos durable serve [--port N]` | The Restate endpoint (`cos/durable/`) on 127.0.0.1 (port 19080): the `PR`, `Branch` and `Poller` objects that route PR wakes. On start it registers itself with restate-server's admin API (retried for 60 s, else exit 1) and sends `Poller.start` to each owner it knows. `PR.observe` holds a new wake key until a later read finds it again with no checks pending, so one burst of activity split across two reads sends one WAKE naming all of it and a failed check waits for the checks still running; a conflict alone goes at once, and a held wake goes `COS_SETTLE_MAX_MIN` minutes (10) after the hold began, however often its key changed, so a hung check or a stream of comments cannot hold it. It sends each WAKE to one subscriber (the PR's owner, else the first active one), names the next one in the packet, and fails over to it when the owner does not ack within `COS_ACK_MIN` minutes (15; `COS_ACK_S` seconds overrides it), its session ends or its send fails; a merged or closed PR gets one end notice per non-declined subscriber. It re-requests a reviewer as the heartbeat does (see Re-request). Each owner's `Poller` reads its subscribed PRs and pushed branches from GitHub every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it holds a pushed branch with no PR yet, one of its PRs that no ledger task tracks has checks running or a head committed in the last 30 minutes, or a PR holds a wake for its confirming read (`PR.observe` sends `Poller.hurry`), batched as the heartbeat reads, on a durable timer that a failed read never stops; it hands each PR's state to `PR.observe`, marked tracked when an open ledger task (not a `cos watch` one) holds the PR or a ledger board cannot be read, and moves a branch's subscribers onto the PR at their newest push, else its open PR, never an older merged one; a PR that merged or closed before a read saw it open is matched at that push when the poller already reads it. The branch then keeps that PR's URL and also sends each later push straight to `PR.subscribe`, so the owner's push acks its wake with no poll in between; the push still waits on the branch for the poller to match to the PR at its sha, so a branch reused after a merge no read has seen yet finds its new PR. A branch is dropped 7 days after its last push. launchd runs it |
 | `cos durable register [--port N]` | Registers the endpoint with restate-server's admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), as `serve` does on start. Exits 1 when the server refuses or does not answer |
 | `cos durable ui` | Opens the Restate UI (the admin API's URL) in the browser and prints the URL. Exits 1 when the admin API does not answer, opening nothing |
 | `cos durable status` | Whether restate-server's admin API answers, the deployment that serves `PR`, and how many `PR`, `Branch` and `Poller` objects hold state, from the admin SQL API. Exits 1 on a problem |
@@ -275,11 +279,10 @@ so only its `memory/` carries over.
 - Find: `cos teammates` lists each teammate `ask` reaches from the current
   directory, with its scope. `--all` lists every one that has answered on this
   machine.
-- Tell: the skill `skills/teammates/` tells an agent to do that before it
-  guesses. cos does not install it. Link it into each skills directory your
-  agents load: `ln -s <cos checkout>/skills/teammates ~/.claude/skills/teammates`,
-  the same under any other `CLAUDE_CONFIG_DIR`, and under `~/.codex/skills/`.
-  A profile's `skills` list never turns it off.
+- Tell: the skill `cos/skills/teammates/` tells an agent to do that before it
+  guesses. The install links it into Claude Code's skills (see [Install](#install));
+  for Codex, link the installed copy into `~/.codex/skills/` yourself. A
+  profile's `skills` list never turns it off.
 
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`:
 `run.lock` (held around each model run, so two never write `memory/` at once),
@@ -605,7 +608,9 @@ before the merge closes it. The ready notice does not wait for it.
 changes on an older head, they have not approved, every thread that reviewer
 opened is resolved, and no request is pending for them by name, the heartbeat re-requests them in one GitHub
 call, once per (sha, reviewer). Leads never re-request. A failure is
-`rerequest:<lead>` for the chief.
+`rerequest:<lead>` for the chief. `PR.observe` applies the same rule to a PR
+watched through Restate, keeping the marks in the PR's `rerequested` state;
+there a failure is one pop-up for you per (sha, reviewers).
 
 **Root hub.** Leads work in worktrees; the repo's main checkout is the hub
 they draw from (teammates' `PROFILE.md`, `.worktreeinclude`, agent config).

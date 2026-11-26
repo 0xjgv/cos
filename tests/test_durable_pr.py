@@ -90,6 +90,13 @@ class Wakes:
         url = re.escape(URL.format(n)) + r"(?!\d)"
         return [e for e in re.split(r"^(?=(?:send|who) )", log, flags=re.M) if e.startswith("send ") and re.search(url, e)]
 
+    def gh_posts(self, n):
+        try:
+            log = (self.h.stubs / "gh.log").read_text()
+        except OSError:
+            return []
+        return [line for line in log.splitlines() if f"/pulls/{n}/requested_reviewers" in line]
+
     def state(self, n):
         return self.h.state("PR", URL.format(n))
 
@@ -308,8 +315,32 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(115, 1)
         self.observe(115, tracked=True)
         self.observe(115, "c2", tracked=True, state="MERGED", flags=())
+        self.observe(115, "c3", tracked=True, flags=(), rerequest=["alice"])
         self.assertEqual(self.sends(115), [])
+        self.assertEqual(self.gh_posts(115), [])
         self.assertEqual([k for k in ("owner", "delivered", "told", "ended") if k in self.state(115)], [])
+
+    def test_a_reviewer_past_the_head_is_re_requested_once_per_head(self):
+        self.subscribe(130, 1)
+        self.observe(130, flags=(), rerequest=["alice", "bob"])
+        self.observe(130, "c2", flags=(), rerequest=["alice", "bob"])
+        self.observe(130, "c3", sha="aaaaaaa2", flags=("review-threads",), rerequest=["alice"])
+        post = "api -X POST repos/o/r/pulls/130/requested_reviewers"
+        self.assertEqual(self.gh_posts(130), [f"{post} -f reviewers[]=alice -f reviewers[]=bob",
+                                              f"{post} -f reviewers[]=alice"])
+        self.assertEqual(self.state(130)["rerequested"], {"bob": "aaaaaaa1", "alice": "aaaaaaa2"})
+
+    def test_a_failed_re_request_pops_up_once_and_is_not_retried_at_that_head(self):
+        self.subscribe(131, 1)
+        self.flag("gh-down")
+        self.observe(131, flags=(), rerequest=["alice"])
+        tried = len(self.gh_posts(131))
+        self.observe(131, "c2", flags=(), rerequest=["alice"])
+        popups = [e for e in self.sends(131) if e.startswith("send --notify me ")]
+        self.assertEqual(len(popups), 1)
+        self.assertIn("re-requesting review from alice", popups[0])
+        self.assertGreater(tried, 0)
+        self.assertEqual(len(self.gh_posts(131)), tried)
 
     def test_a_pr_with_no_flags_sends_nothing(self):
         self.subscribe(116, 1)
