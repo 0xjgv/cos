@@ -57,18 +57,22 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
-# Link the installed teammates skill where Claude Code and leads read skills. A link into a cos
-# install (this one or an older one) is renewed; the user's own directory or link is left alone.
+# Link the installed teammates skill where Claude Code sessions and leads read skills. A link into a
+# cos install (this one or an older one) or a dangling one is renewed; the user's own directory or
+# link is left alone. A failure warns: the install and its service refresh go on.
 link_skill() {
     skill=$("$(uv tool dir)/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills", "teammates"))') ||
-        die "cannot find the installed cos package"
-    link=${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/skills/teammates
-    if [ -L "$link" ]; then
-        case $(readlink "$link") in */site-packages/cos/skills/teammates) ;; *) return 0 ;; esac
-    elif [ -e "$link" ]; then
-        return 0
-    fi
-    mkdir -p "${link%/*}" && ln -sfn "$skill" "$link" || die "could not link the teammates skill at $link"
+        { echo "cos install: cannot find the installed cos package: the teammates skill is not linked" >&2; return 0; }
+    for config in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ${COS_LEAD_CONFIG:+"$COS_LEAD_CONFIG"}; do
+        link=$config/skills/teammates
+        if [ -L "$link" ] && [ -e "$link" ]; then
+            case $(readlink "$link") in */site-packages/cos/skills/teammates) ;; *) continue ;; esac
+        elif [ -e "$link" ]; then
+            continue
+        fi
+        { mkdir -p "${link%/*}" && ln -sfn "$skill" "$link"; } ||
+            echo "cos install: could not link the teammates skill at $link" >&2
+    done
 }
 # `cos version` prints `<version> (<commit>)`, `ledger version` the version alone.
 at_version() { v=$("$bin_dir/$1" version 2>/dev/null) && [ "${v%% *}" = "$wheel_version" ]; }

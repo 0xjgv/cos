@@ -73,10 +73,10 @@ One install gives two commands from one wheel, `cos` and `ledger`, at one
 version. It also uninstalls a standalone `ledger` uv tool if one is left: that
 tool's record still claims the `ledger` command, so uninstalling it later would
 delete cos's `ledger`. It links the `teammates` skill it ships into
-`${COS_LEAD_CONFIG:-${CLAUDE_CONFIG_DIR:-~/.claude}}/skills/teammates`, so every
-Claude Code session and lead can load it, an up-to-date rerun included; it
-renews a link into a cos install and leaves your own directory or link there
-alone.
+`${CLAUDE_CONFIG_DIR:-~/.claude}/skills/teammates`, and into `$COS_LEAD_CONFIG`'s
+when that is set, so Claude Code sessions and leads can load it, an up-to-date
+rerun included. It renews a link into a cos install or a dangling one, leaves
+your own directory or link there alone, and only warns when it cannot link.
 
 `make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME` and
 `CLAUDE_CONFIG_DIR`, so a trial install can go to a throwaway directory. It points the installer's
