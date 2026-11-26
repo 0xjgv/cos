@@ -590,5 +590,19 @@ class SettleTests(Wakes, unittest.TestCase):
         self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
 
 
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class SettleAckTests(Wakes, unittest.TestCase):
+    ACK_S = "3"
+    SETTLE_MIN = "0.2"
+
+    def test_a_new_key_held_to_settle_retires_the_pending_wake_so_its_timer_fails_nobody_over(self):
+        self.subscribe(205, 1, 2)
+        self.observe(205, "c1", flags=("conflict",))
+        self.assertEqual(self.state(205)["pending"]["to"], conv(205, 1))
+        self.observe(205, "c2", checks={"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0})
+        self.settled(205, 1)
+        self.assertEqual((self.statuses(205), len(self.sends(205))), ([("1", "active", None), ("2", "active", None)], 1))
+
+
 if __name__ == "__main__":
     unittest.main()

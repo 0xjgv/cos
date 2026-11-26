@@ -340,6 +340,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     wake_key = s["wake_key"]
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
+    ctx.clear("pending")
     due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
     if not due:
         ctx.set("settle", settle)
@@ -347,7 +348,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     ctx.clear("settle")
     await revive(ctx)
-    ctx.clear("pending")
     wake = await ctx.get("wake", type_hint=dict)
     base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
         f"packet:{wake_key}", build_packet, RUN, s)
