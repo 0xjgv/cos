@@ -161,22 +161,24 @@ async def deliver(ctx, key, wake_key, base):
 
 
 async def assign(ctx, key, wake_key, base, conv, now):
-    pending = {"key": wake_key, "to": conv, "at": now}
+    # gen: the invocation that assigned it, so an assignment in the same second as the last one still gets its own timer
+    gen = ctx.request().id
+    pending = {"key": wake_key, "to": conv, "at": now, "gen": gen}
     ctx.set("owner", conv)
     ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, wake_key, conv))
     ctx.set("wake", {"key": wake_key, "packet": base})
     ctx.set("pending", pending)
     ctx.clear("missed")
     ctx.object_send(timeout, key=key, arg=pending, send_delay=ack_delay(),
-                    idempotency_key=f"timeout:{key}:{wake_key}:{conv}:{now}")
+                    idempotency_key=f"timeout:{key}:{wake_key}:{conv}:{gen}")
 
 
-async def fail_over(ctx, pending, wake, now):
+async def fail_over(ctx, pending, wake):
     ctx.clear("pending")
     if await deliver(ctx, ctx.key(), wake["key"], wake["packet"]) is None:
         ctx.set("pending", pending)
         ctx.object_send(timeout, key=ctx.key(), arg=pending, send_delay=ack_delay(),
-                        idempotency_key=f"timeout:{ctx.key()}:{wake['key']}:{pending['to']}:retry:{now}")
+                        idempotency_key=f"timeout:{ctx.key()}:{wake['key']}:{pending['to']}:retry:{ctx.request().id}")
 
 
 async def revive(ctx):
@@ -313,7 +315,7 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     subs = await ctx.get("subscribers", type_hint=list) or []
     now = iso(await ctx.time())
     ctx.set("subscribers", offline(subs, pending["to"], "no ack", now))
-    await fail_over(ctx, pending, wake, now)
+    await fail_over(ctx, pending, wake)
 
 
 @pr.handler()
@@ -344,7 +346,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if owner == conv:
         ctx.clear("owner")
     if hands_off:
-        await fail_over(ctx, pending, wake, now)
+        await fail_over(ctx, pending, wake)
     return {"changed": status == "active" or owner == conv or hands_off, "packet": None}
 
 
