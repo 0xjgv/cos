@@ -12,7 +12,7 @@ from ..bin.ingress import watched
 from ..bin.prstate import no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
-import heartbeat
+import effects
 
 RETENTION = timedelta(days=8)
 PRUNE = timedelta(days=7)
@@ -78,23 +78,23 @@ def ack_delay():
 
 
 def lookup(conv: str) -> dict:
-    address = heartbeat.conversation_address(conv, timeout=60)
-    return {"read": address is not heartbeat.READ_FAILED, "address": address if isinstance(address, str) else ""}
+    address = effects.conversation_address(conv, timeout=60)
+    return {"read": address is not effects.READ_FAILED, "address": address if isinstance(address, str) else ""}
 
 
 def send(address: str, text: str) -> bool:
-    return heartbeat.run(heartbeat.REASON, "send", address, text, timeout=60)[0]
+    return effects.run(effects.REASON, "send", address, text, timeout=60)[0]
 
 
 def popup(text: str) -> bool:
-    who = heartbeat.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                              heartbeat.REASON, "who", "--json", timeout=60)
+    who = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
+                            effects.REASON, "who", "--json", timeout=60)
     me = who and who.get("person")
-    return bool(me) and heartbeat.run(heartbeat.REASON, "send", "--notify", me, text, timeout=60)[0]
+    return bool(me) and effects.run(effects.REASON, "send", "--notify", me, text, timeout=60)[0]
 
 
 def build_packet(s: dict) -> str:
-    return heartbeat.Cycle.packet(s)
+    return effects.packet(s)
 
 
 def keep(marks, key, value):
@@ -131,7 +131,7 @@ async def nobody(ctx, key, wake_key, base, subs):
     gone = sorted((s for s in subs if s["status"] == "offline"), key=lambda s: -((s.get("push") or {}).get("at") or 0))
     if sha in notified or not gone:
         return False
-    hints = [heartbeat.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone]
+    hints = [effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone]
     text = f"cos {key} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: " + "; ".join(hints)
     if await ctx.run_typed(f"popup:{sha}", popup, RUN, text):
         ctx.set("notified", keep(notified, sha, True))

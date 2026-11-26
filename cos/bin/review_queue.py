@@ -74,10 +74,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import effects
 import heartbeat
 import ingress
 import prstate
-from heartbeat import read_json, run
+from effects import read_json, run
 
 RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
 COVERS = {"pr-ready": "ready", "waiting": "prompt", "human-wait": "ask"}
@@ -92,7 +93,7 @@ REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
 
 def ledger_items(ledger, live, reads):
     env = dict(os.environ, LEDGER_DIR=ledger)
-    board = heartbeat.read_board(env)
+    board = effects.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
     if board is None or inbox is None:
         return None
@@ -111,13 +112,13 @@ def ledger_items(ledger, live, reads):
                       "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
-    for t, after, _, _ in heartbeat.open_rows(board):
+    for t, after, _, _ in effects.open_rows(board):
         try:
             f = t.get("fields") or {}
             if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
-                if records is not None and heartbeat.classify(records) == "waiting_input":
-                    r = heartbeat.root(records)
+                if records is not None and effects.classify(records, time.time()) == "waiting_input":
+                    r = effects.root(records)
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
                         session=mine[0]["session"], block=mine[0]["block"])
             url, s = f.get("pr") or "", prs.get(t["id"]) or {}
@@ -210,12 +211,12 @@ def pr_status(s):
 def ledger_cards(ledger, live, reads, needs):
     """Every open task of one ledger not already in the queue, and its PRs that ended in the last 24h."""
     env = dict(os.environ, LEDGER_DIR=ledger)
-    board = heartbeat.read_board(env)
+    board = effects.read_board(env)
     if board is None:
         return None
     name, cards = Path(ledger).name, []
     prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
-    rows = heartbeat.open_rows(board)
+    rows = effects.open_rows(board)
     for t, after, wait_for, wait_status in rows:
         if (name, t["id"]) in needs:
             continue
@@ -226,7 +227,7 @@ def ledger_cards(ledger, live, reads, needs):
             worker = "unknown"
             if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
-                worker = "gone" if not mine else heartbeat.classify(records) if records is not None else "live"
+                worker = "gone" if not mine else effects.classify(records, time.time()) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
                 column, nxt = "done", s["state"].lower()
             elif wait_status != "none":
@@ -276,7 +277,7 @@ def decided(task, sha, env):
 def queue(only=None, reads=None):
     found = [d for d in heartbeat.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = heartbeat.live_workers() if found else []
+    live = effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     for ledger in found:
