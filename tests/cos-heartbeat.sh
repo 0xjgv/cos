@@ -5,8 +5,7 @@ unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-heartbeat-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-restate=
-trap '[[ -z $restate ]] || { kill "$restate"; wait "$restate"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -170,30 +169,6 @@ fi
 echo "$2" >>"$STUB/closed"; echo "closed $2: stub"
 SH
 chmod +x "$tmp/bin/"*
-cat >"$tmp/restate.py" <<'PY'
-import http.server, os, sys
-class Admin(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        try:
-            rows = open(sys.argv[1] + "/restate-rows.json").read()
-        except OSError:
-            rows = "[]"
-        body = ('{"rows": %s}' % rows).encode()
-        self.send_response(500 if os.path.exists(sys.argv[1] + "/restate-down") else 200)
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def log_message(self, *args):
-        pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Admin)
-print(server.server_port, flush=True)
-server.serve_forever()
-PY
-python3 "$tmp/restate.py" "$tmp" >"$tmp/restate-port" &
-restate=$!
-for _ in {1..50}; do [[ -s $tmp/restate-port ]] && break; sleep 0.1; done
-export COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/restate-port")
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_HEARTBEAT_INTERVAL=0
 export REASON_NETWORK="$tmp/bin/reason-network" LEDGER_DIR="$tmp/state/cos-x"
 export CLAUDE_CODE_SESSION_ID=chief-1 XDG_STATE_HOME="$tmp/xdg"
@@ -285,7 +260,7 @@ healthy() {
   rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down"
-  rm -rf "$tmp/state/.sessions"/* "$tmp/restate-rows.json" "$tmp/restate-down"
+  rm -rf "$tmp/state/.sessions"
   rm -f "$tmp/on-send.jq" "$tmp/on-set.jq" "$tmp/set-down" "$tmp/set" "$tmp/posted" "$tmp/post-down" "$tmp/gh-down" "$tmp/batch-down" "$tmp/gh-called" "$LEDGER_DIR/pr-state.json"
 }
 log() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$3" ]] || fail "$2: $1 '$(cat "$tmp/$1" 2>/dev/null)', want '$3'"; rm -f "$tmp/$1"; }
@@ -1754,10 +1729,9 @@ healthy
 { task a active 91 1; task b review 50 2; task c review 5 3; } | board
 workers a b c
 pr 1 OPEN failed=test; pr 2 OPEN review=APPROVED; pr 3 OPEN quiet=121
-echo '[{"address": "me/u", "name": "u", "machine": "m", "status": "idle", "since": 1, "repo": "o/r", "branch": "side"}]' >"$tmp/who-more.json"
 rm -f "$tmp/graphql-calls" "$tmp/who-calls" "$tmp/sent-seen"
 beats "one cycle, several sends" ""
-[[ $(grep -c . "$tmp/graphql-calls") == 1 && $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f o3=o -f r3=r -f h3=side -f query="* ]] ||
+[[ $(grep -c . "$tmp/graphql-calls") == 1 && $(cat "$tmp/graphql-calls") == "api graphql -f o0=o -f r0=r -F n0=1 -f o1=o -f r1=r -F n1=2 -f o2=o -f r2=r -F n2=3 -f query="* ]] ||
   fail "one cycle: graphql calls '$(cat "$tmp/graphql-calls")'"
 [[ $(grep -c . "$tmp/notified") -ge 4 && $(sort "$tmp/who-calls") == "who
 who conv-a" ]] ||
@@ -1982,13 +1956,12 @@ got=$("$root/bin/cos-heartbeat" --board) || fail "board after an unseen merge: e
 [[ $got == *"  b [#2 PR 2](https://github.com/o/r/pull/2) merged"* ]] || fail "board after an unseen merge: '$got'"
 healthy
 all=$tmp/once-all
-mkdir -p "$all/x" "$all/y" "$all/z" "$all/w" "$all/solo"
-for l in x y z w solo; do : >"$all/$l/events.jsonl"; done
+mkdir -p "$all/x" "$all/y" "$all/z" "$all/w"
+for l in x y z w; do : >"$all/$l/events.jsonl"; done
 { task a active 5 1; } | jq -s '{tasks: ., inbox: {}}' >"$all/x/board.json"
 { task b review 5 2; } | jq -s '{tasks: ., inbox: {}}' >"$all/y/board.json"
 { task c done 5 3; } | jq -s '{tasks: ., inbox: {}}' >"$all/z/board.json"
 { task d done 5 4; } | jq -s '{tasks: ., inbox: {driver: 1}}' >"$all/w/board.json"
-{ task s review 5 3 | jq -c '.fields += {kind: "solo", owner: "claude-code:conv-s"}'; } | jq -s '{tasks: ., inbox: {}}' >"$all/solo/board.json"
 workers a b
 pr 1 OPEN review=APPROVED; pr 2 OPEN review=APPROVED; pr 3 OPEN review=APPROVED
 rm -f "$tmp/graphql-calls"
@@ -1998,7 +1971,7 @@ got=$( unset LEDGER_DIR; COS_STATE=$all "$root/bin/cos-heartbeat" --once --all 2
   fail "once --all: graphql calls '$(cat "$tmp/graphql-calls")'"
 [[ -e $all/x/pr-state.json && -e $all/y/pr-state.json && ! -e $all/z/pr-state.json ]] ||
   fail "once --all: snapshots $(ls "$all"/*/pr-state.json)"
-[[ $got == *"== w"* && $got == *"== x"* && $got == *"== y"* && $got != *"== z"* && $got != *"== solo"* ]] ||
+[[ $got == *"== w"* && $got == *"== x"* && $got == *"== y"* && $got != *"== z"* ]] ||
   fail "once --all: ledgers '$got'"
 iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 grep -qE "^== x $iso\$" <<<"$got" || fail "once --all: header has no time '$got'"
@@ -2116,88 +2089,31 @@ jq -e 'has("remind:#9")' "$LEDGER_DIR/heartbeat-sent.json" >/dev/null || fail "r
 workers a b c other
 beats "reminder for a gone lead, once" ""
 sent "reminder for a gone lead, once" ""
-swakes="$tmp/state/.sessions/wakes.jsonl"
 lines() { split_bells; [[ $(grep -E '^(me|you)/|^--notify' "$tmp/notified" 2>/dev/null | cut -d' ' -f1-6) == "$2" ]] ||
   fail "$1: sent '$(cat "$tmp/notified" 2>/dev/null)', want '$2'"; rm -f "$tmp/notified"; }
 git init -q -b side "$tmp/wt-side"
-git init -q -b other "$tmp/wt-other"
-near() { jq -nc --arg a "$1" --arg c "$2" '{address: $a, name: $a, machine: "m", status: "idle", since: 1, repo: "o/r",
-  branch: "side", cwd: $c} + ($ARGS.positional | map(split("=") | {(.[0]): .[1]}) | add // {})' --args "${@:3}"; }
-who_more() { jq -s . >"$tmp/who-more.json"; }
 
 healthy
-{ near me/u "$tmp/wt-side"; near me/z "$tmp/wt-other"; near me/v "$tmp/wt-side" branch=elsewhere
-  near me/w "$tmp/wt-side" repo=o/q; near me/l "$tmp/wt-side" "doing=cos l (active): l"
-  near you/u "$tmp/wt-side" machine=n; near me/off "$tmp/wt-side" status=offline; } | who_more
+jq -nc --arg c "$tmp/wt-side" '[{address: "me/u", name: "u", machine: "m", status: "idle", since: 1, repo: "o/r",
+  branch: "side", cwd: $c}]' >"$tmp/who-more.json"
 pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "no owner: the session in its worktree offered it" ""
-grep -qxF 'me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new review or CI activity and no owner. If it is yours, run `cos watch https://github.com/o/r/pull/5`; otherwise ignore this, you will not be asked again.' "$tmp/notified" ||
-  fail "no owner: offered '$(cat "$tmp/notified" 2>/dev/null)'"
-lines "no owner: one offer, no packet" "me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new"
-[[ ! -e $swakes ]] || fail "no owner: wake logged '$(cat "$swakes")'"
-pr 5 OPEN head=side failed=test threads=1; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "no owner, a later key: no second offer, no pop-up" ""
-lines "no owner, a later key: no second offer, no pop-up" ""
-pr 5 OPEN head=side failed=test threads=2; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "no owner, another key on the same head" ""
-lines "no owner, another key on the same head" ""
-jq -e 'keys | map(select(startswith("watch:"))) == []' "$tmp/state/.sessions/heartbeat-sent.json" >/dev/null ||
-  fail "no owner: watch marks '$(cat "$tmp/state/.sessions/heartbeat-sent.json")'"
-pr 5 MERGED head=side; rm "$tmp/branch-side"
-beats "no owner, merged: no line, no pop-up" ""
-lines "no owner, merged: no line, no pop-up" ""
-
-owned() { jq -nc --arg k "$2" '[{service_name: $ARGS.positional[0], service_key: $k, key: "subscribers",
-  value_utf8: ([{conv: "claude-code:conv-o", status: "declined"}] | tojson)}]' --args "$1" >"$tmp/restate-rows.json"; }
-healthy
-near me/u "$tmp/wt-side" | who_more
-pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-owned PR https://github.com/o/r/pull/5
-beats "a PR with a Restate subscriber, a declined one too: not offered" ""
-lines "a PR with a Restate subscriber, a declined one too: not offered" ""
-cp "$tmp/state/.sessions/pr-state.json" "$tmp/spr"
-touch "$tmp/restate-down"
+rm -f "$tmp/graphql-calls"
+beats "no owner: the session in its worktree gets nothing" ""
+lines "no owner: the session in its worktree gets nothing" ""
 : >"$LEDGER_DIR/events.jsonl"
 ( unset LEDGER_DIR; COS_STATE=$tmp/state "$root/bin/cos-heartbeat" --once --all >/dev/null 2>"$tmp/err" ) ||
-  fail "Restate down, --once --all: exited $?"
+  fail "no owner, --once --all: exited $?, stderr '$(cat "$tmp/err")'"
 rm "$LEDGER_DIR/events.jsonl"
-lines "Restate down: no offer" ""
-grep -qF "cos-heartbeat: no offers this cycle: POST $COS_RESTATE_ADMIN/query: HTTP 500" "$tmp/err" ||
-  fail "Restate down: stderr '$(cat "$tmp/err")'"
-cmp -s "$tmp/spr" "$tmp/state/.sessions/pr-state.json" ||
-  fail "Restate down: session PRs' snapshot rewritten: '$(cat "$tmp/state/.sessions/pr-state.json")'"
-rm "$tmp/restate-down"
-owned Branch "o/r side"
-rm -f "$tmp/graphql-calls"
-beats "a branch with a Restate subscriber: not read or offered" ""
-lines "a branch with a Restate subscriber: not read or offered" ""
-! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" ||
-  fail "a branch with a Restate subscriber: branch read: '$(cat "$tmp/graphql-calls")'"
-rm "$tmp/restate-rows.json"
-beats "Restate back: offered" ""
-lines "Restate back: offered" "me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new"
-healthy
-near me/u "$tmp/wt-side" | who_more
-pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-mkdir -p "$tmp/state/solo"
-: >"$tmp/state/solo/events.jsonl"
-echo '{"cycle": 1, "prs": {"s": {"url": "https://github.com/o/r/pull/5", "branch": "side", "cycle": 1}}}' >"$tmp/state/solo/pr-state.json"
-beats "the solo ledger's last snapshot: still offered" ""
-lines "the solo ledger's last snapshot: still offered" "me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new"
-rm -r "$tmp/state/solo"
+lines "no owner, --once --all: nothing" ""
+! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" || fail "no owner: branch read: '$(cat "$tmp/graphql-calls")'"
+[[ ! -e $tmp/state/.sessions/pr-state.json ]] || fail "no owner: wrote '$(cat "$tmp/state/.sessions/pr-state.json")'"
 
 healthy
-near me/u "$tmp/wt-side" | who_more
-pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-beats "who fails: the offer made first" ""
-lines "who fails: the offer made first" "me/u cos-heartbeat: PR https://github.com/o/r/pull/5 has new"
 pr 2 MERGED
-cp "$tmp/state/.sessions/heartbeat-sent.json" "$tmp/ssent"
 touch "$tmp/who-down"
 beats "who fails: nothing" ""
 lines "who fails: nothing" ""
 closed "who fails: nothing" ""
-cmp -s "$tmp/ssent" "$tmp/state/.sessions/heartbeat-sent.json" || fail "who fails: marks changed"
 rm "$tmp/who-down"
 beats "who back" ""
 lines "who back" "me/b-2 cos-heartbeat: b https://github.com/o/r/pull/2 merged; nothing
@@ -2220,14 +2136,6 @@ for m in me:3 me:30 other:3; do
   [[ $m == me:3 ]] || want+=$'\n'"--notify me cos-x b merged: https://github.com/o/r/pull/2;"
   lines "merged by $m" "$want"
 done
-healthy
-near me/u-inbox "$tmp/wt-side" agent=cli tier=turn | who_more
-pr 5 OPEN head=side failed=test; cp "$tmp/pr-5" "$tmp/branch-side"
-rm -f "$tmp/graphql-calls"
-beats "a mailbox in its worktree: not read or offered" ""
-lines "a mailbox in its worktree: not read or offered" ""
-! grep -qE ' -f h[0-9]+=side ' "$tmp/graphql-calls" ||
-  fail "a mailbox in its worktree: branch read: '$(cat "$tmp/graphql-calls")'"
 
 healthy
 echo '[{"address": "me/b-2", "repo": "o/r", "branch": "feat-b"}, {"address": "me/cos-x", "repo": "o/r", "branch": "feat-b"},

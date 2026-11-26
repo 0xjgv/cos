@@ -1,4 +1,3 @@
-import fcntl
 import json
 import os
 import platform
@@ -15,8 +14,7 @@ from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
-from .bin import chiefaddr, claim, ingress, pace, prstate
-from .bin.identities import conversation
+from .bin import chiefaddr, ingress, pace, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -53,8 +51,8 @@ HELP = (
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
             "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
-        ("durable", "serve|register|status|ui|migrate", "run the Restate endpoint that holds PR subscriptions", "w",
-         ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui", "durable migrate"), (
+        ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
+         ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
             "installs both",
             "`serve` registers itself with the admin API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) "
@@ -63,9 +61,7 @@ HELP = (
             "objects hold state; exits 1 on a problem",
             "`ui` opens the Restate UI (the admin URL) in the browser and prints the URL; each PR's invocation "
             "timeline is there, linked from `cos watches`; exits 1 when the admin API does not answer, "
-            "opening nothing",
-            "`migrate` moves the push claims (.sessions/claims) and open `cos watch` tasks (the solo ledger) "
-            "into Restate, one idempotency key each; a rerun changes nothing; exits 1 when one fails")),
+            "opening nothing")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "does nothing when that version is already installed; needs a gh login that can read the repo",
@@ -523,86 +519,6 @@ def unwatch(args):
     return 0
 
 
-def _migrate():
-    try:
-        ingress.health()
-    except ingress.Error as e:
-        print(f"cos durable migrate: {e}", file=sys.stderr)
-        return 1
-    root, failed = Path(claim.state_root()), 0
-    claims = claim.read_claims(root)
-    # shortcut: a failed GitHub read looks like no open PR, so a declined claim is then dropped and its owner's
-    # next push subscribes again; read the PR per claim with `cos-gh` and keep the file on a failure if that bites.
-    opened = prstate.states([f"https://github.com/{repo}/tree/{branch}" for (repo, branch), c in claims.items()
-                             if c.get("declined")])
-    for (repo, branch), c in sorted(claims.items()):
-        path, declined = claim.claim_path(root, repo, branch), c.get("declined")
-        sub = {"conv": c["conv"], "worktree": c.get("worktree") or "", "via": "push",
-               "push": {"sha": c.get("sha"), "at": c.get("pushed")}}
-        idem = f"migrate:{path.name}:{c.get('sha')}:{c.get('pushed')}"
-        refused = not claim.subscribable(c.get("worktree") or "", repo, branch)
-        url = declined and prstate.pr_key((opened.get(f"https://github.com/{repo}/tree/{branch}") or {}).get("url"))
-        try:
-            if not (refused or declined):
-                ingress.call("Branch", f"{repo} {branch}", "subscribe", {"sub": sub}, idem=idem)
-            elif url and not refused:
-                ingress.call("PR", url, "decline", {"conv": c["conv"]}, idem=idem)
-                ingress.call("PR", url, "subscribe", {"sub": sub, "take": False}, idem=idem)
-            path.unlink()
-        except (ingress.Error, OSError) as e:
-            print(f"cos durable migrate: {path}: {e}", file=sys.stderr)
-            failed += 1
-            continue
-        print(f"dropped claim {repo} {branch} ({c['conv']}): its worktree {c.get('worktree')} has no GitHub remote "
-              "for it, or it is the default branch" if refused else
-              f"moved claim {repo} {branch} ({c['conv']}) to its Branch" if not declined else
-              f"moved declined claim {repo} {branch} ({c['conv']}) to {url}" if url else
-              f"dropped declined claim {repo} {branch} ({c['conv']}): no open PR on GitHub for it")
-    ledger = profile_config.state_root() / "solo"
-    env = dict(os.environ, LEDGER_DIR=str(ledger))
-    tasks = []
-    if (ledger / "events.jsonl").exists():
-        done = subprocess.run(["ledger", "board", "--json"], env=env, capture_output=True, text=True)
-        try:
-            tasks = json.loads(done.stdout)["tasks"]
-        except (ValueError, KeyError, TypeError):
-            print(f"cos durable migrate: ledger board failed in {ledger}: {(done.stderr or done.stdout).strip()}",
-                  file=sys.stderr)
-            failed += 1
-    for t in tasks:
-        f = t.get("fields") or {}
-        url = prstate.pr_key(f.get("pr"))
-        if f.get("kind") != "solo":
-            continue
-        sub = {"conv": f.get("owner"), "worktree": f.get("cwd") or "", "via": "watch"}
-        try:
-            if url and conversation(f.get("owner")):
-                ingress.call("PR", url, "subscribe", {"sub": sub, "take": False}, idem=f"migrate:solo:{t['id']}")
-        except ingress.Error as e:
-            print(f"cos durable migrate: solo task {t['id']}: {e}", file=sys.stderr)
-            failed += 1
-            continue
-        dropped = subprocess.run(["ledger", "set", t["id"], "state=dropped", "--as", "cos"], env=env,
-                                 capture_output=True, text=True)
-        if dropped.returncode:
-            print(f"cos durable migrate: ledger set {t['id']} state=dropped failed: "
-                  f"{(dropped.stderr or dropped.stdout).strip()}", file=sys.stderr)
-            failed += 1
-            continue
-        print(f"moved cos watch task {t['id']} {url} ({f.get('owner')})" if url and conversation(f.get("owner")) else
-              f"dropped cos watch task {t['id']}: no PR URL or owner conversation")
-    sent_path = root / ".sessions" / "heartbeat-sent.json"
-    if sent_path.exists():
-        with open(sent_path.parent / "lock", "a+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            sent = prstate.load(sent_path)
-            kept = {k: v for k, v in sent.items() if not k.startswith("watch:")}
-            if kept != sent:
-                prstate.save(sent_path, kept)
-                print(f"dropped the heartbeat's {len(sent) - len(kept)} watch: marks")
-    return 1 if failed else 0
-
-
 def update(args):
     if len(args) > 1 or (args and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
         print(usage("update"), file=sys.stderr)
@@ -618,7 +534,7 @@ def durable(args):
     sub, rest = (args[0], args[1:]) if args else ("", [])
     port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
         else None
-    if not (sub in ("serve", "register") and (not rest or port) or sub in ("status", "ui", "migrate") and not rest):
+    if not (sub in ("serve", "register") and (not rest or port) or sub in ("status", "ui") and not rest):
         print(usage("durable"), file=sys.stderr)
         return 2
     port = int(port or ingress.PORT)
@@ -633,8 +549,6 @@ def durable(args):
             return 1
         print(f"registered {ingress.endpoint(port)}")
         return 0
-    if sub == "migrate":
-        return _migrate()
     if sub == "ui":
         try:
             ingress.health()
@@ -760,17 +674,6 @@ def doctor(args):
             line(f"restate admin {ingress.admin_url()}: up")
         except ingress.Error as e:
             line(f"restate admin: {e}", problem=True)
-    claims = len(claim.read_claims(claim.state_root()))
-    solo = profile_config.state_root() / "solo"
-    try:
-        done = subprocess.run(["ledger", "board", "--json"], env=dict(os.environ, LEDGER_DIR=str(solo)),
-                              capture_output=True, text=True, timeout=20) if (solo / "events.jsonl").exists() else None
-        watches = sum((t.get("fields") or {}).get("kind") == "solo" for t in json.loads(done.stdout)["tasks"]) if done else 0
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
-        watches = 0
-    if claims or watches:
-        line(f"not migrated: {claims} push claims, {watches} cos watch tasks get no wakes until `cos durable migrate`",
-             problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

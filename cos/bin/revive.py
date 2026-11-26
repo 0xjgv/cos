@@ -104,7 +104,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     if "--all" in argv:
-        root, found = hb.state_root(), hb.acted_ledgers()
+        root, found = hb.ledgers()
         if not found:
             print(f"no ledgers under {root}")
             return 0

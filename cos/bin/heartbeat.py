@@ -12,7 +12,6 @@ import time
 import traceback
 from pathlib import Path
 
-import ingress
 import pace
 import prstate
 from claim import state_root
@@ -269,14 +268,13 @@ def complete_outcome(r):
 
 
 class Cycle:
-    def __init__(self, home=None, who=None):
-        home = Path(home or LEDGER)
+    def __init__(self, who=None):
+        home = Path(LEDGER)
         self.sent_path = home / "heartbeat-sent.json"
         self.wakes_path = home / "wakes.jsonl"
         self.sent = prstate.load(self.sent_path)
         self.changed = False
         self.who = who
-        self.read = None
         self.directory_only = False
         self.name = Path(LEDGER).name or "cos"
         self.alerts = set()
@@ -480,17 +478,6 @@ class Cycle:
         n = self.ask(t["id"], text, t.get("lead") or t["id"], key)
         return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
-    def on_branch(self, pr, s):
-        sessions, m = self.sessions(), prstate.URL.search(pr)
-        if sessions is None:
-            return None
-        repo = (s.get("head_repo") or (f"{m[1]}/{m[2]}" if m else "")).lower()
-        return {x["address"] for x in sessions if isinstance(x, dict) and x.get("address")
-                and x.get("machine") == self.who.get("machine") and x.get("status") != "offline"
-                and s.get("branch") and x.get("branch") == s["branch"] and str(x.get("repo") or "").lower() == repo
-                and isinstance(x.get("cwd"), str) and x["cwd"]
-                and run("git", "-C", x["cwd"], "symbolic-ref", "--short", "-q", "HEAD")[1].strip() == s["branch"]}
-
     def tell_ended(self, pr, s, label, recipients):
         state, told = s["state"].lower(), True
         for to in sorted(x for x in recipients if isinstance(x, str) and x):
@@ -614,29 +601,19 @@ class Cycle:
         else:
             self.alerts.add(f"rerequest:{task}")
 
-    def check(self, read=None, live=None, untracked=None):
+    def check(self, read=None, live=None):
         board = read_board()
         if board is None:
             return None
-        extra = []
-        if untracked:
-            try:
-                extra = untracked.keys([board])
-            except Exception:
-                traceback.print_exc()
-            self.who = self.who or untracked.cycle.who
         snap_path = Path(LEDGER) / "pr-state.json"
         cache = read_directory_cache(LEDGER)
         urls = active_urls(board)
-        full = [*urls, *extra]
         keys = {prstate.pr_key(url) for url in urls}
         history = [url for url in prstate.directory_urls(board, cache or {}) if url not in keys]
         read = dict(read or {})
-        read.update(prstate.states([url for url in full if url not in read or
+        read.update(prstate.states([url for url in urls if url not in read or
                                     (read[url] is not None and "checks" not in read[url])],
                                    [url for url in history if url not in read]))
-        if extra:
-            self.read = read
         if cache is not None:
             try:
                 prstate.observe_directory(LEDGER, cache, urls + history, read, prstate.load(snap_path))
@@ -1038,19 +1015,14 @@ def deliver(cycle, found):
         print(alert_line(found), flush=True)
 
 
-def run_cycle(cycle, *args, untracked=None):
+def run_cycle(cycle, *args):
     try:
-        found = cycle.check(*args, untracked=untracked)
+        found = cycle.check(*args)
         if found is not None and not cycle.directory_only:
             deliver(cycle, found)
     except Exception:
         traceback.print_exc()
         return None
-    if untracked and cycle.read:
-        try:
-            untracked.act(cycle.read)
-        except Exception:
-            traceback.print_exc()
     return found
 
 
@@ -1059,120 +1031,6 @@ def ledgers():
     dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
         if Path(root).is_dir() else []
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
-
-
-def acted_ledgers():
-    return [ledger for ledger in ledgers()[1] if Path(ledger).name != "solo"]
-
-
-LEAD_STATUS = re.compile(r"cos \S+ \(\w+\): ")
-OFFER_TEXT = ("cos-heartbeat: PR {url} has new review or CI activity and no owner. If it is yours, run "
-              "`cos watch {url}`; otherwise ignore this, you will not be asked again.")
-
-
-# shortcut: a fork's PR is matched by the session's own repo only, so a session on a
-# fork never matches; read the session's upstream if forks matter.
-class Untracked:
-    def __init__(self, lease, home):
-        self.lease, self.cycle = lease, Cycle(home)
-        self.cycle.name = "cos"
-        self.tracked, self.keys_read, self.leads, self.owned = set(), None, set(), set()
-
-    @classmethod
-    def take(cls):
-        home = Path(state_root()) / ".sessions"
-        try:
-            home.mkdir(parents=True, exist_ok=True)
-            lease = open(home / "lock", "a+")
-        except OSError as exc:
-            print(f"cos-heartbeat: cannot open {home}/lock: {exc}", file=sys.stderr)
-            return None
-        try:
-            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            lease.close()
-            return None
-        return cls(lease, home)
-
-    def close(self):
-        self.cycle.save()
-        self.cycle.prune_wakes()
-        self.lease.close()
-
-    def keys(self, boards):
-        sessions = self.cycle.sessions()
-        if sessions is None:
-            return []
-        try:
-            self.owned = {key for (_, key), state in ingress.objects("PR", "Branch").items()
-                          if ingress.subscribers(state)}
-        except ingress.Error as exc:
-            print(f"cos-heartbeat: no offers this cycle: {exc}", file=sys.stderr)
-            return []
-        pairs = set()
-        for b in boards:
-            for t in b.get("tasks") or []:
-                f = t.get("fields") or {}
-                m = prstate.URL.search(f.get("pr") or "")
-                if t.get("state") in ("done", "dropped"):
-                    continue
-                if m:
-                    self.tracked.add(f["pr"])
-                    if f.get("branch"):
-                        pairs.add((f"{m[1]}/{m[2]}".lower(), f["branch"]))
-        for ledger in acted_ledgers():
-            snap = prstate.load(Path(ledger) / "pr-state.json")
-            for e in (snap.get("prs") or {}).values():
-                url = str(e.get("task_url") or e.get("url") or "") if isinstance(e, dict) else ""
-                m = prstate.URL.search(url)
-                if m and (e.get("cycle") == snap.get("cycle") or e.get("read_failed")):
-                    self.tracked.add(url)
-                    if e.get("branch"):
-                        pairs.add(((e.get("head_repo") or f"{m[1]}/{m[2]}").lower(), e["branch"]))
-        keys = set()
-        for x in sessions:
-            if not isinstance(x, dict):
-                continue
-            repo, branch = str(x.get("repo") or ""), str(x.get("branch") or "")
-            if LEAD_STATUS.match(str(x.get("doing") or "")):
-                self.leads.add(x.get("address"))
-                continue
-            if (x.get("machine") != self.cycle.who.get("machine") or x.get("status") == "offline"
-                    or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not branch or branch == "HEAD"
-                    or (repo.lower(), branch) in pairs or f"{repo.lower()} {branch}" in self.owned):
-                continue
-            keys.add(f"https://github.com/{repo}/tree/{branch}")
-        self.keys_read = sorted(keys)
-        return self.keys_read
-
-    def act(self, read):
-        c, prs = self.cycle, {}
-        if self.keys_read is None:
-            return
-        for key in self.keys_read:
-            s = read.get(key)
-            if isinstance(s, dict) and s.get("url"):
-                prs.setdefault(s["url"], s)
-        # The open PRs of sessions' branches, for cos watches to show.
-        checked, path = prstate.now_iso(), c.sent_path.parent / "pr-state.json"
-        try:
-            prstate.save(path, {"schema": prstate.SCHEMA, "checked_at": checked,
-                                "prs": {url: dict(s, checked_at=checked) for url, s in prs.items()}})
-        except (OSError, TypeError, ValueError) as exc:
-            print(f"cos-heartbeat: cannot write {c.sent_path.parent}/pr-state.json: {exc}", file=sys.stderr)
-        for url, s in sorted(prs.items()):
-            try:
-                if url not in self.tracked and prstate.pr_key(url) not in self.owned and s["flags"]:
-                    self.offer(url, (c.on_branch(url, s) or set()) - self.leads)
-            except Exception as exc:
-                print(f"cos-heartbeat: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
-        c.save()
-
-    def offer(self, url, near):
-        c = self.cycle
-        for to in sorted(near):
-            if not c.was(f"{url}:offered:{to}") and run(REASON, "send", to, OFFER_TEXT.format(url=url))[0]:
-                c.save_mark(f"{url}:offered:{to}", 1)
 
 
 def use_ledger(ledger):
@@ -1190,7 +1048,7 @@ def sent_bytes(ledger, name="heartbeat-sent.json"):
 
 def once_all():
     boards, started = {}, int(time.time())
-    for ledger in acted_ledgers():
+    for ledger in ledgers()[1]:
         board = read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: ledger read failed; skipped", file=sys.stderr)
@@ -1202,22 +1060,11 @@ def once_all():
                 print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: paced: next {pace.hhmm(due)}", file=sys.stderr)
                 continue
             boards[ledger] = board
-    untracked = Untracked.take()
-    try:
-        return once_all_read(boards, untracked, started)
-    finally:
-        if untracked:
-            untracked.close()
+    return once_all_read(boards, started)
 
 
-def once_all_read(boards, untracked, started):
-    global LEDGER
-    extra = []
-    try:
-        extra = untracked.keys(list(boards.values())) if untracked else []
-    except Exception:
-        traceback.print_exc()
-    if not boards and not extra:
+def once_all_read(boards, started):
+    if not boards:
         return 0
     acting = any(open_rows(b) or any((b.get("inbox") or {}).values()) for b in boards.values())
     live = live_workers() if acting else []
@@ -1232,9 +1079,9 @@ def once_all_read(boards, untracked, started):
                for url in prstate.directory_urls(board, read_directory_cache(ledger) or {}) if url not in keys]
     # A ledger may use a canonical URL that another ledger polls with different casing.
     counterparts = {prstate.pr_key(url): url for url in urls}
-    read = prstate.states(urls + extra, history)
+    read = prstate.states(urls, history)
     read.update({key: read[url] for key, url in counterparts.items() if key})
-    who = untracked.cycle.who if untracked else None
+    who = None
     for ledger in boards:
         try:
             with open(Path(ledger) / "heartbeat.lock", "a+") as lease:
@@ -1250,16 +1097,12 @@ def once_all_read(boards, untracked, started):
                 fresh = version(ledger) == marks[ledger]
                 cycle = Cycle(who=who)
                 found = run_cycle(cycle, read if fresh else None, live if live is not None else False)
+                who = cycle.who
                 if found is not None:
                     pace.ran(ledger, boards[ledger].get("head"), started, not cycle.unread and all(
                         cycle.was(k) == "-" for k in cycle.sent if k.startswith("alert:")))
         except OSError as exc:
             print(f"cos-heartbeat: {prstate.now_iso()} {ledger}: {exc}; skipped", file=sys.stderr)
-    if untracked:
-        try:
-            untracked.act(read)
-        except Exception:
-            traceback.print_exc()
     return 1 if live is None else 0
 
 
@@ -1273,12 +1116,7 @@ def loop(once, handled):
             cycle.mark(f"alert:{a}", cycle.was(f"alert:{a}") or "-")
             cycle.mark(f"rang:{a}", 1)
     while True:
-        untracked = Untracked.take()
-        try:
-            run_cycle(cycle, untracked=untracked)
-        finally:
-            if untracked:
-                untracked.close()
+        run_cycle(cycle)
         if once:
             return 0
         time.sleep(interval)
@@ -1340,7 +1178,7 @@ def show_board(ledger, live_read, env=None):
 
 
 def show_all(live_read):
-    root, found = state_root(), acted_ledgers()
+    root, found = ledgers()
     status, sep = 0, ""
     for ledger in found:
         print(f"{sep}== {Path(ledger).name} ({ledger})")

@@ -258,7 +258,7 @@ def card(ledger, task, lead, title, url, s, column, nxt, worker):
 def kanban(items, live, reads):
     needs = {(i["ledger"], i["task"]) for i in items if i["task"]}
     cards, problems = [], []
-    found = heartbeat.acted_ledgers()
+    found = heartbeat.ledgers()[1]
     for ledger in found:
         got = ledger_cards(ledger, live, reads, needs)
         if got is None:
@@ -274,7 +274,7 @@ def decided(task, sha, env):
 
 
 def queue(only=None, reads=None):
-    found = [d for d in heartbeat.acted_ledgers() if only in (None, Path(d).name)]
+    found = [d for d in heartbeat.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
     live = heartbeat.live_workers() if found else []
     if live is None:

@@ -1,4 +1,3 @@
-import hashlib
 import json
 import re
 import shutil
@@ -189,59 +188,6 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual([(s["conv"], s["status"]) for s in self.subs("PR", key)], [("claude-code:u-1", "declined")])
         time.sleep(2)
         self.assertEqual(self.sends(key), [])
-
-    def test_migrate_moves_claims_and_solo_watches_once(self):
-        home, wt = self.state / ".sessions", self.repo("mg")
-        claims = home / "claims"
-        claims.mkdir(parents=True)
-        for branch, conv, worktree, more in (("feat", "m-1", wt, {}), ("fix", "m-2", wt, {"declined": True}),
-                                             ("gone", "m-4", wt, {"declined": True}), ("main", "m-5", wt, {}),
-                                             ("other", "m-6", "/nonexistent", {})):
-            (claims / (hashlib.sha256(f"mg/r\n{branch}".encode()).hexdigest()[:16] + ".json")).write_text(json.dumps(dict(
-                {"v": 1, "repo": "mg/r", "branch": branch, "conv": f"claude-code:{conv}", "worktree": str(worktree),
-                 "sha": f"s-{branch}", "pushed": 1700000000, "at": "2026-11-23T00:00:00Z", "via": "push"}, **more)))
-        self.fixture("branch-mg-r-fix", [node("mg", 2, branch="fix")])
-        prstate.save(home / "heartbeat-sent.json", {f"watch:{url('mg', 3)}": "1", f"{url('mg', 3)}:offered:me/x": "1"})
-        ledger = dict(self.env, LEDGER_DIR=str(self.state / "solo"), LEDGER_AS="m3")
-        for argv in (["new", "--lead", "m3", "mg-r-3", url("mg", 3)],
-                     ["set", "mg-r-3", f"pr={url('mg', 3)}", "kind=solo", "cwd=/w/m3", "owner=claude-code:m-3"],
-                     ["set", "mg-r-3", "state=active"], ["set", "mg-r-3", "state=review"]):
-            subprocess.run([str(self.h.bin / "ledger"), *argv], env=ledger, check=True, capture_output=True)
-        pr3 = failing("mg", 3, branch="solo")
-        self.fixture("pr-mg-r-2", node("mg", 2, branch="fix"))
-        self.fixture("pr-mg-r-3", pr3)
-        self.live("m-3", "me/m3")
-        got = self.cos("durable", "migrate")
-        self.assertEqual((got.stdout.splitlines(), got.stderr), ([
-            "moved claim mg/r feat (claude-code:m-1) to its Branch",
-            f"moved declined claim mg/r fix (claude-code:m-2) to {url('mg', 2)}",
-            "dropped declined claim mg/r gone (claude-code:m-4): no open PR on GitHub for it",
-            f"dropped claim mg/r main (claude-code:m-5): its worktree {wt} has no GitHub remote for it, or it is the "
-            "default branch",
-            "moved claim mg/r other (claude-code:m-6) to its Branch",
-            f"moved cos watch task mg-r-3 {url('mg', 3)} (claude-code:m-3)",
-            "dropped the heartbeat's 1 watch: marks"], ""))
-        wait_until(lambda: self.sends(url("mg", 3)))
-
-        def snapshot():
-            return [[(s["conv"], s["status"], s["worktree"], s["push"]) for s in self.subs(obj, key)]
-                    for obj, key in (("Branch", "mg/r feat"), ("Branch", "mg/r other"), ("PR", url("mg", 2)),
-                                     ("PR", url("mg", 3)))]
-        moved = snapshot()
-        self.assertEqual(moved, [[("claude-code:m-1", "active", str(wt), {"sha": "s-feat", "at": 1700000000})],
-                                 [("claude-code:m-6", "active", "/nonexistent", {"sha": "s-other", "at": 1700000000})],
-                                 [("claude-code:m-2", "declined", str(wt), {"sha": "s-fix", "at": 1700000000})],
-                                 [("claude-code:m-3", "active", "/w/m3", None)]])
-        self.assertEqual(list(claims.iterdir()), [])
-        self.assertEqual(prstate.load(home / "heartbeat-sent.json"), {f"{url('mg', 3)}:offered:me/x": "1"})
-        board = subprocess.run([str(self.h.bin / "ledger"), "board", "--all", "--json"], env=ledger, check=True,
-                               capture_output=True, text=True).stdout
-        self.assertEqual([(t["id"], t["state"]) for t in json.loads(board)["tasks"]], [("mg-r-3", "dropped")])
-        self.assertEqual(self.sends(url("mg", 3)), [f"send me/m3 {wake(pr3, url('mg', 3))}"])
-        again = self.cos("durable", "migrate")
-        self.assertEqual((again.stdout, again.stderr), ("", ""))
-        time.sleep(3)
-        self.assertEqual((snapshot(), len(self.sends(url("mg", 3)))), (moved, 1))
 
     def test_a_merged_then_reopened_pr_wakes_its_owner(self):
         key = url("ro", 1)

@@ -39,9 +39,9 @@ export STUB=$tmp PATH="$tmp/bin:$PATH"
 me=claude-code:aaaa other=claude-code:bbbb
 st=$tmp/state; a=$st/cos-a; b=$st/cos-b
 mkdir -p "$a" "$b"; touch "$a/events.jsonl" "$b/events.jsonl"
-task() { # id state owner [kind]
-  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" --arg k "${4-}" \
-    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o} + (if $k == "" then {} else {kind: $k} end) | with_entries(select(.value != "")))}'
+task() { # id state owner
+  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" \
+    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o} | with_entries(select(.value != "")))}'
 }
 {
   echo '{"tasks": ['
@@ -56,8 +56,6 @@ task() { # id state owner [kind]
   echo ']}'
 } >"$a/board.json"
 echo '{"tasks": []}' >"$b/board.json"
-mkdir -p "$st/solo"; touch "$st/solo/events.jsonl"
-{ echo '{"tasks": ['; task o-r-1 active "$me" solo; echo ']}'; } >"$st/solo/board.json"
 h=$(hash "$me") ho=$(hash "$other")
 cat >"$tmp/workers.json" <<JSON
 {"workers": [
@@ -105,7 +103,6 @@ exec 9>&-
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 out=$(COS_STATE=$st revive --all --dry-run) || fail "--all failed: $out"
 grep -q '^cos-a/gone:' <<<"$out" || fail "--all missed cos-a: $out"
-! grep -q '^solo' <<<"$out" || fail "--all read the solo ledger: $out"
 rc=0; revive 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "no LEDGER_DIR and no --all must exit 2, got $rc"
 rc=0; LEDGER_DIR=$a revive --bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "unknown option must exit 2, got $rc"
 echo "revive: ok"
