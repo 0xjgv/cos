@@ -13,6 +13,8 @@ help:
 test: export COS_CHIEF_TOKEN = leaked-chief-token
 test: export LEDGER_AS = leaked-ledger-as
 test: export LEDGER_DIR = /nonexistent/leaked-ledger-dir
+test: export COS_RESTATE_INGRESS = http://127.0.0.1:9
+test: export COS_RESTATE_ADMIN = http://127.0.0.1:9
 test:
 	@set -e; for t in tests/*.sh; do bash "$$t"; done
 	$(PYTHON) tests/cos-heartbeat-owner.py

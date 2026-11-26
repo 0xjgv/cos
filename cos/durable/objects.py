@@ -199,8 +199,7 @@ async def end(ctx, key, state):
     ctx.clear("missed")
     if done:
         ctx.set("ended", {"at": now})
-        ctx.object_send(pr_prune, key=key, arg=None, send_delay=PRUNE, idempotency_key=f"prune:{key}:{now}")
-        ctx.object_send(poller_remove, key=owner_of(key), arg={"key": key}, idempotency_key=f"remove:{key}:{now}")
+        ctx.object_send(pr_prune, key=key, arg={"at": now}, send_delay=PRUNE, idempotency_key=f"prune:{key}:{now}")
 
 
 @pr.handler()
@@ -309,9 +308,12 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 
 
 @pr.handler(name="prune")
-async def pr_prune(ctx: restate.ObjectContext) -> None:
-    if await ctx.get("ended", type_hint=dict):
+async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
+    ended = await ctx.get("ended", type_hint=dict)
+    if ended and isinstance(arg, dict) and arg.get("at") == ended["at"]:
         ctx.clear_all()
+        ctx.object_send(poller_remove, key=owner_of(ctx.key()), arg={"key": ctx.key()},
+                        idempotency_key=f"remove:{ctx.key()}:{ended['at']}")
 
 
 @pr.handler(kind="shared")

@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -603,6 +604,18 @@ class DoctorTests(unittest.TestCase):
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
 
+    def test_unmigrated_claims_and_watches_are_a_problem(self):
+        claim = self.state / ".sessions" / "claims" / (hashlib.sha256(b"o/r\nfeat").hexdigest()[:16] + ".json")
+        claim.parent.mkdir(parents=True)
+        claim.write_text(json.dumps({"repo": "o/r", "branch": "feat", "conv": "claude-code:c1"}))
+        (self.state / "solo").mkdir()
+        (self.state / "solo" / "events.jsonl").write_text("")
+        stub(self.tool, "ledger", 'echo \'{"tasks": [{"id": "a", "fields": {"kind": "solo"}}, {"id": "b", "fields": {}}]}\'')
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM not migrated: 1 push claims, 1 cos watch tasks get no wakes until `cos durable migrate`",
+                      got.stdout)
+
     def test_reads_only(self):
         before = sorted(str(p) for p in self.dir.rglob("*"))
         self.doctor()
@@ -617,7 +630,8 @@ class DurableCommandTests(unittest.TestCase):
 
     def test_bad_args_print_the_usage(self):
         for args in ([], ["bogus"], ["serve", "--port"], ["serve", "--port", "x"], ["serve", "--port", "0"],
-                     ["register", "--port", "65536"], ["register", "5"], ["status", "x"], ["ui", "x"]):
+                     ["register", "--port", "65536"], ["register", "5"], ["status", "x"], ["ui", "x"],
+                     ["migrate", "x"]):
             got = cos(["durable", *args])
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos durable serve [--port N]", got.stderr)
@@ -651,6 +665,18 @@ class DurableCommandTests(unittest.TestCase):
         code, out, err, browser = self.ui(url)
         self.assertEqual((code, out, err), (0, url + "\n", ""))
         browser.assert_called_once_with(url)
+
+    def test_migrate_moves_nothing_when_restate_is_down(self):
+        with tempfile.TemporaryDirectory() as state:
+            claims = Path(state) / ".sessions" / "claims"
+            claims.mkdir(parents=True)
+            (claims / "a.json").write_text("{}")
+            down = closed_port()
+            env = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
+            got = cos(["durable", "migrate"], env=dict(env, COS_STATE=state, COS_RESTATE_ADMIN=down))
+            self.assertEqual((got.returncode, got.stdout), (1, ""))
+            self.assertTrue(got.stderr.startswith(f"cos durable migrate: GET {down}/health: "), got.stderr)
+            self.assertEqual([p.name for p in claims.iterdir()], ["a.json"])
 
     def test_ui_opens_nothing_when_the_admin_api_is_down_or_no_browser_opens(self):
         down = closed_port()
@@ -868,163 +894,140 @@ class StaleProcessTests(unittest.TestCase):
             self.assertEqual(f"Stopping pid {pid}:" in got.stdout, name.startswith("stop"), name)
 
 
-LEDGER = f"""#!{sys.executable}
-import json, os, sys
-from pathlib import Path
+class Ingress(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        handler = self.path.rsplit("/", 1)[1]
+        self.server.seen.append((self.path.rsplit("/", 2)[1], handler, self.headers.get("idempotency-key"),
+                                 json.loads(body) if body else None))
+        status, reply = self.server.replies[handler].pop(0)
+        data = json.dumps(reply).encode()
+        self.send_response(status)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
-d = Path(os.environ["LEDGER_DIR"]); d.mkdir(parents=True, exist_ok=True)
-(d / "events.jsonl").touch()
-with (d / "calls").open("a") as log:
-    log.write(" ".join(sys.argv[1:]) + " as " + os.environ.get("LEDGER_AS", "") + "\\n")
-cmd, args = sys.argv[1], sys.argv[2:]
-def path(t): return d / (t + ".json")
-if cmd == "board":
-    print(json.dumps({{"tasks": [json.loads(p.read_text()) for p in sorted(d.glob("*.json"))]}})); sys.exit(0)
-if cmd == "say": sys.exit(0)
-if cmd == "show":
-    p = path(args[-1])
-    if not p.exists():
-        print('{{"error": "unknown_task"}}'); sys.exit(1)
-    print(p.read_text()); sys.exit(0)
-if cmd == "new":
-    task, title = args[-2:]
-    if path(task).exists(): sys.exit(1)
-    path(task).write_text(json.dumps({{"id": task, "title": title, "lead": args[1], "state": "todo", "fields": {{}}}}))
-    sys.exit(0)
-if cmd == "set":
-    t = json.loads(path(args[0]).read_text())
-    for kv in args[1:]:
-        k, _, v = kv.partition("=")
-        if k in ("state", "lead"): t[k] = v
-        else: t["fields"][k] = v
-    path(args[0]).write_text(json.dumps(t)); sys.exit(0)
-sys.exit(1)
-"""
+    def log_message(self, *args):
+        pass
 
 
 class WatchTests(unittest.TestCase):
+    URL = "https://github.com/o/r/pull/7"
+    KEY = "https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F7"
+    ME = {"conv": "claude-code:conv-1", "status": "active", "address": "me/fix-login"}
+    OTHER = {"conv": "codex:t-9", "status": "active", "address": "me/other"}
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="cos watch ")
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        (bin_dir / "ledger").write_text(LEDGER)
-        (bin_dir / "ledger").chmod(0o755)
-        stub(bin_dir, "rex-agents", "exit 1")
-        stub(bin_dir, "gh", f'echo "$*" >>"{self.root}/gh.log"; case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; '
-                            f'"auth token") exit 1 ;; *) exit 9 ;; esac')
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
-  "sessions": [{"name": "other", "is_me": false}, {"name": "fix-login", "is_me": true}]}'""")
+  "sessions": [{"address": "me/other", "is_me": false}, {"address": "me/fix-login", "is_me": true}]}'""")
+        stub(bin_dir, "gh", f'case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; *) exit 1 ;; esac')
+        pr = dict(PrTests.PR, url=self.URL, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
+        (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+        self.server.seen, self.server.replies = [], {}
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
                         REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",
-                        COS_HEARTBEAT_INTERVAL="300")
+                        COS_RESTATE_INGRESS=f"http://127.0.0.1:{self.server.server_port}")
         for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID"):
             self.env.pop(key, None)
-        self.solo = self.root / "state" / "solo"
 
-    def task(self, task_id="o-r-7"):
-        return json.loads((self.solo / f"{task_id}.json").read_text())
+    def run_cos(self, *args, replies, env=None):
+        self.server.seen.clear()
+        self.server.replies = replies
+        return cos(list(args), env=env or self.env, cwd=self.root)
 
-    def test_adds_the_pr_to_the_solo_ledger_for_the_launchd_heartbeat(self):
-        url = "https://github.com/o/r/pull/7"
-        got = cos(["watch", "https://github.com/O/R/pull/7/files"], env=self.env, cwd=self.root)
-        self.assertEqual(got.returncode, 0, got.stderr)
-        task = self.task()
-        self.assertEqual((task["state"], task["lead"]), ("review", "fix-login"))
-        self.assertEqual(task["fields"], {"pr": url, "kind": "solo",
-                                          "cwd": str(self.root.resolve()), "owner": "claude-code:conv-1"})
-        self.assertIn("watching https://github.com/o/r/pull/7 as o-r-7", got.stdout)
-        self.assertFalse((self.solo / "heartbeat.lock").exists())
-        again = cos(["watch", url], env=self.env, cwd=self.root)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertNotIn("ledger ", again.stdout)
-        other = dict(self.env, CLAUDE_CODE_SESSION_ID="conv-2")
-        refused = cos(["watch", url], env=other, cwd=self.root)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn("watched by fix-login (claude-code:conv-1) as o-r-7; rerun with --take", refused.stderr)
-        self.assertEqual(self.task()["fields"]["owner"], "claude-code:conv-1")
-        taken = cos(["watch", url, "--take"], env=dict(other, CLAUDE_CODE_SESSION_ID="", CODEX_THREAD_ID="t-9"),
-                    cwd=self.root)
-        self.assertEqual(taken.returncode, 0, taken.stderr)
-        self.assertEqual((self.task()["state"], self.task()["fields"]["owner"]), ("review", "codex:t-9"))
-        calls = (self.solo / "calls").read_text()
-        self.assertEqual(calls.count("new "), 1, calls)
-        self.assertIn("say o-r-7 taken over by fix-login (codex:t-9)", calls)
+    def key(self, n, prefix):
+        idem = self.server.seen[n][2]
+        self.assertRegex(idem, "^" + re.escape(prefix) + ":[0-9a-f]{12}$")
+        return idem
 
-    def test_watching_a_blocked_task_goes_straight_to_review(self):
-        url = "https://github.com/o/r/pull/7"
-        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
-        blocked = dict(self.task(), state="blocked")
-        (self.solo / "o-r-7.json").write_text(json.dumps(blocked))
-        (self.solo / "calls").unlink()
-        again = cos(["watch", url], env=self.env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(self.task()["state"], "review")
-        self.assertNotIn("state=active", (self.solo / "calls").read_text())
+    def test_watch_subscribes_this_session_and_names_who_gets_the_wakes(self):
+        sub = {"conv": "claude-code:conv-1", "address": "me/fix-login", "worktree": os.path.realpath(self.root),
+               "via": "watch"}
+        got = self.run_cos("watch", "https://github.com/O/R/pull/7/files", replies={
+            "get": [(200, {"subscribers": [self.ME]})], "subscribe": [(200, {"changed": True})]})
+        self.assertEqual((got.returncode, got.stdout), (0, f"watching {self.URL}: this session gets its wakes\n"), got.stderr)
+        self.assertEqual([(k, h, b) for k, h, _, b in self.server.seen],
+                         [(self.KEY, "subscribe", {"sub": sub, "take": False}), (self.KEY, "get", None)])
+        first = self.key(0, f"watch:{self.URL}:claude-code:conv-1:false")
+        got = self.run_cos("watch", self.URL, replies={
+            "get": [(200, {"subscribers": [self.OTHER, self.ME]})], "subscribe": [(200, {"changed": False})]})
+        self.assertEqual(got.stdout, f"watching {self.URL}: me/other gets its wakes first, this session when it does "
+                                     "not answer; --take puts this session first\n")
+        self.assertNotEqual(self.key(0, f"watch:{self.URL}:claude-code:conv-1:false"), first)
+        got = self.run_cos("watch", self.URL, "--take", replies={
+            "get": [(200, {"subscribers": [self.ME, self.OTHER], "owner": "claude-code:conv-1"})],
+            "subscribe": [(200, {"changed": True})]})
+        self.assertEqual(got.stdout, f"watching {self.URL}: this session gets its wakes\n")
+        self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
+        self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
 
-    def test_unwatch_then_watch_again_opens_a_new_task(self):
-        url = "https://github.com/o/r/pull/7"
-        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
-        gone = cos(["unwatch", url], env=self.env)
-        self.assertEqual(gone.returncode, 0, gone.stderr)
-        self.assertEqual(self.task()["state"], "dropped")
-        self.assertIn("is not watched", cos(["unwatch", url], env=self.env).stdout)
-        again = cos(["watch", url], env=self.env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(self.task("o-r-7-2")["state"], "review")
+    def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
+        declined = dict(self.ME, status="declined")
+        got = self.run_cos("watch", self.URL, replies={
+            "get": [(200, {"subscribers": [declined]})], "subscribe": [(200, {"changed": False})]})
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn(f"cos watch: this session declined {self.URL} with cos unwatch; cos watch {self.URL} --take "
+                      "watches it again", got.stderr)
+        got = self.run_cos("watch", self.URL, replies={"subscribe": [(500, {"message": "boom"})]})
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn(f"cos watch: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/subscribe: "
+                      'HTTP 500: {"message": "boom"}', got.stderr)
 
-    def test_unwatch_declines_the_prs_push_claim(self):
-        url = "https://github.com/o/r/pull/7"
-        self.assertIn("is not watched", cos(["unwatch", url], env=self.env).stdout)
-        self.assertFalse((self.root / "gh.log").exists(), "gh read with no claim in the repo")
-        claims = self.root / "state" / ".sessions" / "claims"
-        claims.mkdir(parents=True)
-
-        def claim(repo, branch):
-            path = claims / (hashlib.sha256(f"{repo}\n{branch}".encode()).hexdigest()[:16] + ".json")
-            path.write_text(json.dumps({"v": 1, "repo": repo, "branch": branch, "conv": "claude-code:conv-1",
-                                        "worktree": "/w", "sha": "1", "at": "2026-11-23T00:00:00Z", "via": "push"}))
-            return path
-        mine, other, elsewhere = claim("o/r", "Feat/7"), claim("o/r", "feat-8"), claim("o/q", "Feat/7")
-        held, kept = json.loads(mine.read_text()), (other.read_bytes(), elsewhere.read_bytes())
-        pr = dict(PrTests.PR, url=url, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
-        (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
-        self.assertEqual(cos(["watch", url], env=self.env).returncode, 0)
-        got = cos(["unwatch", url], env=self.env)
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(self.task()["state"], "dropped")
-        self.assertEqual(json.loads(mine.read_text()), dict(held, declined=True))
-        self.assertIn("declined the push claim on Feat/7: its owner's later pushes will not claim it", got.stdout)
-        self.assertEqual((other.read_bytes(), elsewhere.read_bytes()), kept)
-        before = (mine.stat().st_ino, mine.read_bytes())
-        again = cos(["unwatch", url], env=self.env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual((mine.stat().st_ino, mine.read_bytes()), before)
-        self.assertEqual(again.stdout, f"cos unwatch: {url} is not watched\n")
-        mine = claim("o/r", "Feat/7")
+    def test_unwatch_declines_this_session_or_everyone(self):
+        got = self.run_cos("unwatch", self.URL, replies={"decline": [(200, {"changed": True})]})
+        self.assertEqual((got.returncode, got.stdout), (0, f"declined {self.URL} for this session: later pushes and "
+                                                           f"watches stay declined until cos watch {self.URL} --take\n"))
+        self.key(0, f"decline:{self.URL}:claude-code:conv-1")
+        self.assertEqual(self.server.seen[0][3], {"conv": "claude-code:conv-1"})
+        got = self.run_cos("unwatch", self.URL, replies={"decline": [(200, {"changed": False})]})
+        self.assertEqual(got.stdout, f"cos unwatch: this session already declined {self.URL}\n")
+        outside = dict(self.env, CLAUDE_CODE_SESSION_ID="")
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={
+            "get": [(200, {"subscribers": [self.OTHER]})], "decline": [(200, {"changed": True}), (200, {"changed": False})]})
+        self.assertEqual((got.returncode, got.stdout), (0, f"declined {self.URL} for every subscriber: later pushes "
+                                                           f"and watches stay declined until cos watch {self.URL} --take\n"))
+        self.assertEqual([(k, h, b) for k, h, _, b in self.server.seen],
+                         [("o%2Fr%20Feat%2F7", "get", None), (self.KEY, "decline", {"conv": "codex:t-9"}),
+                          (self.KEY, "decline", {"conv": None})])
+        run = self.key(1, f"decline:{self.URL}:codex:t-9").rsplit(":", 1)[1]
+        self.assertEqual(self.key(2, f"decline:{self.URL}:*"), f"decline:{self.URL}:*:{run}")
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={
+            "get": [(200, {})], "decline": [(200, {"changed": False})]})
+        self.assertEqual(got.stdout, f"cos unwatch: {self.URL} has no active subscriber to decline\n")
         (self.root / "pr.json").write_text("{}")
-        failed = cos(["unwatch", url], env=self.env)
-        self.assertEqual(failed.returncode, 1)
-        self.assertIn(f"cos unwatch: gh read of {url} failed; its push claim stays", failed.stderr)
-        self.assertEqual(json.loads(mine.read_text()), held)
+        got = self.run_cos("unwatch", self.URL, env=outside, replies={})
+        self.assertEqual((got.returncode, got.stdout, self.server.seen), (1, "", []))
+        self.assertIn(f"cos unwatch: gh read of {self.URL} failed, so its pushed branch's subscribers stay; "
+                      "nothing declined", got.stderr)
+        got = self.run_cos("unwatch", self.URL, replies={"decline": [(500, {"message": "down"})]})
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn(f"cos unwatch: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/decline: HTTP 500",
+                      got.stderr)
 
     def test_refusals(self):
         bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)
         self.assertEqual(bad.returncode, 2)
         self.assertIn("usage: cos watch <PR url>", bad.stderr)
-        self.assertEqual(cos(["watch", "https://github.com/o/r/pull/7", "--bogus"], env=self.env).returncode, 2)
+        self.assertEqual(cos(["watch", self.URL, "--bogus"], env=self.env).returncode, 2)
         self.assertEqual(cos(["unwatch"], env=self.env).returncode, 2)
-        no_conv = dict(self.env, CLAUDE_CODE_SESSION_ID="")
-        lost = cos(["watch", "https://github.com/o/r/pull/7"], env=no_conv)
+        lost = cos(["watch", self.URL], env=dict(self.env, CLAUDE_CODE_SESSION_ID=""))
         self.assertEqual(lost.returncode, 1)
         self.assertIn("no Reason session or conversation id", lost.stderr)
-        stub(self.root / "bin", "reason-network", """echo '{"sessions": [{"name": "x", "is_me": false}]}'""")
-        lost = cos(["watch", "https://github.com/o/r/pull/7"], env=self.env)
+        stub(self.root / "bin", "reason-network", """echo '{"sessions": [{"address": "me/x", "is_me": false}]}'""")
+        lost = cos(["watch", self.URL], env=self.env)
         self.assertEqual(lost.returncode, 1)
         self.assertIn("no Reason session", lost.stderr)
-        self.assertFalse((self.solo / "o-r-7.json").exists())
+        self.assertEqual(self.server.seen, [])
 
 
 class SystemPythonTests(unittest.TestCase):

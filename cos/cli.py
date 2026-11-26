@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import platform
@@ -8,12 +9,14 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 import webbrowser
 from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
 from .bin import chiefaddr, claim, ingress, pace, prstate
+from .bin.identities import conversation
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -50,8 +53,8 @@ HELP = (
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
             "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
-        ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
-         ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
+        ("durable", "serve|register|status|ui|migrate", "run the Restate endpoint that holds PR subscriptions", "w",
+         ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui", "durable migrate"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
             "installs both",
             "`serve` registers itself with the admin API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) "
@@ -60,7 +63,9 @@ HELP = (
             "objects hold state; exits 1 on a problem",
             "`ui` opens the Restate UI (the admin URL) in the browser and prints the URL; each PR's invocation "
             "timeline is there, linked from `cos watches`; exits 1 when the admin API does not answer, "
-            "opening nothing")),
+            "opening nothing",
+            "`migrate` moves the push claims (.sessions/claims) and open `cos watch` tasks (the solo ledger) "
+            "into Restate, one idempotency key each; a rerun changes nothing; exits 1 when one fails")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "does nothing when that version is already installed; needs a gh login that can read the repo",
@@ -149,18 +154,18 @@ HELP = (
          ("pace <every: 6m..60m> [--for <duration: up to 12h, default 8h>] | cos pace off",), (
             "`cos pace 30m --for 4h` runs a full cycle at most every 30 minutes for 4 hours",
             "`cos pace off` restores the normal pace; run it from the chief's shell")),
-        ("watch", "<PR url> [--take]", "have the heartbeat wake this session for its PR", "w",
+        ("watch", "<PR url> [--take]", "have Restate wake this session for its PR", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
-            "`--take` takes over another session's watch")),
-        ("unwatch", "<PR url>", "stop watching it and decline its push claim", "w", ("unwatch <PR url>",), (
-            "ends the watch `cos watch` opened",
-            "stops a push claim's wakes for good: the owner's later pushes leave it declined",
-            "`cos watch` on the same PR later opens a new task")),
-        ("claim-hook", "", "record this session as owner of each branch it pushes", "w", ("claim-hook",), (
+            "subscribes this session in the PR's Restate object, after any session already there; "
+            "`--take` puts it first and makes it the owner")),
+        ("unwatch", "<PR url>", "decline the PR's wakes for this session", "w", ("unwatch <PR url>",), (
+            "for good: this session's later pushes and watches leave it declined, until `cos watch --take`",
+            "outside an agent session it declines every subscriber")),
+        ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
-            "the heartbeat then sends that branch's PR wake to this session alone",
-            "a claim `cos unwatch` declined stays declined through this session's pushes")),
+            "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
+            "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
         ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
          ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
             "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
@@ -205,7 +210,7 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief and for a lead with no profile
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, the `cos watch` ledger, profile memory,
+                          `cos queue` and `cos board --all` walk, profile memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
@@ -442,109 +447,157 @@ def pr(args):
     return 0
 
 
-def _solo(target):
-    owner, repo, number = prstate.URL.search(target).groups()
-    url = f"https://github.com/{owner}/{repo}/pull/{number}".lower()
-    ledger_dir = profile_config.state_root() / "solo"
-    ledger_dir.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, LEDGER_DIR=str(ledger_dir))
-    done = subprocess.run(["ledger", "board", "--all", "--json"], env=env, capture_output=True, text=True)
-    try:
-        tasks = json.loads(done.stdout)["tasks"]
-    except (ValueError, KeyError, TypeError):
-        print(f"cos watch: ledger board failed in {ledger_dir}", file=sys.stderr)
-        return None
-    task = next((t for t in tasks if t.get("state") not in ("done", "dropped")
-                 and (t.get("fields") or {}).get("pr") == url), None)
-    base = re.sub(r"[^a-z0-9-]", "-", f"{owner}-{repo}-{number}".lower())
-    ids = {t.get("id") for t in tasks}
-    names = (f"{base}-{n}" if n > 1 else base for n in range(1, len(ids) + 2))
-    task_id = task["id"] if task else next(name for name in names if name not in ids)
-    return url, env, task, task_id
+def _conv():
+    return (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
+            f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
 
 
-def _ledger(env, *argv):
-    print("ledger " + " ".join(argv), flush=True)
-    done = subprocess.run(["ledger", *argv], env=env, capture_output=True, text=True)
-    if done.returncode:
-        print(f"cos watch: ledger {argv[0]} failed: {(done.stderr or done.stdout).strip()}", file=sys.stderr)
-    return done.returncode == 0
+def _pr(target):
+    m = prstate.URL.search(target)
+    return m and prstate.pr_key("https://github.com/{}/{}/pull/{}".format(*m.groups()))
 
 
 def watch(args):
-    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not prstate.URL.search(args[0]):
+    url = _pr(args[0]) if args else None
+    if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not url:
         print(usage("watch"), file=sys.stderr)
         return 2
-    found = _solo(args[0])
-    if not found:
-        return 1
-    url, env, task, task_id = found
-    owner = (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
-             f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    conv, take = _conv(), "--take" in args
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
         who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
-        name = next(s["name"] for s in json.loads(who)["sessions"] if s.get("is_me"))
+        address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
-        name = ""
-    if not (owner and name):
+        address = ""
+    if not (conv and isinstance(address, str) and address):
         print("cos watch: no Reason session or conversation id for this shell; "
               "run it from the agent session that owns the PR", file=sys.stderr)
         return 1
-    env["LEDGER_AS"] = name
-    if task:
-        held = (task.get("fields") or {}).get("owner")
-        if held != owner and "--take" not in args:
-            print(f"cos watch: {url} is watched by {task.get('lead')} ({held}) as {task_id}; "
-                  f"rerun with --take to take it over", file=sys.stderr)
-            return 1
-    elif not _ledger(env, "new", "--lead", name, "--", task_id, url):
+    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch"}
+    try:
+        ingress.call("PR", url, "subscribe", {"sub": sub, "take": take},
+                     idem=f"watch:{url}:{conv}:{str(take).lower()}:{uuid.uuid4().hex[:12]}", timeout=300)
+        state = ingress.call("PR", url, "get")
+    except ingress.Error as e:
+        print(f"cos watch: {e}", file=sys.stderr)
         return 1
-    state = task["state"] if task else "todo"
-    if not task or (task.get("fields") or {}).get("owner") != owner or task.get("lead") != name:
-        if not _ledger(env, "set", task_id, f"lead={name}", f"pr={url}", "kind=solo", f"cwd={os.getcwd()}",
-                       f"owner={owner}"):
-            return 1
-        if task:
-            _ledger(env, "say", task_id, f"taken over by {name} ({owner})")
-    for step in {"todo": ("active", "review"), "active": ("review",), "blocked": ("review",)}.get(state, ()):
-        if not _ledger(env, "set", task_id, f"state={step}"):
-            return 1
-    print(f"watching {url} as {task_id}: the launchd heartbeat (cos install-launchd) reads it every 5½ minutes")
+    subs = ingress.subscribers(state)
+    if any(s["conv"] == conv and s.get("status") == "declined" for s in subs):
+        print(f"cos watch: this session declined {url} with cos unwatch; cos watch {url} --take watches it again",
+              file=sys.stderr)
+        return 1
+    first = next((s for s in sorted(subs, key=lambda s: s["conv"] != state.get("owner")) if s.get("status") == "active"),
+                 {"conv": conv})
+    print(f"watching {url}: " + ("this session gets its wakes" if first["conv"] == conv else
+                                f"{first.get('address') or first['conv']} gets its wakes first, this session when "
+                                "it does not answer; --take puts this session first"))
     return 0
 
 
 def unwatch(args):
-    if len(args) != 1 or not prstate.URL.search(args[0]):
+    url = _pr(args[0]) if len(args) == 1 else None
+    if not url:
         print(usage("unwatch"), file=sys.stderr)
         return 2
-    found = _solo(args[0])
-    if not found:
+    conv, run = _conv() or None, uuid.uuid4().hex[:12]
+    s = None if conv else prstate.state(url)
+    if not (conv or s):
+        print(f"cos unwatch: gh read of {url} failed, so its pushed branch's subscribers stay; nothing declined",
+              file=sys.stderr)
         return 1
-    url, env, task, task_id = found
-    released = _release(url)
-    if not task:
-        print(f"cos unwatch: {url} is not watched")
-        return 0 if released else 1
-    return 0 if _ledger(env, "set", task_id, "state=dropped") and released else 1
+    branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
+    try:
+        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get"))] if branch else []
+        changed = [ingress.call("PR", url, "decline", {"conv": c}, idem=f"decline:{url}:{c or '*'}:{run}")["changed"]
+                   for c in [*pending, conv]]
+    except ingress.Error as e:
+        print(f"cos unwatch: {e}", file=sys.stderr)
+        return 1
+    print(f"declined {url} for {'this session' if conv else 'every subscriber'}: later pushes and watches stay "
+          f"declined until cos watch {url} --take" if any(changed) else
+          f"cos unwatch: this session already declined {url}" if conv else
+          f"cos unwatch: {url} has no active subscriber to decline")
+    return 0
 
 
-def _release(url):
-    owner, repo, _ = prstate.URL.search(url).groups()
-    root = claim.state_root()
+def _migrate():
+    try:
+        ingress.health()
+    except ingress.Error as e:
+        print(f"cos durable migrate: {e}", file=sys.stderr)
+        return 1
+    root, failed = Path(claim.state_root()), 0
     claims = claim.read_claims(root)
-    if not any(r == f"{owner}/{repo}".lower() for r, _ in claims):
-        return True
-    s = prstate.state(url)
-    if s is None:
-        print(f"cos unwatch: gh read of {url} failed; its push claim stays", file=sys.stderr)
-        return False
-    head = s.get("head_repo") or f"{owner}/{repo}"
-    held = claims.get((head.lower(), s["branch"]))
-    if held and not held.get("declined"):
-        prstate.save(claim.claim_path(root, head, s["branch"]), dict(held, declined=True))
-        print(f"declined the push claim on {s['branch']}: its owner's later pushes will not claim it")
-    return True
+    # shortcut: a failed GitHub read looks like no open PR, so a declined claim is then dropped and its owner's
+    # next push subscribes again; read the PR per claim with `cos-gh` and keep the file on a failure if that bites.
+    opened = prstate.states([f"https://github.com/{repo}/tree/{branch}" for (repo, branch), c in claims.items()
+                             if c.get("declined")])
+    for (repo, branch), c in sorted(claims.items()):
+        path, declined = claim.claim_path(root, repo, branch), c.get("declined")
+        sub = {"conv": c["conv"], "worktree": c.get("worktree") or "", "via": "push",
+               "push": {"sha": c.get("sha"), "at": c.get("pushed")}}
+        idem = f"migrate:{path.name}:{c.get('sha')}:{c.get('pushed')}"
+        refused = not claim.subscribable(c.get("worktree") or "", repo, branch)
+        url = declined and prstate.pr_key((opened.get(f"https://github.com/{repo}/tree/{branch}") or {}).get("url"))
+        try:
+            if not (refused or declined):
+                ingress.call("Branch", f"{repo} {branch}", "subscribe", {"sub": sub}, idem=idem)
+            elif url and not refused:
+                ingress.call("PR", url, "decline", {"conv": c["conv"]}, idem=idem)
+                ingress.call("PR", url, "subscribe", {"sub": sub, "take": False}, idem=idem)
+            path.unlink()
+        except (ingress.Error, OSError) as e:
+            print(f"cos durable migrate: {path}: {e}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"dropped claim {repo} {branch} ({c['conv']}): its worktree {c.get('worktree')} has no GitHub remote "
+              "for it, or it is the default branch" if refused else
+              f"moved claim {repo} {branch} ({c['conv']}) to its Branch" if not declined else
+              f"moved declined claim {repo} {branch} ({c['conv']}) to {url}" if url else
+              f"dropped declined claim {repo} {branch} ({c['conv']}): no open PR on GitHub for it")
+    ledger = profile_config.state_root() / "solo"
+    env = dict(os.environ, LEDGER_DIR=str(ledger))
+    tasks = []
+    if (ledger / "events.jsonl").exists():
+        done = subprocess.run(["ledger", "board", "--json"], env=env, capture_output=True, text=True)
+        try:
+            tasks = json.loads(done.stdout)["tasks"]
+        except (ValueError, KeyError, TypeError):
+            print(f"cos durable migrate: ledger board failed in {ledger}: {(done.stderr or done.stdout).strip()}",
+                  file=sys.stderr)
+            failed += 1
+    for t in tasks:
+        f = t.get("fields") or {}
+        url = prstate.pr_key(f.get("pr"))
+        if f.get("kind") != "solo":
+            continue
+        sub = {"conv": f.get("owner"), "worktree": f.get("cwd") or "", "via": "watch"}
+        try:
+            if url and conversation(f.get("owner")):
+                ingress.call("PR", url, "subscribe", {"sub": sub, "take": False}, idem=f"migrate:solo:{t['id']}")
+        except ingress.Error as e:
+            print(f"cos durable migrate: solo task {t['id']}: {e}", file=sys.stderr)
+            failed += 1
+            continue
+        dropped = subprocess.run(["ledger", "set", t["id"], "state=dropped", "--as", "cos"], env=env,
+                                 capture_output=True, text=True)
+        if dropped.returncode:
+            print(f"cos durable migrate: ledger set {t['id']} state=dropped failed: "
+                  f"{(dropped.stderr or dropped.stdout).strip()}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"moved cos watch task {t['id']} {url} ({f.get('owner')})" if url and conversation(f.get("owner")) else
+              f"dropped cos watch task {t['id']}: no PR URL or owner conversation")
+    sent_path = root / ".sessions" / "heartbeat-sent.json"
+    if sent_path.exists():
+        with open(sent_path.parent / "lock", "a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            sent = prstate.load(sent_path)
+            kept = {k: v for k, v in sent.items() if not k.startswith("watch:")}
+            if kept != sent:
+                prstate.save(sent_path, kept)
+                print(f"dropped the heartbeat's {len(sent) - len(kept)} watch: marks")
+    return 1 if failed else 0
 
 
 def update(args):
@@ -562,7 +615,7 @@ def durable(args):
     sub, rest = (args[0], args[1:]) if args else ("", [])
     port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
         else None
-    if not (sub in ("serve", "register") and (not rest or port) or sub in ("status", "ui") and not rest):
+    if not (sub in ("serve", "register") and (not rest or port) or sub in ("status", "ui", "migrate") and not rest):
         print(usage("durable"), file=sys.stderr)
         return 2
     port = int(port or ingress.PORT)
@@ -577,6 +630,8 @@ def durable(args):
             return 1
         print(f"registered {ingress.endpoint(port)}")
         return 0
+    if sub == "migrate":
+        return _migrate()
     if sub == "ui":
         try:
             ingress.health()
@@ -702,6 +757,17 @@ def doctor(args):
             line(f"restate admin {ingress.admin_url()}: up")
         except ingress.Error as e:
             line(f"restate admin: {e}", problem=True)
+    claims = len(claim.read_claims(claim.state_root()))
+    solo = profile_config.state_root() / "solo"
+    try:
+        done = subprocess.run(["ledger", "board", "--json"], env=dict(os.environ, LEDGER_DIR=str(solo)),
+                              capture_output=True, text=True, timeout=20) if (solo / "events.jsonl").exists() else None
+        watches = sum((t.get("fields") or {}).get("kind") == "solo" for t in json.loads(done.stdout)["tasks"]) if done else 0
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
+        watches = 0
+    if claims or watches:
+        line(f"not migrated: {claims} push claims, {watches} cos watch tasks get no wakes until `cos durable migrate`",
+             problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

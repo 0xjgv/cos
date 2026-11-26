@@ -10,14 +10,17 @@ import time
 from pathlib import Path
 
 try:
+    import ingress
     from identities import conversation
-    from prstate import now_iso, save
+    from prstate import now_iso
 except ImportError:
+    from . import ingress
     from .identities import conversation
-    from .prstate import now_iso, save
+    from .prstate import now_iso
 
 FRESH_S = 600
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
+GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
@@ -104,22 +107,39 @@ def pushes(command, cwd):
     return found
 
 
+def github_repo(here, remote):
+    m = GITHUB.search(git(here, "remote", "get-url", "--push", remote) or "")
+    repo = f"{m[1]}/{m[2]}".lower() if m else ""
+    return repo if REPO.fullmatch(repo) else ""
+
+
+def defaults(here, remote):
+    head = git(here, "symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD") or ""
+    return [head[len(f"refs/remotes/{remote}/"):]] if head else ["main", "master"]
+
+
+def subscribable(worktree, repo, branch):
+    if not (worktree and os.path.isdir(worktree)):
+        return branch not in ("main", "master")
+    return any(github_repo(worktree, r) == repo and branch not in defaults(worktree, r)
+               for r in (git(worktree, "remote") or "").split())
+
+
 def proven(here, remote, refspecs):
     head = git(here, "symbolic-ref", "--short", "-q", "HEAD")
     if remote is None:
         remote = head and git(here, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{head}")
-    url = remote and git(here, "remote", "get-url", "--push", remote)
-    m = url and re.search(r"([^/:]+)/([^/:]+?)(?:\.git)?/*$", url)
-    repo = f"{m[1]}/{m[2]}".lower() if m else ""
-    if not REPO.fullmatch(repo):
+    repo = remote and github_repo(here, remote)
+    if not repo:
         return []
+    default = defaults(here, remote)
     found = []
     for spec in refspecs or ["HEAD"]:
         src, _, dst = spec.lstrip("+").partition(":")
         dst = head if (dst or src) == "HEAD" else dst or src
         if dst and dst.startswith("refs/heads/"):
             dst = dst[len("refs/heads/"):]
-        if not src or not dst or dst.startswith("refs/"):
+        if not src or not dst or dst.startswith("refs/") or dst in default:
             continue
         tracking = f"refs/remotes/{remote}/{dst}"
         entry = git(here, "reflog", "show", "-n1", "--date=unix", "--format=%gd%x00%gs", tracking) or ""
@@ -129,6 +149,22 @@ def proven(here, remote, refspecs):
         if shas and len(shas) == 2 and shas[0] == shas[1]:
             found.append((repo, dst, shas[0], int(at[1])))
     return found
+
+
+def first(root, repo, branch, sha, pushed):
+    seen = Path(root) / ".sessions" / "pushes"
+    seen.mkdir(parents=True, exist_ok=True)
+    for old in seen.iterdir():
+        try:
+            if old.stat().st_mtime < time.time() - FRESH_S:
+                old.unlink()
+        except OSError:
+            pass
+    try:
+        (seen / hashlib.sha256(f"{repo}\n{branch}\n{sha}\n{pushed}".encode()).hexdigest()[:16]).open("x").close()
+    except FileExistsError:
+        return False
+    return True
 
 
 def main():
@@ -146,13 +182,15 @@ def main():
             # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
             # its push to the next session that runs `git push` here within FRESH_S; snapshot the
             # reflog in a PreToolUse hook if that happens.
-            path = claim_path(root, repo, branch)
-            held = read_claims(root).get((repo, branch)) or {}
-            if (held.get("sha"), held.get("pushed")) == (sha, pushed):
+            if not first(root, repo, branch, sha, pushed):
                 continue
-            declined = {"declined": True} if held.get("declined") and held["conv"] == conv else {}
-            save(path, {"v": 1, "repo": repo, "branch": branch, "conv": conv, "worktree": worktree,
-                        "sha": sha, "pushed": pushed, "at": now_iso(), "via": "push", **declined})
+            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}}
+            try:
+                ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
+                             idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
+            except ingress.Error as e:
+                with open(Path(root) / ".sessions" / "hook.log", "a") as log:
+                    log.write(f"{now_iso()} {conv} {repo} {branch} {sha}: {e}\n")
 
 
 if __name__ == "__main__":
