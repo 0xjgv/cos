@@ -520,8 +520,9 @@ class DoctorTests(unittest.TestCase):
         for ledger in ("cos-a", "cos-b"):
             (self.state / ledger).mkdir(parents=True)
             (self.state / ledger / "events.jsonl").write_text("")
+        self.replies = {"/query": {"rows": []}}
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
-                        COS_RESTATE_ADMIN=admin(self))
+                        COS_RESTATE_ADMIN=admin(self, self.replies))
 
     def lease(self, ledger, owner):
         """Holds ledger's heartbeat lease, as a running heartbeat does."""
@@ -615,6 +616,22 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 1, got.stdout)
         self.assertIn("PROBLEM not migrated: 1 push claims, 1 cos watch tasks get no wakes until `cos durable migrate`",
                       got.stdout)
+
+    def test_stuck_invocations_are_a_problem_each(self):
+        self.replies["/query"] = {"rows": [
+            {"id": "inv_1a", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused",
+             "retry_count": 70, "last_failure": "[500] boom"},
+            {"id": "inv_2b", "target": "Poller/o/tick", "status": "backing-off", "retry_count": 3, "last_failure": None}]}
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        inv = f"RESTATE_ADMIN_URL={self.env['COS_RESTATE_ADMIN']} restate inv"
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            "PROBLEM restate invocation inv_1a PR/https://github.com/o/r/pull/1/observe paused after 70 attempts "
+            "([500] boom): later calls to its object wait behind it; fix the cause, then "
+            f"`{inv} resume inv_1a`, or drop it with `{inv} kill inv_1a`",
+            "PROBLEM restate invocation inv_2b Poller/o/tick backing-off after 3 attempts "
+            "(no failure recorded): later calls to its object wait behind it; fix the cause, then "
+            f"`{inv} resume inv_2b`, or drop it with `{inv} kill inv_2b`"])
 
     def test_reads_only(self):
         before = sorted(str(p) for p in self.dir.rglob("*"))

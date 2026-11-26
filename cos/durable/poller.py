@@ -116,7 +116,9 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")
     if subs:
         ctx.object_send(poller_add, key=owner_of(url), arg={"key": url}, idempotency_key=f"add:{url}:{ctx.request().id}")
+        ctx.clear("subscribers")
+        # Branch.subscribe sends later pushes straight to this PR until it ends; Branch.prune clears it.
+        ctx.set("pr", {"url": url, "at": max(s["push"]["at"] for s in subs)})
     ctx.object_send(poller_remove, key=owner_of(tree), arg={"key": tree},
                     idempotency_key=f"remove:{tree}:{ctx.request().id}")
-    ctx.clear_all()
     return {"promoted": len(subs)}
