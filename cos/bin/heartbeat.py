@@ -1,3 +1,4 @@
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -221,7 +222,8 @@ class Cycle:
                     os.fsync(f.fileno())
                 os.replace(tmp, path)
             except BaseException:
-                os.unlink(tmp)
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tmp)
                 raise
         except (FileNotFoundError, IsADirectoryError):
             return
