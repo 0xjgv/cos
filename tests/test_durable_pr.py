@@ -456,6 +456,8 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "active", None)])
         self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"], "missed" in st),
                          (conv(203, 1), conv(203, 1), conv(203, 1), False))
+        # the delayed send reaches sys_invocation a few ms after PR.session returns
+        wait_until(lambda: len(self.timeouts(203)) >= 2)
         self.assertEqual(len(self.timeouts(203)), 2, "the resumed assignment arms its own timer")
         self.assertEqual(self.session(203, 1, True), {"changed": False, "packet": None})
         self.h.wait_completed(self.h.send("PR", URL.format(203), "timeout", armed))
