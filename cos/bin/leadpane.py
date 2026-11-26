@@ -67,10 +67,23 @@ def tab(found, block):
     return None
 
 
-def seat(label):
-    """The seat: the pane in a tab labeled cos-seat that is no worker's, in a Rex session labeled label.
+def fits(blocks, anchor, owner):
+    """Whether the tab of blocks takes another of owner's panes beside anchor.
 
-    Old --new-session launches left several sessions with one label, so they are listed, not named."""
+    rex-agents grids only its caller's own workers, so it fits while every other pane is one of owner's workers
+    and they number under LEAD_PANES; any other pane makes rex-agents split the anchor again."""
+    mine = f"{WORKER}{owner_hash(owner)}:"
+    others = [b for b in blocks if b.get("block_id") != anchor]
+    return all(str(b.get("label") or "").startswith(mine) for b in others) and len(others) < LEAD_PANES
+
+
+def seat(ledger, owner, avoid=None):
+    """(session, block): a seat whose tab fits owner, made when none does.
+
+    A seat is the pane in a tab labeled cos-seat of a Rex session labeled <ledger>-seat that is no worker's and
+    not avoid (the chief's pane, when a chief started in a seat). Old --new-session launches left several
+    sessions with one label, so they are listed, not named."""
+    label = Path(ledger).name + SEAT_SUFFIX
     try:
         ids = [s["session_id"] for s in rex("ls", "--json")["sessions"] if s.get("label") == label]
     except (LookupError, TypeError) as exc:
@@ -78,11 +91,13 @@ def seat(label):
     views = [v for v in map(view, ids) if v]
     for found in views:
         for window in found.get("windows", []):
-            if window.get("label") == SEAT:
-                for layer in window.get("layers", []):
-                    for b in layer.get("blocks", []):
-                        if not str(b.get("label") or "").startswith(WORKER):
-                            return found, b["block_id"]
+            if window.get("label") != SEAT:
+                continue
+            blocks = [b for layer in window.get("layers", []) for b in layer.get("blocks", [])]
+            seats = [b["block_id"] for b in blocks
+                     if not str(b.get("label") or "").startswith(WORKER) and b.get("block_id") != avoid]
+            if seats and fits(blocks, seats[0], owner):
+                return found["session_id"], seats[0]
     try:
         if views:
             block = rex("window", "new", "-s", views[0]["session_id"], SEAT, "--focus=false", "--json")["block_ids"][0]
@@ -90,7 +105,10 @@ def seat(label):
             block = rex("new", label, "--window", SEAT, "--json")["initial_windows"][0]["block_ids"][0]
     except (LookupError, TypeError) as exc:
         raise Error(f"cannot read the seat Rex made in {label}: {exc}") from exc
-    return view(block), block
+    found = view(block)
+    if not (found and found.get("session_id")):
+        raise Error(f"the seat {block} Rex made is in no session")
+    return found["session_id"], block
 
 
 def lock(ledger):
@@ -108,23 +126,30 @@ def caller():
     return ""
 
 
-def pane(ledger, owner):
-    """(session, block, fits): the pane leads open beside, and whether its tab takes another of owner's panes.
-
-    rex-agents grids only its caller's own workers, so a tab fits while every other pane in it is one of owner's
-    workers and they number under LEAD_PANES; any other pane makes rex-agents split the anchor again."""
+def chief(ledger):
+    """(block, owner): the chief's pane from chief.lock, and the conversation chief-address.json records under
+    the same lease token (None when it records another chief's)."""
     _, held = lease_status(Path(ledger) / "chief.lock")
-    block = held.get("block")
+    try:
+        rec = json.loads((Path(ledger) / "chief-address.json").read_text())
+    except (OSError, ValueError):
+        rec = {}
+    rec = rec if isinstance(rec, dict) else {}
+    same = rec.get("session_id") and rec.get("token") == held.get("token")
+    return held.get("block"), (f"claude-code:{rec['session_id']}" if same else None)
+
+
+def pane(ledger, owner):
+    """(session, block, fits): the chief's pane while Rex has it in a tab, else a seat that fits owner.
+
+    The chief's tab fits only its own conversation's leads, so an earlier chief's lead, resumed after a restart,
+    never takes the new chief's tab."""
+    block, chief_owner = chief(ledger)
     found = view(block) if isinstance(block, str) and block.startswith("block:") else None
-    if not (found and tab(found, block)):
-        found, block = seat(Path(ledger).name + SEAT_SUFFIX)
-    blocks = tab(found or {}, block)
-    if not blocks:
-        raise Error(f"pane {block} is in no Rex tab")
-    others = [b for b in blocks if b.get("block_id") != block]
-    mine = f"{WORKER}{owner_hash(owner)}:"
-    fits = all(str(b.get("label") or "").startswith(mine) for b in others) and len(others) < LEAD_PANES
-    return found["session_id"], block, fits
+    blocks = tab(found, block) if found else None
+    if blocks:
+        return found["session_id"], block, fits(blocks, block, owner) and chief_owner in (None, owner)
+    return (*seat(ledger, owner), True)
 
 
 def placed(ledger, command, owner=None):
@@ -138,15 +163,12 @@ def placed(ledger, command, owner=None):
         rec = worker_record(owner, command[command.index("--name") + 1])
         if not rec or rec.get("new_session") or rec.get("group") or rec.get("beside"):
             return command
-    session, block, fits = pane(ledger, owner)
+    session, block, ok = pane(ledger, owner)
     extra = []
-    if not fits and command[1:2] == ["launch"]:
+    if not ok and command[1:2] == ["launch"]:
         extra = ["--tab"]
-    elif not fits and not rec.get("tab"):
-        found, block = seat(Path(ledger).name + SEAT_SUFFIX)
-        if not (found or {}).get("session_id"):
-            raise Error(f"the seat {block} is in no Rex session")
-        session = found["session_id"]
+    elif not ok and not rec.get("tab"):
+        session, block = seat(ledger, owner, avoid=block)
     return [command[0], "--session", session, "--block", block, *command[1:], *extra]
 
 

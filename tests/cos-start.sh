@@ -588,6 +588,24 @@ echo '{"kind": "claude", "id": "conv-r", "new_session": "cos-chief"}' >"$tmp/hom
 recover >/dev/null || fail "recover, an older lead: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r --task "* ]] || fail "recover, an older lead: placed $(tail -n 1 "$tmp/argv")"
 rm "$tmp/home/.local/state/rex-agents/workers/$me/r.json"
+# An earlier chief's lead (owner old-chief) never takes the chief's tab, nor a seat the chief sits in.
+old_me=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
+mkdir -p "$tmp/home/.local/state/rex-agents/workers/$old_me"
+echo '{"kind": "claude", "id": "conv-r"}' >"$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
+jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
+[[ $(jq -r .session_id "$LEDGER_DIR/chief-address.json") == chief-conv ]] || fail "earlier chief: chief address $(cat "$LEDGER_DIR/chief-address.json")"
+: >"$tmp/workers"
+recover >/dev/null || fail "recover, an earlier chief's lead: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat resume --name r "* ]] ||
+  fail "recover, an earlier chief's lead: $(tail -n 1 "$tmp/argv")"
+jq -n '[{session_id: "session:cos-chief-seat", label: "cos-chief-seat", windows: [{label: "cos-seat", layers: [{blocks: [{block_id: "block:chief", label: "shell"}]}]}]}]' >"$tmp/rex.json"
+: >"$tmp/workers"
+recover >/dev/null || fail "recover, the chief in the seat: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat resume --name r "* ]] ||
+  fail "recover, the chief in the seat: not beside a new seat: $(tail -n 1 "$tmp/argv")"
+chief_tab
+rm "$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
 rm "$tmp/resumable"
 : >"$tmp/workers"
 jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"

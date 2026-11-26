@@ -194,12 +194,14 @@ out: the chief keeps 2/3 of the width for up to three leads and half from the fo
 balanced columns of up to three on its right. Measured on a 281x71 tab, a lead pane is 94 columns wide for
 one to three leads and 69 for four to six, where a Claude Code permission prompt reads whole. rex-agents grids
 only its caller's own workers, so a tab takes another lead only while every other pane in it is a worker of
-the same conversation and they number under six. Otherwise a launch opens in its own tab of the chief's
+the same conversation and they number under six, and only the chief's own conversation (the one
+`chief-address.json` records under the lease's token) takes the chief's tab, so a lead of an earlier chief
+resumes beside a seat, never in the new chief's tab. Otherwise a launch opens in its own tab of the chief's
 session (`--tab`), and a resume, which replays its launch's placement and takes no `--tab`, opens beside the
 seat. A closed lead's space goes to its neighbours; nothing re-flows, and the chief's share only grows. A role
 worker launched `--with <lead>` splits that lead's cell. When the chief's pane is gone, or no chief ran in
-Rex, leads open beside the seat: a shell pane in a tab labeled `cos-seat` of the Rex session
-`<ledger>-seat`, made when missing; start the next chief there. A lead launched before this change, or with
+Rex, leads open beside a seat: a shell pane in a tab labeled `cos-seat` of the Rex session `<ledger>-seat`
+whose tab fits the lead and that is not the chief's pane, made when none is; start the next chief in one. A lead launched before this change, or with
 `--with` or `--group`, resumes where its record says, and cos makes no seat for it. A bare
 `rex-agents resume` cannot place a lead launched beside the chief: use `cos start --recover` or `cos revive`.
 
