@@ -1,8 +1,10 @@
 import json
 import os
+import subprocess
 import sys
 import threading
 import unittest
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -70,6 +72,19 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(seen, [("POST", "/query", "application/json", {"query": "SELECT 1"}),
                                 ("POST", "/deployments", None, {"uri": "http://127.0.0.1:1", "force": True}),
                                 ("GET", "/deployments", None, None), ("GET", "/health", None, None)])
+
+    def test_objects_groups_state_by_object_and_skips_bad_values_and_timeline_quotes_the_key(self):
+        self.server.replies = [(200, json.dumps({"rows": [
+            {"service_name": "PR", "service_key": "k", "key": "owner", "value_utf8": '"claude-code:a"'},
+            {"service_name": "PR", "service_key": "k", "key": "bad", "value_utf8": "{"},
+            {"service_name": "Branch", "service_key": "o/r b", "key": "subscribers", "value_utf8": "[]"},
+            {"service_name": "PR", "key": "no service key"}]}).encode())]
+        self.assertEqual(ingress.objects("PR", "Branch"), {("PR", "k"): {"owner": "claude-code:a"},
+                                                         ("Branch", "o/r b"): {"subscribers": []}})
+        self.assertIn("service_name IN ('PR', 'Branch') AND key IN ('subscribers', ", json.loads(self.server.seen[0][3])["query"])
+        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5]}), [{"conv": "c"}])
+        self.assertEqual((ingress.subscribers({"subscribers": 5}), ingress.subscribers({})), ([], []))
+        self.assertEqual(ingress.timeline("Branch", "o/r b"), f"{ingress.admin_url()}/ui/virtual-objects/Branch/o%2Fr%20b")
 
     def test_errors_name_the_request(self):
         self.server.replies = [(500, b'{"message": "boom"}'), (200, b"not json"), (200, b'{"nope": 1}'),
@@ -224,6 +239,40 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
         self.h.restart_endpoint()
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
+
+    def cos(self, *args, **env):
+        return subprocess.run([*durable_harness.python_argv(), "-m", "cos.cli", *args], cwd=durable_harness.ROOT,
+                              env=dict(self.h.env, **env), capture_output=True, text=True, timeout=120)
+
+    def test_cos_watches_and_directory_show_a_subscriber_and_ui_opens_the_ui(self):
+        url = URL.format(20)
+        self.subscribe(20, sub(1), take=True)
+        who = self.h.bin / "reason-network"
+        self.addCleanup(who.write_text, who.read_text())
+        self.h.stub("reason-network", "echo '" + json.dumps({"sessions": [
+            {"is_me": True, "status": "online", "address": "me/s1"}]}) + "'")
+        got = self.cos("watches", "--json")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        data = json.loads(got.stdout)
+        row = next(r for r in data["rows"] if r["url"] == url)
+        self.assertEqual(data["restate"], "ok")
+        self.assertEqual([(w["how"], w["conv"], w["subscription"], w["status"], w["owner"]) for w in row["watch"]],
+                         [("restate:watch", "claude-code:conv-1", "active", "live", True)])
+        timeline = row["durable"][0]["timeline"]
+        self.assertEqual(timeline, f"{ingress.admin_url()}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F20")
+        with urllib.request.urlopen(timeline, timeout=10) as page:
+            self.assertEqual((page.status, "Restate" in page.read().decode()), (200, True))
+        got = self.cos("directory", "--all", "--json", url)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        pr, = json.loads(got.stdout)["restate"]["prs"]
+        self.assertEqual([(p["conversation"]["id"], p["owner"], p["address"], p["detail"]) for p in pr["subscribers"]],
+                         [("conv-1", True, "me/s1", None)])
+        self.h.stub("browser", 'echo "$1" >>"$STUB/browser.log"')
+        got = self.cos("durable", "ui", BROWSER=f"{self.h.bin / 'browser'} %s")
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, ingress.admin_url() + "\n", ""))
+        wait_until(lambda: (self.h.stubs / "browser.log").read_text() == ingress.admin_url() + "\n")
+        with urllib.request.urlopen(ingress.admin_url() + "/", timeout=10) as page:
+            self.assertEqual((page.status, "Restate" in page.read().decode()), (200, True))
 
 
 if __name__ == "__main__":

@@ -68,6 +68,28 @@ def query(sql):
     return found["rows"]
 
 
+def objects(*names):
+    quoted = ", ".join("'" + n.replace("'", "''") + "'" for n in names)
+    out = {}
+    for row in query("SELECT service_name, service_key, key, value_utf8 FROM state "
+                     f"WHERE service_name IN ({quoted}) AND key IN ('subscribers', 'owner', 'pending', 'ended', 'missed')"):
+        try:
+            out.setdefault((row["service_name"], row["service_key"]), {})[row["key"]] = json.loads(row["value_utf8"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def subscribers(state):
+    subs = state.get("subscribers")
+    return [s for s in subs if isinstance(s, dict) and isinstance(s.get("conv"), str) and s["conv"]] \
+        if isinstance(subs, list) else []
+
+
+def timeline(obj, key):
+    return f"{admin_url()}/ui/virtual-objects/{obj}/{urllib.parse.quote(key, safe='')}"
+
+
 def register(uri):
     return request(admin_url() + "/deployments", {"uri": uri, "force": True}, timeout=30)
 

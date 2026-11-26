@@ -9,9 +9,16 @@ One row per PR, from what the heartbeat writes; no gh call and no write. How it 
   ledger task  an open task with a pr field in a ledger (its lead is woken)
   cos watch    a solo task cos watch opened (its session is woken)
   claim        a push claim (cos claim-hook, .sessions/claims) on the PR's branch
+  restate      a subscriber in Restate's PR object (or its Branch object before the PR exists): restate:<how it
+               subscribed>, the owner marked, each subscriber's subscription (active, declined, offline) and
+               session liveness, the pending wake, and a link to the object's invocation timeline in the Restate UI; it replaces a (not declined)
+               claim's entry for the same session
   declined     a push claim cos unwatch declined: nothing is sent for it
   session      a PR with no claim or task the heartbeat watches (its watch: mark) for a session on its branch
 The owner is the session the heartbeat wakes: the task's lead or solo session, else the claim's.
+The Restate rows come from the admin SQL API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does
+not answer they are left out, the JSON `restate` field says "unreachable: <reason>", and the exit is 1, as for
+any other failed read.
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
 A row is flagged when a session the heartbeat wakes for an open PR is gone or unknown (a claim with no PR
@@ -42,6 +49,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import heartbeat
+import ingress
 import prstate
 import review_queue
 from claim import read_claims
@@ -184,7 +192,48 @@ def outcome_text(r):
 
 
 def new_row(key, url):
-    return {"key": key, "url": url, "watch": [], "snapshot": None, "claim": None}
+    return {"key": key, "url": url, "watch": [], "snapshot": None, "claim": None, "durable": []}
+
+
+def read_restate(rows, by_branch, snaps, contacts):
+    """One watch per subscriber of each PR and Branch object in Restate, beside the other rows: its status is
+    the session's liveness, as for a claim, and `subscription` is Restate's. Returns "ok", or why Restate could
+    not be read."""
+    try:
+        objects = ingress.objects("PR", "Branch")
+    except ingress.Error as exc:
+        return f"unreachable: {exc}"
+    for (kind, key), state in sorted(objects.items()):
+        subs = ingress.subscribers(state)
+        if not subs:
+            continue
+        repo, _, branch = key.partition(" ")
+        if kind == "PR":
+            url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
+        else:
+            pushes = [s["push"] for s in subs if isinstance(s.get("push"), dict) and isinstance(s["push"].get("at"), int)]
+            snap = find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
+            url = f"https://github.com/{repo}/tree/{branch}"
+        row_key = key if kind == "PR" else by_branch.get((repo, branch)) or (
+            prstate.pr_key(snap["url"]) if snap else None) or url
+        if kind == "Branch" and (repo, branch) in by_branch:
+            snap = None
+        if row_key not in rows and (snap or {}).get("state") in ("CLOSED", "MERGED"):
+            continue
+        row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
+        row["snapshot"] = row["snapshot"] or snap
+        convs = {s["conv"] for s in subs}
+        row["watch"] = [w for w in row["watch"] if not (w["how"] == "claim" and w.get("conv") in convs)]
+        row["durable"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
+                                   object=kind, key=key, timeline=ingress.timeline(kind, key)))
+        for s in subs:
+            via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
+            row["watch"].append(dict(contacts.solo(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
+                                     else "restate", subscription=subscription, conv=s["conv"],
+                                     worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
+                                     owner=s["conv"] == state.get("owner"), woken=subscription == "active",
+                                     since=s.get("since"), push=s.get("push"), offline=s.get("offline")))
+    return "ok"
 
 
 def find_pr(snaps, repo, branch, sha):
@@ -214,16 +263,20 @@ def report():
     # gone at the claim's sha.
     at_sha = {e["sha"]: e["pr"] for e in events if e["ledger"] == ".sessions" and e["kind"] == "wake"}
     at_sha.update({v: prstate.pr_key(k[:-len(":owner-gone")]) for k, v in sent.items() if k.endswith(":owner-gone")})
+    by_branch = {}
     for (repo, branch), c in sorted(read_claims(root).items()):
         s = find_pr(snaps, repo, branch, c.get("sha"))
         url = s["url"] if s else at_sha.get(c.get("sha")) or f"https://github.com/{repo}/tree/{branch}"
-        key = prstate.pr_key(url) or url
+        key = by_branch[(repo.lower(), branch)] = prstate.pr_key(url) or url
         row = rows.setdefault(key, new_row(key, url))
         declined = bool(c.get("declined"))
         row["watch"].append(dict(contacts.solo(c["conv"]), how="declined" if declined else "claim", branch=branch,
                                  conv=c["conv"], worktree=c.get("worktree") or ""))
         row["claim"] = {k: c.get(k) for k in ("conv", "worktree", "sha", "pushed", "at", "declined")}
         row["snapshot"] = row["snapshot"] or s
+    restate = read_restate(rows, by_branch, snaps, contacts)
+    if restate != "ok":
+        problems.append(f"restate {restate}: its subscribers are not shown")
     # The heartbeat marks an untracked PR watch: only while it watches it: here, for a session on its branch.
     by_key = {prstate.pr_key(s.get("url")): s for s in session_prs.values() if isinstance(s, dict)}
     for k in sent:
@@ -245,7 +298,7 @@ def report():
                           any(k.startswith("watch:") and prstate.pr_key(k[6:]) == key for k in sent)))
     out.sort(key=lambda r: (not r["flags"], not r["state"], r["label"].lower()))
     events.sort(key=lambda e: e["at"], reverse=True)
-    return out, events, problems
+    return out, events, problems, restate
 
 
 def finish(row, wake, alerts, sent, watched):
@@ -257,7 +310,7 @@ def finish(row, wake, alerts, sent, watched):
     # The heartbeat wakes every task's owner, and a claim's owner only when no task tracks the PR.
     tracked = any(h in ("ledger task", "cos watch") for h in hows)
     for w in row["watch"]:
-        w["woken"] = w["how"] in ("ledger task", "cos watch") or (w["how"] == "claim" and not tracked)
+        w.setdefault("woken", w["how"] in ("ledger task", "cos watch") or (w["how"] == "claim" and not tracked))
     flags = [f"{w['how']} owner {w['status']}" for w in row["watch"]
              if w["woken"] and w.get("status") in ("gone", "unknown")
              and (s.get("state") == "OPEN" or (not s and (w["how"] != "claim" or watched)))]
@@ -273,7 +326,7 @@ def finish(row, wake, alerts, sent, watched):
         "read_failed": bool(s.get("read_failed")),
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
-        "watch": row["watch"], "how": " + ".join(dict.fromkeys(hows)), "claim": row["claim"],
+        "watch": row["watch"], "durable": row["durable"], "how": " + ".join(dict.fromkeys(hows)), "claim": row["claim"],
         "push": {"sha": claim.get("sha") or "", "at": iso(claim.get("pushed"))} if claim else
                 {"sha": s.get("sha") or "", "at": s.get("committed_at") or ""},
         "wake": wake, "alerts": alerts, "owner_gone_told": told or "", "flags": flags,
@@ -285,7 +338,8 @@ def iso(epoch):
 
 
 def watcher(w):
-    return w["how"] + (f" {w['ledger']}/{w['task']}" if w.get("task") else "") + ("" if w.get("woken") else " (not woken)")
+    return (w["how"] + (f" {w['ledger']}/{w['task']}" if w.get("task") else "") + (" (owner)" if w.get("owner") else "")
+            + (f" {w['subscription']}" if w.get("subscription") else "") + ("" if w.get("woken") else " (not woken)"))
 
 
 def line(r):
@@ -299,6 +353,10 @@ def line(r):
     if r["wake"]:
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
+    for d in r["durable"]:
+        p = d.get("pending")
+        parts.append(f"{d['object']} timeline {d['timeline']}" + (
+            f" pending {p.get('key') or '-'} to {p.get('to') or '-'}" if isinstance(p, dict) else ""))
     return "  ".join(parts)
 
 
@@ -354,13 +412,14 @@ function rowEl(r) {
   const tr = el("tr"); if (r.flags.length) tr.className = "bad";
   const pr = el("div");
   pr.append(/^https:\\/\\//.test(r.url) ? link(r.url, r.label) : el("strong", r.label));
+  r.durable.forEach(d => { pr.append(" "); pr.append(link(d.timeline, d.object + " invocations")); });
   const w = r.wake;
   const flags = r.flags.length ? el("span", r.flags.join(" · "), "flag") : null;
   const owners = el("td");
   r.watch.forEach(x => {
     const div = el("div"), head = el("div");
     head.append(el("strong", x.how), " " + (x.task ? x.ledger + "/" + x.task + " (" + x.state + ") " : ""),
-                el("span", x.status || "-", x.status || ""), (x.address ? " " + x.address : "") + (x.detail ? " (" + x.detail + ")" : ""),
+                x.owner ? el("span", " owner", "meta") : "", x.subscription ? el("span", " " + x.subscription, "meta") : "", el("span", " " + (x.status || "-"), x.status || ""), (x.address ? " " + x.address : "") + (x.detail ? " (" + x.detail + ")" : ""),
                 x.woken ? "" : el("span", " not woken", "meta"));
     div.append(head);
     [x.conv ? el("code", x.conv) : null, meta(x.worktree)].filter(p => p).forEach(p => { const d = el("div"); d.append(p); div.append(d); });
@@ -424,10 +483,11 @@ class Page(review_queue.Page):
             return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
         if url.path == "/data":
             try:
-                rows, events, problems = report()
+                rows, events, problems, restate = report()
             except Exception as exc:  # bad state must show on the page, not drop the connection
                 return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
-            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "interval": INTERVAL_S})
+            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "restate": restate,
+                                    "interval": INTERVAL_S})
         self.reply(404, {"ok": False, "message": "not found"})
 
     def do_POST(self):
@@ -454,9 +514,9 @@ def main(argv):
     a = p.parse_args(argv)
     if a.serve:
         return serve(a.port)
-    rows, events, problems = report()
+    rows, events, problems, restate = report()
     if a.json:
-        print(json.dumps({"rows": rows, "events": events, "problems": problems}, indent=2))
+        print(json.dumps({"rows": rows, "events": events, "problems": problems, "restate": restate}, indent=2))
     else:
         print("\n".join(line(r) for r in rows) or "no watched PRs")
     for problem in problems:
