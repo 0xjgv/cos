@@ -69,6 +69,24 @@ class OwnerTests(unittest.TestCase):
                                      capture_output=True, text=True, check=True)
             self.assertEqual(restart.stdout, "ready\n")
 
+    def test_a_stop_returns_only_once_the_whole_worker_has_let_the_lease_go(self):
+        # cos-heartbeat runs heartbeat.py without exec, so a TERM kills its bash at once while heartbeat.py unwinds.
+        with tempfile.TemporaryDirectory(prefix="heartbeat stop ") as folder:
+            root = Path(folder)
+            worker = root / "worker.sh"
+            worker.write_text("python3 -c 'import signal, sys, time\n"
+                              "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(1), sys.exit(143)))\n"
+                              "print(\"ready\", flush=True)\ntime.sleep(60)'\n")
+            env = dict(os.environ, LEDGER_DIR=str(root / "ledger"))
+            command = ["python3", str(LOCK), str(worker)]
+            first = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.assertEqual(first.stdout.readline(), "ready\n")
+            first.terminate()
+            first.wait(timeout=10)  # not communicate(): heartbeat.py holds the pipes, so EOF would wait for it too
+            status = subprocess.run(command + ["--owner"], env=env, capture_output=True, text=True, check=True)
+            first.communicate(timeout=10)
+            self.assertFalse(json.loads(status.stdout)["running"])
+
 
 if __name__ == "__main__":
     unittest.main()

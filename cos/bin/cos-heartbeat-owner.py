@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 from leases import read_owner, write_owner
@@ -54,7 +55,18 @@ def main():
         if pending_signal:
             forward(pending_signal, None)
         result = process.wait()
+        # The worker's bash dies on a signal before heartbeat.py finishes unwinding, which still holds the lease.
+        while group_alive(process.pid):
+            time.sleep(0.05)
         return result if result >= 0 else 128 - result
+
+
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 if __name__ == "__main__":
