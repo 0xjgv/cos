@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 
 from leases import read_owner, write_owner
 
+STOP_WAIT_S = 5
+
 
 def main():
     worker, *args = sys.argv[1:]
@@ -56,7 +58,9 @@ def main():
             forward(pending_signal, None)
         result = process.wait()
         # The worker's bash dies on a signal before heartbeat.py finishes unwinding, which still holds the lease.
-        while group_alive(process.pid):
+        # The wait is capped: on Linux a zombie nobody reaps keeps the group alive though it holds no lease.
+        deadline = time.monotonic() + STOP_WAIT_S
+        while group_alive(process.pid) and time.monotonic() < deadline:
             time.sleep(0.05)
         return result if result >= 0 else 128 - result
 
@@ -64,7 +68,7 @@ def main():
 def group_alive(pgid):
     try:
         os.killpg(pgid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # macOS answers EPERM for a group of zombies
         return False
     return True
 
