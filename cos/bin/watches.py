@@ -41,11 +41,12 @@ from http.server import HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import effects
 import heartbeat
 import ingress
 import prstate
 import review_queue
-from heartbeat import READ_FAILED, read_json
+from effects import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
 INTERVAL_S = max(30.0, float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330))
@@ -83,7 +84,7 @@ class Contacts:
         if not owner_hash(conv or ""):
             return {"status": "unknown", "address": None, "detail": "no conversation recorded"}
         if conv not in self.reads:
-            self.reads[conv] = heartbeat.conversation_address(conv)
+            self.reads[conv] = effects.conversation_address(conv)
             if self.reads[conv] is READ_FAILED:
                 self.problems.append(f"reason-network who failed for {conv}: its watchers show unknown")
         to = self.reads[conv]
@@ -106,7 +107,7 @@ class Contacts:
 def read_ledger(ledger, contacts, rows, events, problems, snaps):
     env = dict(os.environ, LEDGER_DIR=ledger)
     name = Path(ledger).name
-    board = heartbeat.read_board(env)
+    board = effects.read_board(env)
     if board is None:
         problems.append(f"{ledger}: ledger read failed")
         return
@@ -118,7 +119,7 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
         if isinstance(s, dict) and s.get("url") and not s.get("read_failed"):
             snaps.append(s)
     tasks = {t.get("id"): t for t in board["tasks"]}
-    for t, _, _, _ in heartbeat.open_rows(board):
+    for t, _, _, _ in effects.open_rows(board):
         f = t.get("fields") or {}
         url = f.get("pr") or ""
         key = prstate.pr_key(url)
@@ -221,7 +222,7 @@ def find_pr(snaps, repo, branch, sha):
 def report():
     found = heartbeat.ledgers()[1]
     problems, events, rows, snaps = [], [], {}, []
-    live = heartbeat.live_workers() if found else []
+    live = effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
     contacts = Contacts(live, problems)

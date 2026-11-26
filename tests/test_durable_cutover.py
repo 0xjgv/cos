@@ -14,7 +14,7 @@ from test_durable_poller import GH, node
 from cos.bin import prstate
 
 sys.path.append(str(ROOT / "cos" / "bin"))
-import heartbeat
+import effects
 
 REASON = r"""
 echo "$*" >>"{d}/reason-network.log"
@@ -38,7 +38,7 @@ def failing(owner, n, **more):
 
 
 def wake(pr, key):
-    return f"{heartbeat.Cycle.packet(dict(prstate.derive(pr), viewer='me'))}\nYou own this wake. " \
+    return f"{effects.packet(dict(prstate.derive(pr), viewer='me'))}\nYou own this wake. " \
            f"Next if you don't answer: none.\ncos unwatch {key} stops these."
 
 

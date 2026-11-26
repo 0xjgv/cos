@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import effects
 import heartbeat as hb
 from leases import lease_status
 
@@ -19,9 +20,9 @@ LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording
 
 def husk(w):
     where = ("-s", w["session"], "-b", w["block"])
-    proc = hb.read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "block", "call", *where,
-                        "process", timeout=hb.PANE_READ_S)
-    records = hb.pane_records(w)
+    proc = effects.read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "block", "call", *where,
+                             "process", timeout=effects.PANE_READ_S)
+    records = effects.pane_records(w)
     if proc is None or records is None:
         return None
     name = str((proc.get("foreground") or {}).get("name") or "").lstrip("-")
@@ -31,7 +32,7 @@ def husk(w):
 def revive_ledger(ledger, live, dry):
     env = dict(os.environ, LEDGER_DIR=ledger)
     label = Path(ledger).name
-    board = hb.read_board(env)
+    board = effects.read_board(env)
     if board is None:
         print(f"{label}: ledger read failed")
         return 1
@@ -66,7 +67,7 @@ def revive_ledger(ledger, live, dry):
             close = ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
             say(f"husk: {shlex.join(close)}")
             if not dry:
-                ok, _, err = hb.run(*close, env=env)
+                ok, _, err = effects.run(*close, env=env)
                 if not ok:
                     say(f"failed: closing its husk: {err.strip()}")
                     failed += 1
@@ -75,7 +76,7 @@ def revive_ledger(ledger, live, dry):
         say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
             continue
-        ok, _, err = hb.run(*resume, env=hb.as_conversation(owner, env))
+        ok, _, err = effects.run(*resume, env=hb.as_conversation(owner, env))
         err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"
         if ok:
             say("resumed")
@@ -113,7 +114,7 @@ def main(argv):
     else:
         print("cos revive: LEDGER_DIR is not set; pass --all for every ledger", file=sys.stderr)
         return 2
-    live = hb.live_workers()
+    live = effects.live_workers()
     if live is None:
         print("cos revive: rex-agents status --all failed", file=sys.stderr)
         return 1
