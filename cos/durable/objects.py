@@ -9,7 +9,7 @@ import restate
 
 from ..bin.identities import conversation
 from ..bin.ingress import watched
-from ..bin.prstate import no_checks, pr_key
+from ..bin.prstate import no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -270,6 +270,8 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
     subs = await ctx.get("subscribers", type_hint=list) or []
+    if arg.get("branch") is True and (not subs or await ctx.get("ended", type_hint=dict)):
+        return {"changed": False, "ended": True}
     merged = merge(subs, new, take)
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != new["conv"]
@@ -335,23 +337,23 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
+        ctx.clear("settle")
         return
     wake_key = s["wake_key"]
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
-    await revive(ctx)
     ctx.clear("pending")
+    due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
+    if not due:
+        ctx.set("settle", settle)
+        ctx.object_send(hurry, key=owner_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
+        return
+    ctx.clear("settle")
+    await revive(ctx)
     wake = await ctx.get("wake", type_hint=dict)
     base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
         f"packet:{wake_key}", build_packet, RUN, s)
     await deliver(ctx, key, wake_key, base)
-
-
-@pr.handler()
-async def ack(ctx: restate.ObjectContext, arg: dict) -> None:
-    pending = await ctx.get("pending", type_hint=dict)
-    if pending and isinstance(arg, dict) and (pending["key"], pending["to"]) == (arg.get("key"), arg.get("conv")):
-        ctx.clear("pending")
 
 
 @pr.handler()
@@ -439,23 +441,40 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     if not new["push"]:
         raise restate.TerminalError(f"Branch.subscribe: {arg!r} has no push")
+    push = new["push"]
+    promoted = await ctx.get("pr", type_hint=dict)
+    forwarded = False
+    if promoted:
+        # The forward only acks a pending wake at once. The push still waits on the branch for the poller, which
+        # moves it to the PR at its sha: the PR may have merged unseen, and the branch been reused for a new one.
+        sub = {name: new[name] for name in ("conv", "address", "worktree", "via", "push")}
+        got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": sub, "take": False, "branch": True})
+        forwarded = got["changed"]
+        if got.get("ended"):
+            ctx.clear("pr")
+        elif push["at"] > promoted["at"]:
+            ctx.set("pr", dict(promoted, at=push["at"]))
     subs = await ctx.get("subscribers", type_hint=list) or []
     old = next((s["push"] for s in subs if s["conv"] == new["conv"] and s.get("push")), None)
     merged = None if old and (old == new["push"] or old["at"] > new["push"]["at"]) else merge(subs, new)
     if merged is None:
-        return {"changed": False}
+        return {"changed": forwarded}
     ctx.set("subscribers", merged)
-    push = new["push"]
-    ctx.object_send(branch_prune, key=ctx.key(), arg=None, send_delay=PRUNE,
-                    idempotency_key=f"prune:{ctx.key()}:{push['sha']}:{push['at']}")
+    prune_later(ctx, push)
     watch_key(ctx, f"https://github.com/{key[1]}/tree/{key[2]}")
     return {"changed": True}
+
+
+def prune_later(ctx, push):
+    ctx.object_send(branch_prune, key=ctx.key(), arg=None, send_delay=PRUNE,
+                    idempotency_key=f"prune:{ctx.key()}:{push['sha']}:{push['at']}")
 
 
 @branch.handler(name="prune")
 async def branch_prune(ctx: restate.ObjectContext) -> None:
     subs = await ctx.get("subscribers", type_hint=list) or []
-    last = max((s["push"]["at"] for s in subs if s.get("push")), default=None)
+    promoted = await ctx.get("pr", type_hint=dict)
+    last = max([s["push"]["at"] for s in subs if s.get("push")] + ([promoted["at"]] if promoted else []), default=None)
     if last is None or await ctx.time() < last + PRUNE.total_seconds():
         return
     key = BRANCH_KEY.fullmatch(ctx.key())
@@ -474,6 +493,14 @@ async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("keys", sorted([*keys, key]))
     from .poller import begin
     await begin(ctx)
+
+
+@poller.handler()
+async def hurry(ctx: restate.ObjectContext) -> None:
+    from .poller import HOT, schedule
+    due, now = await ctx.get("due", type_hint=float), await ctx.time()
+    if due is not None and due > now + HOT.total_seconds():
+        schedule(ctx, await ctx.get("slot", type_hint=int) + 1, now, HOT)
 
 
 @poller.handler(name="remove")

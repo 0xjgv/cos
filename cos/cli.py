@@ -41,7 +41,7 @@ HELP = (
         ("doctor", "", "check this machine's cos setup", "r", ("doctor",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
-            "a Restate admin API that does not answer")),
+            "a Restate admin API that does not answer, a paused or backing-off Restate invocation")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: heartbeat, distill, restate-server, durable", "w",
          ("install-launchd [--refresh]",), (
             "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00, "
@@ -222,6 +222,8 @@ ENV = """the environment cos reads
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
+  COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
+  COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
                           the heartbeat's thresholds in minutes: see Heartbeat in the README"""
@@ -672,8 +674,17 @@ def doctor(args):
         try:
             ingress.health()
             line(f"restate admin {ingress.admin_url()}: up")
+            stuck = ingress.query("SELECT id, target, status, retry_count, last_failure FROM sys_invocation "
+                                  "WHERE status IN ('paused', 'backing-off')")
         except ingress.Error as e:
             line(f"restate admin: {e}", problem=True)
+            stuck = []
+        inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
+        for inv in stuck:
+            line(f"restate invocation {inv.get('id')} {inv.get('target')} {inv.get('status')} after "
+                 f"{inv.get('retry_count')} attempts ({inv.get('last_failure') or 'no failure recorded'}): later calls "
+                 f"to its object wait behind it; fix the cause, then `{inv_cli} resume {inv.get('id')}`, "
+                 f"or drop it with `{inv_cli} kill {inv.get('id')}`", problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

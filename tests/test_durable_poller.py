@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ingress, lit, wait_until
 from cos.bin import prstate
+from test_durable_pr import STUB
 
 GH = r'''
 import json, os, sys
@@ -152,7 +153,7 @@ class PollerTests(unittest.TestCase):
             self.send("Branch", "br/r feat", "subscribe", {"sub": s})
         wait_until(lambda: self.h.state("Poller", "br").get("keys") == [url("br", 3)]
                    and len(self.h.state("PR", url("br", 3)).get("subscribers", [])) == 2)
-        self.assertEqual(self.h.state("Branch", "br/r feat"), {})
+        self.assertEqual(self.h.state("Branch", "br/r feat"), {"pr": {"url": url("br", 3), "at": now}})
         got = self.h.state("PR", url("br", 3))["subscribers"]
         self.assertEqual([(s["conv"][-1], s["via"], s["push"], s["status"]) for s in got],
                          [("1", "push", {"sha": "s1", "at": now - 10}, "active"),
@@ -169,9 +170,10 @@ class PollerTests(unittest.TestCase):
         self.addCleanup(self.send, "Poller", "re", "remove", {"key": url("re", 2)})
         self.send("Branch", "re/r feat", "subscribe", {"sub": sub(1, "new", int(time.time()))})
         wait_until(lambda: url("re", 2) in self.h.state("Poller", "re").get("keys", [])
-                   and not self.h.state("Branch", "re/r feat") and self.h.state("PR", url("re", 2)).get("subscribers"))
+                   and "subscribers" not in self.h.state("Branch", "re/r feat") and self.h.state("PR", url("re", 2)).get("subscribers"))
         self.assertEqual([s["conv"] for s in self.h.state("PR", url("re", 2))["subscribers"]], ["claude-code:conv-1"])
         self.assertNotIn("subscribers", self.h.state("PR", url("re", 1)))
+        self.assertEqual(self.h.state("Branch", "re/r feat")["pr"]["url"], url("re", 2))
 
     def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
         self.fixture("pr-mg-r-5", node("mg", 5, state="MERGED", sha="x"))
@@ -180,7 +182,7 @@ class PollerTests(unittest.TestCase):
         self.send("Branch", "mg/r other", "subscribe", {"sub": sub(1, "z", int(time.time()))})
         self.watch("mg", url("mg", 5), url("mg", 6))
         self.addCleanup(self.send, "Poller", "mg", "remove", {"key": "https://github.com/mg/r/tree/other"})
-        wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and not self.h.state("Branch", "mg/r feat"))
+        wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and "subscribers" not in self.h.state("Branch", "mg/r feat"))
         wait_until(lambda: "https://github.com/mg/r/tree/feat" not in self.h.state("Poller", "mg")["keys"])
         self.assertEqual(self.h.state("Branch", "mg/r other")["subscribers"][0]["push"]["sha"], "z")
         self.assertNotIn("subscribers", self.h.state("PR", url("mg", 6)))
@@ -225,6 +227,67 @@ class PollerTests(unittest.TestCase):
     def test_promote_refuses_another_repos_pr(self):
         with self.assertRaises(ingress.Error):
             self.h.call("Branch", "o/r feat", "promote", {"url": "https://github.com/o/other/pull/1"})
+
+
+def checks(*nodes, committed="2026-01-01T00:00:00Z"):
+    state = "FAILURE" if any(n.get("conclusion") == "FAILURE" for n in nodes) else \
+        "PENDING" if any(n.get("status") == "IN_PROGRESS" for n in nodes) else "SUCCESS"
+    return {"commits": {"nodes": [{"commit": {"committedDate": committed, "statusCheckRollup": {
+        "state": state, "contexts": {"nodes": list(nodes)}}}}]}}
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class CadenceTests(unittest.TestCase):
+    fixture, send, watch, rows, inputs, ticked = (PollerTests.fixture, PollerTests.send, PollerTests.watch,
+                                                  PollerTests.rows, PollerTests.inputs, PollerTests.ticked)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness({"COS_POLL_S": "60", "COS_POLL_HOT_S": "1", "COS_ACK_S": "600"})
+        (cls.h.dir / "gh.py").write_text(GH)
+        cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+        cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
+        cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    def ticks(self, owner):
+        return len([r for r in self.rows(f"Poller/{owner}/tick") if r["status"] == "completed"])
+
+    def test_a_pending_check_or_a_fresh_head_reads_at_the_hot_delay(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.fixture("pr-run-r-1", node("run", 1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
+        self.fixture("pr-new-r-1", node("new", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"}, committed=now)))
+        self.watch("run", url("run", 1))
+        self.watch("new", url("new", 1))
+        wait_until(lambda: self.ticked("run", 3) and self.ticked("new", 3), timeout=10)
+
+    def test_an_idle_pr_or_a_tracked_one_reads_at_the_cold_delay(self):
+        ledger = self.h.dir / "state" / "L1"
+        ledger.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, ledger)
+        (ledger / "events.jsonl").write_text("")
+        (ledger / "board.json").write_text(json.dumps({"tasks": [
+            {"id": "a", "state": "active", "fields": {"pr": url("trk", 1)}}]}))
+        self.fixture("pr-idle-r-1", node("idle", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
+        self.fixture("pr-trk-r-1", node("trk", 1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
+        self.watch("idle", url("idle", 1))
+        self.watch("trk", url("trk", 1))
+        wait_until(lambda: self.ticked("idle", 1) and self.ticked("trk", 1))
+        time.sleep(4)
+        self.assertEqual((self.ticks("idle"), self.ticks("trk")), (1, 1))
+
+    def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
+        (self.h.stubs / "who-c1-1.json").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "a1/s1", "since": 1}]}))
+        self.fixture("pr-cold-r-1", node("cold", 1, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""})))
+        self.addCleanup(self.send, "Poller", "cold", "remove", {"key": url("cold", 1)})
+        self.h.call("PR", url("cold", 1), "subscribe", {"sub": {"conv": "claude-code:c1-1", "via": "watch"}})
+        wait_until(lambda: len(self.inputs(f"PR/{url('cold', 1)}/observe")) >= 2, timeout=10)
+        wait_until(lambda: "WAKE ci-failed" in self.h.log("stub/reason-network"))
+        self.assertEqual(self.h.log("stub/reason-network").count("WAKE ci-failed"), 1)
 
 
 if __name__ == "__main__":
