@@ -115,8 +115,9 @@ elif args[0] == "launch":
     key = hashlib.sha256(caller.encode()).hexdigest()[:16]
     path = root / "xdg/rex-agents/workers" / key / (name + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"kind": "claude", "id": "old-lead", "cwd": cwd, "profile": "team",
-                                "env": [args[i+1] for i, flag in enumerate(args) if flag == "--env"]}))
+    # rex-agents records no profile; cos start passes it as the COS_PROFILE env (as --profile team would).
+    env = [args[i+1] for i, flag in enumerate(args) if flag == "--env"] + ["COS_PROFILE=team"]
+    path.write_text(json.dumps({"kind": "claude", "id": "old-lead", "cwd": cwd, "env": env}))
     (root / "workers").write_text(json.dumps({"workers": [{"owner": key, "name": name, "session": "s", "block": "b"}]}))
 elif args[0] == "resume":
     sys.exit("No record for worker")
@@ -190,7 +191,8 @@ print(dest)
         # A same-name worker record changes during a relaunch. Reads keep the durable assignment.
         record, = (self.root / "xdg/rex-agents/workers").glob("*/same.json")
         rec = json.loads(record.read_text())
-        record.write_text(json.dumps(dict(rec, kind="codex", id="new-lead", profile="fast")))
+        env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
+        record.write_text(json.dumps(dict(rec, kind="codex", id="new-lead", env=env)))
         self.assertEqual(self.entry("same")["owner"], old["owner"])
         (self.root / "github-state").write_text("OPEN")
         self.run_cos("heartbeat", "--once", "--all")
