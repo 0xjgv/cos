@@ -22,10 +22,10 @@ def sub(n, k, **more):
     return {"conv": conv(n, k), "address": f"a{n}/s{k}", "worktree": f"/w/{n}/{k}", "via": "watch", **more}
 
 
-def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN"):
+def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
     s = {"state": state, "number": n, "title": "t", "url": URL.format(n), "branch": "feat", "base": "main",
          "base_sha": "b" * 40, "sha": sha, "flags": list(flags), "checks": {"failed": [{"name": "unit", "url": ""}]},
-         "threads": [], "comments": []}
+         "threads": [], "comments": [], **more}
     s["wake_key"] = prstate.wake_key(s)
     return s
 
@@ -46,10 +46,11 @@ exit 0
 
 class Wakes:
     ACK_S = "1"
+    SETTLE_MIN = "0"
 
     @classmethod
     def setUpClass(cls):
-        cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S})
+        cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN})
         cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
 
     @classmethod
@@ -499,6 +500,92 @@ class SessionTests(Wakes, unittest.TestCase):
     def test_a_malformed_session_call_fails_terminally(self):
         with self.assertRaises(durable_harness.ingress.Error):
             self.h.call("PR", URL.format(207), "session", {"conv": "nope", "live": True})
+
+
+UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
+THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
+COMMENT = {"kind": "comment", "id": "C1", "author": "rev", "body": "and add a test", "url": "u2", "bot": False}
+
+
+class SettleRuleTests(unittest.TestCase):
+    def due(self, seen, now, flags=("ci-failed",), pending=()):
+        return prstate.wake_due(pr_state(1, flags=flags, checks={"failed": [UNIT], "pending": list(pending)}), seen, now)
+
+    def test_a_new_key_waits_for_one_confirming_read(self):
+        due, record = self.due(None, 1000)
+        self.assertEqual((due, record), (False, {"key": pr_state(1)["wake_key"], "first_seen": 1000}))
+        self.assertEqual(self.due(record, 1060), (True, record))
+
+    def test_another_key_starts_over(self):
+        _, record = self.due(None, 1000)
+        self.assertEqual(self.due(record, 1060, flags=("ci-failed", "pr-comments"))[0], False)
+        self.assertEqual(self.due(record, 1060, flags=("ci-failed", "pr-comments"))[1]["first_seen"], 1060)
+
+    def test_pending_checks_hold_a_seen_key_until_the_cap(self):
+        _, record = self.due(None, 1000, pending=["e2e"])
+        self.assertEqual(self.due(record, 1060, pending=["e2e"])[0], False)
+        self.assertEqual(self.due(record, 1000 + 599, pending=["e2e"])[0], False)
+        self.assertEqual(self.due(record, 1000 + 600, pending=["e2e"])[0], True)
+        self.assertEqual(self.due({"key": record["key"], "first_seen": 1000}, 1060)[0], True)
+
+    def test_a_rollup_still_pending_counts_as_pending(self):
+        s = pr_state(1, checks={"rollup": "PENDING", "failed": [], "pending": []})
+        _, record = prstate.wake_due(s, None, 1000)
+        self.assertEqual(prstate.wake_due(s, record, 1060)[0], False)
+
+    def test_a_conflict_alone_is_due_at_once(self):
+        self.assertEqual(self.due(None, 1000, flags=("conflict",), pending=["e2e"])[0], True)
+        self.assertEqual(self.due(None, 1000, flags=("conflict", "ci-failed"))[0], False)
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class SettleTests(Wakes, unittest.TestCase):
+    ACK_S = "600"
+    SETTLE_MIN = "0.1"
+
+    def test_a_burst_across_two_reads_is_one_wake(self):
+        self.subscribe(201, 1)
+        self.observe(201, "c1", flags=("review-threads",), threads=[THREAD])
+        burst = {"flags": ("review-threads", "pr-comments"), "threads": [THREAD], "comments": [COMMENT]}
+        self.observe(201, "c2", **burst)
+        self.assertEqual(self.sends(201), [])
+        self.observe(201, "c3", **burst)
+        got = self.sends(201)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("send a201/s1 WAKE review-threads+pr-comments · PR #201"), got[0])
+        self.assertIn("rename this", got[0])
+        self.assertIn("and add a test", got[0])
+        self.observe(201, "c4", **burst)
+        self.assertEqual(len(self.sends(201)), 1)
+
+    def test_ci_failed_waits_for_running_checks_and_names_every_failure(self):
+        self.subscribe(202, 1)
+        running = {"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0}
+        self.observe(202, "c1", checks=running)
+        self.observe(202, "c2", checks=running)
+        self.assertEqual(self.sends(202), [])
+        self.observe(202, "c3", checks={"rollup": "FAILURE", "failed": [UNIT, E2E], "pending": [], "pass": 0})
+        got = self.sends(202)
+        self.assertEqual(len(got), 1)
+        self.assertIn("\nfailed: unit\n", got[0])
+        self.assertIn("\nfailed: e2e\n", got[0])
+
+    def test_a_hung_check_holds_the_wake_only_until_the_cap(self):
+        self.subscribe(203, 1)
+        hung = {"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0}
+        self.observe(203, "c1", checks=hung)
+        self.observe(203, "c2", checks=hung)
+        self.assertEqual(self.sends(203), [])
+        time.sleep(6.5)
+        self.observe(203, "c3", checks=hung)
+        self.assertEqual(len(self.sends(203)), 1)
+
+    def test_a_conflict_alone_wakes_at_once(self):
+        self.subscribe(204, 1)
+        self.observe(204, flags=("conflict",), checks={"failed": [], "pending": ["e2e"]})
+        got = self.sends(204)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
 
 
 if __name__ == "__main__":

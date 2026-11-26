@@ -39,6 +39,7 @@ LOG_LINES = 15
 MAX_THREADS = 10
 SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
+SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
 ENDED_KEPT_S = 7 * 24 * 3600
 SCHEMA = 1
 DIRECTORY_FILE = "directory-prs.json"
@@ -477,6 +478,23 @@ def escalated(s, sent, task, url):
             if any(k.startswith(f"alert:{kind}:{task}@") and str(v).isdigit() for k, v in sent.items())]
     return (f", ci round {m['round']}" if m and m["round"] >= 2 and m["sha"][:7] == sha else "") + \
         (f", chief told: {' '.join(told)}" if told else "")
+
+
+def pending(s):
+    checks = s["checks"]
+    return bool(checks.get("pending")) or checks.get("rollup") in ("PENDING", "EXPECTED")
+
+
+def wake_due(s, seen, now):
+    """Whether s's wake_key is due at now (epoch seconds), and the settle record {"key", "first_seen"} to keep for
+    the next read; seen is the record the last read kept. One burst of activity can span two reads, so a key is due
+    once a later read finds it again with no checks pending, or SETTLE_MAX_S after it was first seen; a conflict
+    alone is due at once."""
+    key = s["wake_key"]
+    again = bool(seen) and seen["key"] == key
+    record = {"key": key, "first_seen": seen["first_seen"] if again else now}
+    due = s["flags"] == ["conflict"] or again and not pending(s) or now - record["first_seen"] >= SETTLE_MAX_S
+    return due, record
 
 
 def wake_key(s):
