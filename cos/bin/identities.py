@@ -68,8 +68,8 @@ def task_worker(ledger, task):
             or values.get("LEDGER_AS") != task["id"] or not cwd
             or not isinstance(rec.get("cwd"), str) or os.path.realpath(rec["cwd"]) != os.path.realpath(cwd)):
         return None, None
-    profile = rec.get("profile")
-    return record_conversation(rec), profile if isinstance(profile, str) and profile else None
+    # rex-agents records no profile: cos start passes it as COS_PROFILE.
+    return record_conversation(rec), values.get("COS_PROFILE") or None
 
 
 def remember_worker(ledger, task):
