@@ -177,6 +177,12 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve()["permission_mode"], "")
         self.assertEqual(profiles.resolve("poteto")["permission_mode"], "bypassPermissions")
 
+    def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
+        meta, terms = profiles.parse(profiles.find("poteto"))
+        for text in (meta["description"], terms):
+            self.assertNotRegex(text, r"(?i)pstack-models|subagents? .*(opus|effort)|effort: ")
+        self.assertEqual(meta["harness"], "claude:opus:medium")
+
     def test_a_user_profile_wins_a_name_clash(self):
         self.assertEqual(profiles.find("poteto"), ROOT / "cos/agents/profiles/poteto/PROFILE.md")
         self.profile("poteto", "description: mine\n")

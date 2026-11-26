@@ -11,12 +11,13 @@ import time
 import traceback
 from pathlib import Path
 
+import leadpane
 import pace
 import prstate
 from claim import state_root
 from effects import (HUNG_S, REASON, as_reason, classify, conversation_address, fast_forward,
                      live_workers, minutes, open_rows, packet, pane_records, read_board, read_json,
-                     refresh_includes, root, run)
+                     refresh_includes, request_reviewers, root, run)
 from identities import as_conversation, owner_hash, remember_worker, worker_conversation
 from leases import lease_status, write_owner
 
@@ -289,8 +290,13 @@ class Cycle:
 
     def reopen(self, t, text):
         refresh_includes(t, live=False)
-        return run("rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text,
-                   env=as_conversation(t["fields"]["owner"]))[0]
+        owner = t["fields"]["owner"]
+        resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
+        try:
+            return leadpane.run(LEDGER, resume, lambda argv: run(*argv, env=as_conversation(owner))[0], owner)
+        except (leadpane.Error, OSError) as exc:
+            print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+            return False
 
     def reach(self, t, text, key):
         where = self.locate(t)[0] if self.live is not None else "unread"
@@ -410,14 +416,11 @@ class Cycle:
         return False
 
     def rerequest(self, task, pr, s):
-        m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
         sha = s["sha"][:7]
-        who = [r for r in s["rerequest"] if m and not self.was(f"{pr}:rerequested:{r}").startswith(f"{sha} ")]
+        who = [r for r in s["rerequest"] if not self.was(f"{pr}:rerequested:{r}").startswith(f"{sha} ")]
         if not who:
             return
-        args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
-        if run(str(HERE / "cos-gh"), pr, "api", "-X", "POST",
-               f"repos/{m[1]}/{m[2]}/pulls/{s['number']}/requested_reviewers", *args)[0]:
+        if request_reviewers(pr, s["number"], who):
             for r in who:
                 self.mark(f"{pr}:rerequested:{r}", f"{sha} {int(time.time())}")
             self.save()
@@ -720,7 +723,7 @@ class Cycle:
         return False
 
 HINTS = {
-    "no-worker": "resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why",
+    "no-worker": "resume failed or its live pane has no Reason session: cos start --recover <lead> to see why",
     "silent": "the chase failed or was ignored three cycles: reach it with list_team",
     "stalled": "telling the human its PR waits on review failed: request the review",
     "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
@@ -738,7 +741,7 @@ HINTS = {
     "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
                 "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
-                "and Rex; if they ended, rex-agents resume --name <lead>",
+                "and Rex; if they ended, cos revive",
 }
 
 

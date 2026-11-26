@@ -16,6 +16,7 @@ cat >"$tmp/bin/ledger" <<'SH'
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+if [ "$1 $3" = "--session --block" ]; then echo "$4" >>"$STUB/resumed-beside"; shift 4; fi
 case $1 in
   status) cat "$STUB/workers.json" ;;
   resume)
@@ -30,6 +31,13 @@ shift  # --autostart=false
 case "$1 $2" in
   "block call") f=$STUB/$6.$( [ "$7" = process ] && echo process || echo status ); [ -e "$f" ] && cat "$f" ;;
   "block close") echo "$5" >>"$STUB/closed" ;;
+  # leadpane.py's: no chief pane and no session yet, so each resume gets a new scratch tab; pane-down fails them.
+  "--timeout 8s") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
+    case $3 in
+      ls) echo '{"sessions": []}' ;;
+      new) echo "$4" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
+      block) echo "$6" >>"$STUB/rex-closed" ;;
+    esac ;;
   *) exit 2 ;;
 esac
 SH
@@ -71,6 +79,10 @@ echo '{"records": []}' >"$tmp/b-husk.status"
 touch "$tmp/lost-lost"
 echo '{"session_id": "chief-1", "token": "t"}' >"$a/chief-address.json"
 
+# rex-agents' records: each lead launched beside its driver, so its resume is placed.
+export XDG_STATE_HOME="$tmp/xdg"
+mkdir -p "$tmp/xdg/rex-agents/workers/$h"
+for n in husk gone lost; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
 out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
@@ -85,11 +97,20 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
+[[ $(sort -u "$tmp/resumed-beside") == block:scratch && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 3 ]] ||
+  fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qF "cos-a: chief: cd /repo/x && LEDGER_DIR=$a cos chief --resume chief-1" <<<"$out" || fail "chief line: $out"
+
+rm -f "$tmp/resumed" "$tmp/closed"
+touch "$tmp/pane-down"
+rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
+[[ $rc == 1 && ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "rex down: closed a husk or resumed: $rc $out"
+grep -qxF 'cos-a/husk: failed: no pane to open it beside: Error: rex is down' <<<"$out" || fail "rex down: $out"
+rm "$tmp/pane-down"
 
 rm -f "$tmp/resumed" "$tmp/closed" "$tmp/lost-lost" "$tmp/b-live.process"
 exec 9>>"$a/chief.lock"; flock_held=0

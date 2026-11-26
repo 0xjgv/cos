@@ -9,6 +9,7 @@ from pathlib import Path
 
 import effects
 import heartbeat as hb
+import leadpane
 from leases import lease_status
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
@@ -64,19 +65,30 @@ def revive_ledger(ledger, live, dry):
             if not state:
                 say("live")
                 continue
-            close = ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
-            say(f"husk: {shlex.join(close)}")
-            if not dry:
-                ok, _, err = effects.run(*close, env=env)
-                if not ok:
-                    say(f"failed: closing its husk: {err.strip()}")
-                    failed += 1
-                    continue
         resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
+        close = mine and ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
+        if close:
+            say(f"husk: {shlex.join(close)}")
         say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
             continue
-        ok, _, err = effects.run(*resume, env=hb.as_conversation(owner, env))
+        def reopen(argv):
+            # Run once placed, so a lead with nowhere to go keeps its husk.
+            if close:
+                ok, _, err = effects.run(*close, env=env)
+                if not ok:
+                    return None, f"closing its husk: {err.strip()}"
+            return effects.run(*argv, env=hb.as_conversation(owner, env))[::2]
+        try:
+            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None)
+        except (leadpane.Error, OSError) as exc:
+            say(f"failed: no pane to open it beside: {exc}")
+            failed += 1
+            continue
+        if ok is None:
+            say(f"failed: {err}")
+            failed += 1
+            continue
         err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"
         if ok:
             say("resumed")

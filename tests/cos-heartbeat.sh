@@ -66,6 +66,8 @@ if [ "$1 $2" = "status --all" ]; then
   [ -e "$STUB/workers.json.2" ] && mv "$STUB/workers.json.2" "$STUB/workers.json.1"
   exit 0
 fi
+# leadpane.py aims a resume at a pane: $STUB/resumed-beside gets its block.
+if [ "$1 $3" = "--session --block" ]; then echo "$4" >>"$STUB/resumed-beside"; shift 4; fi
 if [ "$1 $2" = "resume --name" ] && [ "$4" = --task ] && [ -n "$5" ]; then
   [ -e "$STUB/resume-down" ] && exit 1
   # Only the conversation that launched a worker may resume it.
@@ -149,6 +151,22 @@ cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
 [ "$1" = --autostart=false ] || exit 2
 shift
+# leadpane.py's calls. The chief's pane is the block in $STUB/pane-live; with none, a resume opens beside
+# block:scratch, made by `rex new` (logged in $STUB/rex-new) and closed after (logged in $STUB/rex-closed);
+# pane-down fails them all.
+if [ "$1 $2" = "--timeout 8s" ]; then
+  shift 2
+  [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
+  case "$1 $3" in
+    "ls ") echo '{"sessions": []}' ;;
+    "new --json") echo "$2" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
+    "block -s") echo "$4" >>"$STUB/rex-closed" ;;
+    "session $(cat "$STUB/pane-live" 2>/dev/null || echo none)")
+      jq -n --arg b "$3" '{session_id: "session:chief", windows: [{layers: [{blocks: [{block_id: $b, label: "shell"}], layout: {block_id: $b}}]}]}' ;;
+    *) echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
+  esac
+  exit
+fi
 [ "$1 $2 $3 $5 $7" = "block call -s -b program_status" ] || exit 2
 # The pane must be a listed worker's block, in that worker's session (s1).
 [ "$4" = s1 ] && jq -e --arg b "$6" 'any(.workers[]; .block == $b)' "$STUB/workers.json" >/dev/null || exit 2
@@ -257,7 +275,7 @@ healthy() {
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
-  rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down"
+  rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down" "$tmp/resumed-beside" "$tmp/pane-live" "$tmp/pane-down" "$tmp/rex-new" "$tmp/rex-closed"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down"
   rm -rf "$tmp/state/.sessions"
@@ -297,14 +315,32 @@ healthy
 beats "healthy" ""
 
 workers a c other
+touch "$tmp/pane-down"
+beats "rex down: no pane to resume beside" "ops: no-worker:b"
+resumed "rex down: no pane to resume beside" ""
+healthy
+workers a c other
 beats "review lead gone: resumed" ""
 resumed "review lead gone: resumed" "b"
+[[ $(cat "$tmp/resumed-beside") == block:scratch && $(cat "$tmp/rex-new") == cos-x-leads && $(cat "$tmp/rex-closed") == block:scratch ]] ||
+  fail "no chief pane: not resumed into a tab of cos-x-leads: $(cat "$tmp/resumed-beside" "$tmp/rex-new" "$tmp/rex-closed" 2>/dev/null)"
 beats "still gone next cycle" "ops: no-worker:b"
 resumed "still gone next cycle" ""
 workers a b c other
 beats "lead back" ""
 workers a c other
+# A live chief (lease held, its address recorded under the same token) whose pane Rex lists.
+echo '{"session_id": "chief-1", "token": "tk"}' >"$LEDGER_DIR/chief-address.json"; echo block:chief >"$tmp/pane-live"
+python3 -c 'import fcntl, json, sys, time
+f = open(sys.argv[1], "a+"); fcntl.flock(f, fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({"token": "tk", "block": "block:chief"}, f); f.flush()
+print("held", flush=True); time.sleep(60)' "$LEDGER_DIR/chief.lock" >"$tmp/held" &
+pane_chief=$!
+for _ in {1..50}; do [[ -s $tmp/held ]] && break; sleep 0.1; done
+rm -f "$tmp/resumed-beside"
 beats "gone again: resumed again" ""
+[[ $(cat "$tmp/resumed-beside") == block:chief ]] || fail "chief pane live: not resumed beside it: $(cat "$tmp/resumed-beside" 2>/dev/null)"
+kill $pane_chief; wait $pane_chief 2>/dev/null || true
+rm -f "$LEDGER_DIR/chief.lock" "$LEDGER_DIR/chief-address.json" "$tmp/held"
 resumed "gone again: resumed again" "b"
 workers a b
 touch "$tmp/resume-down"
@@ -1853,7 +1889,7 @@ kill "$pid"; wait "$pid" 2>/dev/null || true
 got=$(cat "$tmp/out")
 [[ $got == "ops: no-worker:c" ]] || fail "loop: got '$got', stderr $(cat "$tmp/loop-err"), workers $(ls "$tmp"/workers.json*)"
 [[ ! -e $tmp/workers.json.1 ]] || fail "loop: fired before the alert cleared and came back"
-no_worker_hint="resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why"
+no_worker_hint="resume failed or its live pane has no Reason session: cos start --recover <lead> to see why"
 [[ $(cat "$tmp/asked") == "ask - no-worker:c: $no_worker_hint --to driver --as heartbeat --json --key alert:no-worker:c#1" ]] ||
   fail "loop: asked '$(cat "$tmp/asked")'"
 bells "loop: one bell" "--notify me cos-x no chief is live: ops: no-worker:c; ledger inbox #10"
