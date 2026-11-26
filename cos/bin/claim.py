@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import time
 
-# SessionEnd's budget counts from here, before the imports: on a loaded machine
-# the hook took 0.5-1 s to send its first request.
+# HOOK_S counts from here, before the imports: on a loaded machine the hook
+# took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
 import hashlib
@@ -25,6 +25,7 @@ except ImportError:
 
 FRESH_S = 600
 END_S = 0.8
+HOOK_S = 1.0  # Claude Code cancels a SessionEnd hook 1.5 s after it starts
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -169,7 +170,7 @@ def subscribed(conv, status, timeout):
 
 
 def ended(conv):
-    stop = STARTED + END_S
+    stop = min(time.monotonic() + END_S, STARTED + HOOK_S)
     left = lambda: max(stop - time.monotonic(), 0.01)
     for key in subscribed(conv, "active", left()):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())

@@ -567,7 +567,7 @@ The session hooks keep a session's PRs in step with it. When a session ends, the
 is an active subscriber (one admin query) and sends `PR.session` with `live: false`: the subscriber turns
 `offline` (`session ended`), stops being the owner, and a wake still waiting on its ack goes to the next active
 subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the
-reopen pop-up). Claude Code gives a `SessionEnd` hook 1.5 s, so it gives up on restate-server 0.8 s after it starts.
+reopen pop-up). Claude Code gives a `SessionEnd` hook 1.5 s, so it spends at most 0.8 s on restate-server and gives up 1 s after it starts.
 When `claude --resume` reopens the session (same session id), each PR where it is offline gets `live: true`:
 it is active again, a live owner keeps the PR, and with no owner a wake that went missed while it was closed
 is printed into the resumed session's context, recorded as delivered to it, with `COS_ACK_MIN` to answer. A

@@ -178,6 +178,7 @@ serve "$log"
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took, the span Claude Code's limit covers.
 session() {
   local label=$1 payload=$2 want=$3 out
+  rm -f "$tmp/took"
   out=$(printf '%s' "$payload" | python3 -c 'import subprocess, sys, time
 t = time.monotonic(); rc = subprocess.run(sys.argv[2:]).returncode
 open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" 2>&1) ||
@@ -210,7 +211,7 @@ done
 for hang in /query /restate/send/; do
   printf %s "$hang" >"$log.hang"
   session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-  awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 1.3) }' ||
+  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 1.3) }' ||
     fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 1.3 s"
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
     fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
