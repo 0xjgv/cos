@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -43,11 +44,12 @@ exit 0
 """
 
 
-@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class PRWakeTests(unittest.TestCase):
+class Wakes:
+    ACK_S = "1"
+
     @classmethod
     def setUpClass(cls):
-        cls.h = durable_harness.Harness({"COS_ACK_S": "1"})
+        cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S})
         cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
 
     @classmethod
@@ -99,6 +101,9 @@ class PRWakeTests(unittest.TestCase):
     def settled(self, n, count):
         wait_until(lambda: len([r for r in self.timeouts(n) if r["status"] == "completed"]) >= count)
 
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class PRWakeTests(Wakes, unittest.TestCase):
     def test_the_first_subscriber_gets_one_send_naming_the_fallback(self):
         self.subscribe(101, 1, 2)
         s = self.observe(101)
@@ -384,6 +389,116 @@ class PRWakeTests(unittest.TestCase):
         self.observe(127, state="MERGED", flags=())
         self.assertEqual([e.split()[1] for e in self.sends(127)], ["a127/s1"])
         self.assertIn("ended", self.state(127))
+
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class SessionTests(Wakes, unittest.TestCase):
+    ACK_S = "60"
+
+    def session(self, n, k, live):
+        return self.h.call("PR", URL.format(n), "session", {"conv": conv(n, k), "live": live})
+
+    def test_an_ending_owner_hands_its_pending_wake_to_the_next_subscriber_at_once(self):
+        self.subscribe(201, 1, 2)
+        s = self.observe(201)
+        armed = self.state(201)["pending"]
+        self.assertEqual(self.session(201, 1, False), {"changed": True, "packet": None})
+        self.assertEqual([e.split()[1] for e in self.sends(201)], ["a201/s1", "a201/s2"])
+        self.assertEqual(self.statuses(201), [("1", "offline", "session ended"), ("2", "active", None)])
+        st = self.state(201)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["delivered"][s["wake_key"]]),
+                         (conv(201, 2), conv(201, 2), conv(201, 2)))
+        self.h.wait_completed(self.h.send("PR", URL.format(201), "timeout", armed))
+        self.assertEqual(self.state(201), st)
+        self.assertEqual(self.session(201, 1, False), {"changed": False, "packet": None})
+        self.assertEqual((self.state(201), len(self.sends(201))), (st, 2))
+
+    def test_an_ending_subscriber_that_is_not_the_owner_leaves_the_owner_its_wake(self):
+        self.subscribe(202, 1, 2)
+        self.observe(202)
+        before = self.state(202)
+        self.assertEqual(self.session(202, 2, False), {"changed": True, "packet": None})
+        self.assertEqual(self.statuses(202), [("1", "active", None), ("2", "offline", "session ended")])
+        st = self.state(202)
+        self.assertEqual((st["owner"], st["pending"], len(self.sends(202))), (conv(202, 1), before["pending"], 1))
+
+    def test_an_ending_owner_with_no_wake_pending_gives_up_the_pr(self):
+        self.subscribe(208, 1, 2)
+        s = self.observe(208)
+        self.h.wait_completed(self.h.send("PR", URL.format(208), "ack", {"conv": conv(208, 1), "key": s["wake_key"]}))
+        self.assertEqual(self.session(208, 1, False), {"changed": True, "packet": None})
+        st = self.state(208)
+        self.assertEqual(("owner" in st, "pending" in st, len(self.sends(208))), (False, False, 1))
+
+    def test_an_ended_session_seen_live_at_the_next_wake_is_revived(self):
+        self.subscribe(209, 1)
+        self.session(209, 1, False)
+        self.observe(209)
+        self.assertEqual(self.statuses(209), [("1", "active", None)])
+        self.assertEqual([e.split()[1] for e in self.sends(209)], ["a209/s1"])
+
+    def test_a_resumed_session_takes_the_wake_it_missed_without_a_reason_send(self):
+        self.subscribe(203, 1)
+        s = self.observe(203)
+        armed = self.state(203)["pending"]
+        self.session(203, 1, False)
+        self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
+        sent = self.sends(203)
+        got = self.session(203, 1, True)
+        self.assertEqual(self.sends(203), sent)
+        self.assertTrue(got["changed"])
+        lines = got["packet"].split("\n")
+        self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #203 @ aaaaaaa"), lines[0])
+        self.assertEqual(lines[-2:], ["You own this wake. Next if you don't answer: none.",
+                                      f"cos unwatch {URL.format(203)} stops these."])
+        st = self.state(203)
+        self.assertEqual(self.statuses(203), [("1", "active", None)])
+        self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"], "missed" in st),
+                         (conv(203, 1), conv(203, 1), conv(203, 1), False))
+        self.assertEqual(len(self.timeouts(203)), 2, "the resumed assignment arms its own timer")
+        self.assertEqual(self.session(203, 1, True), {"changed": False, "packet": None})
+        self.h.wait_completed(self.h.send("PR", URL.format(203), "timeout", armed))
+        self.assertEqual(self.state(203), st)
+        self.h.wait_completed(self.h.send("PR", URL.format(203), "timeout", st["pending"]))
+        self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
+        self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
+
+    def test_a_resume_leaves_a_live_owner_its_pr(self):
+        self.subscribe(204, 1, 2)
+        self.observe(204)
+        self.session(204, 2, False)
+        self.assertEqual(self.session(204, 2, True), {"changed": True, "packet": None})
+        self.assertEqual(self.statuses(204), [("1", "active", None), ("2", "active", None)])
+        self.assertEqual((self.state(204)["owner"], len(self.sends(204))), (conv(204, 1), 1))
+
+    def test_a_resume_leaves_a_missed_wake_to_the_session_that_took_the_pr(self):
+        self.subscribe(205, 1)
+        self.live(205, 1, live=False)
+        self.observe(205)
+        self.flag("who-down")
+        self.live(205, 2)
+        self.h.call("PR", URL.format(205), "subscribe", {"sub": sub(205, 2), "take": True})
+        self.flag("who-down", False)
+        self.assertEqual(self.session(205, 1, True), {"changed": True, "packet": None})
+        st = self.state(205)
+        self.assertEqual((st["owner"], "missed" in st), (conv(205, 2), True))
+
+    def test_a_declined_subscriber_ending_or_resuming_changes_nothing(self):
+        self.subscribe(206, 1, 2)
+        self.h.wait_completed(self.h.send("PR", URL.format(206), "decline", {"conv": conv(206, 2)}))
+        self.live(206, 1, live=False)
+        self.observe(206)
+        before = self.state(206)
+        self.assertIn("missed", before)
+        for live in (False, True):
+            self.assertEqual(self.session(206, 2, live), {"changed": False, "packet": None})
+        self.assertEqual(self.session(206, 9, True), {"changed": False, "packet": None})
+        self.assertEqual(self.state(206), before)
+
+    def test_a_malformed_session_call_fails_terminally(self):
+        with self.assertRaises(durable_harness.ingress.Error):
+            self.h.call("PR", URL.format(207), "session", {"conv": "nope", "live": True})
 
 
 if __name__ == "__main__":

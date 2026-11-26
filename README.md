@@ -92,7 +92,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos pace <6m..60m> [--for <dur>]` \| `cos pace off` | Slows this ledger (`$LEDGER_DIR`) under `cos heartbeat --once --all`: a full cycle at most every 6 to 60 minutes for up to 12h (8h by default), at once on a ledger event or due reminder; never a stop. See Pace below |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
-| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. See Who gets a WAKE |
+| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`). See Who gets a WAKE |
 | `cos board [--live]` | The board from the heartbeat's snapshot, no GitHub call (`cos heartbeat --board`); `--live` reads GitHub first. Exits 1 when the ledger or Rex read fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), no GitHub call and no write; `--live` refreshes each ledger's snapshot first |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners, assignment history, and the ledger's chief. Reads local records and resolves addresses through Reason. Also lists the subscribers of Restate's `PR` objects for the matched PRs (all of them with no target), the owner marked; an admin API that does not answer shows as an `unreachable` error and leaves the exit status alone |
@@ -118,7 +118,7 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos prompt <cos\|lead\|distill> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in `CHIEF` |
 | `cos doctor` | Read-only check: cos and s1r versions, heartbeats per ledger, gh accounts, the heartbeat, restate-server and durable launchd jobs loaded, `restate-server` on PATH and its admin API answering, `rex`, `reason-network`, that `cos` and `ledger` on PATH are this install's, and that no push claim or open `cos watch` task waits for `cos durable migrate`. Exits 1 on a problem; warns about a heartbeat or process started by an old install's command, and about an old command still on PATH |
 | `cos install-launchd` | Installs the launchd jobs: `cos heartbeat --once --all` at login and every 5½ minutes (with the installing shell's `PATH` and `REX_SERVER`), the weekend `cos distill`, and two kept running from login: `restate-server` (the binary on PATH; state in `<state root>/.restate`, RocksDB capped at 256 MiB, ingress `127.0.0.1:18080`, admin `:19070`, node `:15122`) and `cos durable serve` (`127.0.0.1:19080`, with the heartbeat's `PATH`). First stops this install's heartbeat loops and retired commands and removes its retired jobs; leaves a loaded job with the same file running and a disabled one off. Without `restate-server` on PATH it skips that job and exits 1 |
-| `cos durable serve [--port N]` | The Restate endpoint (`cos/durable/`) on 127.0.0.1 (port 19080): the `PR`, `Branch` and `Poller` objects that route PR wakes. On start it registers itself with restate-server's admin API (retried for 60 s, else exit 1) and sends `Poller.start` to each owner it knows. `PR.observe` sends each WAKE to one subscriber (the PR's owner, else the first active one), names the next one in the packet, and fails over to it when the owner does not ack within `COS_ACK_MIN` minutes (15; `COS_ACK_S` seconds overrides it) or its send fails; a merged or closed PR gets one end notice per non-declined subscriber. Each owner's `Poller` reads its subscribed PRs and pushed branches from GitHub every `COS_POLL_S` seconds (330), batched as the heartbeat reads, on a durable timer that a failed read never stops; it hands each PR's state to `PR.observe`, marked tracked when an open ledger task (not a `cos watch` one) holds the PR or a ledger board cannot be read, and moves a branch's subscribers onto the PR at their newest push, else its open PR, never an older merged one; a PR that merged or closed before a read saw it open is matched at that push when the poller already reads it. A branch with no PR is dropped 7 days after its last push. launchd runs it |
+| `cos durable serve [--port N]` | The Restate endpoint (`cos/durable/`) on 127.0.0.1 (port 19080): the `PR`, `Branch` and `Poller` objects that route PR wakes. On start it registers itself with restate-server's admin API (retried for 60 s, else exit 1) and sends `Poller.start` to each owner it knows. `PR.observe` sends each WAKE to one subscriber (the PR's owner, else the first active one), names the next one in the packet, and fails over to it when the owner does not ack within `COS_ACK_MIN` minutes (15; `COS_ACK_S` seconds overrides it), its session ends or its send fails; a merged or closed PR gets one end notice per non-declined subscriber. Each owner's `Poller` reads its subscribed PRs and pushed branches from GitHub every `COS_POLL_S` seconds (330), batched as the heartbeat reads, on a durable timer that a failed read never stops; it hands each PR's state to `PR.observe`, marked tracked when an open ledger task (not a `cos watch` one) holds the PR or a ledger board cannot be read, and moves a branch's subscribers onto the PR at their newest push, else its open PR, never an older merged one; a PR that merged or closed before a read saw it open is matched at that push when the poller already reads it. A branch with no PR is dropped 7 days after its last push. launchd runs it |
 | `cos durable register [--port N]` | Registers the endpoint with restate-server's admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), as `serve` does on start. Exits 1 when the server refuses or does not answer |
 | `cos durable ui` | Opens the Restate UI (the admin API's URL) in the browser and prints the URL. Exits 1 when the admin API does not answer, opening nothing |
 | `cos durable status` | Whether restate-server's admin API answers, the deployment that serves `PR`, and how many `PR`, `Branch` and `Poller` objects hold state, from the admin SQL API. Exits 1 on a problem |
@@ -557,18 +557,32 @@ checks green|no checks); cos queue lists it``, `no checks` once a head has had n
 close waits for a good read at most 3 cycles, then closes. Offer marks live in `<state root>/.sessions`,
 served by one heartbeat at a time.
 
-The hook goes in `~/.claude/settings.json` (Claude Code skips it for a command
+The hooks go in `~/.claude/settings.json` (Claude Code skips the `PostToolUse` one for a command
 with no `git` part):
 
 ```json
-{"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [
-  {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}]}}
+{"hooks": {
+  "PostToolUse": [{"matcher": "Bash", "hooks": [
+    {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}],
+  "SessionStart": [{"matcher": "resume", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
+  "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
 
-It reads the hook's `session_id`, `cwd` and `tool_input.command`, never stores the
-command, prints nothing and exits 0 on every error; when restate-server's ingress fails it appends one line
-(time, conversation, repo, branch, sha and the error) to `<state root>/.sessions/hook.log`. A Codex session
-subscribes with `cos watch`.
+It reads the hook's `hook_event_name`, `session_id`, `source`, `cwd` and `tool_input.command`, never stores the
+command, prints nothing but a resumed session's missed packets and exits 0 on every error; when restate-server
+fails it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error) to
+`<state root>/.sessions/hook.log`. A Codex session subscribes with `cos watch`.
+
+The session hooks keep a session's PRs in step with it. When a session ends, the hook finds each PR where it
+is an active subscriber (one admin query) and sends `PR.session` with `live: false`: the subscriber turns
+`offline` (`session ended`), stops being the owner, and a wake still waiting on its ack goes to the next active
+subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the
+reopen pop-up). Claude Code gives a `SessionEnd` hook 1.5 s, so this spends at most 0.8 s on restate-server.
+When `claude --resume` reopens the session (same session id), each PR where it is offline gets `live: true`:
+it is active again, a live owner keeps the PR, and with no owner a wake that went missed while it was closed
+is printed into the resumed session's context, recorded as delivered to it, with `COS_ACK_MIN` to answer. A
+session seen live at a later wake is active again too, so a resume whose hook failed still comes back. Branch
+subscribers are left alone: a branch carries no wake, and the poller's hand-off adds them to the PR as active.
 
 **Lessons.** When a PR first turns ready, its lead was woken on it and its
 task holds no `lesson:` line, the lead is asked once per head to record them
@@ -762,7 +776,7 @@ a line in the report, never a failed run.
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
-| `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its wake, ack, failover and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `app.py` serves them and registers the deployment |
+| `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its wake, ack, failover, session and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `app.py` serves them and registers the deployment |
 | `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function, snapshot and board; `heartbeat.py` is the heartbeat's cycle, loop and board, behind the `cos-heartbeat` entry that holds its lease (`cos-heartbeat-owner.py`); `chiefaddr.py` records and resolves the chief's address; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe`, and reads the old push claims for `cos durable migrate` and `cos watches`; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |

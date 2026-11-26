@@ -49,11 +49,11 @@ def target(kind, obj, key, handler):
     return f"{ingress_url()}/restate/{kind}/{obj}/{urllib.parse.quote(key, safe='')}/{handler}"
 
 
-def send(obj, key, handler, arg=None, idem=None, delay=None):
+def send(obj, key, handler, arg=None, idem=None, delay=None, timeout=5):
     url = target("send", obj, key, handler)
     if delay is not None:
         url += f"?delay={int(delay * 1000)}ms"
-    return request(url, arg, {"idempotency-key": idem} if idem else None)
+    return request(url, arg, {"idempotency-key": idem} if idem else None, timeout=timeout)
 
 
 def call(obj, key, handler, arg=None, idem=None, timeout=30):
@@ -61,15 +61,19 @@ def call(obj, key, handler, arg=None, idem=None, timeout=30):
                    timeout=timeout)
 
 
-def query(sql):
-    found = request(admin_url() + "/query", {"query": sql}, {"accept": "application/json"})
+def query(sql, timeout=5):
+    found = request(admin_url() + "/query", {"query": sql}, {"accept": "application/json"}, timeout=timeout)
     if not isinstance(found, dict) or not isinstance(found.get("rows"), list):
         raise Error(f"POST {admin_url()}/query: no rows in {str(found)[:300]}")
     return found["rows"]
 
 
+def lit(text):
+    return "'" + text.replace("'", "''") + "'"
+
+
 def objects(*names):
-    quoted = ", ".join("'" + n.replace("'", "''") + "'" for n in names)
+    quoted = ", ".join(lit(n) for n in names)
     out = {}
     for row in query("SELECT service_name, service_key, key, value_utf8 FROM state "
                      f"WHERE service_name IN ({quoted}) AND key IN "

@@ -10,27 +10,35 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 cat >"$tmp/ingress.py" <<'PY'
-import http.server, json, os, sys
+import http.server, json, os, sys, time
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if os.path.exists(sys.argv[1] + ".hang") and self.path.startswith(open(sys.argv[1] + ".hang").read()):
+            time.sleep(3)
         with open(sys.argv[1], "a") as log:
             log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"),
                                   "body": json.loads(body or b"null")}) + "\n")
         down = os.path.exists(sys.argv[1] + ".down")
+        replies = json.load(open(sys.argv[1] + ".replies")) if os.path.exists(sys.argv[1] + ".replies") else {}
         self.send_response(500 if down else 202)
         self.end_headers()
-        self.wfile.write(b'{"message": "down"}' if down else b'{"status": "Accepted"}')
+        self.wfile.write(json.dumps({"message": "down"} if down else
+                                    replies.get(self.path, {"status": "Accepted"})).encode())
     def log_message(self, *args):
         pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Ingress)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
 print(server.server_port, flush=True)
 server.serve_forever()
 PY
-python3 "$tmp/ingress.py" "$tmp/ingress.log" >"$tmp/port" &
-ingress=$!
-for _ in {1..50}; do [[ -s $tmp/port ]] && break; sleep 0.1; done
-export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/port") COS_STATE=$tmp/state
+serve() {
+  python3 "$tmp/ingress.py" "$1" >"$1.port" &
+  ingress=$!
+  for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
+  export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
+}
+serve "$tmp/ingress.log"
+export COS_STATE=$tmp/state
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 branch=juan/Feat-1
@@ -152,4 +160,68 @@ hook "restate-server down" s-9 "$tmp/wt" "git push origin $branch"
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 2 ]] &&
   tail -n 1 "$tmp/state/.sessions/hook.log" | grep -q "claude-code:s-9 o/r $branch .*: POST $COS_RESTATE_INGRESS/restate/send/" ||
   fail "restate-server down: hook.log '$(cat "$tmp/state/.sessions/hook.log")'"
+
+log=$tmp/session.log
+export COS_STATE=$tmp/session-state
+jq -n --arg u https://github.com/o/r/pull/ '
+  def row(n; subs): {service_key: ($u + n), value_utf8: (subs | tojson)};
+  def call(n): "/restate/call/PR/" + ($u + n | @uri) + "/session";
+  {"/query": {rows: [row("1"; [{conv: "claude-code:s-1", status: "active"}, {conv: "claude-code:s-2", status: "offline"}]),
+                     row("2"; [{conv: "claude-code:s-1", status: "offline"}]),
+                     row("3"; [{conv: "claude-code:s-1", status: "declined"}]),
+                     row("4"; [{conv: "claude-code:s-10", status: "active"}]),
+                     {service_key: ($u + "5"), value_utf8: "not json"},
+                     row("6"; [{conv: "claude-code:s-1", status: "offline"}])]},
+   (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
+   (call("6")): {changed: true, packet: null}}' >"$log.replies"
+serve "$log"
+session() {
+  local label=$1 payload=$2 want=$3 out
+  out=$(printf '%s' "$payload" | python3 "$root/bin/claim.py" 2>&1) || fail "$label: hook exited $?"
+  [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
+}
+sql="SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' AND strpos(value_utf8, '\"claude-code:s-1\"') > 0"
+requests() {
+  [[ $(grep -c . "$log" 2>/dev/null) == "$2" ]] || fail "$1: $(cat "$log" 2>/dev/null)"
+  jq -se --arg sql "$sql" ".[0] == {path: \"/query\", idem: null, body: {query: \$sql}} and $3" "$log" >/dev/null ||
+    fail "$1: sent $(cat "$log")"
+}
+call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3"; }
+
+session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
+requests "SessionEnd sends live false to the PR where the session is active" 2 ".[1] == $(call send 1 false)"
+: >"$log"
+session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' \
+  "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
+WAKE ci-failed · PR #2
+You own this wake."
+requests "SessionStart resume calls live true on each PR where the session is offline" 3 \
+  ".[1] == $(call call 2 true) and .[2] == $(call call 6 true)"
+: >"$log"
+for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \
+            '{"hook_event_name": "SessionEnd", "session_id": "bad id"}'; do
+  session "skipped: $skip" "$skip" ""
+done
+[[ ! -s $log ]] || fail "SessionStart startup or a bad session id sent $(cat "$log")"
+for hang in /query /restate/send/; do
+  printf %s "$hang" >"$log.hang"
+  start=$(python3 -c 'import time; print(time.time())')
+  session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+  python3 -c "import sys, time; sys.exit(time.time() - $start > 1.3)" || fail "SessionEnd, $hang hangs: took over 1.3 s"
+  tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
+    fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
+done
+rm "$log.hang" "$COS_STATE/.sessions/hook.log"
+touch "$log.down"
+session "SessionEnd, admin refuses" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+session "SessionStart, admin refuses" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' ""
+rm "$log.down"
+kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
+session "SessionEnd, restate-server down" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+hooklog=$COS_STATE/.sessions/hook.log
+[[ $(grep -c . "$hooklog") == 3 ]] &&
+  sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: HTTP 500: \{\"message\": \"down\"\}$" &&
+  sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionStart: POST $COS_RESTATE_ADMIN/query: HTTP 500: " &&
+  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: " ||
+  fail "session hooks with restate-server down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
 echo "cos-claim: ok"

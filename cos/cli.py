@@ -166,6 +166,8 @@ HELP = (
         ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
             "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
+            "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
+            "as a SessionStart resume hook it puts it back and prints a wake it missed",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
         ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
          ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (

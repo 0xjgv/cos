@@ -19,6 +19,7 @@ except ImportError:
     from .prstate import now_iso
 
 FRESH_S = 600
+END_S = 0.8
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -167,12 +168,55 @@ def first(root, repo, branch, sha, pushed):
     return True
 
 
+def log(line):
+    path = Path(state_root()) / ".sessions" / "hook.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(f"{now_iso()} {line}\n")
+
+
+def subscribed(conv, status, timeout):
+    found = []
+    for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
+                             f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
+        try:
+            subs = json.loads(row["value_utf8"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if isinstance(subs, list) and any(isinstance(s, dict) and (s.get("conv"), s.get("status")) == (conv, status)
+                                          for s in subs):
+            found.append(row["service_key"])
+    return found
+
+
+def ended(conv):
+    stop = time.monotonic() + END_S
+    left = lambda: max(stop - time.monotonic(), 0.01)
+    for key in subscribed(conv, "active", left()):
+        ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
+
+
+def resumed(conv):
+    for key in subscribed(conv, "offline", 5):
+        got = ingress.call("PR", key, "session", {"conv": conv, "live": True})
+        if isinstance(got, dict) and isinstance(got.get("packet"), str):
+            print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
+
+
 def main():
     hook = json.load(sys.stdin)
+    conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
+    event = hook.get("hook_event_name")
+    if event in ("SessionStart", "SessionEnd"):
+        if conversation(conv) and (event == "SessionEnd" or hook.get("source") == "resume"):
+            try:
+                (ended if event == "SessionEnd" else resumed)(conv)
+            except ingress.Error as e:
+                log(f"{conv} {event}: {e}")
+        return
     command, cwd = hook["tool_input"]["command"], hook["cwd"]
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
         return
-    conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
     if not conversation(conv):
         return
     root = state_root()
@@ -189,8 +233,7 @@ def main():
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
             except ingress.Error as e:
-                with open(Path(root) / ".sessions" / "hook.log", "a") as log:
-                    log.write(f"{now_iso()} {conv} {repo} {branch} {sha}: {e}\n")
+                log(f"{conv} {repo} {branch} {sha}: {e}")
 
 
 if __name__ == "__main__":
