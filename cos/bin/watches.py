@@ -20,7 +20,7 @@ reason-network who as the conversation for its address); a failed read shows unk
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
 lead's pane is live with no Reason session (the heartbeat cannot reach it).
 
-Events, newest first: each wakes.jsonl line (wakes and their outcomes, per ledger and .sessions) and each
+Events, newest first: each ledger's wakes.jsonl line (wakes and their outcomes) and each
 inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks).
 
 --serve binds 127.0.0.1 (port N, default any free one) with cos queue --serve's checks: every request
@@ -41,11 +41,12 @@ from http.server import HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import effects
 import heartbeat
 import ingress
 import prstate
 import review_queue
-from heartbeat import READ_FAILED, read_json
+from effects import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
 INTERVAL_S = max(30.0, float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330))
@@ -83,7 +84,7 @@ class Contacts:
         if not owner_hash(conv or ""):
             return {"status": "unknown", "address": None, "detail": "no conversation recorded"}
         if conv not in self.reads:
-            self.reads[conv] = heartbeat.conversation_address(conv)
+            self.reads[conv] = effects.conversation_address(conv)
             if self.reads[conv] is READ_FAILED:
                 self.problems.append(f"reason-network who failed for {conv}: its watchers show unknown")
         to = self.reads[conv]
@@ -106,7 +107,7 @@ class Contacts:
 def read_ledger(ledger, contacts, rows, events, problems, snaps):
     env = dict(os.environ, LEDGER_DIR=ledger)
     name = Path(ledger).name
-    board = heartbeat.read_board(env)
+    board = effects.read_board(env)
     if board is None:
         problems.append(f"{ledger}: ledger read failed")
         return
@@ -118,7 +119,7 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
         if isinstance(s, dict) and s.get("url") and not s.get("read_failed"):
             snaps.append(s)
     tasks = {t.get("id"): t for t in board["tasks"]}
-    for t, _, _, _ in heartbeat.open_rows(board):
+    for t, _, _, _ in effects.open_rows(board):
         f = t.get("fields") or {}
         url = f.get("pr") or ""
         key = prstate.pr_key(url)
@@ -193,7 +194,7 @@ def read_restate(rows, snaps, contacts):
             snap = find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
             url = f"https://github.com/{repo}/tree/{branch}"
         row_key = key if kind == "PR" else (prstate.pr_key(snap["url"]) if snap else None) or url
-        if row_key not in rows and (snap or {}).get("state") in ("CLOSED", "MERGED"):
+        if row_key not in rows and ((snap or {}).get("state") in ("CLOSED", "MERGED") or state.get("ended")):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
         row["snapshot"] = row["snapshot"] or snap
@@ -219,18 +220,14 @@ def find_pr(snaps, repo, branch, sha):
 
 
 def report():
-    found = heartbeat.acted_ledgers()
-    home = Path(heartbeat.state_root()) / ".sessions"
+    found = heartbeat.ledgers()[1]
     problems, events, rows, snaps = [], [], {}, []
-    live = heartbeat.live_workers() if found else []
+    live = effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
     contacts = Contacts(live, problems)
     for ledger in found:
         read_ledger(ledger, contacts, rows, events, problems, snaps)
-    session_prs = prstate.load(home / "pr-state.json").get("prs") or {}
-    snaps += [s for s in session_prs.values() if isinstance(s, dict) and s.get("url")]
-    read_wakes(home / "wakes.jsonl", ".sessions", events)
     restate = read_restate(rows, snaps, contacts)
     if restate != "ok":
         problems.append(f"restate {restate}: its subscribers are not shown")
@@ -267,7 +264,6 @@ def finish(row, wake, alerts):
         "title": s.get("title") or "", "branch": s.get("branch") or next(
             (w.get("branch") for w in row["watch"] if w.get("branch")), ""),
         "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("checked_at") or "",
-        "read_failed": bool(s.get("read_failed")),
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
         "watch": row["watch"], "durable": row["durable"], "how": " + ".join(dict.fromkeys(hows)),
@@ -287,8 +283,7 @@ def line(r):
               for w in r["watch"]]
     if r["state"]:
         parts.append(f"{r['state']} checks {r['checks']} review {r['review']} "
-                     f"flags {'+'.join(r['flags_pr']) or '-'} threads {r['threads']}"
-                     + (f" (last read failed; as read {r['checked_at']})" if r["read_failed"] else ""))
+                     f"flags {'+'.join(r['flags_pr']) or '-'} threads {r['threads']}")
     if r["wake"]:
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
@@ -370,7 +365,7 @@ function rowEl(r) {
     owners,
     cell(r.state ? el("span", r.state + " · checks " + r.checks + " · review " + r.review) : meta("no snapshot"),
          r.state ? meta("mergeable " + (r.mergeable || "-") + " · flags " + (r.flags_pr.join("+") || "-") + " · threads " + r.threads) : null,
-         r.sha ? el("code", r.sha.slice(0, 12)) : null, r.read_failed ? el("span", "last read failed; as read " + r.checked_at, "unknown") : meta(r.checked_at ? "read " + r.checked_at : ""),
+         r.sha ? el("code", r.sha.slice(0, 12)) : null, meta(r.checked_at ? "read " + r.checked_at : ""),
          ...r.alerts.map(a => el("span", "alert " + a, "flag"))),
     cell(r.push.sha ? el("code", r.push.sha.slice(0, 12)) : null, meta(r.push.at)),
     cell(w ? el("span", w.text) : meta("none"), w ? meta(w.at) : null, w ? meta(w.outcome) : null));

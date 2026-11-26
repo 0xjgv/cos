@@ -10,10 +10,13 @@ from ..bin.prstate import pr_key
 from .objects import BRANCH_KEY, branch, decline, observe, owner_of, poller, poller_add, poller_remove, pr, subscribe
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
+import effects
 import heartbeat
 from watches import find_pr
 
 POLL = timedelta(seconds=max(1, int(os.environ.get("COS_POLL_S") or 330)))
+HOT = min(POLL, timedelta(seconds=max(1, int(os.environ.get("COS_POLL_HOT_S") or 60))))
+FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
 
 
@@ -24,10 +27,14 @@ def read(keys) -> dict:
     return got
 
 
+def hot(s, now):
+    return s["state"] == "OPEN" and (prstate.pending(s) or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
+
+
 def tracked() -> list:
     urls = set()
     for ledger in heartbeat.ledgers()[1]:
-        board = heartbeat.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             raise RuntimeError(f"{ledger}: ledger board failed")
         urls.update(pr_key((t.get("fields") or {}).get("pr")) for t in board["tasks"]
@@ -91,7 +98,9 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         if found and pr_key(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
-    schedule(ctx, slot + 1, await ctx.time(), POLL)
+    now = await ctx.time()
+    warm = any(pr_key(k) != k or got.get(k) and k not in mine and hot(got[k], now) for k in keys)
+    schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 
 @branch.handler(name="get", kind="shared")

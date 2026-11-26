@@ -6,7 +6,6 @@ restate-server and durable jobs), `cos durable` usage and status, and `cos updat
 import ast
 import contextlib
 import fcntl
-import hashlib
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -605,18 +604,6 @@ class DoctorTests(unittest.TestCase):
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
 
-    def test_unmigrated_claims_and_watches_are_a_problem(self):
-        claim = self.state / ".sessions" / "claims" / (hashlib.sha256(b"o/r\nfeat").hexdigest()[:16] + ".json")
-        claim.parent.mkdir(parents=True)
-        claim.write_text(json.dumps({"repo": "o/r", "branch": "feat", "conv": "claude-code:c1"}))
-        (self.state / "solo").mkdir()
-        (self.state / "solo" / "events.jsonl").write_text("")
-        stub(self.tool, "ledger", 'echo \'{"tasks": [{"id": "a", "fields": {"kind": "solo"}}, {"id": "b", "fields": {}}]}\'')
-        got = self.doctor()
-        self.assertEqual(got.returncode, 1, got.stdout)
-        self.assertIn("PROBLEM not migrated: 1 push claims, 1 cos watch tasks get no wakes until `cos durable migrate`",
-                      got.stdout)
-
     def test_stuck_invocations_are_a_problem_each(self):
         self.replies["/query"] = {"rows": [
             {"id": "inv_1a", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused",
@@ -648,7 +635,7 @@ class DurableCommandTests(unittest.TestCase):
     def test_bad_args_print_the_usage(self):
         for args in ([], ["bogus"], ["serve", "--port"], ["serve", "--port", "x"], ["serve", "--port", "0"],
                      ["register", "--port", "65536"], ["register", "5"], ["status", "x"], ["ui", "x"],
-                     ["migrate", "x"]):
+                     ["migrate"]):
             got = cos(["durable", *args])
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos durable serve [--port N]", got.stderr)
@@ -682,18 +669,6 @@ class DurableCommandTests(unittest.TestCase):
         code, out, err, browser = self.ui(url)
         self.assertEqual((code, out, err), (0, url + "\n", ""))
         browser.assert_called_once_with(url)
-
-    def test_migrate_moves_nothing_when_restate_is_down(self):
-        with tempfile.TemporaryDirectory() as state:
-            claims = Path(state) / ".sessions" / "claims"
-            claims.mkdir(parents=True)
-            (claims / "a.json").write_text("{}")
-            down = closed_port()
-            env = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
-            got = cos(["durable", "migrate"], env=dict(env, COS_STATE=state, COS_RESTATE_ADMIN=down))
-            self.assertEqual((got.returncode, got.stdout), (1, ""))
-            self.assertTrue(got.stderr.startswith(f"cos durable migrate: GET {down}/health: "), got.stderr)
-            self.assertEqual([p.name for p in claims.iterdir()], ["a.json"])
 
     def test_ui_opens_nothing_when_the_admin_api_is_down_or_no_browser_opens(self):
         down = closed_port()
