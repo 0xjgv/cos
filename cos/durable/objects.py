@@ -156,20 +156,33 @@ async def deliver(ctx, key, wake_key, base):
             ctx.set("subscribers", subs)
             continue
         ctx.set("subscribers", mark(subs, target["conv"], address=looked["address"]))
-        ctx.set("owner", target["conv"])
-        ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, wake_key, target["conv"]))
-        ctx.set("wake", {"key": wake_key, "packet": base})
-        ctx.set("pending", {"key": wake_key, "to": target["conv"], "at": now})
-        ctx.clear("missed")
-        ctx.object_send(timeout, key=key, arg={"key": wake_key}, send_delay=ack_delay(),
-                        idempotency_key=f"timeout:{key}:{wake_key}:{target['conv']}:{now}")
+        await assign(ctx, key, wake_key, base, target["conv"], now)
         return True
+
+
+async def assign(ctx, key, wake_key, base, conv, now):
+    pending = {"key": wake_key, "to": conv, "at": now}
+    ctx.set("owner", conv)
+    ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, wake_key, conv))
+    ctx.set("wake", {"key": wake_key, "packet": base})
+    ctx.set("pending", pending)
+    ctx.clear("missed")
+    ctx.object_send(timeout, key=key, arg=pending, send_delay=ack_delay(),
+                    idempotency_key=f"timeout:{key}:{wake_key}:{conv}:{now}")
+
+
+async def fail_over(ctx, pending, wake, now):
+    ctx.clear("pending")
+    if await deliver(ctx, ctx.key(), wake["key"], wake["packet"]) is None:
+        ctx.set("pending", pending)
+        ctx.object_send(timeout, key=ctx.key(), arg=pending, send_delay=ack_delay(),
+                        idempotency_key=f"timeout:{ctx.key()}:{wake['key']}:{pending['to']}:retry:{now}")
 
 
 async def revive(ctx):
     subs = await ctx.get("subscribers", type_hint=list) or []
     for sub in subs:
-        if sub["status"] != "offline" or (sub.get("offline") or {}).get("why") not in ("gone", "send failed"):
+        if sub["status"] != "offline" or (sub.get("offline") or {}).get("why") not in ("gone", "send failed", "session ended"):
             continue
         looked = await ctx.run_typed(f"live:{sub['conv']}", lookup, RUN, sub["conv"])
         if looked["address"]:
@@ -294,17 +307,45 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> None:
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
-    if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") or not wake \
-            or wake["key"] != pending["key"]:
+    if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") \
+            or not arg.items() <= pending.items() or not wake or wake["key"] != pending["key"]:
         return
     subs = await ctx.get("subscribers", type_hint=list) or []
     now = iso(await ctx.time())
     ctx.set("subscribers", offline(subs, pending["to"], "no ack", now))
-    ctx.clear("pending")
-    if await deliver(ctx, ctx.key(), wake["key"], wake["packet"]) is None:
-        ctx.set("pending", pending)
-        ctx.object_send(timeout, key=ctx.key(), arg={"key": wake["key"]}, send_delay=ack_delay(),
-                        idempotency_key=f"timeout:{ctx.key()}:{wake['key']}:{pending['to']}:retry:{now}")
+    await fail_over(ctx, pending, wake, now)
+
+
+@pr.handler()
+async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
+    conv = arg.get("conv") if isinstance(arg, dict) else None
+    if not conversation(conv) or not isinstance(arg.get("live"), bool):
+        raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>}}")
+    key, now = ctx.key(), iso(await ctx.time())
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    owner = await ctx.get("owner", type_hint=str)
+    status = next((s["status"] for s in subs if s["conv"] == conv), None)
+    if arg["live"]:
+        if status not in ("active", "offline"):
+            return {"changed": False, "packet": None}
+        if status == "offline":
+            subs = mark(subs, conv, status="active", offline=None)
+            ctx.set("subscribers", subs)
+        missed = await ctx.get("missed", type_hint=dict)
+        if not missed or owner:
+            return {"changed": status == "offline", "packet": None}
+        await assign(ctx, key, missed["key"], missed["packet"], conv, now)
+        return {"changed": True, "packet": wake_text(key, missed["packet"], candidates(subs, conv)[1:])}
+    pending = await ctx.get("pending", type_hint=dict)
+    wake = await ctx.get("wake", type_hint=dict)
+    hands_off = bool(pending) and pending["to"] == conv and bool(wake) and wake["key"] == pending["key"]
+    if status == "active":
+        ctx.set("subscribers", offline(subs, conv, "session ended", now))
+    if owner == conv:
+        ctx.clear("owner")
+    if hands_off:
+        await fail_over(ctx, pending, wake, now)
+    return {"changed": status == "active" or owner == conv or hands_off, "packet": None}
 
 
 @pr.handler(name="prune")
