@@ -126,14 +126,14 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual([(s["conv"], s["via"], s["worktree"], s["push"], s["status"]) for s in st["subscribers"]],
                          [("claude-code:s-1", "push", str(wt), {"sha": sha, "at": at}, "active")])
         self.assertEqual((st["owner"], st["pending"]["to"]), ("claude-code:s-1", "claude-code:s-1"))
-        self.assertEqual(self.h.state("Branch", "hk/r feat"), {})
+        self.assertEqual(self.h.state("Branch", "hk/r feat"), {"pr": {"url": key, "at": at}})
         shutil.rmtree(self.state / ".sessions" / "pushes")
         self.hook(wt, "s-1")
         idem = f"sub:hk/r:feat:claude-code:s-1:{sha}:{at}"
         self.assertEqual(len(ingress.query("SELECT id FROM sys_invocation WHERE target = 'Branch/hk/r feat/subscribe' "
                                            f"AND idempotency_key = {lit(idem)}")), 1)
         time.sleep(2)
-        self.assertEqual((self.h.state("Branch", "hk/r feat"), len(self.sends(key))), ({}, 1))
+        self.assertEqual((self.subs("Branch", "hk/r feat"), len(self.sends(key))), ([], 1))
         time.sleep(1.1)
         sha2, at2 = self.push(wt)
         self.hook(wt, "s-1")
@@ -185,7 +185,7 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.cos("unwatch", key).stdout, f"declined {key} for every subscriber: later pushes and "
                                                           f"watches stay declined until cos watch {key} --take\n")
         self.fixture("branch-uw-r-feat", [pr])
-        wait_until(lambda: self.subs("PR", key) and not self.h.state("Branch", "uw/r feat"))
+        wait_until(lambda: self.subs("PR", key) and not self.subs("Branch", "uw/r feat"))
         self.assertEqual([(s["conv"], s["status"]) for s in self.subs("PR", key)], [("claude-code:u-1", "declined")])
         time.sleep(2)
         self.assertEqual(self.sends(key), [])
