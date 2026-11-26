@@ -31,12 +31,12 @@ shift  # --autostart=false
 case "$1 $2" in
   "block call") f=$STUB/$6.$( [ "$7" = process ] && echo process || echo status ); [ -e "$f" ] && cat "$f" ;;
   "block close") echo "$5" >>"$STUB/closed" ;;
-  # leadpane.py's: no session yet, so it makes the seat; pane-down fails them.
+  # leadpane.py's: no chief pane and no session yet, so each resume gets a new scratch tab; pane-down fails them.
   "--timeout 8s") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
     case $3 in
       ls) echo '{"sessions": []}' ;;
-      new) echo "$4" >>"$STUB/rex-new"; echo '{"initial_windows": [{"block_ids": ["block:seat"]}]}' ;;
-      session) echo '{"session_id": "session:seat", "windows": [{"label": "cos-seat", "layers": [{"blocks": [{"block_id": "block:seat", "label": "shell"}]}]}]}' ;;
+      new) echo "$4" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
+      block) echo "$6" >>"$STUB/rex-closed" ;;
     esac ;;
   *) exit 2 ;;
 esac
@@ -99,8 +99,8 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
-[[ $(sort -u "$tmp/resumed-beside") == block:seat && $(sort -u "$tmp/rex-new") == cos-a-seat ]] ||
-  fail "resumed beside: $(cat "$tmp/resumed-beside") in a seat made in $(cat "$tmp/rex-new")"
+[[ $(sort -u "$tmp/resumed-beside") == block:scratch && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 3 ]] ||
+  fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"

@@ -152,17 +152,18 @@ cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
 [ "$1" = --autostart=false ] || exit 2
 shift
-# leadpane.py's calls. The chief's pane is the block in $STUB/pane-live, the seat block:seat, made by
-# `rex new` (logged in $STUB/rex-new); pane-down fails them all.
+# leadpane.py's calls. The chief's pane is the block in $STUB/pane-live; with none, a resume opens beside
+# block:scratch, made by `rex new` (logged in $STUB/rex-new) and closed after (logged in $STUB/rex-closed);
+# pane-down fails them all.
 if [ "$1 $2" = "--timeout 8s" ]; then
   shift 2
   [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
   case "$1 $3" in
     "ls ") echo '{"sessions": []}' ;;
-    "new --window") echo "$2" >>"$STUB/rex-new"; echo '{"initial_windows": [{"block_ids": ["block:seat"]}]}' ;;
+    "new --json") echo "$2" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
+    "block -s") echo "$4" >>"$STUB/rex-closed" ;;
     "session $(cat "$STUB/pane-live" 2>/dev/null || echo none)")
       jq -n --arg b "$3" '{session_id: "session:chief", windows: [{layers: [{blocks: [{block_id: $b, label: "shell"}]}]}]}' ;;
-    "session block:seat") echo '{"session_id": "session:seat", "windows": [{"label": "cos-seat", "layers": [{"blocks": [{"block_id": "block:seat", "label": "shell"}]}]}]}' ;;
     *) echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
   esac
   exit
@@ -299,7 +300,7 @@ healthy() {
   { item 3 open 10; item 4 answered 120; } | inbox
   pr 1 OPEN; pr 2 OPEN; pr 3 MERGED; pr 4 CLOSED
   rm -f "$tmp/notified" "$tmp/send-down" "$tmp/ring-down" "$LEDGER_DIR/heartbeat-sent.json" "$LEDGER_DIR/wakes.jsonl" "$tmp/bells" "$tmp/asked" "$tmp/answered"
-  rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down" "$tmp/resumed-beside" "$tmp/pane-live" "$tmp/pane-down" "$tmp/rex-new"
+  rm -f "$tmp/resumed" "$tmp/resume-task" "$tmp/resume-down" "$tmp/closed" "$tmp/close-down" "$tmp/resumed-beside" "$tmp/pane-live" "$tmp/pane-down" "$tmp/rex-new" "$tmp/rex-closed"
   rm -f "$tmp"/status-*.json "$tmp/status-down" "$tmp/status-slow" "$tmp/rex-calls"
   rm -f "$tmp/who-more.json" "$tmp/who-down" "$tmp"/branch-* "$tmp"/history-*.json "$tmp/shown" "$tmp/show-down"
   rm -rf "$tmp/state/.sessions"/* "$tmp/restate-rows.json" "$tmp/restate-down"
@@ -346,8 +347,8 @@ healthy
 workers a c other
 beats "review lead gone: resumed" ""
 resumed "review lead gone: resumed" "b"
-[[ $(cat "$tmp/resumed-beside") == block:seat && $(cat "$tmp/rex-new") == cos-x-seat ]] ||
-  fail "no chief pane: not resumed beside a seat made in cos-x-seat: $(cat "$tmp/resumed-beside" "$tmp/rex-new" 2>/dev/null)"
+[[ $(cat "$tmp/resumed-beside") == block:scratch && $(cat "$tmp/rex-new") == cos-x-leads && $(cat "$tmp/rex-closed") == block:scratch ]] ||
+  fail "no chief pane: not resumed into a tab of cos-x-leads: $(cat "$tmp/resumed-beside" "$tmp/rex-new" "$tmp/rex-closed" 2>/dev/null)"
 beats "still gone next cycle" "ops: no-worker:b"
 resumed "still gone next cycle" ""
 workers a b c other

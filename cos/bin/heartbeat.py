@@ -472,8 +472,7 @@ class Cycle:
         owner = t["fields"]["owner"]
         resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
         try:
-            with leadpane.lock(LEDGER):
-                return run(*leadpane.placed(LEDGER, resume, owner), env=as_conversation(owner))[0]
+            return leadpane.run(LEDGER, resume, lambda argv: run(*argv, env=as_conversation(owner))[0], owner)
         except (leadpane.Error, OSError) as exc:
             print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
             return False

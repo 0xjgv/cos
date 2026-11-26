@@ -102,8 +102,6 @@ print(json.dumps({"data": data}))
 """)
         self.stub("rex-agents", """
 args = sys.argv[1:]
-if args[:1] == ["--session"] and args[2:3] == ["--block"]:  # leadpane.py's placement
-    args = args[4:]
 if args == ["status", "--all"]:
     workers = root / "workers"
     print(workers.read_text() if workers.exists() else '{"workers": []}')
@@ -131,12 +129,8 @@ else:
     sys.exit(99)
 """)
         self.stub("rex", """
-seat = {"session_id": "session:seat", "windows": [{"label": "cos-seat", "layers": [{"blocks": [{"block_id": "block:seat"}]}]}]}
 if "program_status" in sys.argv:
     print('{"records": []}')
-elif sys.argv[2:4] == ["--timeout", "8s"] and sys.argv[4] in ("ls", "new", "session"):  # leadpane.py's lookups
-    print(json.dumps({"ls": {"sessions": []}, "new": {"initial_windows": [{"block_ids": ["block:seat"]}]},
-                      "session": seat}[sys.argv[4]]))
 else:
     (root / "effects").write_text(repr(sys.argv))
     sys.exit(99)

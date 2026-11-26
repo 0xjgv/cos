@@ -93,10 +93,11 @@ case $1 in
   ls) jq '{sessions: map({session_id, label})}' "$db" ;;
   session) jq -e --arg t "$3" 'first(.[] | select(.session_id == $t or any(.windows[].layers[].blocks[]; .block_id == $t)))' "$db" && exit
     echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
-  window) edit --arg s "$4" --arg w "$5" '(.[] | select(.session_id == $s) | .windows) += [{label: $w, layers: [{blocks: [{block_id: "block:seat", label: "shell"}]}]}]'
-    echo '{"block_ids": ["block:seat"]}' ;;
-  new) edit --arg l "$2" --arg w "$4" '. + [{session_id: "session:\($l)", label: $l, windows: [{label: $w, layers: [{blocks: [{block_id: "block:seat-\($l)", label: "shell"}]}]}]}]'
-    echo "{\"initial_windows\": [{\"block_ids\": [\"block:seat-$2\"]}]}" ;;
+  window) edit --arg s "$4" '(.[] | select(.session_id == $s) | .windows) += [{layers: [{blocks: [{block_id: "block:scratch", label: "shell"}]}]}]'
+    echo '{"block_ids": ["block:scratch"]}' ;;
+  new) edit --arg l "$2" '. + [{session_id: "session:\($l)", label: $l, windows: [{layers: [{blocks: [{block_id: "block:scratch-\($l)", label: "shell"}]}]}]}]'
+    echo "{\"session_id\": \"session:$2\", \"initial_windows\": [{\"block_ids\": [\"block:scratch-$2\"]}]}" ;;
+  block) edit --arg b "$4" '(.[].windows[].layers[].blocks) |= map(select(.block_id != $b))' ;;
   *) exit 2 ;;
 esac
 SH
@@ -299,7 +300,7 @@ echo active >"$tmp/tasks/a"
 refuses "no worker" "cos-start: task a is active with no live worker: cos start --recover a" a "${ok_args[@]}"
 
 export COS_LEAD_CONFIG="$tmp/work config"
-# The chief's pane is gone: the lead opens beside the seat cos makes in Rex session cos-chief-seat.
+# The chief's pane is gone: the lead opens in a tab of its own in Rex session cos-chief-leads.
 echo '{"block": "block:gone"}' >"$LEDGER_DIR/chief.lock"
 rm -f "$tmp/log" "$tmp/rex-log"
 dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --dry-run) || fail "dry run: exited $?"
@@ -316,11 +317,9 @@ $out"
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file in $dry"
 [[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat launch --name b "* ]] ||
-  fail "seat: not beside the seat: $(tail -n 1 "$tmp/argv")"
-[[ $(jq -c '[.[] | select(.label == "cos-chief-seat") | .windows[].label]' "$tmp/rex.json") == '["cos-seat"]' ]] ||
-  fail "seat: none made: $(cat "$tmp/rex.json")"
-grep -q -- --new-session "$tmp/log" && fail "seat: a lead in a session of its own: $(cat "$tmp/log")"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
+  fail "no chief pane: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
+grep -qv -e '^session inspect' -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "no chief pane: changed Rex: $(cat "$tmp/rex-log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
@@ -330,9 +329,6 @@ placed() { # lead, then the pane and placement its launch must get
   [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session $2 --block $3 launch --name $1 "*"$4" ]] ||
     fail "placement $1: $(tail -n 1 "$tmp/argv")"
 }
-placed p1 session:cos-chief-seat block:seat-cos-chief-seat SendFeedback
-placed p2 session:cos-chief-seat block:seat-cos-chief-seat SendFeedback
-[[ $(grep -c '^rex new ' "$tmp/rex-log") == 1 ]] || fail "placement: seat not reused: $(cat "$tmp/rex-log")"
 echo '{"block": "block:chief"}' >"$LEDGER_DIR/chief.lock"
 chief_tab '[{"block_id": "block:other", "label": "shell"}]'
 placed p3 session:c block:chief "SendFeedback --tab"
@@ -580,15 +576,19 @@ out=$(recover) || fail "recover resumable: exited $?"
 chief_tab '[{"block_id": "block:other", "label": "shell"}]'
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, chief's tab full: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat resume --name r --task "* ]] ||
-  fail "recover, chief's tab full: not beside the seat: $(tail -n 1 "$tmp/argv")"
+# A resume replays its launch's placement, so it opens beside a shell in a new tab of cos-chief-leads,
+# closed once it returns.
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch-cos-chief-leads resume --name r --task "* ]] ||
+  fail "recover, chief's tab full: not beside a scratch tab: $(tail -n 1 "$tmp/argv")"
+[[ $(jq -c '[.[] | select(.label == "cos-chief-leads") | .windows[].layers[].blocks[]]' "$tmp/rex.json") == '[]' ]] ||
+  fail "recover, chief's tab full: the scratch shell stays: $(cat "$tmp/rex.json")"
 chief_tab
 echo '{"kind": "claude", "id": "conv-r", "new_session": "cos-chief"}' >"$tmp/home/.local/state/rex-agents/workers/$me/r.json"
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, an older lead: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r --task "* ]] || fail "recover, an older lead: placed $(tail -n 1 "$tmp/argv")"
 rm "$tmp/home/.local/state/rex-agents/workers/$me/r.json"
-# An earlier chief's lead (owner old-chief) never takes the chief's tab, nor a seat the chief sits in.
+# An earlier chief's lead (owner old-chief) never takes the chief's tab.
 old_me=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
 mkdir -p "$tmp/home/.local/state/rex-agents/workers/$old_me"
 echo '{"kind": "claude", "id": "conv-r"}' >"$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
@@ -596,13 +596,12 @@ jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json
 [[ $(jq -r .session_id "$LEDGER_DIR/chief-address.json") == chief-conv ]] || fail "earlier chief: chief address $(cat "$LEDGER_DIR/chief-address.json")"
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, an earlier chief's lead: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat-cos-chief-seat resume --name r "* ]] ||
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch-cos-chief-leads resume --name r "* ]] ||
   fail "recover, an earlier chief's lead: $(tail -n 1 "$tmp/argv")"
-jq -n '[{session_id: "session:cos-chief-seat", label: "cos-chief-seat", windows: [{label: "cos-seat", layers: [{blocks: [{block_id: "block:chief", label: "shell"}]}]}]}]' >"$tmp/rex.json"
 : >"$tmp/workers"
-recover >/dev/null || fail "recover, the chief in the seat: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-seat --block block:seat resume --name r "* ]] ||
-  fail "recover, the chief in the seat: not beside a new seat: $(tail -n 1 "$tmp/argv")"
+recover >/dev/null || fail "recover, cos-chief-leads there: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch resume --name r "* &&
+  $(grep -E '^rex (new|window new) ' "$tmp/rex-log" | tail -n 1) == "rex window new -s session:cos-chief-leads "* ]] || fail "recover, cos-chief-leads there: not a new tab in it: $(tail -n 1 "$tmp/argv")"
 chief_tab
 rm "$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
 cp "$tmp/r.before" "$tmp/tasks/r.json"

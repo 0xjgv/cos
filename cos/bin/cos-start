@@ -207,7 +207,7 @@ terms_steps() {
 }
 launch_steps() {
   step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
-  # leadpane.py aims it at the chief's pane, else the ledger's seat pane.
+  # leadpane.py aims it at the chief's pane, else a tab of Rex session <ledger>-leads.
   local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
