@@ -16,7 +16,7 @@ import prstate
 from claim import state_root
 from effects import (HUNG_S, REASON, as_reason, classify, conversation_address, fast_forward,
                      live_workers, minutes, open_rows, packet, pane_records, read_board, read_json,
-                     refresh_includes, root, run)
+                     refresh_includes, request_reviewers, root, run)
 from identities import as_conversation, owner_hash, remember_worker, worker_conversation
 from leases import lease_status, write_owner
 
@@ -410,14 +410,11 @@ class Cycle:
         return False
 
     def rerequest(self, task, pr, s):
-        m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
         sha = s["sha"][:7]
-        who = [r for r in s["rerequest"] if m and not self.was(f"{pr}:rerequested:{r}").startswith(f"{sha} ")]
+        who = [r for r in s["rerequest"] if not self.was(f"{pr}:rerequested:{r}").startswith(f"{sha} ")]
         if not who:
             return
-        args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
-        if run(str(HERE / "cos-gh"), pr, "api", "-X", "POST",
-               f"repos/{m[1]}/{m[2]}/pulls/{s['number']}/requested_reviewers", *args)[0]:
+        if request_reviewers(pr, s["number"], who):
             for r in who:
                 self.mark(f"{pr}:rerequested:{r}", f"{sha} {int(time.time())}")
             self.save()
