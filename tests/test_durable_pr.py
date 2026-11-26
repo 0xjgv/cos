@@ -45,11 +45,11 @@ exit 0
 
 
 class Wakes:
-    ACK_S = "1"
+    ACK_S, POLL_S = "1", "1"
 
     @classmethod
     def setUpClass(cls):
-        cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S})
+        cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_POLL_S": cls.POLL_S})
         cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
 
     @classmethod
@@ -165,28 +165,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
                          (conv(105, 2), conv(105, 2), s["wake_key"], conv(105, 2)))
         self.observe(105, "c2")
         self.assertEqual(len(self.sends(105)), 2)
-
-    def test_an_ack_before_the_timeout_stops_the_failover(self):
-        self.subscribe(106, 1, 2)
-        s = self.observe(106)
-        self.h.wait_completed(self.h.send("PR", URL.format(106), "ack", {"conv": conv(106, 1), "key": s["wake_key"]}))
-        self.assertNotIn("pending", self.state(106))
-        self.settled(106, 1)
-        self.assertEqual(len(self.sends(106)), 1)
-        self.assertEqual(self.statuses(106), [("1", "active", None), ("2", "active", None)])
-        self.assertEqual(self.state(106)["owner"], conv(106, 1))
-
-    def test_an_ack_for_another_key_leaves_the_wake_pending(self):
-        self.subscribe(107, 1)
-        s = self.observe(107)
-        self.h.wait_completed(self.h.send("PR", URL.format(107), "ack", {"conv": conv(107, 1), "key": "old"}))
-        self.assertEqual(self.state(107)["pending"]["key"], s["wake_key"])
-
-    def test_an_ack_from_another_conversation_leaves_the_wake_pending(self):
-        self.subscribe(121, 1, 2)
-        s = self.observe(121)
-        self.h.wait_completed(self.h.send("PR", URL.format(121), "ack", {"conv": conv(121, 2), "key": s["wake_key"]}))
-        self.assertEqual(self.state(121)["pending"]["to"], conv(121, 1))
 
     def test_a_who_failure_during_failover_retries_instead_of_losing_the_wake(self):
         self.subscribe(122, 1, 2)
@@ -425,8 +403,8 @@ class SessionTests(Wakes, unittest.TestCase):
 
     def test_an_ending_owner_with_no_wake_pending_gives_up_the_pr(self):
         self.subscribe(208, 1, 2)
-        s = self.observe(208)
-        self.h.wait_completed(self.h.send("PR", URL.format(208), "ack", {"conv": conv(208, 1), "key": s["wake_key"]}))
+        self.observe(208)
+        self.h.call("PR", URL.format(208), "subscribe", {"sub": sub(208, 1, push={"sha": "c1", "at": 5})})
         self.assertEqual(self.session(208, 1, False), {"changed": True, "packet": None})
         st = self.state(208)
         self.assertEqual(("owner" in st, "pending" in st, len(self.sends(208))), (False, False, 1))
@@ -499,6 +477,58 @@ class SessionTests(Wakes, unittest.TestCase):
     def test_a_malformed_session_call_fails_terminally(self):
         with self.assertRaises(durable_harness.ingress.Error):
             self.h.call("PR", URL.format(207), "session", {"conv": "nope", "live": True})
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class BranchPushTests(Wakes, unittest.TestCase):
+    """No tick after the first, so only Branch.subscribe can carry a push to the PR."""
+    ACK_S, POLL_S = "3", "3600"
+
+    def push(self, n, k, sha, at, branch="feat"):
+        self.live(n, k)
+        self.h.call("Branch", f"o/r {branch}", "subscribe", {"sub": sub(n, k, via="push", push={"sha": sha, "at": at})})
+
+    def promote(self, n, branch="feat"):
+        self.h.call("Branch", f"o/r {branch}", "promote", {"url": URL.format(n)})
+
+    def test_the_owners_push_on_a_promoted_branch_acks_its_wake_with_no_tick(self):
+        self.push(301, 1, "p1", 10)
+        self.push(301, 2, "p1", 9)
+        self.promote(301)
+        wait_until(lambda: len(self.state(301).get("subscribers", [])) == 2)
+        self.observe(301)
+        self.assertEqual(self.state(301)["pending"]["to"], conv(301, 1))
+        self.push(301, 1, "p2", 20)
+        self.settled(301, 1)
+        st = self.state(301)
+        self.assertEqual(self.statuses(301), [("1", "active", None), ("2", "active", None)])
+        self.assertEqual(("pending" in st, st["owner"], st["subscribers"][0]["push"], len(self.sends(301))),
+                         (False, conv(301, 1), {"sha": "p2", "at": 20}, 1))
+        self.assertNotIn("subscribers", self.h.state("Branch", "o/r feat"))
+
+    def test_a_push_after_the_pr_ended_stays_on_the_branch_for_its_next_pr(self):
+        self.push(302, 1, "q1", 10, branch="reuse")
+        self.promote(302, branch="reuse")
+        wait_until(lambda: self.state(302).get("subscribers"))
+        self.observe(302, state="MERGED", flags=())
+        self.assertIn("ended", self.state(302))
+        self.push(302, 1, "q2", 20, branch="reuse")
+        self.assertEqual(self.state(302)["subscribers"][0]["push"], {"sha": "q1", "at": 10})
+        self.assertEqual([s["push"] for s in self.h.state("Branch", "o/r reuse")["subscribers"]],
+                         [{"sha": "q2", "at": 20}])
+        wait_until(lambda: "https://github.com/o/r/tree/reuse" in self.h.state("Poller", "o").get("keys", []))
+        self.promote(303, branch="reuse")
+        wait_until(lambda: self.state(303).get("subscribers"))
+        self.assertEqual(self.state(303)["subscribers"][0]["push"], {"sha": "q2", "at": 20})
+
+    def test_prune_clears_a_promoted_branch_a_week_after_its_last_push(self):
+        self.push(304, 1, "r1", 100, branch="idle")
+        self.promote(304, branch="idle")
+        wait_until(lambda: self.state(304).get("subscribers"))
+        self.h.wait_completed(self.h.send("Branch", "o/r idle", "prune"))
+        self.assertEqual(self.h.state("Branch", "o/r idle"), {})
+        self.push(304, 1, "r2", 200, branch="idle")
+        self.assertEqual(self.state(304)["subscribers"][0]["push"], {"sha": "r1", "at": 100})
 
 
 if __name__ == "__main__":
