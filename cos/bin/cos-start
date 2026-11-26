@@ -210,8 +210,9 @@ terms_steps() {
 }
 launch_steps() {
   step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
-  local launch=(rex-agents launch --new-session "$session" --name "$lead" --cwd "$1" --model "$model"
-    --effort "$effort")
+  # leadpane.py aims it at the chief's pane, else the seat in Rex session $session.
+  local launch=(python3 "$pkg/bin/leadpane.py" "$session" rex-agents launch --name "$lead" --cwd "$1"
+    --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
   [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
   launch+=(--task-file "$2")
@@ -267,7 +268,7 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
-  resume=(${as_owner[@]+"${as_owner[@]}"} rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" "$session" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then

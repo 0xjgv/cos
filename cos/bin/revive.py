@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import heartbeat as hb
+import leadpane
 from leases import lease_status
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
@@ -74,6 +75,12 @@ def revive_ledger(ledger, live, dry):
         resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
         say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
+            continue
+        try:
+            resume = leadpane.placed(ledger, label, resume)
+        except leadpane.Error as exc:
+            say(f"failed: no pane to open it beside: {exc}")
+            failed += 1
             continue
         ok, _, err = hb.run(*resume, env=hb.as_conversation(owner, env))
         err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"

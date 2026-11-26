@@ -13,6 +13,7 @@ import traceback
 from pathlib import Path
 
 import ingress
+import leadpane
 import pace
 import prstate
 from claim import state_root
@@ -468,8 +469,13 @@ class Cycle:
 
     def reopen(self, t, text):
         refresh_includes(t, live=False)
-        return run("rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text,
-                   env=as_conversation(t["fields"]["owner"]))[0]
+        try:
+            argv = leadpane.placed(LEDGER, Path(LEDGER).name,
+                                   ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text])
+        except leadpane.Error as exc:
+            print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+            return False
+        return run(*argv, env=as_conversation(t["fields"]["owner"]))[0]
 
     def reach(self, t, text, key):
         where = self.locate(t)[0] if self.live is not None else "unread"

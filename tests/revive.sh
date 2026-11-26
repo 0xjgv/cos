@@ -16,6 +16,7 @@ cat >"$tmp/bin/ledger" <<'SH'
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+if [ "$1 $3" = "--session --block" ]; then echo "$4" >>"$STUB/resumed-beside"; shift 4; fi
 case $1 in
   status) cat "$STUB/workers.json" ;;
   resume)
@@ -30,6 +31,7 @@ shift  # --autostart=false
 case "$1 $2" in
   "block call") f=$STUB/$6.$( [ "$7" = process ] && echo process || echo status ); [ -e "$f" ] && cat "$f" ;;
   "block close") echo "$5" >>"$STUB/closed" ;;
+  "session inspect") echo '{"session_id": "session:seat", "windows": [{"layers": [{"blocks": [{"block_id": "block:seat", "label": "cos-seat"}]}]}]}' ;;
   *) exit 2 ;;
 esac
 SH
@@ -87,6 +89,7 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
+[[ $(sort -u "$tmp/resumed-beside") == block:seat ]] || fail "resumed beside: $(cat "$tmp/resumed-beside")"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
