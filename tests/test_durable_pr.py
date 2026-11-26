@@ -192,8 +192,8 @@ class PRWakeTests(unittest.TestCase):
         self.assertEqual((len(self.sends(122)), st["pending"]["to"]), (1, conv(122, 1)))
         self.assertEqual(self.statuses(122), [("1", "offline", "no ack"), ("2", "active", None)])
         self.flag("who-down", False)
-        wait_until(lambda: len(self.sends(122)) == 2)
-        self.assertEqual(self.state(122)["owner"], conv(122, 2))
+        wait_until(lambda: self.state(122).get("owner") == conv(122, 2))
+        self.assertEqual(len(self.sends(122)), 2)
 
     def test_a_stale_push_does_not_ack(self):
         self.subscribe(123, 1, push={"sha": "c9", "at": 9})
@@ -223,9 +223,9 @@ class PRWakeTests(unittest.TestCase):
         self.observe(120)
         self.h.wait_completed(self.h.send("PR", URL.format(120), "decline", {"conv": conv(120, 1)}))
         self.settled(120, 1)
-        wait_until(lambda: len(self.sends(120)) == 2)
+        wait_until(lambda: self.state(120).get("owner") == conv(120, 2))
+        self.assertEqual(len(self.sends(120)), 2)
         self.assertEqual(self.statuses(120), [("1", "declined", None), ("2", "active", None)])
-        self.assertEqual(self.state(120)["owner"], conv(120, 2))
 
     def test_nobody_left_sets_missed_and_pops_up_once_per_head(self):
         self.subscribe(109, 1, push={"sha": "aaaaaaa1", "at": 5})
@@ -301,7 +301,7 @@ class PRWakeTests(unittest.TestCase):
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])
-        wait_until(lambda: URL.format(113) not in self.h.state("Poller", "o").get("keys", []))
+        self.assertIn(URL.format(113), self.h.state("Poller", "o")["keys"])
         self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(113)}/prune")], ["scheduled"])
         self.observe(113, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.sends(113)), 2)
@@ -330,14 +330,20 @@ class PRWakeTests(unittest.TestCase):
         self.observe(116, flags=())
         self.assertEqual(self.sends(116), [])
 
-    def test_prune_clears_an_ended_pr_and_keeps_a_live_one(self):
+    def test_prune_clears_an_ended_pr_at_its_own_end_and_its_poller_key_and_keeps_a_live_one(self):
         self.subscribe(117, 1)
         self.subscribe(118, 1)
         self.observe(117, state="MERGED", flags=())
+        wait_until(lambda: {URL.format(117), URL.format(118)} <= set(self.h.state("Poller", "o").get("keys", [])))
+        at = self.state(117)["ended"]["at"]
+        self.h.wait_completed(self.h.send("PR", URL.format(117), "prune", {"at": "2026-01-01T00:00:00Z"}))
+        self.assertEqual(self.state(117)["ended"], {"at": at})
         for n in (117, 118):
-            self.h.wait_completed(self.h.send("PR", URL.format(n), "prune"))
+            self.h.wait_completed(self.h.send("PR", URL.format(n), "prune", {"at": at}))
         self.assertEqual(self.state(117), {})
         self.assertIn("subscribers", self.state(118))
+        wait_until(lambda: URL.format(117) not in self.h.state("Poller", "o")["keys"])
+        self.assertIn(URL.format(118), self.h.state("Poller", "o")["keys"])
 
     def test_a_reopened_pr_wakes_again_for_the_same_state(self):
         self.subscribe(119, 1)

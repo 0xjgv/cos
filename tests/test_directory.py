@@ -326,8 +326,11 @@ print(dest)
         self.assertIn("malformed", second["errors"][0])
 
     def test_solo_owner_and_pr_replacement(self):
-        self.run_cos("watch", PR, env=dict(self.env, CODEX_THREAD_ID="solo-thread"))
-        self.run_cos("watch", PR, "--take", env=dict(self.env, CLAUDE_CODE_SESSION_ID="new-chief"))
+        (self.root / "solo").mkdir()
+        env = dict(self.env, LEDGER_DIR=str(self.root / "solo"))
+        self.new_task("owner-repo-17", lead="lead", env=env)
+        self.set("owner-repo-17", f"pr={PR.lower()}", "kind=solo", "cwd=/w", "owner=codex:solo-thread", env=env)
+        self.set("owner-repo-17", "owner=claude-code:new-chief", env=env)
         solo = self.entry(PR, "--all")
         self.assertEqual(solo["owner"]["role"], "solo")
         self.assertEqual(solo["owner"]["conversation"], {"harness": "claude-code", "id": "new-chief"})
