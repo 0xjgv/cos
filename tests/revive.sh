@@ -51,12 +51,13 @@ task() { # id state owner [kind]
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
-  task solo active "$me" solo; echo ,
   task idle todo "$me"; echo ,
   task finished done "$me"
   echo ']}'
 } >"$a/board.json"
 echo '{"tasks": []}' >"$b/board.json"
+mkdir -p "$st/solo"; touch "$st/solo/events.jsonl"
+{ echo '{"tasks": ['; task o-r-1 active "$me" solo; echo ']}'; } >"$st/solo/board.json"
 h=$(hash "$me") ho=$(hash "$other")
 cat >"$tmp/workers.json" <<JSON
 {"workers": [
@@ -89,7 +90,6 @@ grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
-grep -q '^cos-a/solo: skipped: a cos watch session' <<<"$out" || fail "solo: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qF "cos-a: chief: cd /repo/x && LEDGER_DIR=$a cos chief --resume chief-1" <<<"$out" || fail "chief line: $out"
 
@@ -105,6 +105,7 @@ exec 9>&-
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 out=$(COS_STATE=$st revive --all --dry-run) || fail "--all failed: $out"
 grep -q '^cos-a/gone:' <<<"$out" || fail "--all missed cos-a: $out"
+! grep -q '^solo' <<<"$out" || fail "--all read the solo ledger: $out"
 rc=0; revive 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "no LEDGER_DIR and no --all must exit 2, got $rc"
 rc=0; LEDGER_DIR=$a revive --bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "unknown option must exit 2, got $rc"
 echo "revive: ok"

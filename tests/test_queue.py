@@ -5,9 +5,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +35,40 @@ def pr(n, ready, updated_s, committed_s):
             "updated_at": iso(updated_s), "committed_at": iso(committed_s)}
 
 
+class Restate(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
+        reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
+        data = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def watched(n, ready=True, subs=("active",), decisions=(), via="watch"):
+    url = f"https://github.com/o/r/pull/{n}"
+    state = {"owner": "claude-code:w", "decisions": list(decisions),
+             "subscribers": [{"conv": f"claude-code:w{i}", "status": s, "via": via} for i, s in enumerate(subs)]}
+    if ready:
+        state["ready"] = {"sha": f"{n}" * 40, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
+                          "at": iso(4.5 * 3600 + n), "diff": None}
+    return [{"service_name": "PR", "service_key": url, "key": k, "value_utf8": json.dumps(v)} for k, v in state.items()]
+
+
 class Queue(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
+        self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
+        threading.Thread(target=self.restate.serve_forever, daemon=True).start()
+        self.addCleanup(self.restate.server_close)
+        self.addCleanup(self.restate.shutdown)
+        restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
@@ -53,7 +86,8 @@ class Queue(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
-                        REASON_NETWORK=str(bin_ / "reason-network"))
+                        REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN=restate,
+                        COS_RESTATE_INGRESS=restate)
         h = hashlib.sha256(ME.encode()).hexdigest()[:16]
         (t / "workers.json").write_text(json.dumps({"workers": [
             {"name": n, "owner": h, "session": "s1", "block": f"b-{n}"} for n in ("p", "q", "r", "s")]}))
@@ -150,6 +184,73 @@ class Queue(unittest.TestCase):
                          ("Which port? 8080 is taken", "Which port?\n8080 is taken", []))
         self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_a_cos_watch_pr_is_ready_while_restate_reads_it_ready_and_undecided(self):
+        self.restate.rows = (watched(7) + watched(8, ready=False) + watched(9, subs=("declined",))
+                             + watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"},
+                                                      {"sha": "10" * 40, "verdict": "note"}])
+                             + watched(11, decisions=[{"sha": "11" * 40, "verdict": "reject"}])
+                             + watched(12, subs=("declined", "offline")) + watched(13, via="push"))
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ready = [i for i in json.loads(r.stdout) if i["kind"] == "ready"]
+        self.assertEqual([i["id"] for i in ready], ["cos-x:ready:g", "watch:ready:o/r#12", "watch:ready:o/r#10",
+                                                    "watch:ready:o/r#7", "cos-x:ready:r"])
+        w = ready[3]
+        self.assertEqual((w["ledger"], w["task"], w["lead"], w["pr"], w["sha"], w["ask"], w["status"]),
+                         ("watch", None, "claude-code:w", "https://github.com/o/r/pull/7", "7" * 40,
+                          "merge #7 PR 7 (review APPROVED, checks SUCCESS)",
+                          {"status": "ok", "detail": "checks SUCCESS · review APPROVED"}))
+        self.assertIn(" watch:ready:o/r#7  4h  -  https://github.com/o/r/pull/7  merge #7 PR 7", self.cos("queue").stdout)
+        self.assertEqual({path for path, _, _ in self.restate.seen}, {"/query"})
+
+    def test_an_unreachable_restate_lists_the_ledgers_and_says_so(self):
+        self.env["COS_RESTATE_ADMIN"] = "http://127.0.0.1:9"
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("cos-x:ready:r", r.stdout)
+        self.assertIn("cos queue: restate unreachable: cos watch PRs are not listed", r.stderr)
+
+    def test_a_ledger_named_watch_decides_in_its_ledger(self):
+        (self.tmp / "state/watch").mkdir()
+        ask = {"seq": 1, "v": 3, "at": iso(60), "actor": "driver", "kind": "ask", "task": None, "to": "human",
+               "text": "Ship it?", "options": []}
+        (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
+        self.assertIn("answered inbox item #1: approve", self.decide("watch:ask:#1", "approve"))
+        self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
+
+    def test_decide_on_a_cos_watch_pr_goes_to_its_pr_object_once_per_head(self):
+        self.restate.rows = watched(7)
+        before = len(self.log())
+        out = self.decide("watch:ready:o/r#7", "approve")
+        self.assertEqual(out, "recorded in https://github.com/o/r/pull/7's PR object: approve watch:ready:o/r#7\n"
+                              "merged https://github.com/o/r/pull/7 at 7777777 (squash)\n")
+        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+        self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/7 --squash --match-head-commit {'7' * 40}"])
+        calls = [(path, key, body) for path, key, body in self.restate.seen if path != "/query"]
+        self.assertEqual(calls, [("/restate/call/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F7/decide",
+                                  f"decide:https://github.com/o/r/pull/7:{'7' * 40}:approve",
+                                  {"sha": "7" * 40, "verdict": "approve", "reason": ""})])
+        self.assertEqual(len(self.log()), before)
+        self.restate.seen.clear()
+        self.decide("watch:ready:o/r#7", "note", "--reason", "nice")
+        self.assertEqual([key for path, key, _ in self.restate.seen if path != "/query"],
+                         [f"decide:https://github.com/o/r/pull/7:{'7' * 40}:note:"
+                          + hashlib.sha256(b"nice").hexdigest()[:16]])
+        self.restate.answer = {"recorded": True, "told": "me/w@m"}
+        self.assertIn("told me/w@m", self.decide("watch:ready:o/r#7", "reject", "--reason", "split it"))
+        self.restate.answer = {"recorded": True, "told": None}
+        self.assertIn("cos decide: no subscriber of https://github.com/o/r/pull/7 was reached; tell it yourself: split it",
+                      self.decide("watch:ready:o/r#7", "reject", "--reason", "split it", code=1))
+        self.restate.answer = {"recorded": False, "decided": {"sha": "7" * 40, "verdict": "reject"}}
+        self.assertIn("watch:ready:o/r#7 was decided at 7777777 already; nothing recorded",
+                      self.decide("watch:ready:o/r#7", "reject", "--reason", "again", code=1))
+        self.restate.rows = watched(7, decisions=[{"sha": "7" * 40, "verdict": "approve"}])
+        self.assertIn("is not in the queue", self.decide("watch:ready:o/r#7", "approve", code=1))
+        (self.tmp / "merge-fails").write_text("")
+        self.restate.rows, self.restate.seen = watched(7), []
+        self.assertIn("was not merged, nothing recorded", self.decide("watch:ready:o/r#7", "approve", code=1))
+        self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
 
     def test_a_ready_pr_waits_for_cos_evidence_at_its_head(self):
         ids = lambda: [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"]

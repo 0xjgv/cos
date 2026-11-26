@@ -152,7 +152,7 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual([(s["conv"], s["status"], s["via"], s["address"], s["worktree"]) for s in st["subscribers"]],
                          [("claude-code:w-1", "active", "watch", "me/w1", str(ROOT))])
         self.assertEqual(self.cos("watch", key, sid="w-1").stdout, first)
-        self.assertEqual(self.h.state("PR", key), st)
+        self.assertEqual(self.subs("PR", key), st["subscribers"])
         self.assertEqual(self.cos("watch", key, sid="w-2").stdout, f"watching {key}: me/w1 gets its wakes first, this "
                                                                    "session when it does not answer; --take puts this session first\n")
         for sid in ("w-2", "w-1", "w-2"):

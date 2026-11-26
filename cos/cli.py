@@ -124,13 +124,14 @@ HELP = (
             "`--all` prints every chief's board, one section per ledger, and needs no LEDGER_DIR")),
         ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",
          ("queue [--json]", "queue --serve [--port N]"), (
-            "order: leads waiting on a prompt, asks oldest first, PRs ready to merge, stalled PRs; no gh call",
+            "order: leads waiting on a prompt, asks oldest first, PRs ready to merge (`cos watch` ones from Restate), "
+            "stalled PRs; no gh call",
             "each line carries the id `cos decide` takes",
             "`--serve` opens the same queue as a page on 127.0.0.1 (token in its URL); "
             "its decisions are recorded like `cos decide`")),
         ("watches", "[--json] [--serve]", "every PR the heartbeat watches, its owner and its wakes", "r",
          ("watches [--json]", "watches --serve [--port N]"), (
-            "one row per PR: watched by a ledger task, `cos watch`, a push claim or a declined claim; "
+            "one row per PR: watched by a ledger task or a Restate subscriber (`cos watch` or a push); "
             "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
             "heartbeat interval")),

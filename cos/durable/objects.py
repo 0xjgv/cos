@@ -8,7 +8,8 @@ from pathlib import Path
 import restate
 
 from ..bin.identities import conversation
-from ..bin.prstate import pr_key
+from ..bin.ingress import watched
+from ..bin.prstate import no_checks, pr_key
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import heartbeat
@@ -19,6 +20,9 @@ RUN = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=2))
 KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
+VERDICTS = ("approve", "reject", "note")
+REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
+            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 
 pr = restate.VirtualObject("PR", idempotency_retention=RETENTION)
 branch = restate.VirtualObject("Branch", idempotency_retention=RETENTION)
@@ -50,6 +54,7 @@ def merge(subs, new, take=False):
     declined = old["status"] == "declined" and not take
     entry = dict(old, address=new["address"] or old["address"], worktree=new["worktree"] or old["worktree"],
                  push=push, status="declined" if declined else "active",
+                 via="watch" if new["via"] == "watch" else old["via"],
                  offline=old.get("offline") if declined else None)
     rest = subs[:i] + subs[i + 1:]
     merged = [entry, *rest] if take else subs[:i] + [entry] + subs[i + 1:]
@@ -192,6 +197,46 @@ async def revive(ctx):
             ctx.set("subscribers", subs)
 
 
+async def grace(ctx, s):
+    s = dict(s)
+    no_checks(s, await ctx.get("no_checks", type_hint=dict) or {}, await ctx.time())
+    if "no_checks_since" in s:
+        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
+    else:
+        ctx.clear("no_checks")
+    return s
+
+
+async def ready(ctx, key, s):
+    if s.get("ready") is not True:
+        ctx.clear("ready")
+        return
+    checks = (s.get("checks") or {}).get("rollup") or ""
+    item = {"sha": s["sha"], "number": s.get("number"), "title": s.get("title") or "", "review": s.get("review") or "",
+            "checks": checks, "at": s.get("committed_at") or s.get("updated_at") or "", "diff": s.get("diff")}
+    if await ctx.get("ready", type_hint=dict) != item:
+        ctx.set("ready", item)
+    popped = await ctx.get("popped", type_hint=dict) or {}
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    if item["sha"] in popped or not watched(subs):
+        return
+    label = "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    text = (f"cos {label}: {item['title']} {key} is ready to merge (review {item['review']}, "
+            f"{'no checks' if checks == 'NONE' else 'checks green'}); cos queue lists it")
+    if await ctx.run_typed(f"ready:{item['sha']}", popup, RUN, text):
+        ctx.set("popped", keep(popped, item["sha"], iso(await ctx.time())))
+
+
+async def reach(ctx, sha, text):
+    subs = await ctx.get("subscribers", type_hint=list) or []
+    for target in candidates(subs, await ctx.get("owner", type_hint=str)):
+        looked = await ctx.run_typed(f"addr:decide:{sha}:{target['conv']}", lookup, RUN, target["conv"])
+        address = looked["address"] or target["address"]
+        if address and await ctx.run_typed(f"decide:{sha}:{target['conv']}", send, RUN, address, text):
+            return address
+    return None
+
+
 async def end(ctx, key, state):
     subs = await ctx.get("subscribers", type_hint=list) or []
     told = await ctx.get("told", type_hint=dict) or {}
@@ -274,8 +319,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle, tracked}} with a derived state")
     key = ctx.key()
     if arg.get("tracked"):
+        ctx.clear("ready")
         return
     if s["state"] in ("MERGED", "CLOSED"):
+        ctx.clear("ready")
         if not await ctx.get("ended", type_hint=dict):
             await end(ctx, key, s["state"])
         return
@@ -283,6 +330,8 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("ended")
         ctx.clear("told")
         ctx.clear("delivered")
+    s = await grace(ctx, s)
+    await ready(ctx, key, s)
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
@@ -357,6 +406,24 @@ async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear_all()
         ctx.object_send(poller_remove, key=owner_of(ctx.key()), arg={"key": ctx.key()},
                         idempotency_key=f"remove:{ctx.key()}:{ended['at']}")
+
+
+@pr.handler(name="decide")
+async def pr_decide(ctx: restate.ObjectContext, arg: dict) -> dict:
+    sha, verdict, reason = (arg.get(k) for k in ("sha", "verdict", "reason")) if isinstance(arg, dict) else (None,) * 3
+    if not isinstance(sha, str) or not sha or verdict not in VERDICTS or not isinstance(reason, str) \
+            or verdict != "approve" and not reason.strip():
+        raise restate.TerminalError(f"PR.decide: {arg!r} is not {{sha, verdict, reason}} (reject and note need a reason)")
+    decisions = await ctx.get("decisions", type_hint=list) or []
+    same = next((d for d in decisions if d["sha"] == sha and (
+        d["verdict"] != "note" and verdict != "note" or (d["verdict"], d["reason"]) == (verdict, reason))), None)
+    if same:
+        return {"recorded": False, "decided": same}
+    told = await reach(ctx, sha, REJECTED.format(url=ctx.key(), sha=sha[:7], reason=reason)) \
+        if verdict == "reject" else None
+    ctx.set("decisions", [*decisions, {"sha": sha, "verdict": verdict, "reason": reason, "at": iso(await ctx.time()),
+                                       "told": told}][-KEPT:])
+    return {"recorded": True, "told": told}
 
 
 @pr.handler(kind="shared")

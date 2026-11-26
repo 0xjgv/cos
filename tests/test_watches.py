@@ -114,6 +114,7 @@ class Watches(unittest.TestCase):
 
         ledger("cos-x", [("a", {"owner": ME, "pr": URL.format(1), "worktree": "/w/a"}),
                          ("b", {"owner": ME, "pr": URL.format(2)})],
+               asks=[{"text": "no-worker:b: resume failed", "key": "alert:no-worker:b#1"}],
                prs={"a": dict(snap(1, "a"), task="a"), "b": dict(snap(2, "b", flags=["review-threads"]), task="b")},
                wakes=[{"v": 1, "kind": "wake", "id": "w1", "at": "2026-11-25T11:00:00Z", "task": "a", "lead": "a",
                        "via": "lead", "pr": URL.format(1), "number": 1, "sha": "1" * 40, "flags": ["ci-failed"]},
@@ -122,13 +123,15 @@ class Watches(unittest.TestCase):
         ledger("solo", [("o-r-3", {"owner": "claude-code:gone", "kind": "solo", "pr": URL.format(3), "cwd": "/w/3"})],
                asks=[{"text": "no-worker:o-r-3: resume failed", "key": "alert:no-worker:o-r-3#1"}],
                prs={"o-r-3": dict(snap(3, "three", flags=["review-threads"]), task="o-r-3")})
-        claim_file(state, "o/r", "c4", "claude-code:live")
-        claim_file(state, "o/r", "c5", "claude-code:gone", declined=True)
-        claim_file(state, "o/r", "c6", "claude-code:flaky")
-        claim_file(state, "o/r", "three", "claude-code:live")
+        claim_file(state, "o/r", "c7", "claude-code:live")
         (t / "who-down-flaky").touch()
         (state / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "checked_at": "2026-11-25T10:00:00Z", "prs": {
-            URL.format(n): snap(n, b) for n, b in ((4, "c4"), (5, "c5"), (6, "c6"))}}))
+            URL.format(n): snap(n, b) for n, b in ((4, "c4"), (5, "c5"), (6, "c6"), (7, "c7"), (9, "nine"))}}))
+        (state / ".sessions/heartbeat-sent.json").write_text(json.dumps({f"watch:{URL.format(9)}": "1"}))
+        self.admin.rows = (state_rows("PR", URL.format(4), owner="claude-code:live",
+                                      subscribers=[subscriber("claude-code:live")])
+                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone", "declined")])
+                           + state_rows("Branch", "o/r c6", subscribers=[subscriber("claude-code:flaky")]))
         (state / ".sessions/wakes.jsonl").write_text(json.dumps(
             {"v": 1, "kind": "wake", "id": "w4", "at": "2026-11-25T12:00:00Z", "task": "o/r#4", "lead": "-",
              "via": "claim", "to": "me/live@m", "pr": URL.format(4), "number": 4, "sha": "4" * 40,
@@ -142,23 +145,21 @@ class Watches(unittest.TestCase):
         r = self.cos("watches", "--json")
         return r, json.loads(r.stdout)
 
-    def test_rows_from_tasks_claims_and_a_declined_claim(self):
+    def test_rows_from_tasks_and_restate_subscribers(self):
         r, d = self.data()
         self.assertEqual(r.returncode, 1, "the flaky owner's failed Reason read is a problem")
         self.assertEqual(d["problems"], ["reason-network who failed for claude-code:flaky: its watchers show unknown"])
         rows = {x["label"]: x for x in d["rows"]}
-        self.assertEqual(sorted(rows), [f"o/r#{n}" for n in range(1, 7)])
+        self.assertEqual(sorted(rows), [f"o/r#{n}" for n in (1, 2, 4, 5, 6)])
         self.assertEqual(rows["o/r#1"]["how"], "ledger task")
-        self.assertEqual(rows["o/r#3"]["how"], "cos watch + claim")
-        self.assertEqual(rows["o/r#4"]["how"], "claim")
-        self.assertEqual(rows["o/r#5"]["how"], "declined")
+        self.assertEqual([rows[f"o/r#{n}"]["how"] for n in (4, 5, 6)], ["restate:push"] * 3)
         a = rows["o/r#1"]["watch"][0]
         self.assertEqual((a["status"], a["address"], a["conv"], a["worktree"], a["task"]),
                          ("live", "me/conv-a@m", "claude-code:conv-a", "/w/a", "a"))
         four = rows["o/r#4"]
         self.assertEqual((four["state"], four["checks"], four["branch"]), ("OPEN", "SUCCESS", "c4"))
         self.assertEqual((four["watch"][0]["status"], four["watch"][0]["address"]), ("live", "me/live@m"))
-        self.assertEqual(four["push"], {"sha": "c" * 40, "at": "2026-11-25T09:46:40Z"})
+        self.assertEqual(four["push"], {"sha": "4" * 40, "at": "2026-11-25T09:00:00Z"})
         self.assertEqual((four["wake"]["text"], four["wake"]["outcome"]),
                          ("WAKE pr-comments @ 4444444 to me/live@m via claim", "open: no outcome yet"))
         self.assertEqual(rows["o/r#1"]["wake"]["outcome"], "outcome: OPEN, pushed, cleared ci-failed after 30m")
@@ -171,15 +172,11 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(rows["o/r#1"]["flags"], [])
         self.assertEqual(rows["o/r#2"]["flags"], ["ledger task owner gone"])
-        three = rows["o/r#3"]
-        self.assertEqual(three["flags"], ["cos watch owner gone"])
-        self.assertEqual(three["alerts"], ["no-worker:o-r-3"])
-        self.assertEqual([(w["how"], w["status"], w["woken"]) for w in three["watch"]],
-                         [("cos watch", "gone", True), ("claim", "live", False)])
-        self.assertEqual(rows["o/r#5"]["flags"], [], "a declined claim's gone owner is not woken")
-        self.assertEqual(rows["o/r#6"]["flags"], ["claim owner unknown"])
+        self.assertEqual(rows["o/r#2"]["alerts"], ["no-worker:b"])
+        self.assertEqual(rows["o/r#5"]["flags"], [], "a declined subscriber's gone session is not woken")
+        self.assertEqual(rows["o/r#6"]["flags"], ["restate:push owner unknown"])
         self.assertEqual(rows["o/r#6"]["watch"][0]["detail"], "reason-network who failed")
-        self.assertEqual([x["label"] for x in d["rows"]][:3], ["o/r#2", "o/r#3", "o/r#6"])
+        self.assertEqual([x["label"] for x in d["rows"]][:2], ["o/r#2", "o/r#6"])
         text = self.cos("watches").stdout.splitlines()
         self.assertTrue(text[0].startswith("o/r#2  LEDGER TASK OWNER GONE  ledger task cos-x/b gone"), text[0])
 
@@ -187,9 +184,8 @@ class Watches(unittest.TestCase):
         _, d = self.data()
         got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]
         self.assertEqual(got, sorted(got, reverse=True))
-        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert", "set", "new"])
-        self.assertEqual([e["pr"] for e in d["events"][-3:]], [URL.format(3)] * 3)
-        self.assertEqual(d["events"][-1]["text"], "opened by driver")
+        self.assertEqual([e["kind"] for e in d["events"]], ["wake", "outcome", "wake", "alert"])
+        self.assertEqual((d["events"][-1]["pr"], d["events"][-1]["alert"]), (URL.format(2), "no-worker:b"))
 
     def test_a_lead_pane_with_no_reason_session_is_flagged(self):
         (self.tmp / "who-conv-a").unlink()
@@ -198,33 +194,26 @@ class Watches(unittest.TestCase):
         self.assertEqual((one["watch"][0]["status"], one["watch"][0]["detail"]), ("live", "pane live, no Reason session"))
         self.assertEqual(one["flags"], ["ledger task owner has no Reason session"])
 
-    def test_a_claim_skips_an_older_pr_on_its_branch_and_a_session_row_needs_a_watch_mark(self):
-        snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
-        snapshot["prs"][URL.format(7)] = dict(snap(7, "c8", state="MERGED"))
-        snapshot["prs"][URL.format(9)] = snap(9, "nine")
-        snapshot["prs"][URL.format(10)] = snap(10, "ten")
-        (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
-        claim_file(self.state, "o/r", "c8", "claude-code:gone")
-        (self.state / ".sessions/heartbeat-sent.json").write_text(json.dumps({f"watch:{URL.format(9)}": "1"}))
+    def test_claim_files_solo_tasks_and_watch_marks_are_no_rows(self):
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
-        self.assertNotIn("o/r#7", rows)
-        self.assertEqual((rows["o/r:c8"]["state"], rows["o/r:c8"]["flags"]), ("", []))
-        self.assertEqual((rows["o/r#9"]["how"], rows["o/r#9"]["flags"], rows["o/r#9"]["state"]),
-                         ("session", ["no claim or task"], "OPEN"))
-        self.assertNotIn("o/r#10", rows, "a PR read but not watched is no row")
+        for n, why in ((3, "the solo ledger"), (7, "a claim file"), (9, "a watch: mark")):
+            self.assertNotIn(f"o/r#{n}", rows, why)
+        self.assertNotIn("claim", rows["o/r#4"])
+        self.assertNotIn("solo", {e["ledger"] for e in d["events"]})
 
-    def test_a_claim_pr_kept_through_a_failed_read_says_so(self):
+    def test_a_pr_kept_through_a_failed_read_says_so(self):
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
         snapshot["prs"][URL.format(4)]["read_failed"] = True
         (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
         _, d = self.data()
         four = next(x for x in d["rows"] if x["label"] == "o/r#4")
         self.assertEqual((four["state"], four["read_failed"]), ("OPEN", True))
-        self.assertIn("o/r#4  ok  claim live claude-code:live me/live@m  OPEN checks SUCCESS review REVIEW_REQUIRED flags - "
-                      "threads 0 (last read failed; as read 2026-11-25T10:00:00Z)", self.cos("watches").stdout)
+        self.assertIn("o/r#4  ok  restate:push (owner) active live claude-code:live me/live@m  OPEN checks SUCCESS review "
+                      "REVIEW_REQUIRED flags - threads 0 (last read failed; as read 2026-11-25T10:00:00Z)",
+                      self.cos("watches").stdout)
 
-    def test_restate_subscribers_are_rows_that_replace_the_claim_entry(self):
+    def test_restate_subscribers_are_rows(self):
         live, other, gone = "claude-code:live", "claude-code:other", "claude-code:gone"
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
         snapshot["prs"][URL.format(11)] = snap(11, "eleven")
@@ -244,7 +233,7 @@ class Watches(unittest.TestCase):
         r, d = self.data()
         self.assertEqual(d["restate"], "ok")
         rows = {x["label"]: x for x in d["rows"]}
-        self.assertEqual(sorted(rows), sorted([f"o/r#{n}" for n in (1, 2, 3, 4, 5, 6, 11)] + ["o/r:new-branch"]),
+        self.assertEqual(sorted(rows), sorted([f"o/r#{n}" for n in (1, 2, 5, 4, 6, 11)] + ["o/r:new-branch"]),
                          "a merged PR, a PR with no subscribers and a bad value are no row")
         four = rows["o/r#4"]
         self.assertEqual(four["how"], "restate:push")
@@ -254,26 +243,23 @@ class Watches(unittest.TestCase):
         timeline = f"{self.admin_url}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F4"
         self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": "me/live@m"}, "object": "PR",
                                             "key": URL.format(4), "timeline": timeline}])
-        self.assertEqual(four["claim"]["conv"], live)
         text = self.cos("watches").stdout
         self.assertIn(f"restate:push (owner) active live {live} me/live@m", text)
         self.assertIn(f"PR timeline {timeline} pending k1 to me/live@m", text)
         self.assertEqual(rows["o/r#11"]["how"], "restate:watch")
         self.assertEqual((rows["o/r#11"]["state"], rows["o/r#11"]["title"]), ("OPEN", "PR 11"))
         self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone"], "an active subscriber that is gone")
-        self.assertEqual([w["how"] for w in rows["o/r#5"]["watch"]], ["declined", "restate:push"],
-                         "a declined claim stays beside the Restate entry")
+        self.assertEqual([w["how"] for w in rows["o/r#5"]["watch"]], ["restate:push"])
         six = rows["o/r#6"]
         self.assertEqual((six["how"], six["flags"]), ("restate:push", ["restate:push owner unknown"]),
-                         "a Branch row lands on its claim's PR row")
+                         "a Branch row lands on its open PR's row")
         self.assertEqual(six["durable"][0]["timeline"], f"{self.admin_url}/ui/virtual-objects/Branch/o%2Fr%20c6")
         self.assertEqual(rows["o/r:new-branch"]["key"], "https://github.com/o/r/tree/new-branch")
         self.assertEqual(rows["o/r:new-branch"]["watch"][0]["conv"], other)
-        self.assertEqual(rows["o/r#3"]["how"], "cos watch + claim", "no Restate entry: the claim stays")
         self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
-    def test_a_branch_reused_after_a_merge_keeps_its_claim_row_and_the_newest_push(self):
+    def test_a_branch_reused_after_a_merge_keeps_the_newest_push(self):
         snapshot = json.loads((self.state / ".sessions/pr-state.json").read_text())
         snapshot["prs"][URL.format(7)] = dict(snap(7, "c6", state="MERGED"))
         (self.state / ".sessions/pr-state.json").write_text(json.dumps(snapshot))
@@ -284,8 +270,7 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertNotIn("o/r#7", rows)
         self.assertEqual([(w["how"], w["conv"]) for w in rows["o/r#6"]["watch"]],
-                         [("claim", "claude-code:flaky"), ("restate:push", "claude-code:other"),
-                          ("restate:push", "claude-code:live")])
+                         [("restate:push", "claude-code:other"), ("restate:push", "claude-code:live")])
         self.assertEqual(rows["o/r#6"]["state"], "OPEN")
         self.admin.rows = state_rows("Branch", "o/r c9", subscribers=[
             subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
@@ -303,7 +288,7 @@ class Watches(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertTrue(d["restate"].startswith("unreachable: POST "), d["restate"])
         self.assertIn(f"restate {d['restate']}: its subscribers are not shown", d["problems"])
-        self.assertEqual(len(d["rows"]), 6)
+        self.assertEqual([x["label"] for x in d["rows"]], ["o/r#2", "o/r#1"])
         self.assertIn("cos watches: restate unreachable", r.stderr)
 
     def test_a_failed_inbox_read_keeps_the_rows(self):
@@ -313,7 +298,7 @@ class Watches(unittest.TestCase):
         r, d = self.data()
         self.assertEqual(r.returncode, 1)
         self.assertIn("ledger inbox read failed", r.stderr)
-        self.assertEqual(len(d["rows"]), 6)
+        self.assertEqual(len(d["rows"]), 5)
         self.assertNotIn("alert", [e["kind"] for e in d["events"]])
 
     def test_a_failed_rex_read_shows_unknown(self):
@@ -324,7 +309,7 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(rows["o/r#1"]["watch"][0]["status"], "unknown")
         self.assertEqual(rows["o/r#1"]["flags"], ["ledger task owner unknown"])
-        self.assertEqual(rows["o/r#3"]["watch"][0]["status"], "gone", "a solo session is read from Reason")
+        self.assertEqual(rows["o/r#4"]["watch"][0]["status"], "live", "a subscriber's session is read from Reason")
 
     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
@@ -353,7 +338,7 @@ class Watches(unittest.TestCase):
         self.assertIn(b"setInterval(load, 330.0 * 1000)", page)
         status, body = call("GET", "/data", {"Host": f"localhost:{port}", "X-Cos-Token": token})
         self.assertEqual(status, 200)
-        self.assertEqual(len(json.loads(body)["rows"]), 6)
+        self.assertEqual(len(json.loads(body)["rows"]), 5)
         self.assertEqual(call("POST", "/data", {"Host": host, "X-Cos-Token": token})[0], 405)
 
 
