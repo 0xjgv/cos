@@ -9,7 +9,7 @@ import restate
 
 from ..bin.identities import conversation
 from ..bin.ingress import watched
-from ..bin.prstate import pr_key
+from ..bin.prstate import no_checks, pr_key
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import heartbeat
@@ -182,6 +182,16 @@ async def revive(ctx):
             ctx.set("subscribers", subs)
 
 
+async def grace(ctx, s):
+    s = dict(s)
+    no_checks(s, await ctx.get("no_checks", type_hint=dict) or {}, await ctx.time())
+    if "no_checks_since" in s:
+        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
+    else:
+        ctx.clear("no_checks")
+    return s
+
+
 async def ready(ctx, key, s):
     if s.get("ready") is not True:
         ctx.clear("ready")
@@ -305,6 +315,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("ended")
         ctx.clear("told")
         ctx.clear("delivered")
+    s = await grace(ctx, s)
     await ready(ctx, key, s)
     if not s["flags"]:
         ctx.clear("missed")

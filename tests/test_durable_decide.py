@@ -38,7 +38,7 @@ def ready(n, sha):
 class DecideTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.h = durable_harness.Harness({"COS_ACK_S": "600"})
+        cls.h = durable_harness.Harness({"COS_ACK_S": "600", "COS_NO_CHECKS_S": "2"})
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
@@ -74,8 +74,8 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(got.returncode, code, got.stdout + got.stderr)
         return got
 
-    def queue(self):
-        return [(i["id"], i["sha"]) for i in json.loads(self.cos("queue", "--json").stdout)]
+    def queue(self, key):
+        return [(i["id"], i["sha"]) for i in json.loads(self.cos("queue", "--json").stdout) if i["pr"] == key]
 
     def decisions(self, key):
         return [(d["sha"], d["verdict"], d["reason"], d["told"]) for d in self.h.state("PR", key).get("decisions", [])]
@@ -92,7 +92,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self.h.state("PR", key)["ready"]["sha"], "d1")
         time.sleep(3)
         self.assertEqual(self.popups(key), [popup])
-        self.assertEqual(self.queue(), [(item, "d1")])
+        self.assertEqual(self.queue(key), [(item, "d1")])
 
         out = self.cos("decide", item, "reject", "--reason", "split it").stdout
         self.assertEqual(out, f"recorded in {key}'s PR object: reject {item}\ntold me/w1\n")
@@ -109,17 +109,17 @@ class DecideTests(unittest.TestCase):
         replay = self.h.call("PR", key, "decide", {"sha": "d1", "verdict": "approve", "reason": ""}, idem="other")
         self.assertEqual((replay["recorded"], replay["decided"]["verdict"]), (False, "reject"))
         self.assertEqual((self.h.state("PR", key)["decisions"], len(self.sends(key))), (before["decisions"], 2))
-        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.queue(key), [])
         self.assertIn("is not in the queue", self.cos("decide", item, "approve", code=1).stderr)
 
         self.fixture(1, ready(1, "d2"))
         wait_until(lambda: len(self.popups(key)) == 2)
-        self.assertEqual(self.queue(), [(item, "d2")])
+        self.assertEqual(self.queue(key), [(item, "d2")])
         out = self.cos("decide", item, "approve").stdout
         self.assertEqual(out, f"recorded in {key}'s PR object: approve {item}\nmerged {key} at d2 (squash)\n")
         self.assertEqual((self.h.stubs / "merged.log").read_text(), f"{key} --squash --match-head-commit d2\n")
         self.assertEqual(self.decisions(key)[1:], [("d2", "approve", "", None)])
-        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.queue(key), [])
 
     def test_a_pushed_pr_pops_up_only_once_its_session_runs_cos_watch(self):
         key = url(3)
@@ -129,11 +129,30 @@ class DecideTests(unittest.TestCase):
                                                      "push": {"sha": "f1", "at": 1}}})
         wait_until(lambda: self.h.state("PR", key).get("ready"))
         time.sleep(2)
-        self.assertEqual((self.popups(key), self.queue()), ([], []))
+        self.assertEqual((self.popups(key), self.queue(key)), ([], []))
         self.cos("watch", key, sid="p-3")
         self.assertEqual([s["via"] for s in self.h.state("PR", key)["subscribers"]], ["watch"])
         wait_until(lambda: self.popups(key))
-        self.assertEqual(self.queue(), [("watch:ready:dc/r#3", "f1")])
+        self.assertEqual(self.queue(key), [("watch:ready:dc/r#3", "f1")])
+
+    def test_a_pr_with_no_checks_is_ready_after_the_grace_once_per_head(self):
+        key = url(4)
+        self.fixture(4, node("dc", 4, sha="g1", reviewDecision="APPROVED"))
+        self.live("n-4", "me/n4")
+        self.cos("watch", key, sid="n-4")
+        since = wait_until(lambda: self.h.state("PR", key).get("no_checks"))
+        self.assertEqual((since["sha"], "ready" in self.h.state("PR", key)), ("g1", False))
+        wait_until(lambda: self.popups(key))
+        self.assertEqual(self.popups(key), [f"send --notify me cos dc/r#4: PR 4 {key} is ready to merge (review APPROVED, "
+                                            "no checks); cos queue lists it"])
+        self.assertEqual(self.h.state("PR", key)["no_checks"], since)
+        self.assertEqual(self.queue(key), [("watch:ready:dc/r#4", "g1")])
+        self.fixture(4, node("dc", 4, sha="g2", reviewDecision="APPROVED"))
+        wait_until(lambda: self.h.state("PR", key)["no_checks"]["sha"] == "g2")
+        self.assertNotIn("ready", self.h.state("PR", key))
+        wait_until(lambda: len(self.popups(key)) == 2)
+        time.sleep(2)
+        self.assertEqual(len(self.popups(key)), 2)
 
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):
         key = url(2)

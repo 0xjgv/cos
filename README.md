@@ -396,7 +396,7 @@ incompatible change):
 | `.requested` | Logins and team slugs with a pending review request |
 | `.threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
 | `.checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
-| `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none the head counts as green, so a repo with no CI still reaches ready |
+| `.no_checks_since` | While `rollup` is `NONE`: when the heartbeat first saw this head with no checks. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; a subscribed PR's `PR` object keeps the same wait per head in its `no_checks` state, timed by Restate |
 | `.updated_at`, `.committed_at` | The PR's last activity and its head commit's date |
 | `.head_repo`, `.merged_by`, `.merged_at`, `.viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `.diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
@@ -552,8 +552,8 @@ succeeds, unless the account the heartbeat reads GitHub as merged it in the
 last 10 minutes. A subscribed PR's end notice comes from `cos durable serve`, and the poller keeps reading it
 for 7 days, so a reopened PR wakes its subscribers again. When the poller reads a subscribed PR ready
 to merge, you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (review <decision>,
-checks green); cos queue lists it``) while a `cos watch` subscriber has not declined it, and `cos queue` lists
-it; a PR only pushed gets neither. A failed `who` read wakes no session, with no alert; an ended PR's
+checks green|no checks); cos queue lists it``, `no checks` once a head has had none for 2 minutes) while a
+`cos watch` subscriber has not declined it, and `cos queue` lists it; a PR only pushed gets neither. A failed `who` read wakes no session, with no alert; an ended PR's
 close waits for a good read at most 3 cycles, then closes. Offer marks live in `<state root>/.sessions`,
 served by one heartbeat at a time.
 

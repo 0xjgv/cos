@@ -38,7 +38,7 @@ CI_ROUNDS_ALERT = 3
 LOG_LINES = 15
 MAX_THREADS = 10
 SINCE_S = 24 * 3600
-NO_CHECKS_S = 120
+NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 ENDED_KEPT_S = 7 * 24 * 3600
 SCHEMA = 1
 DIRECTORY_FILE = "directory-prs.json"
@@ -360,11 +360,7 @@ def refresh(snapshot, board, read=None):
             prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
         else:
             prs[tid] = s = dict(s, task=tid, lead=t.get("lead") or tid, task_url=url, cycle=cycle, checked_at=checked)
-            if s["checks"]["rollup"] == "NONE":
-                prev = old.get(tid) or {}
-                s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or checked
-                if time.time() - (epoch(s["no_checks_since"]) or time.time()) >= NO_CHECKS_S:
-                    settle(s, True)
+            no_checks(s, old.get(tid) or {}, time.time())
     for tid, entry in old.items():
         at = epoch(entry.get("checked_at") or "")
         if tid not in prs and at and time.time() - at < ENDED_KEPT_S:
@@ -372,6 +368,17 @@ def refresh(snapshot, board, read=None):
     snap = {"schema": SCHEMA, "checked_at": checked, "cycle": cycle, "prs": prs}
     save(snapshot, snap)
     return snap
+
+
+def no_checks(s, prev, now):
+    """A PR with no checks counts as green NO_CHECKS_S after its head was first read with none; prev is the
+    last read of it, now the read's time. Sets no_checks_since, kept while the head stays."""
+    if (s.get("checks") or {}).get("rollup") != "NONE":
+        return
+    s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or \
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
+        settle(s, True)
 
 
 def save(path, data):
