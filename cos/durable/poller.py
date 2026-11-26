@@ -14,6 +14,8 @@ import heartbeat
 from watches import find_pr
 
 POLL = timedelta(seconds=max(1, int(os.environ.get("COS_POLL_S") or 330)))
+HOT = min(POLL, timedelta(seconds=max(1, int(os.environ.get("COS_POLL_HOT_S") or 60))))
+FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
 
 
@@ -22,6 +24,10 @@ def read(keys) -> dict:
     if any(pr_key(k) == k for k in keys) and all(got[k] is None for k in keys):
         raise RuntimeError(f"no PR read of {len(keys)}")
     return got
+
+
+def hot(s, now):
+    return s["state"] == "OPEN" and (prstate.pending(s) or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
 
 
 def tracked() -> list:
@@ -91,7 +97,9 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         if found and pr_key(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
-    schedule(ctx, slot + 1, await ctx.time(), POLL)
+    now = await ctx.time()
+    warm = any(pr_key(k) != k or got.get(k) and k not in mine and hot(got[k], now) for k in keys)
+    schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 
 @branch.handler(name="get", kind="shared")
@@ -116,7 +124,9 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")
     if subs:
         ctx.object_send(poller_add, key=owner_of(url), arg={"key": url}, idempotency_key=f"add:{url}:{ctx.request().id}")
+        ctx.clear("subscribers")
+        # Branch.subscribe sends later pushes straight to this PR until it ends; Branch.prune clears it.
+        ctx.set("pr", {"url": url, "at": max(s["push"]["at"] for s in subs)})
     ctx.object_send(poller_remove, key=owner_of(tree), arg={"key": tree},
                     idempotency_key=f"remove:{tree}:{ctx.request().id}")
-    ctx.clear_all()
     return {"promoted": len(subs)}
