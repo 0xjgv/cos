@@ -10,6 +10,7 @@ from ..bin.prstate import pr_key
 from .objects import BRANCH_KEY, branch, decline, observe, owner_of, poller, poller_add, poller_remove, pr, subscribe
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
+import effects
 import heartbeat
 from watches import find_pr
 
@@ -33,7 +34,7 @@ def hot(s, now):
 def tracked() -> list:
     urls = set()
     for ledger in heartbeat.ledgers()[1]:
-        board = heartbeat.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             raise RuntimeError(f"{ledger}: ledger board failed")
         urls.update(pr_key((t.get("fields") or {}).get("pr")) for t in board["tasks"]

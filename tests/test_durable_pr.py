@@ -125,6 +125,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["delivered"], st["pending"]["to"]),
                          (conv(101, 1), {s["wake_key"]: conv(101, 1)}, conv(101, 1)))
         self.assertEqual(st["pending"]["key"], s["wake_key"])
+        # the delayed send reaches sys_invocation a few ms after PR.observe completes
+        wait_until(lambda: len(self.timeouts(101)) >= 1)
         self.assertEqual(len(self.timeouts(101)), 1)
         self.observe(101, "c2")
         self.assertEqual(len(self.sends(101)), 1)

@@ -372,10 +372,8 @@ print(dest)
     def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):
         merged, closed = "https://github.com/owner/repo/pull/17", "https://github.com/owner/repo/pull/18"
         at = {"checked_at": "2026-11-25T10:00:00Z"}
-        (self.root / ".sessions").mkdir()
-        (self.root / ".sessions/pr-state.json").write_text(json.dumps({"prs": {"a": dict(
-            at, url=merged, state="MERGED")}}))
-        (self.ledger / "pr-state.json").write_text(json.dumps({"prs": {"b": dict(at, url=closed, state="CLOSED")}}))
+        (self.ledger / "pr-state.json").write_text(json.dumps({"prs": {"a": dict(at, url=merged, state="MERGED"),
+                                                                     "b": dict(at, url=closed, state="CLOSED")}}))
         self.admin.rows = (state_rows("PR", merged, subscribers=[subscriber("claude-code:new-lead")])
                            + state_rows("PR", closed, subscribers=[subscriber("claude-code:new-lead")])
                            + state_rows("PR", "https://github.com/owner/repo/pull/19",
