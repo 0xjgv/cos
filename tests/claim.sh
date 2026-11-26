@@ -175,7 +175,7 @@ jq -n --arg u https://github.com/o/r/pull/ '
    (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
    (call("6")): {changed: true, packet: null}}' >"$log.replies"
 serve "$log"
-# session: runs the hook and writes its run time, spawn to exit, to $tmp/took, the span Claude Code's limit covers.
+# session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 session() {
   local label=$1 payload=$2 want=$3 out
   rm -f "$tmp/took"
