@@ -153,7 +153,7 @@ class PollerTests(unittest.TestCase):
             self.send("Branch", "br/r feat", "subscribe", {"sub": s})
         wait_until(lambda: self.h.state("Poller", "br").get("keys") == [url("br", 3)]
                    and len(self.h.state("PR", url("br", 3)).get("subscribers", [])) == 2)
-        self.assertEqual(self.h.state("Branch", "br/r feat"), {})
+        self.assertEqual(self.h.state("Branch", "br/r feat"), {"pr": {"url": url("br", 3), "at": now}})
         got = self.h.state("PR", url("br", 3))["subscribers"]
         self.assertEqual([(s["conv"][-1], s["via"], s["push"], s["status"]) for s in got],
                          [("1", "push", {"sha": "s1", "at": now - 10}, "active"),
@@ -170,9 +170,10 @@ class PollerTests(unittest.TestCase):
         self.addCleanup(self.send, "Poller", "re", "remove", {"key": url("re", 2)})
         self.send("Branch", "re/r feat", "subscribe", {"sub": sub(1, "new", int(time.time()))})
         wait_until(lambda: url("re", 2) in self.h.state("Poller", "re").get("keys", [])
-                   and not self.h.state("Branch", "re/r feat") and self.h.state("PR", url("re", 2)).get("subscribers"))
+                   and "subscribers" not in self.h.state("Branch", "re/r feat") and self.h.state("PR", url("re", 2)).get("subscribers"))
         self.assertEqual([s["conv"] for s in self.h.state("PR", url("re", 2))["subscribers"]], ["claude-code:conv-1"])
         self.assertNotIn("subscribers", self.h.state("PR", url("re", 1)))
+        self.assertEqual(self.h.state("Branch", "re/r feat")["pr"]["url"], url("re", 2))
 
     def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
         self.fixture("pr-mg-r-5", node("mg", 5, state="MERGED", sha="x"))
@@ -181,7 +182,7 @@ class PollerTests(unittest.TestCase):
         self.send("Branch", "mg/r other", "subscribe", {"sub": sub(1, "z", int(time.time()))})
         self.watch("mg", url("mg", 5), url("mg", 6))
         self.addCleanup(self.send, "Poller", "mg", "remove", {"key": "https://github.com/mg/r/tree/other"})
-        wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and not self.h.state("Branch", "mg/r feat"))
+        wait_until(lambda: self.h.state("PR", url("mg", 5)).get("subscribers") and "subscribers" not in self.h.state("Branch", "mg/r feat"))
         wait_until(lambda: "https://github.com/mg/r/tree/feat" not in self.h.state("Poller", "mg")["keys"])
         self.assertEqual(self.h.state("Branch", "mg/r other")["subscribers"][0]["push"]["sha"], "z")
         self.assertNotIn("subscribers", self.h.state("PR", url("mg", 6)))
