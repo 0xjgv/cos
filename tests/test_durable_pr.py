@@ -516,10 +516,12 @@ class SettleRuleTests(unittest.TestCase):
         self.assertEqual((due, record), (False, {"key": pr_state(1)["wake_key"], "first_seen": 1000}))
         self.assertEqual(self.due(record, 1060), (True, record))
 
-    def test_another_key_starts_over(self):
+    def test_another_key_needs_its_own_confirming_read_but_keeps_the_cap(self):
         _, record = self.due(None, 1000)
-        self.assertEqual(self.due(record, 1060, flags=("ci-failed", "pr-comments"))[0], False)
-        self.assertEqual(self.due(record, 1060, flags=("ci-failed", "pr-comments"))[1]["first_seen"], 1060)
+        due, record = self.due(record, 1060, flags=("ci-failed", "pr-comments"))
+        self.assertEqual((due, record["first_seen"]), (False, 1000))
+        self.assertEqual(self.due(dict(record, key="changed again"), 1000 + 600, flags=("ci-failed", "pr-comments"))[0],
+                         True)
 
     def test_pending_checks_hold_a_seen_key_until_the_cap(self):
         _, record = self.due(None, 1000, pending=["e2e"])

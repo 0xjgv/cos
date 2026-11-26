@@ -341,10 +341,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
     due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
-    ctx.set("settle", settle)
     if not due:
+        ctx.set("settle", settle)
         ctx.object_send(hurry, key=owner_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
         return
+    ctx.clear("settle")
     await revive(ctx)
     ctx.clear("pending")
     wake = await ctx.get("wake", type_hint=dict)
