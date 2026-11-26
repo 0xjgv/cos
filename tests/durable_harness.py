@@ -14,6 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos.bin import ingress
+from cos.bin.ingress import lit
 
 STUBS = ("gh", "cos-gh", "reason-network")
 
@@ -55,10 +56,6 @@ def wait_until(pred, timeout=15, every=0.1):
         if time.monotonic() > deadline:
             raise AssertionError(f"timed out after {timeout}s waiting for {pred}")
         time.sleep(every)
-
-
-def lit(text):
-    return "'" + text.replace("'", "''") + "'"
 
 
 class Harness:
