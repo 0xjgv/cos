@@ -61,6 +61,10 @@ def merge(subs, new, take=False):
     return None if merged == subs else merged
 
 
+def pr_label(key):
+    return "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+
+
 def owner_of(key):
     return key.split("/", 4)[3]
 
@@ -91,6 +95,12 @@ def popup(text: str) -> bool:
                               heartbeat.REASON, "who", "--json", timeout=60)
     me = who and who.get("person")
     return bool(me) and heartbeat.run(heartbeat.REASON, "send", "--notify", me, text, timeout=60)[0]
+
+
+def ask_reviewers(url: str, number: int, who: list) -> bool:
+    if not heartbeat.request_reviewers(url, number, who):
+        raise RuntimeError(f"re-requesting {', '.join(who)} on {url} failed")
+    return True
 
 
 def build_packet(s: dict) -> str:
@@ -220,11 +230,26 @@ async def ready(ctx, key, s):
     subs = await ctx.get("subscribers", type_hint=list) or []
     if item["sha"] in popped or not watched(subs):
         return
-    label = "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    label = pr_label(key)
     text = (f"cos {label}: {item['title']} {key} is ready to merge (review {item['review']}, "
             f"{'no checks' if checks == 'NONE' else 'checks green'}); cos queue lists it")
     if await ctx.run_typed(f"ready:{item['sha']}", popup, RUN, text):
         ctx.set("popped", keep(popped, item["sha"], iso(await ctx.time())))
+
+
+async def rerequest(ctx, key, s):
+    done = await ctx.get("rerequested", type_hint=dict) or {}
+    who = [r for r in s.get("rerequest") or [] if done.get(r) != s["sha"]]
+    if not who:
+        return
+    try:
+        await ctx.run_typed(f"rerequest:{s['sha']}:{','.join(who)}", ask_reviewers, RUN, key, s["number"], who)
+    except restate.TerminalError:
+        await ctx.run_typed(f"rerequest-failed:{s['sha']}:{','.join(who)}", popup, RUN,
+                            f"cos {pr_label(key)}: re-requesting review from {', '.join(who)} on {key} failed; request it yourself")
+    for r in who:
+        done = keep(done, r, s["sha"])
+    ctx.set("rerequested", done)
 
 
 async def reach(ctx, sha, text):
@@ -240,7 +265,7 @@ async def reach(ctx, sha, text):
 async def end(ctx, key, state):
     subs = await ctx.get("subscribers", type_hint=list) or []
     told = await ctx.get("told", type_hint=dict) or {}
-    label = "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    label = pr_label(key)
     text = (f"cos-heartbeat: {label} {key} {state.lower()}; nothing more comes for it. "
             "Carry on with what waited on it, if anything.")
     now, done = iso(await ctx.time()), True
@@ -334,6 +359,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("delivered")
     s = await grace(ctx, s)
     await ready(ctx, key, s)
+    await rerequest(ctx, key, s)
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
