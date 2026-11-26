@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+import webbrowser
 from pathlib import Path
 
 from . import __commit__, __version__
@@ -49,14 +50,17 @@ HELP = (
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
             "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
-        ("durable", "serve|register|status", "run the Restate endpoint that holds PR subscriptions", "w",
-         ("durable serve [--port N]", "durable register [--port N]", "durable status"), (
+        ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
+         ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
             "installs both",
             "`serve` registers itself with the admin API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) "
             "on start; `register` does only that",
             "`status` prints whether restate-server answers, the deployment, and how many PR, Branch and Poller "
-            "objects hold state; exits 1 on a problem")),
+            "objects hold state; exits 1 on a problem",
+            "`ui` opens the Restate UI (the admin URL) in the browser and prints the URL; each PR's invocation "
+            "timeline is there, linked from `cos watches`; exits 1 when the admin API does not answer, "
+            "opening nothing")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "does nothing when that version is already installed; needs a gh login that can read the repo",
@@ -529,7 +533,7 @@ def durable(args):
     sub, rest = (args[0], args[1:]) if args else ("", [])
     port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
         else None
-    if not (sub in ("serve", "register") and (not rest or port) or sub == "status" and not rest):
+    if not (sub in ("serve", "register") and (not rest or port) or sub in ("status", "ui") and not rest):
         print(usage("durable"), file=sys.stderr)
         return 2
     port = int(port or ingress.PORT)
@@ -543,6 +547,17 @@ def durable(args):
             print(f"cos durable register: {e}", file=sys.stderr)
             return 1
         print(f"registered {ingress.endpoint(port)}")
+        return 0
+    if sub == "ui":
+        try:
+            ingress.health()
+        except ingress.Error as e:
+            print(f"cos durable ui: {e}", file=sys.stderr)
+            return 1
+        print(ingress.admin_url())
+        if not webbrowser.open(ingress.admin_url()):
+            print("cos durable ui: no browser opened", file=sys.stderr)
+            return 1
         return 0
     try:
         ingress.health()

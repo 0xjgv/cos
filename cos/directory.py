@@ -1,9 +1,12 @@
-"""Read task assignments, cached GitHub observations, and current Reason addresses.
+"""Read task assignments, cached GitHub observations, PR subscribers, and current Reason addresses.
 
 A PR's subscribers (.sessions/subscriptions.json) are listed under "subscriptions", one entry per subscribed
 PR: each subscriber with its status, offline record, owner flag and via, and its session as Reason shows it.
 It is read from the store, not a ledger, so a push-claim owner shows with no task. A store that cannot be
-read is an error (exit 1); the ledger results still print."""
+read is an error (exit 1); the ledger results still print.
+
+The subscribers of Restate's PR and Branch objects are listed under "restate"; Restate not
+answering is reported there, not as an error."""
 import argparse
 import json
 import os
@@ -12,7 +15,7 @@ import time
 from functools import cache
 from pathlib import Path
 
-from .bin import chiefaddr, identities, prstate, subs
+from .bin import chiefaddr, identities, ingress, prstate, subs
 from .bin.leases import lease_status
 from .ledger import model
 from .ledger.cli import Refuse, open_store
@@ -172,6 +175,55 @@ def ledger_section(ledger, target, archive):
     return section
 
 
+def cached_states(ledgers):
+    """The last confirmed state of each PR in the ledgers' and the state root's cached observations."""
+    states = {}
+    for ledger in ledgers:
+        ledger = Path(ledger)
+        for read in (lambda: prstate.directory_cache(ledger),
+                     lambda: prstate.snapshot_observations(json_file(ledger / "pr-state.json", {})),
+                     lambda: prstate.snapshot_observations(json_file(ledger.parent / ".sessions/pr-state.json", {}))):
+            try:
+                found = read()
+            except (OSError, ValueError, AttributeError, TypeError):
+                continue
+            for url, entry in found.items():
+                state = observed_state(entry, False)["state"]
+                if state:
+                    states.setdefault(url, state)
+    return states
+
+
+def restate_section(sections, ledgers, target, archive):
+    """Subscribers of the PR and Branch objects in Restate: the PRs of the matched tasks, or one PR, or all.
+    A PR is ended when Restate says so or its last confirmed GitHub state is closed or merged."""
+    out = {"error": None, "prs": []}
+    try:
+        objects = ingress.objects("PR", "Branch")
+    except ingress.Error as exc:
+        return dict(out, error=str(exc))
+    matched = {e["pr"]["url"] for section in sections for e in section["entries"] if e["pr"]}
+    wanted = prstate.pr_key(target)
+    cached = cached_states(ledgers)
+    for (kind, key), state in sorted(objects.items()):
+        subs = [s for s in ingress.subscribers(state) if native(s["conv"])]
+        if not subs or bool(state.get("ended") or cached.get(key) in ("CLOSED", "MERGED")) != archive:
+            continue
+        if target and (target == "chief" or key != wanted and key not in matched):
+            continue
+        people = []
+        for s in subs:
+            contact = resolve(s["conv"])
+            people.append({"conversation": native(s["conv"]), "owner": s["conv"] == state.get("owner"),
+                           "status": s.get("status"), "reason": contact["status"], "address": contact["address"],
+                           "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
+                           "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),
+                           "offline": s.get("offline"), "detail": contact.get("detail")})
+        out["prs"].append(dict({k: state[k] for k in ("pending", "ended", "missed") if k in state}, object=kind,
+                               key=key, timeline=ingress.timeline(kind, key), subscribers=people))
+    return out
+
+
 def directories(all_ledgers):
     if not all_ledgers:
         yield open_store().root.resolve()
@@ -245,7 +297,18 @@ def subscriber_line(sub):
     return " · ".join(p for p in parts if p)
 
 
-def human(sections, target, archive, found=()):
+def restate_line(person):
+    conv = person["conversation"]
+    parts = ["owner" if person["owner"] else "subscriber", f"{conv['harness']}:{conv['id']}", person["status"] or "-",
+             person["reason"]]
+    parts += [person["address"]] if person["address"] else []
+    parts += [f"via {person['via']}"] if person["via"] else []
+    parts += [person["worktree"]] if person["worktree"] else []
+    parts += [person["detail"]] if person["detail"] else []
+    return " · ".join(parts)
+
+
+def human(sections, target, archive, found, restate):
     lines = []
     for section in sections:
         if target and target != "chief" and not section["entries"] and not section["errors"]:
@@ -268,7 +331,12 @@ def human(sections, target, archive, found=()):
     for entry in found:
         lines.append(f"{entry['pr']} ({entry['state'] or 'no PR read'}), subscribed")
         lines.extend(f"  {subscriber_line(sub)}" for sub in entry["subscribers"])
-    if not any(s["entries"] for s in sections) and not found and target != "chief":
+    if restate["error"]:
+        lines.append(f"restate: unreachable: {restate['error']}")
+    for pr in restate["prs"]:
+        lines.append(f"restate {pr['object']} {pr['key']} (timeline {pr['timeline']})")
+        lines.extend(f"  {restate_line(person)}" for person in pr["subscribers"])
+    if not any(s["entries"] for s in sections) and not found and not restate["prs"] and target != "chief":
         lines.append("No archived PRs match." if archive else "No tasks or working PRs match.")
     if not lines:
         lines.append("No ledgers found.")
@@ -283,8 +351,10 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
+    ledgers = []
     try:
-        sections = [ledger_section(d, args.target, args.archive) for d in directories(args.all)]
+        ledgers = list(directories(args.all))
+        sections = [ledger_section(d, args.target, args.archive) for d in ledgers]
         errors = []
     except (OSError, Refuse, ValueError) as exc:
         sections, errors = [], [str(exc)]
@@ -296,9 +366,10 @@ def main(argv):
             found = subscriptions(args.target, args.archive)
         except (subs.Corrupt, subs.Busy, OSError, ValueError) as exc:
             errors.append(f"subscriptions: {exc}")
+    restate = restate_section(sections, ledgers, args.target, args.archive)
     if args.json:
-        print(json.dumps({"ledgers": sections, "subscriptions": found, "errors": errors}, indent=2))
+        print(json.dumps({"ledgers": sections, "subscriptions": found, "errors": errors, "restate": restate}, indent=2))
     else:
         print("\n".join(errors) if errors and not sections and not found else
-              human(sections, args.target, args.archive, found) + "".join(f"\n{e}" for e in errors))
+              human(sections, args.target, args.archive, found, restate) + "".join(f"\n{e}" for e in errors))
     return int(bool(errors or any(s["errors"] for s in sections)))
