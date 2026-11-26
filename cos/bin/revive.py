@@ -64,6 +64,17 @@ def revive_ledger(ledger, live, dry):
             if not state:
                 say("live")
                 continue
+        resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
+        placed = resume
+        if not dry:
+            # Placed before a husk closes, so a lead with nowhere to go keeps its pane.
+            try:
+                placed = leadpane.placed(ledger, label, resume)
+            except leadpane.Error as exc:
+                say(f"failed: no pane to open it beside: {exc}")
+                failed += 1
+                continue
+        if mine:
             close = ["rex", "--autostart=false", "block", "close", "-s", mine[0]["session"], mine[0]["block"]]
             say(f"husk: {shlex.join(close)}")
             if not dry:
@@ -72,17 +83,10 @@ def revive_ledger(ledger, live, dry):
                     say(f"failed: closing its husk: {err.strip()}")
                     failed += 1
                     continue
-        resume = ["rex-agents", "resume", "--name", lead, "--task", TEXT]
         say(f"resume as {owner}: {shlex.join(resume[:4])}")
         if dry:
             continue
-        try:
-            resume = leadpane.placed(ledger, label, resume)
-        except leadpane.Error as exc:
-            say(f"failed: no pane to open it beside: {exc}")
-            failed += 1
-            continue
-        ok, _, err = hb.run(*resume, env=hb.as_conversation(owner, env))
+        ok, _, err = hb.run(*placed, env=hb.as_conversation(owner, env))
         err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"
         if ok:
             say("resumed")

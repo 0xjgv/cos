@@ -82,22 +82,21 @@ echo '{"name": "x"}'
 SH
 cat >"$tmp/bin/rex" <<'SH'
 #!/bin/sh
-# Sessions in $STUB/rex.json: [{session_id, label, windows: [{layers: [{blocks: [{block_id, label}]}]}]}].
-[ "$1" = --autostart=false ] || exit 2
-shift
+# Sessions in $STUB/rex.json: [{session_id, label, windows: [{label, layers: [{blocks: [{block_id, label}]}]}]}].
+[ "$1 $2 $3" = "--autostart=false --timeout 8s" ] || exit 2
+shift 3
 echo "rex $*" >>"$STUB/rex-log"
 db=$STUB/rex.json
 [ -e "$db" ] || echo '[]' >"$db"
 edit() { jq "$@" "$db" >"$db.new" && mv "$db.new" "$db"; }
 case $1 in
-  session) jq -e --arg t "$3" 'first(.[] | select(.session_id == $t or .label == $t or
-      any(.windows[].layers[].blocks[]; .block_id == $t)))' "$db" && exit
+  ls) jq '{sessions: map({session_id, label})}' "$db" ;;
+  session) jq -e --arg t "$3" 'first(.[] | select(.session_id == $t or any(.windows[].layers[].blocks[]; .block_id == $t)))' "$db" && exit
     echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
-  window) edit --arg s "$4" '(.[] | select(.session_id == $s) | .windows) += [{layers: [{blocks: [{block_id: "block:seat", label: "shell"}]}]}]'
+  window) edit --arg s "$4" --arg w "$5" '(.[] | select(.session_id == $s) | .windows) += [{label: $w, layers: [{blocks: [{block_id: "block:seat", label: "shell"}]}]}]'
     echo '{"block_ids": ["block:seat"]}' ;;
-  new) edit --arg l "$2" '. + [{session_id: "session:\($l)", label: $l, windows: [{layers: [{blocks: [{block_id: "block:seat-\($l)", label: "shell"}]}]}]}]'
+  new) edit --arg l "$2" --arg w "$4" '. + [{session_id: "session:\($l)", label: $l, windows: [{label: $w, layers: [{blocks: [{block_id: "block:seat-\($l)", label: "shell"}]}]}]}]'
     echo "{\"initial_windows\": [{\"block_ids\": [\"block:seat-$2\"]}]}" ;;
-  block) edit --arg b "$3" --arg l "$4" '(.[].windows[].layers[].blocks[] | select(.block_id == $b) | .label) = $l' ;;
   *) exit 2 ;;
 esac
 SH
@@ -319,7 +318,7 @@ grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") 
 [[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-x --block block:seat-cos-x launch --name b "* ]] ||
   fail "--session: not beside the seat: $(tail -n 1 "$tmp/argv")"
-[[ $(jq -c '[.[] | select(.label == "cos-x") | .windows[].layers[].blocks[] | .label]' "$tmp/rex.json") == '["cos-seat"]' ]] ||
+[[ $(jq -c '[.[] | select(.label == "cos-x") | .windows[].label]' "$tmp/rex.json") == '["cos-seat"]' ]] ||
   fail "--session: no seat: $(cat "$tmp/rex.json")"
 grep -q -- --new-session "$tmp/log" && fail "--session: a lead in a session of its own: $(cat "$tmp/log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||

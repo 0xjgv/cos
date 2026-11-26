@@ -31,7 +31,13 @@ shift  # --autostart=false
 case "$1 $2" in
   "block call") f=$STUB/$6.$( [ "$7" = process ] && echo process || echo status ); [ -e "$f" ] && cat "$f" ;;
   "block close") echo "$5" >>"$STUB/closed" ;;
-  "session inspect") echo '{"session_id": "session:seat", "windows": [{"layers": [{"blocks": [{"block_id": "block:seat", "label": "cos-seat"}]}]}]}' ;;
+  # leadpane.py's: no session yet, so it makes the seat; pane-down fails them.
+  "--timeout 8s") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
+    case $3 in
+      ls) echo '{"sessions": []}' ;;
+      new) echo "$4" >>"$STUB/rex-new"; echo '{"initial_windows": [{"block_ids": ["block:seat"]}]}' ;;
+      session) echo '{"session_id": "session:seat", "windows": [{"label": "cos-seat", "layers": [{"blocks": [{"block_id": "block:seat", "label": "shell"}]}]}]}' ;;
+    esac ;;
   *) exit 2 ;;
 esac
 SH
@@ -89,12 +95,20 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
-[[ $(sort -u "$tmp/resumed-beside") == block:seat ]] || fail "resumed beside: $(cat "$tmp/resumed-beside")"
+[[ $(sort -u "$tmp/resumed-beside") == block:seat && $(sort -u "$tmp/rex-new") == cos-a ]] ||
+  fail "resumed beside: $(cat "$tmp/resumed-beside") in a seat made in $(cat "$tmp/rex-new")"
 grep -qF "cos-a/lost: failed: conversation lost; from its chief run: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qF "cos-a: chief: cd /repo/x && LEDGER_DIR=$a cos chief --resume chief-1" <<<"$out" || fail "chief line: $out"
+
+rm -f "$tmp/resumed" "$tmp/closed"
+touch "$tmp/pane-down"
+rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
+[[ $rc == 1 && ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "rex down: closed a husk or resumed: $rc $out"
+grep -qxF 'cos-a/husk: failed: no pane to open it beside: Error: rex is down' <<<"$out" || fail "rex down: $out"
+rm "$tmp/pane-down"
 
 rm -f "$tmp/resumed" "$tmp/closed" "$tmp/lost-lost" "$tmp/b-live.process"
 exec 9>>"$a/chief.lock"; flock_held=0

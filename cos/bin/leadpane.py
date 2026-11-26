@@ -1,9 +1,10 @@
 """Where a lead's Rex pane opens: beside the chief's pane, in the chief's tab.
 
-The chief's pane is the block `cos chief` wrote to the ledger's chief.lock. When that pane is gone, or no chief
-ever ran in Rex, leads open beside the ledger's seat: a shell pane labeled cos-seat in the Rex session named
-after the ledger, made when missing, where a new chief can start. A launch opens in its own tab of that
-session instead once the tab holds a pane that is neither the anchor nor a worker, or LEAD_PANES workers.
+The chief's pane is the block `cos chief` wrote to the ledger's chief.lock, kept after the chief quits so its
+leads stay together. When that pane is gone, or no chief ever ran in Rex, leads open beside the ledger's seat:
+a shell pane in a tab labeled cos-seat of the Rex session named after the ledger, made when missing, where a
+new chief can start. A launch opens in its own tab of the anchor's session instead once the anchor's tab holds
+a pane that is neither the anchor nor a worker, or LEAD_PANES workers.
 
 usage: leadpane.py <seat session> rex-agents <command> ...
 Runs rex-agents with --session and --block of that pane, and --tab for a launch that does not fit."""
@@ -31,26 +32,27 @@ class Error(Exception):
 
 def rex(*args):
     try:
-        done = subprocess.run(["rex", "--autostart=false", *args], capture_output=True, text=True, timeout=20,
-                              stdin=subprocess.DEVNULL)
+        done = subprocess.run(["rex", "--autostart=false", "--timeout", "8s", *args], capture_output=True, text=True,
+                              timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Error(f"rex {args[0]} failed: {exc}") from exc
     if done.returncode:
         lines = done.stderr.strip().splitlines()
-        raise Error(lines[-1] if lines else f"rex {args[0]} exited {done.returncode}")
-    return done.stdout
+        raise Error(lines[0] if lines else f"rex {args[0]} exited {done.returncode}")
+    try:
+        return json.loads(done.stdout)
+    except ValueError as exc:
+        raise Error(f"rex {args[0]}: {exc}") from exc
 
 
 def view(target):
-    """The session holding target (a block or session), or None when Rex has no such target."""
+    """The session holding target (a block or session id), or None when Rex has no such target."""
     try:
-        return json.loads(rex("session", "inspect", target, "--json"))
+        return rex("session", "inspect", target, "--json")
     except Error as exc:
         if NOT_FOUND.search(str(exc)):
             return None
         raise
-    except ValueError as exc:
-        raise Error(f"rex session inspect {target}: {exc}") from exc
 
 
 def tab(found, block):
@@ -63,20 +65,28 @@ def tab(found, block):
 
 
 def seat(label):
-    found = view(label)
-    block = next((b["block_id"] for w in (found or {}).get("windows", []) for layer in w.get("layers", [])
-                  for b in layer.get("blocks", []) if b.get("label") == SEAT), None)
-    if block:
-        return found, block
+    """The seat: the pane in a tab labeled cos-seat that is no worker's, in a Rex session labeled label.
+
+    Old --new-session launches left several sessions with one label, so they are listed, not named."""
     try:
-        if found:
-            block = json.loads(rex("window", "new", "-s", found["session_id"], SEAT, "--focus=false", "--json"))
-            block = block["block_ids"][0]
+        ids = [s["session_id"] for s in rex("ls", "--json")["sessions"] if s.get("label") == label]
+    except (LookupError, TypeError) as exc:
+        raise Error(f"cannot read Rex's sessions: {exc}") from exc
+    views = [v for v in map(view, ids) if v]
+    for found in views:
+        for window in found.get("windows", []):
+            if window.get("label") == SEAT:
+                for layer in window.get("layers", []):
+                    for b in layer.get("blocks", []):
+                        if not str(b.get("label") or "").startswith(WORKER):
+                            return found, b["block_id"]
+    try:
+        if views:
+            block = rex("window", "new", "-s", views[0]["session_id"], SEAT, "--focus=false", "--json")["block_ids"][0]
         else:
-            block = json.loads(rex("new", label, "--window", SEAT, "--json"))["initial_windows"][0]["block_ids"][0]
-    except (ValueError, LookupError, TypeError) as exc:
+            block = rex("new", label, "--window", SEAT, "--json")["initial_windows"][0]["block_ids"][0]
+    except (LookupError, TypeError) as exc:
         raise Error(f"cannot read the seat Rex made in {label}: {exc}") from exc
-    rex("block", "rename", block, SEAT)
     return view(block), block
 
 
