@@ -74,8 +74,6 @@ def task_worker(ledger, task):
 
 def remember_worker(ledger, task):
     fields = task["fields"]
-    if fields.get("kind") == "solo":
-        return True
     lead, profile = task_worker(ledger, task)
     if not lead or (lead == fields.get("lead_conversation") and profile == fields.get("lead_profile")):
         return True

@@ -8,13 +8,16 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board, inbox and pr-state.json
-snapshot, and the leads' panes from Rex. No gh call and no write. Ranked:
+snapshot, and the leads' panes from Rex; and the cos watch PRs from Restate's PR objects (the admin
+SQL API, COS_RESTATE_ADMIN; when it does not answer they are left out and the exit is 1). No gh call
+and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, and alert: a heartbeat alert that needs a
               decision (pr-ready, human-wait, waiting) and no other item covers; oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
               nothing open), oldest head first; one the heartbeat holds (by its after field, or
-              until cos evidence passes at its head) is not listed
+              until cos evidence passes at its head) is not listed; a cos watch PR is listed while its PR
+              object reads it ready and a cos watch subscriber has not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
@@ -33,6 +36,9 @@ verdict, reason, the PR head sha, time), then acts:
                    and records nothing when the merge fails; a page decision whose head moved since
                    the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub
+  watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
+                   (PR.decide, once per head: approve or reject, and each distinct note), which sends a
+                   reject's reason to its owner, else the next active subscriber (none reached: exit 1)
   ready, stalled   reject sends the
                    reason to the task's lead as the heartbeat delivers (its live session, else
                    reopened with it; a lead it cannot reach gets an inbox item and cos decide
@@ -56,6 +62,7 @@ Runs under the system python3 (3.9); stdlib only.
 """
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -68,12 +75,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import heartbeat
+import ingress
 import prstate
 from heartbeat import read_json, run
 
 RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
 COVERS = {"pr-ready": "ready", "waiting": "prompt", "human-wait": "ask"}
 VERDICTS = ("approve", "reject", "note")
+WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAUDECODE", "a Claude Code session"),
                  ("CODEX_THREAD_ID", "a Codex session"))
 REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
@@ -105,7 +114,7 @@ def ledger_items(ledger, live, reads):
     for t, after, _, _ in heartbeat.open_rows(board):
         try:
             f = t.get("fields") or {}
-            if live is not None and f.get("kind") != "solo":
+            if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
                 if records is not None and heartbeat.classify(records) == "waiting_input":
                     r = heartbeat.root(records)
@@ -122,7 +131,7 @@ def ledger_items(ledger, live, reads):
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
                 ev = prstate.evidence(sent, url)
-                if after == "-" and (f.get("kind") == "solo" or (ev and ev["ok"] and ev["sha"] == s["sha"])):
+                if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
             elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
@@ -142,6 +151,33 @@ def ledger_items(ledger, live, reads):
             kind, _, ref = alert.partition(":")
             if kind in COVERS and f"{name}:{COVERS[kind]}:{ref}" not in listed:
                 add("alert", f"#{i.get('n')}", tasks.get(ref), i.get("at"), i.get("text"), n=i.get("n"))
+    return items
+
+
+def watch_items(problems):
+    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head."""
+    try:
+        objects = ingress.objects("PR")
+    except ingress.Error as exc:
+        problems.append(f"restate unreachable: cos watch PRs are not listed: {exc}")
+        return []
+    items = []
+    for (_, url), st in sorted(objects.items()):
+        try:
+            r, m = st.get("ready"), prstate.URL.search(url)
+            if not m or not isinstance(r, dict) or not r.get("sha") or not ingress.watched(ingress.subscribers(st)) \
+                    or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
+                           for d in st.get("decisions") or []):
+                continue
+            items.append({"id": f"{WATCH}:ready:{m[1]}/{m[2]}#{m[3]}", "ledger": WATCH, "dir": None, "kind": "ready",
+                          "task": None, "lead": st.get("owner") or "", "at": r.get("at") or "", "pr": url,
+                          "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
+                                                  f"checks {r['checks']})"),
+                          "sha": r["sha"], "diff": r.get("diff"), "review": [], "unproven": [], "t": {},
+                          "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
+                                               "state": "OPEN"})})
+        except (KeyError, TypeError, AttributeError) as exc:
+            print(f"cos queue: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
     return items
 
 
@@ -187,8 +223,8 @@ def ledger_cards(ledger, live, reads, needs):
             f = t.get("fields") or {}
             url = f.get("pr") or ""
             s = matched(prs.get(t["id"]), url)
-            worker = "solo" if f.get("kind") == "solo" else "unknown"
-            if live is not None and worker != "solo":
+            worker = "unknown"
+            if live is not None:
                 mine, records = heartbeat.lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else heartbeat.classify(records) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
@@ -221,8 +257,8 @@ def card(ledger, task, lead, title, url, s, column, nxt, worker):
 
 def kanban(items, live, reads):
     needs = {(i["ledger"], i["task"]) for i in items if i["task"]}
-    root, found = heartbeat.ledgers()
     cards, problems = [], []
+    found = heartbeat.acted_ledgers()
     for ledger in found:
         got = ledger_cards(ledger, live, reads, needs)
         if got is None:
@@ -238,8 +274,7 @@ def decided(task, sha, env):
 
 
 def queue(only=None, reads=None):
-    root, found = heartbeat.ledgers()
-    found = [d for d in found if only in (None, Path(d).name)]
+    found = [d for d in heartbeat.acted_ledgers() if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
     live = heartbeat.live_workers() if found else []
     if live is None:
@@ -249,6 +284,8 @@ def queue(only=None, reads=None):
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
         items += got or []
+    if only in (None, WATCH):
+        items += watch_items(problems)
     now = time.time()
     items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
     for n, i in enumerate(items, 1):
@@ -294,6 +331,8 @@ def decide(qid, verdict, reason, shown=None):
     if shown is not None and shown != item["sha"]:
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
+    if item["dir"] is None:
+        return act_watch(item, qid, verdict, reason)
     before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
     heartbeat.use_ledger(item["dir"])
     try:
@@ -363,6 +402,32 @@ def act(item, qid, verdict, reason, live):
     elif kind == "prompt":
         lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
                      f"rex block focus -s {item['session']} -b {item['block']}")
+    return 0, "\n".join(lines)
+
+
+def act_watch(item, qid, verdict, reason):
+    merged = None
+    if verdict == "approve":
+        ok, merged = merge(item)
+        if not ok:
+            return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
+    idem = f"decide:{item['pr']}:{item['sha']}:{verdict}"
+    idem += f":{hashlib.sha256(reason.encode()).hexdigest()[:16]}" if verdict == "note" else ""
+    done = f"merged {item['pr']}, but " if merged else ""
+    try:
+        got = ingress.call("PR", item["pr"], "decide", {"sha": item["sha"], "verdict": verdict, "reason": reason},
+                           idem=idem, timeout=300)
+    except ingress.Error as exc:
+        return 1, f"cos decide: {done}PR.decide failed, nothing recorded: {exc}"
+    if not isinstance(got, dict) or not got.get("recorded"):
+        return 1, f"cos decide: {done}{qid} was decided at {item['sha'][:7]} already; nothing recorded"
+    lines = [f"recorded in {item['pr']}'s PR object: {verdict} {qid}"]
+    if merged:
+        lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
+    elif verdict == "reject" and not got.get("told"):
+        return 1, "\n".join(lines + [f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}"])
+    elif verdict == "reject":
+        lines.append(f"told {got['told']}")
     return 0, "\n".join(lines)
 
 
