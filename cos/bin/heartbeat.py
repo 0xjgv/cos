@@ -11,6 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
+import leadpane
 import pace
 import prstate
 from claim import state_root
@@ -289,8 +290,13 @@ class Cycle:
 
     def reopen(self, t, text):
         refresh_includes(t, live=False)
-        return run("rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text,
-                   env=as_conversation(t["fields"]["owner"]))[0]
+        owner = t["fields"]["owner"]
+        resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
+        try:
+            return leadpane.run(LEDGER, resume, lambda argv: run(*argv, env=as_conversation(owner))[0], owner)
+        except (leadpane.Error, OSError) as exc:
+            print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+            return False
 
     def reach(self, t, text, key):
         where = self.locate(t)[0] if self.live is not None else "unread"
@@ -717,7 +723,7 @@ class Cycle:
         return False
 
 HINTS = {
-    "no-worker": "resume failed or its live pane has no Reason session: rex-agents resume --name <lead> to see why",
+    "no-worker": "resume failed or its live pane has no Reason session: cos start --recover <lead> to see why",
     "silent": "the chase failed or was ignored three cycles: reach it with list_team",
     "stalled": "telling the human its PR waits on review failed: request the review",
     "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
@@ -735,7 +741,7 @@ HINTS = {
     "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
                 "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
     "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
-                "and Rex; if they ended, rex-agents resume --name <lead>",
+                "and Rex; if they ended, cos revive",
 }
 
 
