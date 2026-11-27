@@ -781,6 +781,26 @@ class OwnerTickTests(Leads, unittest.TestCase):
         self.assertEqual([w["via"] for w in self.wakes(folder)], ["resume"])
         self.assertEqual(self.sends("a252/s252"), [])
 
+    def test_a_gone_leads_held_offer_handed_on_by_its_session_end_is_not_resumed(self):
+        key, folder = self.hold_gone("ge", 255)
+        url, conv = URL.format(255), "claude-code:conv-ge"
+        self.h.call("PR", url, "subscribe", {"sub": {"conv": conv, "via": "push", "push": {"sha": "aaaaaaa1", "at": 1},
+                                                     "lead": {"ledger": "cos-ge", "task": "ge"}}})
+        self.session(255, "s255")
+        self.observe(key, 255, "c1")
+        self.assertEqual((self.pr(255)["pending"]["to"], self.pr(255)["pending"]["phase"]), (key, "offered"))
+        self.assertIn("offer", self.marks(key, 255))
+        self.h.call("PR", url, "session", {"conv": conv, "live": False})
+        self.h.wait_undelayed(f"PR/{url}/")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("a255/s255")], ["WAKE ci-failed · PR #255 @ aaaaaaa"])
+        self.flag("resume-down", False)
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: "ge own-ge" in self.resumed())
+        self.assertEqual(self.resume_task("ge").strip(), RESUME_TEXT)
+        self.ticks(folder)
+        self.assertEqual((self.wakes(folder), self.marks(key, 255).get("offer")), ([], None))
+        self.assertEqual(len(self.sends("a255/s255")), 1)
+
     def test_a_failed_resume_hands_the_wake_to_the_session_behind_and_the_lead_back_takes_the_next(self):
         key, folder = self.hold_gone("gf", 253)
         s = self.session(253, "s253")

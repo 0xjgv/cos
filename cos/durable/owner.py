@@ -243,6 +243,13 @@ class Turn:
         s = self.mark("s")
         return o.get("s") or (s if s and s["wake_key"] == o["key"] else None)
 
+    async def still_held(self, o):
+        pending = (await self.ctx.object_call(pr_get, key=self.url, arg=None)).get("pending") or {}
+        if (pending.get("to"), pending.get("gen")) == (self.ctx.key(), o["gen"]):
+            return True
+        self.drop("offer")
+        return False
+
     def answer(self, o, result, why="", address=""):
         if result != "deferred":
             self.drop("offer")
@@ -259,6 +266,8 @@ class Turn:
         where, address, conv = await self.locate()
         if where != "live":
             return self.answer(o, "deferred")
+        if not await self.still_held(o):
+            return
         key = o["key"]
         ci = effects.ci_round(self.mark("ci"), self.url, self.owner, s)
         if address:
@@ -531,6 +540,8 @@ class Turn:
                 if o:
                     self.answer(o, "failed", "resume failed")
             else:
+                if o and not await self.still_held(o):
+                    o = None
                 held = self.read_of(o) if o else None
                 back = None if held else await self.missed()
                 wkey, ws = (o["key"], held) if held else back or (None, None)
