@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, lit, wait_until
+from test_durable_lead import Leads
 
 URL = "https://github.com/o/r/pull/{}"
 LEDGER = f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"'
@@ -227,6 +229,160 @@ class StopTests(Ledgers, unittest.TestCase):
         ingress.request(f"{self.h.urls['COS_RESTATE_ADMIN']}/invocations/{paused}/kill", method="PATCH")
         wait_until(lambda: self.status(waiting)[0] == "completed")
         self.assertEqual(self.status(waiting), ("completed", "success"))
+
+
+OWNER_HINT = "no owner field, or its lead's pane is another conversation's or not one: ledger show it"
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class AlertTests(Leads, unittest.TestCase):
+    """Ledger.tick delivers its Leads' alerts and its own, as the heartbeat's deliver() did."""
+    ENV = {"COS_HUMAN_WAIT_S": "1"}
+
+    def items(self, folder, to="driver"):
+        return [i for i in json.loads(self.run_ledger(folder, "inbox", "--all", "--json"))
+                if i["to"] == to and i["from"] == "heartbeat" and i["text"].startswith(("owner:", "bad-data:", "vanished:"))]
+
+    def stranger(self, task):
+        """task's lead, whose pane is another conversation's: an owner:<task> alert each tick."""
+        self.pane(task, owner="claude-code:other")
+        return self.lead(task, 300 + ord(task[-1]), where="owner")
+
+    def mend(self, task):
+        self.unpane(task)
+        self.pane(task)
+
+    def test_an_alert_is_asked_and_rung_once_answered_cleared_when_it_goes_and_asked_again_when_back(self):
+        key, folder = self.stranger("ga")
+        wait_until(lambda: self.popups("cos-ga no chief is live"))
+        [item] = self.items(folder)
+        self.assertEqual(item["text"], f"owner:ga: {OWNER_HINT}")
+        self.assertEqual(self.popups("cos-ga no chief is live"),
+                         [f"me cos-ga no chief is live: ops: owner:ga; ledger inbox #{item['n']}"])
+        self.ticks(folder, 3)
+        self.assertEqual((len(self.items(folder)), len(self.popups("cos-ga"))), (1, 1))
+        self.mend("ga")
+        wait_until(lambda: json.loads(self.run_ledger(folder, "show", f"#{item['n']}", "--json"))["status"] == "answered")
+        self.assertEqual(json.loads(self.run_ledger(folder, "show", f"#{item['n']}", "--json"))["answer"], "cleared")
+        self.unpane("ga")
+        self.pane("ga", owner="claude-code:other")
+        wait_until(lambda: len(self.popups("cos-ga no chief is live")) == 2)
+        self.assertEqual(self.h.state("Ledger", "cos-ga")["alerts"]["owner:ga"]["count"], 2)
+        self.assertEqual(len([i for i in self.items(folder) if i["status"] == "open"]), 1)
+
+    def test_a_failed_ask_still_rings_then_is_retried_with_no_second_bell(self):
+        self.flag("ledger-ask-down")
+        key, folder = self.stranger("gb")
+        wait_until(lambda: self.popups("cos-gb no chief is live"))
+        self.assertEqual(self.popups("cos-gb"), ["me cos-gb no chief is live: ops: owner:gb"])
+        self.flag("ledger-ask-down", False)
+        wait_until(lambda: self.items(folder))
+        self.ticks(folder, 2)
+        self.assertEqual((len(self.items(folder)), len(self.popups("cos-gb"))), (1, 1))
+
+    def test_a_failed_bell_is_retried(self):
+        self.flag("fail---notify")
+        key, folder = self.stranger("gc")
+        wait_until(lambda: self.items(folder))
+        self.ticks(folder, 2)
+        self.flag("fail---notify", False)
+        wait_until(lambda: self.h.state("Ledger", "cos-gc")["alerts"]["owner:gc"].get("rang"))
+        self.assertEqual(len(self.items(folder)), 1)
+
+    def test_a_live_chief_is_rung_and_one_with_no_address_names_that_to_the_human(self):
+        key, folder = self.stranger("gd")
+        self.chief(folder, "me/chief-gd")
+        wait_until(lambda: self.sends("me/chief-gd"))
+        [item] = self.items(folder)
+        self.assertEqual(self.sends("me/chief-gd"), [f"cos-heartbeat cos-gd: ops: owner:gd (ledger inbox #{item['n']})"])
+        self.assertEqual(self.popups("cos-gd"), [])
+        key, folder = self.stranger("ge")
+        lock = open(folder / "chief.lock", "a")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        wait_until(lambda: self.popups("cos-ge"))
+        self.assertTrue(self.popups("cos-ge")[0].startswith("me cos-ge the chief has no Reason address: ops: owner:ge;"))
+
+    def test_a_leads_item_waiting_on_the_driver_is_told_once(self):
+        key, folder = self.lead("dw", 290)
+        self.run_ledger(folder, "ask", "dw", "QUESTION: which base?", "--to", "driver", "--as", "dw")
+        wait_until(lambda: self.popups("from dw waits"))
+        self.ticks(folder, 3)
+        [n] = [i["n"] for i in self.inbox(folder) if i["from"] == "dw"]
+        self.assertEqual(self.popups("from dw waits"), [f"me cos-dw no chief is live: #{n} from dw waits: QUESTION: which base?"])
+        self.flag("ledger-driver-inbox-down")
+        self.ticks(folder, 2)
+        self.flag("ledger-driver-inbox-down", False)
+        self.ticks(folder, 2)
+        self.assertEqual(len(self.popups("from dw waits")), 1)
+        self.chief(folder, "me/chief-dw")
+        self.run_ledger(folder, "ask", "dw", "DONE: x", "--to", "driver", "--as", "dw")
+        wait_until(lambda: self.sends("me/chief-dw"))
+        self.ticks(folder, 3)
+        self.assertEqual(self.sends("me/chief-dw"), [f"cos-heartbeat cos-dw: #{n + 1} from dw has waited 0m in your inbox: DONE: x"])
+
+    def test_an_item_waiting_on_the_human_is_reminded_once_in_a_ledger_with_no_task(self):
+        folder = Path(self.h.env["COS_STATE"]) / "cos-hw"
+        folder.mkdir(parents=True)
+        (folder / "events.jsonl").touch()
+        self.run_ledger(folder, "ask", "-", "Merge?", "--to", "human", "--as", "driver")
+        self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
+        self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
+        wait_until(lambda: self.popups("cos-hw"))
+        self.ticks(folder, 3)
+        self.assertEqual(self.popups("cos-hw"), ["me cos-hw #1 waits on you: Merge?"])
+        self.assertEqual(self.inbox(folder), [])
+
+    def team(self, name, tasks, base):
+        """Ledger name with a live lead for each of tasks, each on its own PR from base."""
+        folder = Path(self.h.env["COS_STATE"]) / name
+        folder.mkdir(parents=True)
+        (folder / "events.jsonl").touch()
+        for n, task in enumerate(tasks):
+            owner = f"claude-code:own-{task}"
+            self.run_ledger(folder, "new", task, f"title {task}", "--lead", task)
+            self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(base + n)}", f"owner={owner}")
+            self.worker(owner, task)
+            self.live(f"conv-{task}", f"me/{task}")
+            self.pane(task)
+        return folder
+
+    def start(self, folder):
+        self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
+        self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
+
+    def test_leads_that_vanish_together_are_alerted_and_not_resumed_until_rex_lists_them_again(self):
+        folder = self.team("cos-va", ["va", "vb"], 500)
+        self.start(folder)
+        wait_until(lambda: all((self.seen(f"cos-va/{t}").get("where") == "live") for t in ("va", "vb")))
+        self.unpane("va")
+        self.unpane("vb")
+        wait_until(lambda: {"vanished:va", "vanished:vb"} <= set(self.h.state("Ledger", "cos-va").get("alerts") or {}))
+        self.assertEqual([i["text"].split(":")[0:2] for i in self.items(folder)], [["vanished", "va"], ["vanished", "vb"]])
+        self.ticks(folder, 2)
+        self.assertEqual([r for r in self.resumed() if r.split()[0] in ("va", "vb")], [])
+        self.assertEqual(self.seen("cos-va/va")["where"], "vanished")
+        self.pane("va")
+        wait_until(lambda: "vb own-vb" in self.resumed())
+        self.assertNotIn("va own-va", self.resumed())
+        wait_until(lambda: self.items(folder) == [])
+
+    def test_a_task_with_bad_data_gets_an_alert_and_no_check_while_the_rest_act(self):
+        folder = self.team("cos-bd", ["bx", "bo"], 510)
+        self.run_ledger(folder, "remind", "bx", "--in", "1m", "x")
+        events = folder / "events.jsonl"
+        lines = events.read_text().splitlines()
+        tmp = folder / "events.next"
+        tmp.write_text("\n".join([*lines[:-1], json.dumps(dict(json.loads(lines[-1]), due="junk"))]) + "\n")
+        os.replace(tmp, events)
+        self.start(folder)
+        wait_until(lambda: self.items(folder))
+        [item] = self.items(folder)
+        self.assertEqual(item["text"], "bad-data:bx: a reminder is not {n, due, text}; "
+                                       "a field it reads is malformed: ledger show it and fix the field")
+        self.assertEqual(self.h.state("Lead", "cos-bd/bx"), {})
+        wait_until(lambda: self.seen("cos-bd/bo").get("where") == "live")
+        self.assertIn("cos-heartbeat: cos-bd: bx: skipped, bad data: a reminder is not {n, due, text}", self.h.log("durable"))
 
 
 if __name__ == "__main__":

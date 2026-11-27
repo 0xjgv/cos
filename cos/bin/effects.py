@@ -12,8 +12,9 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+import leadpane
 import prstate
-from identities import OWNER, as_conversation
+from identities import OWNER, as_conversation, owner_hash
 from leases import lease_status
 
 REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
@@ -24,7 +25,51 @@ def minutes(name, default):
 
 
 HUNG_S = minutes("COS_HUNG_MIN", 30)
+SILENT_S = minutes("COS_SILENT_MIN", 90)
+WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 PANE_READ_S = 10
+RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
+               '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
+              'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
+RELEASE_TEXT = ("cos-heartbeat: dependency {w} is done; cos-heartbeat set you active and cleared wait_for. "
+                "Verify its result; if it does not unblock you, set state=blocked wait_for={w} again.")
+HINTS = {
+    "no-worker": "resume failed or its live pane has no Reason session: cos start --recover <lead> to see why",
+    "silent": "the chase failed or was ignored three cycles: reach it with list_team",
+    "stalled": "telling the human its PR waits on review failed: request the review",
+    "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
+    "close-failed": "cos close refused: run it to see why",
+    "pr-ready": "telling the human its PR is ready failed: tell them",
+    "human-wait": "the reminder to the human failed: remind them",
+    "waiting": "its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt",
+    "dependency": "its wait_for is missing, dropped or cyclic: repair it",
+    "bad-data": "a field it reads is malformed: ledger show it and fix the field",
+    "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
+    "unresolved": "a WAKE it was sent is still its PR's state: read the PR (cos pr <lead>) and ledger show <lead>, "
+                  "then re-brief it, take it over or tell the human",
+    "ci-rounds": "the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and "
+                 "ledger show <lead>, then re-brief it, take it over or tell the human",
+    "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
+                "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
+    "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
+                "and Rex; if they ended, cos revive",
+}
+DECISION_ALERTS = ("pr-ready", "evidence", "human-wait", "waiting")
+
+
+def alert_line(alerts):
+    decision = [a for a in sorted(alerts) if a.split(":", 1)[0] in DECISION_ALERTS]
+    ops = [a for a in sorted(alerts) if a not in decision]
+    return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
+                    + ([f"ops: {' '.join(ops)}"] if ops else []))
+
+
+def since(iso, now):
+    at = prstate.epoch(iso)
+    if at is None:
+        raise ValueError(f"not a timestamp: {iso!r}")
+    return now - at
 
 
 def run(*command, env=None, timeout=None):
@@ -332,6 +377,89 @@ def open_rows(board):
         after = a if any(x.get("id") == a and is_open(x) for x in tasks) else "-"
         rows.append([t, after, f.get("wait_for") or "-", wait_state(t, [t.get("id")])])
     return rows
+
+
+def lead_panes(t, workers):
+    """(the panes named for t's lead, those of them its owner's conversation runs)."""
+    h = owner_hash((t.get("fields") or {}).get("owner") or "")
+    named = [w for w in workers if w["name"] == (t.get("lead") or t["id"])]
+    return named, [w for w in named if h and w["owner"] == h]
+
+
+def gone_together(rows, workers, held):
+    """The tasks of open_rows rows whose leads all left workers (rex-agents status --all) at once: more than half
+    of the resumable leads, 2 at least, else none. held(t) leaves out a task already resumed or whose PR ended."""
+    seen = {}
+    for t, _, _, wait_status in rows:
+        try:
+            if (owner_hash((t.get("fields") or {}).get("owner") or "") is None
+                    or t.get("state") not in ("active", "review", "blocked")
+                    or wait_status in ("waiting", "invalid") or held(t)):
+                continue
+            named, mine = lead_panes(t, workers)
+            if len(mine) <= 1 and not (named and not mine):
+                seen[t.get("id")] = not mine
+        except Exception:
+            continue
+    gone = {task for task, g in seen.items() if g}
+    return gone if len(gone) >= 2 and 2 * len(gone) > len(seen) else set()
+
+
+def due_reminders(t, now, done):
+    """[(n, text)] of t's reminders due at now that done(n) has not seen; raises on a malformed reminder."""
+    return [(r["n"], r["text"]) for r in t.get("reminders") or [] if since(r["due"], now) >= 0 and not done(r["n"])]
+
+
+def row_problem(t):
+    """Why a board task cannot be supervised (a field the tick reads is malformed), or None."""
+    if not isinstance(t.get("fields") or {}, dict):
+        return "fields is not an object"
+    if not all(isinstance(v, str) for v in (t.get("fields") or {}).values()):
+        return "a field is not text"
+    if not isinstance(t.get("lead") or "", str) or not isinstance(t.get("title") or "", str):
+        return "lead or title is not text"
+    if t.get("state") == "active" and prstate.epoch(t.get("updated")) is None:
+        return f"updated {t.get('updated')!r} is not a time"
+    reminders = t.get("reminders") or []
+    if not isinstance(reminders, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("n"), int) and isinstance(r.get("text"), str)
+            and prstate.epoch(r.get("due")) is not None for r in reminders):
+        return "a reminder is not {n, due, text}"
+    return None
+
+
+def set_status(t, conv, timeout=None):
+    """The lead's Reason status, set as its own conversation; a failure costs one stderr line."""
+    ok, _, err = run(REASON, "status", f"cos {t['id']} ({t.get('state')}): {t.get('title')}", env=as_reason(conv),
+                     timeout=timeout)
+    if not ok:
+        print(f"cos-heartbeat: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
+    return ok
+
+
+def resume_lead(ledger, t, text, timeout=None):
+    """Refreshes the lead's include files, then reopens its conversation beside the chief as the task's owner."""
+    refresh_includes(t, live=False)
+    owner = t["fields"]["owner"]
+    resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
+    try:
+        return leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
+                            owner)
+    except (leadpane.Error, OSError) as exc:
+        print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+        return False
+
+
+def release(task, wait_for, env=None, timeout=None):
+    """Sets a lead whose dependency is done active with wait_for cleared, unless it changed its wait first."""
+    return run("ledger", "set", task, "--if", f"wait_for={wait_for}", "--if", "state=blocked", "state=active",
+               "wait_for=", "--as", "heartbeat", env=env, timeout=timeout)[0]
+
+
+def repark(task, wait_for, env=None, timeout=None):
+    """Parks a released lead again after its release was not delivered."""
+    return run("ledger", "set", task, "--if", "state=active", "--if", "wait_for=", "state=blocked",
+               f"wait_for={wait_for}", "--as", "heartbeat", env=env, timeout=timeout)[0]
 
 
 READ_FAILED = object()

@@ -10,6 +10,7 @@ from pathlib import Path
 import effects
 import heartbeat as hb
 import leadpane
+from identities import as_conversation
 from leases import lease_status
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
@@ -78,7 +79,7 @@ def revive_ledger(ledger, live, dry):
                 ok, _, err = effects.run(*close, env=env)
                 if not ok:
                     return None, f"closing its husk: {err.strip()}"
-            return effects.run(*argv, env=hb.as_conversation(owner, env))[::2]
+            return effects.run(*argv, env=as_conversation(owner, env))[::2]
         try:
             ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None)
         except (leadpane.Error, OSError) as exc:

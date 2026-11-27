@@ -204,7 +204,8 @@ class PollerTests(unittest.TestCase):
         self.assertIn("checks", self.h.state("PR", url("life", 3))["last"])
         self.fixture("pr-life-r-2", node("life", 2, state="MERGED"))
         wait_until(lambda: self.h.state("Poller", "life")["lifecycle"][url("life", 2)] == "MERGED")
-        self.assertEqual(self.h.state("PR", url("life", 2))["last"]["state"], "MERGED")
+        # PR.observe is a one-way send from the tick, so the PR's last read can land after the Poller's state.
+        wait_until(lambda: self.h.state("PR", url("life", 2))["last"]["state"] == "MERGED")
         merged = len(self.h.log("stub/gh").splitlines())
         wait_until(lambda: len([l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]) >= 2)
         later = [l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]
