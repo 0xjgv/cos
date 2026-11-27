@@ -1,7 +1,7 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
 `cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill, heartbeat,
-restate-server and durable jobs), `cos durable` usage and status, and `cos update`."""
+restate-server and durable jobs, and `--boot` staging them as system daemons), `cos durable` usage and status, and `cos update`."""
 
 import ast
 import contextlib
@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
+import pwd
 import re
 import signal
 import subprocess
@@ -604,6 +606,13 @@ class DoctorTests(unittest.TestCase):
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
 
+    def test_a_job_loaded_as_a_system_daemon_is_loaded(self):
+        stub(self.bin, "launchctl", 'case $2 in system/*) echo loaded;; *) exit 113;; esac')
+        got = self.doctor()
+        for label in ("cos-heartbeat", "restate-server", "cos-durable"):
+            self.assertIn(f"launchd com.0xjgv.{label}: loaded", got.stdout)
+        self.assertNotIn("PROBLEM", got.stdout)
+
     def test_stuck_invocations_are_a_problem_each(self):
         self.replies["/query"] = {"rows": [
             {"id": "inv_1a", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused",
@@ -794,6 +803,84 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
             self.assertIn(f"Loaded {agents}/com.0xjgv.cos-durable.plist", got.stdout)
             self.assertIn(f"Unchanged {agents}/com.0xjgv.distill.plist", got.stdout)
+
+    def test_boot_stages_daemons_for_an_admin_to_install(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            (root / "bin").mkdir()
+            (root / "daemons").mkdir()
+            stub(root / "bin", "launchctl",
+                 f'echo "$*" >>"{root}/launchctl.log"\n[ "$1" = print-disabled ] && exit 0\n'
+                 f'[ "$1" = print ] && [ "$2" = gui/{os.getuid()}/com.0xjgv.cos-heartbeat ]')
+            stub(root / "bin", "restate-server", "exit 0")
+            env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
+                       REX_SERVER="unix:///rex", COS_STATE=str(root / "state"), LANG="en_US.UTF-8")
+            code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.argv[0] = {str(root / 'tools/cos')!r}; "
+                    f"from pathlib import Path; from cos import cli; cli.LAUNCH_DAEMONS = Path({str(root / 'daemons')!r}); "
+                    "sys.exit(cli.main(sys.argv[1:]))")
+
+            def boot(*args):
+                return subprocess.run([sys.executable, "-c", code, "install-launchd", *args],
+                                      capture_output=True, text=True, env=env)
+
+            def admin(command):
+                """Runs the printed command as root would, with install copying and launchctl logging."""
+                admin_bin = root / "admin"
+                admin_bin.mkdir(exist_ok=True)
+                stub(admin_bin, "install", 'shift 6; cp "$1" "$2"')
+                stub(admin_bin, "launchctl", f'echo "$*" >>"{root}/admin.log"')
+                return subprocess.run(command.removeprefix("sudo "), shell=True, capture_output=True, text=True,
+                                      env=dict(env, PATH=f"{admin_bin}:/usr/bin:/bin"))
+
+            got = boot("--boot")
+            self.assertEqual(got.returncode, 0, got.stderr)
+            user = pwd.getpwuid(os.getuid())
+            labels = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.restate-server",
+                      "com.0xjgv.cos-durable", "com.0xjgv.cos-teammates")
+            for label in labels:
+                staged = root / "state/boot" / f"{label}.plist"
+                self.assertIn(f"Staged {staged} for {root}/daemons/{label}.plist", got.stdout)
+                text = staged.read_text()
+                self.assertNotRegex(text, r"__[A-Z]+(_[A-Z]+)*__")
+                self.assertIn(str(root / "tools/cos") if label != "com.0xjgv.restate-server" else
+                              str(root / "bin/restate-server"), text)
+                self.assertEqual(subprocess.run(["plutil", "-lint", str(staged)], capture_output=True).returncode, 0)
+                job = plistlib.loads(staged.read_bytes())
+                self.assertEqual((job["UserName"], job["GroupName"]), (user.pw_name, cli.grp.getgrgid(user.pw_gid).gr_name))
+                self.assertEqual({k: job["EnvironmentVariables"][k] for k in ("HOME", "USER", "LOGNAME", "LANG")},
+                                 {"HOME": str(root / "home"), "USER": user.pw_name, "LOGNAME": user.pw_name,
+                                  "LANG": "en_US.UTF-8"})
+            self.assertTrue((root / "state/.restate").is_dir())
+            log = (root / "launchctl.log").read_text()
+            self.assertNotIn("boot", log)
+            self.assertIn("print-disabled system\n", log)
+            self.assertIn(f"warning: com.0xjgv.cos-heartbeat is loaded in gui/{os.getuid()} too", got.stdout)
+            self.assertEqual(got.stdout.count("warning:"), 1, got.stdout)
+            command = got.stdout.splitlines()[-1].strip()
+            self.assertTrue(command.startswith("sudo sh -c "), got.stdout)
+            self.assertIn("plutil -extract UserName raw", command)
+            # Root refuses a staged job that would not run as this user, and installs nothing after it.
+            beat = root / "state/boot/com.0xjgv.cos-heartbeat.plist"
+            beat.write_bytes(plistlib.dumps(dict(plistlib.loads(beat.read_bytes()), UserName="root")))
+            ran = admin(command)
+            self.assertEqual(ran.returncode, 1)
+            self.assertIn(f"refusing {beat}", ran.stderr)
+            self.assertEqual(sorted(p.name for p in (root / "daemons").iterdir()), ["com.0xjgv.distill.plist"])
+            # Staged again, the command installs and reloads each job but distill, already in place.
+            got = boot("--boot")
+            self.assertIn(f"Unchanged {root}/daemons/com.0xjgv.distill.plist", got.stdout)
+            (root / "admin.log").unlink()
+            ran = admin(got.stdout.splitlines()[-1].strip())
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            for label in labels:
+                self.assertEqual((root / "daemons" / f"{label}.plist").read_bytes(),
+                                 (root / "state/boot" / f"{label}.plist").read_bytes())
+            self.assertEqual((root / "admin.log").read_text(), "".join(
+                f"bootout system/{label}\nbootstrap system {root}/daemons/{label}.plist\n" for label in labels[1:]))
+            got = boot("--boot")
+            self.assertEqual(got.stdout.count("Unchanged "), 5, got.stdout)
+            self.assertNotIn("sudo", got.stdout)
+            self.assertEqual(boot("--boot", "--refresh").returncode, 2)
 
     def test_a_disabled_job_is_skipped_and_a_failed_one_does_not_stop_the_next(self):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:

@@ -1,8 +1,11 @@
+import grp
 import json
 import os
 import platform
 import plistlib
+import pwd
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -31,6 +34,7 @@ HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
 RESTATE_LABEL = "com.0xjgv.restate-server"
 DURABLE_LABEL = "com.0xjgv.cos-durable"
 TEAMMATES_LABEL = "com.0xjgv.cos-teammates"
+LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
@@ -43,15 +47,18 @@ HELP = (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
             "a Restate admin API that does not answer, a paused or backing-off Restate invocation")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: heartbeat, distill, restate-server, durable", "w",
-         ("install-launchd [--refresh]",), (
+        ("install-launchd", "[--refresh|--boot]", "install the launchd jobs: heartbeat, distill, restate-server, durable",
+         "w", ("install-launchd [--refresh]", "install-launchd --boot"), (
             "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00, "
             "restate-server and `cos durable serve` kept running",
             "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values",
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs; "
             "a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
-            "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
+            "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code",
+            "`--boot`, for a machine where this user never logs in at the screen: stages the same jobs as system "
+            "daemons running as this user in `<state root>/boot/` and prints the one sudo command an admin runs to "
+            "install them; it loads nothing itself")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
@@ -673,7 +680,8 @@ def doctor(args):
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
         for label in (HEARTBEAT_LABEL, RESTATE_LABEL, DURABLE_LABEL):
-            loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{label}") is not None
+            loaded = any(_output("launchctl", "print", f"{domain}/{label}") is not None
+                         for domain in (f"gui/{os.getuid()}", "system"))
             line(f"launchd {label}: loaded" if loaded else
                  f"launchd {label}: not loaded; run `cos install-launchd`", problem=not loaded)
         restate = shutil.which("restate-server")
@@ -762,12 +770,12 @@ def _cos_job(agent, cos):
 
 
 def install_launchd(args):
-    if args not in ([], ["--refresh"]):
+    if args not in ([], ["--refresh"], ["--boot"]):
         print(usage("install-launchd"), file=sys.stderr)
         return 2
-    refresh = bool(args)
+    refresh, boot = args == ["--refresh"], args == ["--boot"]
     failed = False
-    stale = _stale_processes()
+    stale = [] if boot else _stale_processes()
     for pid, argv in stale:
         print(f"Stopping pid {pid}: {' '.join(argv)}")
     for pid, argv in _stop(stale):
@@ -780,7 +788,7 @@ def install_launchd(args):
         return 1
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
-    domain = f"gui/{os.getuid()}"
+    domain = "system" if boot else f"gui/{os.getuid()}"
     agents = home / "Library/LaunchAgents"
     jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
             (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"),
@@ -789,7 +797,7 @@ def install_launchd(args):
             (TEAMMATES_LABEL, "cos teammate host: answers this machine's teammates over Reason Network"))
     labels = {label for label, _ in jobs}
     for agent in sorted(agents.glob("*.plist")):
-        if agent.stem not in labels and _cos_job(agent, cos):
+        if not boot and agent.stem not in labels and _cos_job(agent, cos):
             subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
@@ -809,6 +817,13 @@ def install_launchd(args):
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
               "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or ""}
+    # A system daemon starts with no user environment: it gets the user and what a login sets.
+    user = pwd.getpwuid(os.getuid())
+    group = grp.getgrgid(user.pw_gid).gr_name
+    login = {"HOME": str(home), "USER": user.pw_name, "LOGNAME": user.pw_name}
+    if os.environ.get("LANG"):
+        login["LANG"] = os.environ["LANG"]
+    staged = []
     for label, what in jobs:
         agent = agents / f"{label}.plist"
         if refresh and not _cos_job(agents / f"{DURABLE_LABEL}.plist" if label == RESTATE_LABEL else agent, cos):
@@ -826,6 +841,29 @@ def install_launchd(args):
         text = (PKG / "launchd" / f"{label}.plist").read_text()
         for key, value in values.items():
             text = text.replace(key, value)
+        (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
+        (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
+        if boot:
+            job = plistlib.loads(text.encode())
+            job.update(UserName=user.pw_name, GroupName=group)
+            job.setdefault("EnvironmentVariables", {}).update(login)
+            file = state / "boot" / f"{label}.plist"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(plistlib.dumps(job))
+            daemon = LAUNCH_DAEMONS / f"{label}.plist"
+            try:
+                same = plistlib.loads(daemon.read_bytes()) == job
+            except (OSError, ValueError):
+                same = False
+            if same:
+                print(f"Unchanged {daemon} ({what})")
+            else:
+                print(f"Staged {file} for {daemon} ({what})")
+                staged.append(label)
+            if subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{label}"], capture_output=True).returncode == 0:
+                print(f"warning: {label} is loaded in gui/{os.getuid()} too, and a machine should run one: "
+                      f"`launchctl bootout gui/{os.getuid()}/{label}`")
+            continue
         loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
         if loaded and agent.exists() and agent.read_text() == text:
             if not (refresh and label == DURABLE_LABEL):
@@ -836,8 +874,6 @@ def install_launchd(args):
             else:
                 print(f"Restarted {agent} ({what})")
             continue
-        (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
-        (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
         agent.write_text(text)
         subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
         if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
@@ -845,6 +881,19 @@ def install_launchd(args):
             failed = True
             continue
         print(f"Loaded {agent} ({what})")
+    if staged:
+        # This user can write the staging folder, so root installs only a job that runs as this user.
+        runs_as = " && ".join(f'[ "$(plutil -extract {key} raw "$d.new")" = {shlex.quote(value)} ]'
+                              for key, value in (("UserName", user.pw_name), ("GroupName", group)))
+        script = (f"set -e; for l in {' '.join(staged)}; do "
+                  f"s={shlex.quote(str(state / 'boot'))}/$l.plist; d={shlex.quote(str(LAUNCH_DAEMONS))}/$l.plist; "
+                  'install -m 644 -o root -g wheel "$s" "$d.new"; '
+                  f'{runs_as} || {{ rm -f "$d.new"; echo "refusing $s: it does not run as {user.pw_name}:{group}" >&2; '
+                  'exit 1; }; '
+                  'mv -f "$d.new" "$d"; launchctl bootout "system/$l" 2>/dev/null || true; '
+                  'launchctl bootstrap system "$d"; done')
+        print(f"Run as an admin to install the staged jobs as daemons that run as {user.pw_name}:\n"
+              f"  sudo sh -c {shlex.quote(script)}")
     return int(failed)
 
 
