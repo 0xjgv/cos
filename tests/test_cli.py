@@ -1,7 +1,7 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
 `cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill, heartbeat,
-restate-server and durable jobs, and `--boot` staging them as system daemons), `cos durable` usage and status, and `cos update`."""
+restate-server and durable jobs), `cos durable` usage and status, and `cos update`."""
 
 import ast
 import contextlib
@@ -804,40 +804,45 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"Loaded {agents}/com.0xjgv.cos-durable.plist", got.stdout)
             self.assertIn(f"Unchanged {agents}/com.0xjgv.distill.plist", got.stdout)
 
-    def test_boot_stages_daemons_for_an_admin_to_install(self):
+    BOOT_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.restate-server",
+                   "com.0xjgv.cos-durable", "com.0xjgv.cos-teammates")
+
+    def boot_machine(self, root):
+        (root / "bin").mkdir()
+        (root / "daemons").mkdir()
+        stub(root / "bin", "launchctl",
+             f'echo "$*" >>"{root}/launchctl.log"\n[ "$1" = print-disabled ] && exit 0\n'
+             f'[ "$1" = print ] && [ "$2" = gui/{os.getuid()}/com.0xjgv.cos-heartbeat ]')
+        stub(root / "bin", "restate-server", "exit 0")
+        env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
+                   REX_SERVER="unix:///rex", COS_STATE=str(root / "state"), LANG="en_US.UTF-8")
+        code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.argv[0] = {str(root / 'tools/cos')!r}; "
+                f"from pathlib import Path; from cos import cli; cli.LAUNCH_DAEMONS = Path({str(root / 'daemons')!r}); "
+                "sys.exit(cli.main(sys.argv[1:]))")
+
+        def boot(*args):
+            got = subprocess.run([sys.executable, "-c", code, "install-launchd", *args],
+                                 capture_output=True, text=True, env=env)
+            return got, got.stdout.splitlines()[-1].strip() if got.stdout else ""
+
+        def run_as_root(command):
+            root_bin = root / "root-bin"
+            root_bin.mkdir(exist_ok=True)
+            stub(root_bin, "install", 'shift 6; cp "$1" "$2"')
+            stub(root_bin, "launchctl", f'echo "$*" >>"{root}/root-launchctl.log"')
+            return subprocess.run(command.removeprefix("sudo "), shell=True, capture_output=True, text=True,
+                                  env=dict(env, PATH=f"{root_bin}:/usr/bin:/bin"))
+
+        return boot, run_as_root
+
+    def test_boot_stages_daemons_and_loads_nothing(self):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
             root = Path(folder)
-            (root / "bin").mkdir()
-            (root / "daemons").mkdir()
-            stub(root / "bin", "launchctl",
-                 f'echo "$*" >>"{root}/launchctl.log"\n[ "$1" = print-disabled ] && exit 0\n'
-                 f'[ "$1" = print ] && [ "$2" = gui/{os.getuid()}/com.0xjgv.cos-heartbeat ]')
-            stub(root / "bin", "restate-server", "exit 0")
-            env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
-                       REX_SERVER="unix:///rex", COS_STATE=str(root / "state"), LANG="en_US.UTF-8")
-            code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.argv[0] = {str(root / 'tools/cos')!r}; "
-                    f"from pathlib import Path; from cos import cli; cli.LAUNCH_DAEMONS = Path({str(root / 'daemons')!r}); "
-                    "sys.exit(cli.main(sys.argv[1:]))")
-
-            def boot(*args):
-                return subprocess.run([sys.executable, "-c", code, "install-launchd", *args],
-                                      capture_output=True, text=True, env=env)
-
-            def admin(command):
-                """Runs the printed command as root would, with install copying and launchctl logging."""
-                admin_bin = root / "admin"
-                admin_bin.mkdir(exist_ok=True)
-                stub(admin_bin, "install", 'shift 6; cp "$1" "$2"')
-                stub(admin_bin, "launchctl", f'echo "$*" >>"{root}/admin.log"')
-                return subprocess.run(command.removeprefix("sudo "), shell=True, capture_output=True, text=True,
-                                      env=dict(env, PATH=f"{admin_bin}:/usr/bin:/bin"))
-
-            got = boot("--boot")
+            boot, _ = self.boot_machine(root)
+            got, command = boot("--boot")
             self.assertEqual(got.returncode, 0, got.stderr)
             user = pwd.getpwuid(os.getuid())
-            labels = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.restate-server",
-                      "com.0xjgv.cos-durable", "com.0xjgv.cos-teammates")
-            for label in labels:
+            for label in self.BOOT_LABELS:
                 staged = root / "state/boot" / f"{label}.plist"
                 self.assertIn(f"Staged {staged} for {root}/daemons/{label}.plist", got.stdout)
                 text = staged.read_text()
@@ -856,31 +861,40 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("print-disabled system\n", log)
             self.assertIn(f"warning: com.0xjgv.cos-heartbeat is loaded in gui/{os.getuid()} too", got.stdout)
             self.assertEqual(got.stdout.count("warning:"), 1, got.stdout)
-            command = got.stdout.splitlines()[-1].strip()
             self.assertTrue(command.startswith("sudo sh -c "), got.stdout)
             self.assertIn("plutil -extract UserName raw", command)
-            # Root refuses a staged job that would not run as this user, and installs nothing after it.
+            self.assertEqual(boot("--boot", "--refresh")[0].returncode, 2)
+
+    def test_root_refuses_a_staged_job_that_runs_as_another_user(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            boot, run_as_root = self.boot_machine(root)
+            _, command = boot("--boot")
             beat = root / "state/boot/com.0xjgv.cos-heartbeat.plist"
             beat.write_bytes(plistlib.dumps(dict(plistlib.loads(beat.read_bytes()), UserName="root")))
-            ran = admin(command)
+            ran = run_as_root(command)
             self.assertEqual(ran.returncode, 1)
             self.assertIn(f"refusing {beat}", ran.stderr)
             self.assertEqual(sorted(p.name for p in (root / "daemons").iterdir()), ["com.0xjgv.distill.plist"])
-            # Staged again, the command installs and reloads each job but distill, already in place.
-            got = boot("--boot")
+            got, command = boot("--boot")
             self.assertIn(f"Unchanged {root}/daemons/com.0xjgv.distill.plist", got.stdout)
-            (root / "admin.log").unlink()
-            ran = admin(got.stdout.splitlines()[-1].strip())
+            self.assertNotIn("com.0xjgv.distill ", command)
+
+    def test_the_root_command_installs_and_reloads_each_staged_job(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            boot, run_as_root = self.boot_machine(root)
+            _, command = boot("--boot")
+            ran = run_as_root(command)
             self.assertEqual(ran.returncode, 0, ran.stderr)
-            for label in labels:
+            for label in self.BOOT_LABELS:
                 self.assertEqual((root / "daemons" / f"{label}.plist").read_bytes(),
                                  (root / "state/boot" / f"{label}.plist").read_bytes())
-            self.assertEqual((root / "admin.log").read_text(), "".join(
-                f"bootout system/{label}\nbootstrap system {root}/daemons/{label}.plist\n" for label in labels[1:]))
-            got = boot("--boot")
+            self.assertEqual((root / "root-launchctl.log").read_text(), "".join(
+                f"bootout system/{label}\nbootstrap system {root}/daemons/{label}.plist\n" for label in self.BOOT_LABELS))
+            got, _ = boot("--boot")
             self.assertEqual(got.stdout.count("Unchanged "), 5, got.stdout)
             self.assertNotIn("sudo", got.stdout)
-            self.assertEqual(boot("--boot", "--refresh").returncode, 2)
 
     def test_a_disabled_job_is_skipped_and_a_failed_one_does_not_stop_the_next(self):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:

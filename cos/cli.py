@@ -769,6 +769,26 @@ def _cos_job(agent, cos):
     return job if any(a == str(cos) or f"'{cos}'" in a for a in argv if isinstance(a, str)) else None
 
 
+def _daemon_job(text, user, group, daemon_env):
+    job = plistlib.loads(text.encode())
+    job.update(UserName=user, GroupName=group)
+    job.setdefault("EnvironmentVariables", {}).update(daemon_env)
+    return job
+
+
+def _root_install_command(labels, folder, user, group):
+    still_runs_as_user = " && ".join(f'[ "$(plutil -extract {key} raw "$d.new")" = {shlex.quote(value)} ]'
+                                     for key, value in (("UserName", user), ("GroupName", group)))
+    script = (f"set -e; for l in {' '.join(labels)}; do "
+              f"s={shlex.quote(str(folder))}/$l.plist; d={shlex.quote(str(LAUNCH_DAEMONS))}/$l.plist; "
+              'install -m 644 -o root -g wheel "$s" "$d.new"; '
+              f'{still_runs_as_user} || {{ rm -f "$d.new"; echo "refusing $s: it does not run as {user}:{group}" >&2; '
+              'exit 1; }; '
+              'mv -f "$d.new" "$d"; launchctl bootout "system/$l" 2>/dev/null || true; '
+              'launchctl bootstrap system "$d"; done')
+    return f"sudo sh -c {shlex.quote(script)}"
+
+
 def install_launchd(args):
     if args not in ([], ["--refresh"], ["--boot"]):
         print(usage("install-launchd"), file=sys.stderr)
@@ -817,12 +837,11 @@ def install_launchd(args):
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
               "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or ""}
-    # A system daemon starts with no user environment: it gets the user and what a login sets.
     user = pwd.getpwuid(os.getuid())
     group = grp.getgrgid(user.pw_gid).gr_name
-    login = {"HOME": str(home), "USER": user.pw_name, "LOGNAME": user.pw_name}
+    daemon_env = {"HOME": str(home), "USER": user.pw_name, "LOGNAME": user.pw_name}
     if os.environ.get("LANG"):
-        login["LANG"] = os.environ["LANG"]
+        daemon_env["LANG"] = os.environ["LANG"]
     staged = []
     for label, what in jobs:
         agent = agents / f"{label}.plist"
@@ -844,9 +863,7 @@ def install_launchd(args):
         (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
         (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
         if boot:
-            job = plistlib.loads(text.encode())
-            job.update(UserName=user.pw_name, GroupName=group)
-            job.setdefault("EnvironmentVariables", {}).update(login)
+            job = _daemon_job(text, user.pw_name, group, daemon_env)
             file = state / "boot" / f"{label}.plist"
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(plistlib.dumps(job))
@@ -882,18 +899,8 @@ def install_launchd(args):
             continue
         print(f"Loaded {agent} ({what})")
     if staged:
-        # This user can write the staging folder, so root installs only a job that runs as this user.
-        runs_as = " && ".join(f'[ "$(plutil -extract {key} raw "$d.new")" = {shlex.quote(value)} ]'
-                              for key, value in (("UserName", user.pw_name), ("GroupName", group)))
-        script = (f"set -e; for l in {' '.join(staged)}; do "
-                  f"s={shlex.quote(str(state / 'boot'))}/$l.plist; d={shlex.quote(str(LAUNCH_DAEMONS))}/$l.plist; "
-                  'install -m 644 -o root -g wheel "$s" "$d.new"; '
-                  f'{runs_as} || {{ rm -f "$d.new"; echo "refusing $s: it does not run as {user.pw_name}:{group}" >&2; '
-                  'exit 1; }; '
-                  'mv -f "$d.new" "$d"; launchctl bootout "system/$l" 2>/dev/null || true; '
-                  'launchctl bootstrap system "$d"; done')
         print(f"Run as an admin to install the staged jobs as daemons that run as {user.pw_name}:\n"
-              f"  sudo sh -c {shlex.quote(script)}")
+              f"  {_root_install_command(staged, state / 'boot', user.pw_name, group)}")
     return int(failed)
 
 
