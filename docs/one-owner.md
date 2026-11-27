@@ -152,7 +152,10 @@ A report counts only when its `key`, `gen` and `owner` match `pending`. A late r
 - **A push back.** `PR.subscribe` from any candidate offers `missed` again (`objects.py:343`, `objects.py:352`). Unchanged.
 - **A take.** `cos watch --take` makes the session `owner` and offers `missed` to it. Unchanged.
 - **A session resume.** The SessionStart hook calls `PR.session live:true`, which assigns `missed` without a Reason send and returns the packet for the hook to print (`objects.py:486-496`, `claim.py:178-182`). `PR` then sends that `Owner` `Owner.offer` with `delivered: true`, so it records the wake and sends nothing. Unchanged for sessions.
-- **A lead back.** **New.** When `Owner.check` sees its lead live again, or resumes it, it sends `PR.session {owner, live: true}` for its task's PR. Before a resume it reads `PR.get` (shared), so a resume of a lead whose PR holds `missed` carries that packet in its resume text, as the due packet rides the resume today (`lead.py:494-496`). The `PR.session` call then assigns the wake with `delivered: true`.
+- **A lead back.** **New.** Two cases, and only one may record a delivery it did not make.
+  - **Resumed here.** Before a resume `Owner.check` reads `PR.get` (shared), so a resume of a lead whose PR holds `missed` carries that packet in its resume text, as the due packet rides the resume today (`lead.py:494-496`). After the resume succeeds, it sends `PR.session {owner, live: true, delivered: true}`, which assigns `missed` as delivered. The resume text was the delivery.
+  - **Found live with no resume** (its pane reappears after a failed resume, or a person reopened it). `Owner.check` sends `PR.session {owner, live: true}` with no `delivered`. `PR` then offers `missed` through the normal `Owner.offer`: the `Owner` sends the packet over Reason and reports `delivered` or `failed`, and only a `delivered` report clears `missed`. A lead entry has no ack timer, so the report is the only thing that may clear it.
+  - A session resume is unaffected: its SessionStart hook prints the packet `PR.session` returns, so its `delivered: true` stays.
 - **Live owner kept.** A candidate that comes back does not take a PR whose `owner` is live and active (`objects.py:493-494`). A pinned lead that comes back gets the next wake, not the one a session already holds.
 
 ### 3.5 Mixed chains
