@@ -653,7 +653,9 @@ def _restate_problems(alert=False):
     except ingress.Error as e:
         return {"admin": f"restate admin: {e}"}
     problems = {}
-    kick = f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}`"
+    # --alert calls no launchctl, so the hint names both domains: a LaunchAgent, or an admin's LaunchDaemon.
+    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}` "
+            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{DURABLE_LABEL}`)")
     # restate-server calls the endpoint it registered; while that is down, no handler runs.
     for d in served:
         uri = str(d.get("uri") or "").rstrip("/")
