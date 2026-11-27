@@ -239,7 +239,8 @@ async def deliver(ctx, folder, slot, found, human, now):
                                   f"{a}: {note}{effects.HINTS.get(a.split(':')[0], '')}", f"alert:{a}#{e['count']}")
         alerts[a] = dict(e, item=got) if got is not None else e
     ring = [a for a in sorted(found) if alerts[a].get("item") is not None and not alerts[a].get("rang")]
-    items = await ctx.run_typed("inbox:driver", inbox, RUN, folder, "driver") or []
+    read = await ctx.run_typed("inbox:driver", inbox, RUN, folder, "driver")
+    items = read or []
     told = await ctx.get("driver_waits", type_hint=list) or []
     waits = []
     for i in items:
@@ -267,8 +268,8 @@ async def deliver(ctx, folder, slot, found, human, now):
         if address and await ctx.run_typed(f"chief:driver-wait:{n}", send, RUN, address, line) or await ctx.run_typed(
                 f"popup:driver-wait:{n}", notify, RUN, folder, f"{nobody}: #{n} from {i.get('from')} waits: {text}"):
             told = [*told, n]
-    live_items = {i.get("n") for i in items if isinstance(i, dict)}
-    kept = [n for n in told if n in live_items]
+    # A failed inbox read keeps every mark, so an item already told is not told again once the read comes back.
+    kept = told if read is None else [n for n in told if n in {i.get("n") for i in items if isinstance(i, dict)}]
     if kept != (await ctx.get("driver_waits", type_hint=list) or []):
         ctx.set("driver_waits", kept)
 

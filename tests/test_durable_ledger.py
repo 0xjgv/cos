@@ -310,6 +310,11 @@ class AlertTests(Leads, unittest.TestCase):
         self.ticks(folder, 3)
         [n] = [i["n"] for i in self.inbox(folder) if i["from"] == "dw"]
         self.assertEqual(self.popups("from dw waits"), [f"me cos-dw no chief is live: #{n} from dw waits: QUESTION: which base?"])
+        self.flag("ledger-driver-inbox-down")
+        self.ticks(folder, 2)
+        self.flag("ledger-driver-inbox-down", False)
+        self.ticks(folder, 2)
+        self.assertEqual(len(self.popups("from dw waits")), 1)
         self.chief(folder, "me/chief-dw")
         self.run_ledger(folder, "ask", "dw", "DONE: x", "--to", "driver", "--as", "dw")
         wait_until(lambda: self.sends("me/chief-dw"))

@@ -21,6 +21,7 @@ RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Ch
 # on-set runs once before the heartbeat's next set, as a lead that changes its task between the tick's read and
 # that set would.
 LEDGER = (f'case "$1" in say|ask|set) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
+          f'[ "$1 $3" = "inbox driver" ] && [ -e "$STUB/ledger-driver-inbox-down" ] && exit 1\n'
           f'[ "$1" = set ] && echo "$*" >>"$STUB/set.log"\n'
           f'case "$1 $*" in "set "*" --as heartbeat"*) [ -e "$STUB/on-set" ] && '
           f'{{ mv "$STUB/on-set" "$STUB/on-set.run"; sh "$STUB/on-set.run"; }} ;; esac\n'
@@ -83,8 +84,8 @@ echo "$6" >>"$STUB/rex-calls.log"
 [ -e "$STUB/pane-down" ] && exit 1
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'"""
 STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "ledger-say-down", "ledger-ask-down",
-              "ledger-set-down", "human-who-down", "fail---notify", "gh-down", "rex-agents-down", "resume-down",
-              "pane-down", "status-down", "on-set")
+              "ledger-set-down", "ledger-driver-inbox-down", "human-who-down", "fail---notify", "gh-down",
+              "rex-agents-down", "resume-down", "pane-down", "status-down", "on-set")
 
 
 def iso(at):
