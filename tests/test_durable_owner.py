@@ -810,6 +810,7 @@ class OwnerTickTests(Leads, unittest.TestCase):
         [got] = self.sends("a253/s253")
         self.assertEqual(got.split("\n")[0], "WAKE ci-failed · PR #253 @ aaaaaaa")
         self.assertIn("You own this wake. Next if you don't answer: none.", got)
+        wait_until(lambda: self.pr(253).get("owner") == s)
         self.assertEqual((self.entries(253)[key]["status"], self.entries(253)[key]["offline"]["why"], self.pr(253)["owner"]),
                          ("offline", "resume failed", s))
         self.assertEqual(self.popups("needs ci-failed"), [])
@@ -820,7 +821,8 @@ class OwnerTickTests(Leads, unittest.TestCase):
         wait_until(lambda: self.entries(253)[key]["status"] == "active")
         self.observe(key, 253, "c2", sha="aaaaaaa2")
         self.assertEqual([e.split("\n")[0] for e in self.sends("me/gf")], ["WAKE ci-failed · PR #253 @ aaaaaaa"])
-        self.assertEqual((len(self.sends("a253/s253")), self.pr(253)["owner"]), (1, key))
+        wait_until(lambda: self.pr(253).get("owner") == key)
+        self.assertEqual(len(self.sends("a253/s253")), 1)
 
     def test_a_lead_found_live_with_no_resume_gets_the_missed_wake_through_a_real_send(self):
         key, folder = self.hold_gone("gl", 254)
