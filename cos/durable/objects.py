@@ -73,12 +73,12 @@ def pr_label(key):
     return "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
 
 
-def owner_of(key):
+def login_of(key):
     return key.split("/", 4)[3]
 
 
 def watch_key(ctx, key):
-    ctx.object_send(poller_add, key=owner_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
+    ctx.object_send(poller_add, key=login_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
 
 
 def ack_delay():
@@ -272,7 +272,7 @@ async def reach(ctx, sha, text):
 
 async def end(ctx, key, state, led=False):
     """Tells each subscriber once that the PR ended, then schedules its prune; a PR a lead is bound to tells none,
-    its Lead ends it."""
+    its Owner ends it."""
     subs = [] if led else await ctx.get("subscribers", type_hint=list) or []
     told = await ctx.get("told", type_hint=dict) or {}
     label = pr_label(key)
@@ -420,11 +420,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     ctx.set("last", dict(s, read_at=iso(await ctx.time())))
     leads = await ctx.get("leads", type_hint=dict) or {}
     if leads:
-        from .lead import observe as lead_observe
+        from .owner import observe as owner_observe
         cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
         for name in sorted(leads):
-            ctx.object_send(lead_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key},
-                            idempotency_key=f"lobserve:{name}:{cycle}:{key}")
+            ctx.object_send(owner_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key},
+                            idempotency_key=f"oobserve:{name}:{cycle}:{key}")
     if s["state"] in ("MERGED", "CLOSED"):
         ctx.clear("ready")
         if not await ctx.get("ended", type_hint=dict):
@@ -451,7 +451,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
     if not due:
         ctx.set("settle", settle)
-        ctx.object_send(hurry, key=owner_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
+        ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
         return
     ctx.clear("settle")
     await revive(ctx)
@@ -512,7 +512,7 @@ async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
     # A bound lead keeps the PR read until its task closes; its unbind schedules the prune again.
     if ended and isinstance(arg, dict) and arg.get("at") == ended["at"] and not await ctx.get("leads", type_hint=dict):
         ctx.clear_all()
-        ctx.object_send(poller_remove, key=owner_of(ctx.key()), arg={"key": ctx.key()},
+        ctx.object_send(poller_remove, key=login_of(ctx.key()), arg={"key": ctx.key()},
                         idempotency_key=f"remove:{ctx.key()}:{ended['at']}")
 
 
@@ -586,7 +586,7 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
     key = BRANCH_KEY.fullmatch(ctx.key())
     tree = f"https://github.com/{key[1]}/tree/{key[2]}"
     ctx.clear_all()
-    ctx.object_send(poller_remove, key=owner_of(tree), arg={"key": tree}, idempotency_key=f"remove:{tree}:{last}")
+    ctx.object_send(poller_remove, key=login_of(tree), arg={"key": tree}, idempotency_key=f"remove:{tree}:{last}")
 
 
 @poller.handler(name="add")

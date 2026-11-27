@@ -414,9 +414,9 @@ class PrTests(unittest.TestCase):
                         COS_RESTATE_ADMIN=admin(self, self.replies))
 
     def lead(self, of, **state):
-        """The task's Lead object in Restate, as the admin /query returns its state rows."""
+        """The task's Owner object in Restate, as the admin /query returns its state rows."""
         key = f"{self.tmp.resolve().name}/cor-1838"
-        self.replies["/query"] = {"rows": [{"service_name": "Lead", "service_key": key, "key": k,
+        self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": k,
                                             "value_utf8": json.dumps(v)} for k, v in dict(state, of=of).items()]}
 
     TEXT = ("[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
@@ -437,7 +437,7 @@ class PrTests(unittest.TestCase):
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
         self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
-        # A wake its Lead sent for the PR its task led before is not this PR's.
+        # A wake its Owner sent for the PR its task led before is not this PR's.
         self.lead("https://github.com/o/r/pull/1", wake={"key": "x@o", "id": "w", "open": True, "at": 1})
         got = cos(["pr", "cor-1838"], env=self.env)
         self.assertEqual((got.returncode, got.stdout), (0, self.TEXT + "\n"))
@@ -702,7 +702,7 @@ class DoctorTests(unittest.TestCase):
         self.replies["sys_invocation"] = {"rows": [backing_off]}
         got = self.doctor("--alert")
         self.assertEqual((got.returncode, got.stdout, self.pops()), (0, "", []))
-        services = ("Poller", "PR", "Branch", "Ledger", "Lead")
+        services = ("Poller", "PR", "Branch", "Ledger", "Owner")
         self.replies["sys_invocation"]["rows"] = [
             {"id": f"inv_{n}", "target": f"{name}/k/tick", "status": "paused", "retry_count": 70, "last_failure": "boom"}
             for n, name in enumerate(services)] + [backing_off]

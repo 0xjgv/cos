@@ -1,6 +1,6 @@
-"""Lead, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
+"""Owner, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
 PR.observe sends it each read of its bound PR; Ledger.tick sends it the task row and its panes each tick
-(Lead.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
+(Owner.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
 acts on a read it has not acted on yet."""
 import hashlib
 import os
@@ -14,16 +14,16 @@ import restate
 from ..bin import prstate
 from ..bin.identities import owner_hash, remember_worker, worker_conversation
 from ..bin.prstate import pr_key
-from .objects import LEAD_KEY, NAME, RETENTION, RUN, iso, lookup, owner_of, popup, send
+from .objects import LEAD_KEY, NAME, RETENTION, RUN, iso, login_of, lookup, popup, send
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
 
 # restate-server aborts and reruns an attempt that sends nothing for its inactivity timeout plus its abort timeout
-# (1 min + 10 min by default in 1.8.1). A Lead's longest effect, a resume (wt-impl 120 s, the leadpane lock 60 s,
+# (1 min + 10 min by default in 1.8.1). An Owner's longest effect, a resume (wt-impl 120 s, the leadpane lock 60 s,
 # rex-agents 120 s), stays inside it; this pins the bound whatever the server's own settings say.
 ABORT = timedelta(minutes=30)
-lead = restate.VirtualObject("Lead", idempotency_retention=RETENTION, abort_timeout=ABORT)
+owner = restate.VirtualObject("Owner", idempotency_retention=RETENTION, abort_timeout=ABORT)
 
 STALE = timedelta(seconds=float(os.environ.get("COS_WAKE_STALE_S") or effects.minutes("COS_WAKE_STALE_MIN", 120)))
 SILENT_S = float(os.environ.get("COS_SILENT_S") or effects.SILENT_S)
@@ -31,7 +31,7 @@ WHO_HOLD = 3
 RESUME_S = 120
 SLOW = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=10))
 WAITS = ("none", "waiting", "ready", "invalid")
-# The PR a Lead's PR-scoped state belongs to; a task that moves to another PR starts them over.
+# The PR an Owner's PR-scoped state belongs to; a task that moves to another PR starts them over.
 PR_SCOPED = ("wake", "settle", "ci", "evidence", "ready", "stalled", "rerequested", "end")
 NUDGE_TEXT = ('cos: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
@@ -144,7 +144,7 @@ def digest(text):
 def lead_key(key, handler):
     m = LEAD_KEY.fullmatch(key)
     if not m:
-        raise restate.TerminalError(f"Lead.{handler}: {key!r} is not <ledger>/<task>")
+        raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task>")
     return m[1], m[2]
 
 
@@ -165,7 +165,7 @@ class Turn:
         return await self.ctx.run_typed(name, fn, options, *args)
 
     async def locate(self):
-        """(where, address, conv) from the last pane read (Lead.check's seen): live, with the Reason address of
+        """(where, address, conv) from the last pane read (Owner.check's seen): live, with the Reason address of
         its conversation, or unread when that read fails; gone, owner and vanished have none."""
         if self.seen is None:
             seen = await self.get("seen") or {}
@@ -222,11 +222,11 @@ class Turn:
             return
         due, settle = prstate.wake_due(s, await self.get("settle"), self.now)
         # Kept until a wake goes out, so a read after a failed send is due at once; due marks a key settled, which
-        # Lead.check's resume of a gone lead sends.
+        # Owner.check's resume of a gone lead sends.
         self.ctx.set("settle", dict(settle, due=True) if due else settle)
         if not due:
             from .objects import hurry
-            self.ctx.object_send(hurry, key=owner_of(self.url), arg=None,
+            self.ctx.object_send(hurry, key=login_of(self.url), arg=None,
                                  idempotency_key=f"hurry:{self.url}:{self.ctx.request().id}")
             return
         where, address, conv = await self.locate()
@@ -395,7 +395,7 @@ class Turn:
 
     async def read(self, old):
         """One read of the PR: the open wake's outcome, then the PR's end, or its re-requests, wake, alerts and
-        ready or stalled notice; a dependency wait keeps its alerts and wakes nothing (Lead.check releases it)."""
+        ready or stalled notice; a dependency wait keeps its alerts and wakes nothing (Owner.check releases it)."""
         s = self.s
         await self.outcome()
         if s["state"] in ("MERGED", "CLOSED"):
@@ -546,7 +546,7 @@ async def look(ctx, t, panes, vanished, now):
 
 
 async def act(ctx, tick=None):
-    """Acts on the stored read if it has not yet, with the stored task row, then, from Lead.check, on the tick
+    """Acts on the stored read if it has not yet, with the stored task row, then, from Owner.check, on the tick
     (tick: the seen and whether the pane was read): one Ledger.log and one report for both. A read of another
     PR than the task's is not acted on."""
     t, s, cycle = await ctx.get("task", type_hint=dict), await ctx.get("pr", type_hint=dict), \
@@ -579,7 +579,7 @@ async def act(ctx, tick=None):
 
 
 async def report(ctx, alerts, **changes):
-    """Keeps the Lead's alerts and sends Ledger.report what changed: its tick and PR alerts as one map, whether
+    """Keeps the Owner's alerts and sends Ledger.report what changed: its tick and PR alerts as one map, whether
     its PR ended and whether a resume is still open to it (the vanished guard's inputs)."""
     new = dict(alerts, **changes)
     if new == alerts:
@@ -600,11 +600,11 @@ def read_arg(arg):
     if not isinstance(s, dict) or s.get("state") not in ("OPEN", "MERGED", "CLOSED") or not isinstance(s.get("flags"), list) \
             or not isinstance(s.get("wake_key"), str) or not isinstance(s.get("sha"), str) \
             or not isinstance(url, str) or pr_key(url) != url or not isinstance(cycle, str):
-        raise restate.TerminalError(f"Lead.observe: {arg!r} is not {{s, cycle, pr}} with a derived state")
+        raise restate.TerminalError(f"Owner.observe: {arg!r} is not {{s, cycle, pr}} with a derived state")
     return dict(s, key=url), cycle
 
 
-@lead.handler()
+@owner.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     lead_key(ctx.key(), "observe")
     s, cycle = read_arg(arg)
@@ -614,7 +614,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     ctx.set("pr", s)
     ctx.set("pr_cycle", cycle)
-    # Dark until Lead.check gives it the task row; that check acts on this read.
+    # Dark until Owner.check gives it the task row; that check acts on this read.
     if t:
         await act(ctx)
 
@@ -625,10 +625,10 @@ def pane_list(panes):
             isinstance(w, dict) and all(isinstance(w.get(k), str) for k in ("name", "owner", "session", "block"))
             for w in panes):
         return panes
-    raise restate.TerminalError(f"Lead.check: panes {panes!r} is not null or [{{name, owner, session, block}}]")
+    raise restate.TerminalError(f"Owner.check: panes {panes!r} is not null or [{{name, owner, session, block}}]")
 
 
-@lead.handler()
+@owner.handler()
 async def check(ctx: restate.ObjectContext, arg: dict) -> None:
     """Ledger.tick's hand-off each tick: the task row, its ledger directory, its wait state, the panes named for
     its lead (null when Rex could not be read) and whether its leads vanished together. It reads the lead's pane,
@@ -639,7 +639,7 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(folder, str) or not os.path.isabs(folder) or os.path.basename(folder) != ledger \
             or not isinstance(wait, dict) or wait.get("status") not in WAITS or not isinstance(wait.get("after"), str) \
             or not isinstance(arg.get("vanished", False), bool):
-        raise restate.TerminalError(f"Lead.check: {arg!r} is not {{task, dir, wait}} for {ctx.key()!r}")
+        raise restate.TerminalError(f"Owner.check: {arg!r} is not {{task, dir, wait}} for {ctx.key()!r}")
     panes = pane_list(arg.get("panes"))
     for name, value in (("task", t), ("dir", folder), ("wait", wait)):
         if await ctx.get(name) != value:
@@ -654,7 +654,7 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
         await act(ctx, tick)
 
 
-@lead.handler()
+@owner.handler()
 async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_WAKE_STALE_MIN after a delivered wake: unresolved:<task>@<sha7> if the PR still holds the state it named."""
     lead_key(ctx.key(), "stale")
@@ -671,13 +671,13 @@ async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
     await report(ctx, alerts, pr=found)
 
 
-@lead.handler()
+@owner.handler()
 async def retire(ctx: restate.ObjectContext) -> None:
     """The task left the board's open tasks: nothing is kept."""
     lead_key(ctx.key(), "retire")
     ctx.clear_all()
 
 
-@lead.handler(name="get", kind="shared")
+@owner.handler(name="get", kind="shared")
 async def get(ctx: restate.ObjectSharedContext) -> dict:
     return {name: await ctx.get(name) for name in await ctx.state_keys()}

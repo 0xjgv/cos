@@ -146,7 +146,7 @@ HELP = (
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
             "ledger tick")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "checks, review, open threads and flags from one GraphQL call; the last wake from its Lead in Restate",
+            "checks, review, open threads and flags from one GraphQL call; the last wake from its Owner in Restate",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -231,7 +231,7 @@ ENV = """the environment cos reads
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
-                          the Lead's thresholds in minutes: see Leads in the README"""
+                          the Owner's thresholds in minutes: see Leads in the README"""
 
 
 def tags(marks):
@@ -452,11 +452,11 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    # The last wake is the task's Lead's, from Restate.
+    # The last wake is the task's Owner's, from Restate.
     sent, status = {}, 0
     if task:
         try:
-            lead = ingress.objects("Lead").get(("Lead", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
+            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
         except ingress.Error as e:
             print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
             lead, status = {}, 1

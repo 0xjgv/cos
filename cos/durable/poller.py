@@ -7,7 +7,7 @@ import restate
 
 from ..bin import prstate
 from ..bin.prstate import pr_key
-from .objects import BRANCH_KEY, branch, decline, observe, owner_of, poller, poller_add, poller_remove, pr, subscribe
+from .objects import BRANCH_KEY, branch, decline, login_of, observe, poller, poller_add, poller_remove, pr, subscribe
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 from watches import find_pr
@@ -118,10 +118,10 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
         if s.get("status") == "declined":
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")
     if subs:
-        ctx.object_send(poller_add, key=owner_of(url), arg={"key": url}, idempotency_key=f"add:{url}:{ctx.request().id}")
+        ctx.object_send(poller_add, key=login_of(url), arg={"key": url}, idempotency_key=f"add:{url}:{ctx.request().id}")
         ctx.clear("subscribers")
         # Branch.subscribe sends later pushes straight to this PR until it ends; Branch.prune clears it.
         ctx.set("pr", {"url": url, "at": max(s["push"]["at"] for s in subs)})
-    ctx.object_send(poller_remove, key=owner_of(tree), arg={"key": tree},
+    ctx.object_send(poller_remove, key=login_of(tree), arg={"key": tree},
                     idempotency_key=f"remove:{tree}:{ctx.request().id}")
     return {"promoted": len(subs)}
