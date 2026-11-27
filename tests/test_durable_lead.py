@@ -16,7 +16,14 @@ from cos.bin import prstate
 from cos.bin.identities import owner_hash
 
 URL = "https://github.com/o/r/pull/{}"
-LEDGER = (f'case "$1" in say|ask) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
+RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
+               '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+# on-set runs once before the heartbeat's next set, as a lead that changes its task between the tick's read and
+# that set would.
+LEDGER = (f'case "$1" in say|ask|set) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
+          f'[ "$1" = set ] && echo "$*" >>"$STUB/set.log"\n'
+          f'case "$1 $*" in "set "*" --as heartbeat"*) [ -e "$STUB/on-set" ] && '
+          f'{{ mv "$STUB/on-set" "$STUB/on-set.run"; sh "$STUB/on-set.run"; }} ;; esac\n'
           f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"')
 COS = r"""echo "$*" >>"$STUB/cos.log"
 case "$1" in
@@ -25,6 +32,7 @@ evidence)
   cat "$STUB/evidence.err" >&2 2>/dev/null
   exit "$(cat "$STUB/evidence.rc" 2>/dev/null || echo 0)" ;;
 close)
+  [ -e "$STUB/close-slow" ] && sleep 5
   if [ -e "$STUB/close.err" ]; then cat "$STUB/close.err" >&2; exit 1; fi
   echo "closed $2" ;;
 esac
@@ -38,11 +46,45 @@ who)
   if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "me", "sessions": []}}'; fi ;;
 send)
   [ -e "{d}/fail-$(echo "$2" | tr / _)" ] && exit 1 ;;
+status)
+  echo "$CLAUDE_CODE_SESSION_ID $2" >>"{d}/status.log"
+  [ -e "{d}/status-down" ] && exit 1 ;;
 esac
 exit 0
 """
+# rex-agents status --all lists $STUB/workers.json; a resume (placed by leadpane.py) logs the lead and the
+# conversation it ran as, and its task text.
+REX_AGENTS = r"""case "$1 $2" in
+"status --all") [ -e "$STUB/rex-agents-down" ] && exit 1
+  cat "$STUB/workers.json" 2>/dev/null || echo '{"workers": []}'; exit 0 ;;
+esac
+[ "$1 $3" = "--session --block" ] && shift 4
+if [ "$1 $2 $4" = "resume --name --task" ]; then
+  [ -e "$STUB/resume-down" ] && exit 1
+  echo "$3 ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed.log"; printf '%s\n' "$5" >"$STUB/resume-task-$3"; exit 0
+fi
+exit 2"""
+# leadpane.py's Rex calls, with no chief pane: a scratch tab to resume beside; and a lead's pane read, from
+# $STUB/status-<block>.json (pane-down fails it).
+REX = r"""[ "$1" = --autostart=false ] || exit 2
+shift
+if [ "$1 $2" = "--timeout 8s" ]; then
+  shift 2
+  case "$1 $3" in
+  "ls ") echo '{"sessions": []}' ;;
+  "new --json") echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
+  "block -s") ;;
+  *) echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
+  esac
+  exit 0
+fi
+[ "$1 $2 $3 $5 $7" = "block call -s -b program_status" ] || exit 2
+echo "$6" >>"$STUB/rex-calls.log"
+[ -e "$STUB/pane-down" ] && exit 1
+cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'"""
 STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "ledger-say-down", "ledger-ask-down",
-              "human-who-down", "fail---notify", "gh-down")
+              "ledger-set-down", "human-who-down", "fail---notify", "gh-down", "rex-agents-down", "resume-down",
+              "pane-down", "status-down", "on-set")
 
 
 def iso(at):
@@ -74,6 +116,8 @@ class Leads:
         cls.h.stub("cos", COS)
         cls.h.stub("wt-impl", 'echo "$PWD $*" >>"$STUB/wt-impl.log"')
         cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
+        cls.h.stub("rex-agents", REX_AGENTS)
+        cls.h.stub("rex", REX)
         cls.h.restart_endpoint()
 
     @classmethod
@@ -93,8 +137,9 @@ class Leads:
         (self.h.stubs / f"who-{native}.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
-    def lead(self, task, n, state="active", record=True, **fields):
-        """A task in its own ledger cos-<task>, leading PR n, with a live lead me/<task>; returns (Lead key, dir)."""
+    def lead(self, task, n, state="active", record=True, where="live", **fields):
+        """A task in its own ledger cos-<task>, leading PR n, with a lead me/<task> whose pane Rex lists (none
+        for where="gone"); returns (Lead key, dir). The ledger's ticks stop when the test ends."""
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
@@ -107,11 +152,47 @@ class Leads:
         if record:
             self.worker(owner, task)
         self.live(f"conv-{task}", f"me/{task}")
+        if where == "live":
+            self.pane(task)
         key = f"cos-{task}/{task}"
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
+        self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
         wait_until(lambda: (self.h.state("Lead", key).get("task") or {}).get("state") == state
-                   and key in (self.h.state("PR", URL.format(n)).get("leads") or {}))
+                   and key in (self.h.state("PR", URL.format(n)).get("leads") or {})
+                   and (self.h.state("Lead", key).get("seen") or {}).get("where") == where)
         return key, folder
+
+    def panes(self):
+        try:
+            return json.loads((self.h.stubs / "workers.json").read_text())["workers"]
+        except OSError:
+            return []
+
+    def pane(self, name, owner=None, block=None):
+        """Lists a pane for lead name, run by owner (the task's own, claude-code:own-<name>, by default)."""
+        w = {"name": name, "owner": owner_hash(owner or f"claude-code:own-{name}"), "session": "s1",
+             "block": block or f"p-{name}"}
+        (self.h.stubs / "workers.json").write_text(json.dumps({"workers": [*self.panes(), w]}))
+
+    def unpane(self, name):
+        (self.h.stubs / "workers.json").write_text(json.dumps({"workers": [w for w in self.panes() if w["name"] != name]}))
+
+    def pane_state(self, name, state, age=0, **more):
+        (self.h.stubs / f"status-p-{name}.json").write_text(json.dumps({"records": [
+            {"state": state, "updated_at": iso(time.time() - age), **more}]}))
+
+    def seen(self, key):
+        return self.h.state("Lead", key).get("seen") or {}
+
+    def ticks(self, folder, n=2):
+        """Waits until n more ticks of folder's ledger have run, with each Lead.check the last one sent."""
+        name = folder.name
+        last = self.h.state("Ledger", name)["slot"] + n - 1
+        tick = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'ltick:{name}:{last}')}"
+        checks = (f"SELECT count(*) AS n FROM sys_invocation WHERE idempotency_key LIKE {lit(f'check:{name}/%:{last}')} "
+                  "AND status = 'completed'")
+        wait_until(lambda: [r for r in ingress.query(tick) if r["status"] == "completed"]
+                   and ingress.query(checks)[0]["n"] >= len(self.h.state("Ledger", name).get("tasks") or []), timeout=30)
 
     def worker(self, owner, name):
         path = self.h.dir / "xdg" / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json"
@@ -169,6 +250,26 @@ class Leads:
 
     def inbox(self, folder):
         return json.loads(self.run_ledger(folder, "inbox", "--for", "driver", "--json"))
+
+    def resumed(self):
+        return self.log("resumed").splitlines()
+
+    def resume_task(self, name):
+        return (self.h.stubs / f"resume-task-{name}").read_text()
+
+    def board_task(self, folder, task):
+        return json.loads(self.run_ledger(folder, "show", task, "--json"))
+
+    def remind(self, folder, task, text):
+        """A reminder for task that came due a minute ago: ledger remind's event with its due time moved back."""
+        self.run_ledger(folder, "remind", task, "--in", "1m", text)
+        events = folder / "events.jsonl"
+        lines = events.read_text().splitlines()
+        e = json.loads(lines[-1])
+        tmp = folder / "events.jsonl.next"
+        tmp.write_text("\n".join([*lines[:-1], json.dumps(dict(e, due=iso(time.time() - 60)))]) + "\n")
+        os.replace(tmp, events)
+        return e["seq"]
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -490,6 +591,254 @@ class LeadReadTests(Leads, unittest.TestCase):
             with self.subTest(handler=handler, arg=arg), self.assertRaises(ingress.Error):
                 self.h.call("Lead", key, handler, arg)
         self.assertEqual(self.h.state("Lead", "cos-z/z"), {})
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LeadTickTests(Leads, unittest.TestCase):
+    """Lead.check: what the heartbeat's cycle did for a lead each tick, from its pane in rex-agents status --all."""
+
+    def test_a_blocked_pane_alerts_waiting_in_one_tick_kept_through_a_failed_read(self):
+        self.pane_state("wa", "blocked", kind="permission", msg="approve Bash: touch probe")
+        key, folder = self.lead("wa", 240)
+        wait_until(lambda: "waiting:wa" in self.alerts(key))
+        self.assertEqual((self.seen(key)["activity"], self.seen(key)["prompt"]), ("waiting_input", "approve Bash: touch probe"))
+        self.flag("pane-down")
+        self.ticks(folder)
+        self.assertIn("waiting:wa", self.alerts(key))
+        self.flag("pane-down", False)
+        self.pane_state("wa", "working")
+        wait_until(lambda: "waiting:wa" not in self.alerts(key))
+        self.assertEqual(self.sends("me/wa"), [])
+        # Only lead panes are read: another pane in the same listing is not.
+        self.pane("stranger-wa")
+        self.ticks(folder)
+        self.assertNotIn("p-stranger-wa", self.log("rex-calls").splitlines())
+
+    def test_each_live_leads_status_is_set_as_its_own_conversation_every_tick_and_none_once_gone(self):
+        key, folder = self.lead("st", 241)
+
+        def sets():
+            return [line for line in self.log("status").splitlines() if line == "conv-st cos st (active): title st"]
+        wait_until(lambda: len(sets()) >= 2)
+        self.flag("status-down")
+        self.ticks(folder)
+        tried = len(sets())
+        self.flag("status-down", False)
+        wait_until(lambda: len(sets()) > tried)
+        self.assertEqual(self.alerts(key), {})
+        self.unpane("st")
+        wait_until(lambda: self.seen(key)["where"] == "gone")
+        self.ticks(folder)
+        stopped = len(sets())
+        self.ticks(folder)
+        self.assertEqual(len(sets()), stopped)
+
+    def test_a_pane_of_another_conversation_or_no_owner_alerts_owner_and_resumes_nothing(self):
+        self.pane("ow", owner="claude-code:other")
+        key, folder = self.lead("ow", 242, where="owner")
+        wait_until(lambda: "owner:ow" in self.alerts(key))
+        self.unpane("ow")
+        self.pane("ow")
+        wait_until(lambda: "owner:ow" not in self.alerts(key))
+        self.run_ledger(folder, "set", "ow", "owner=")
+        wait_until(lambda: "owner:ow" in self.alerts(key))
+        self.ticks(folder)
+        self.assertEqual([r for r in self.resumed() if r.startswith("ow ")], [])
+        # A wake is not sent to a lead whose pane is not its owner's.
+        self.observe(key, 242, "c1")
+        self.assertEqual(self.sends("me/ow"), [])
+
+    def test_a_gone_lead_is_resumed_once_as_its_owner_then_alerts_until_it_is_back(self):
+        key, folder = self.lead("gn", 243, where="gone")
+        wait_until(lambda: "gn own-gn" in self.resumed())
+        self.assertEqual(self.resume_task("gn").strip(), RESUME_TEXT)
+        wait_until(lambda: "no-worker:gn" in self.alerts(key))
+        self.assertEqual(self.resumed().count("gn own-gn"), 1)
+        self.pane("gn")
+        wait_until(lambda: "no-worker:gn" not in self.alerts(key))
+        self.assertNotIn("resumed", self.h.state("Lead", key))
+        self.unpane("gn")
+        wait_until(lambda: self.resumed().count("gn own-gn") == 2)
+
+    def test_a_failed_resume_alerts_and_a_due_wake_resumes_the_lead_with_its_packet(self):
+        self.flag("resume-down")
+        key, folder = self.lead("gp", 244, where="gone")
+        wait_until(lambda: "no-worker:gp" in self.alerts(key))
+        self.observe(key, 244, "c1")
+        self.assertEqual((self.sends("me/gp"), self.wakes(folder)), ([], []))
+        self.flag("resume-down", False)
+        wait_until(lambda: "gp own-gp" in self.resumed())
+        self.assertEqual(self.resume_task("gp").split("\n")[0], "WAKE ci-failed · PR #244 @ aaaaaaa")
+        wait_until(lambda: self.wakes(folder))
+        [w] = self.wakes(folder)
+        self.assertEqual((w["via"], w["conv"], w["sha"]), ("resume", "claude-code:conv-gp", "aaaaaaa1"))
+        self.pane("gp")
+        wait_until(lambda: self.seen(key)["where"] == "live")
+        self.observe(key, 244, "c2")
+        self.assertEqual((self.sends("me/gp"), len(self.wakes(folder))), ([], 1))
+
+    def test_a_due_reminder_goes_once_to_a_live_lead_and_a_failed_send_alerts_and_retries(self):
+        key, folder = self.lead("rm", 245)
+        self.flag("fail-me_rm")
+        n = self.remind(folder, "rm", "check the deploy")
+        wait_until(lambda: "no-worker:rm" in self.alerts(key))
+        self.flag("fail-me_rm", False)
+        wait_until(lambda: "no-worker:rm" not in self.alerts(key))
+        sent = self.sends("me/rm")
+        self.assertEqual(set(sent), {f"cos-heartbeat: reminder #{n}: check the deploy"})
+        self.ticks(folder, 3)
+        self.assertEqual(self.sends("me/rm"), sent)
+
+    def test_a_due_reminder_rides_a_gone_leads_resume_once(self):
+        key, folder = self.lead("rg", 246, where="gone")
+        wait_until(lambda: "rg own-rg" in self.resumed())
+        self.pane("rg")
+        wait_until(lambda: "resumed" not in self.h.state("Lead", key))
+        self.unpane("rg")
+        self.flag("resume-down")
+        wait_until(lambda: self.seen(key)["where"] == "gone")
+        n = self.remind(folder, "rg", "look at the PR")
+        self.ticks(folder)
+        self.flag("resume-down", False)
+        wait_until(lambda: self.resumed().count("rg own-rg") == 2)
+        self.assertTrue(self.resume_task("rg").startswith(RESUME_TEXT), self.resume_task("rg"))
+        self.assertIn(f"Reminders you set, now due:\n#{n}: look at the PR", self.resume_task("rg"))
+        self.pane("rg")
+        self.ticks(folder, 3)
+        self.assertEqual(self.sends("me/rg"), [])
+
+    def wait_on_dep(self, task, n):
+        key, folder = self.lead(task, n)
+        self.run_ledger(folder, "new", "dep", "dep")
+        self.run_ledger(folder, "set", "dep", "state=active")
+        self.run_ledger(folder, "set", task, "state=blocked", "wait_for=dep")
+        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        self.observe(key, n, "c1")
+        self.assertEqual(self.sends(f"me/{task}"), [])
+        return key, folder
+
+    def test_a_released_wait_sets_the_lead_active_before_its_wake_and_a_failed_delivery_parks_it_again(self):
+        key, folder = self.wait_on_dep("rl", 247)
+        self.flag("fail-me_rl")
+        self.run_ledger(folder, "set", "dep", "state=done")
+        wait_until(lambda: "no-worker:rl" in self.alerts(key))
+        t = self.board_task(folder, "rl")
+        self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "dep"))
+        sets = [line for line in self.log("set").splitlines() if line.startswith("set rl --if")]
+        self.assertEqual(sets[:2], ["set rl --if wait_for=dep --if state=blocked state=active wait_for= --as heartbeat",
+                                    "set rl --if state=active --if wait_for= state=blocked wait_for=dep --as heartbeat"])
+        self.flag("fail-me_rl", False)
+        wait_until(lambda: self.board_task(folder, "rl")["state"] == "active")
+        self.assertNotIn("wait_for", self.board_task(folder, "rl")["fields"])
+        wait_until(lambda: self.wakes(folder))
+        sent = self.sends("me/rl")
+        self.assertEqual(set(sent), {
+            "cos-heartbeat: dependency dep is done; cos-heartbeat set you active and cleared wait_for. Verify its "
+            "result; if it does not unblock you, set state=blocked wait_for=dep again."})
+        self.assertEqual([(w["via"], w["flags"]) for w in self.wakes(folder)], [("release", ["ci-failed"])])
+        wait_until(lambda: "no-worker:rl" not in self.alerts(key))
+        self.ticks(folder, 3)
+        self.observe(key, 247, "c2")
+        self.assertEqual((self.sends("me/rl"), len(self.wakes(folder))), (sent, 1))
+
+    def test_a_wait_the_lead_changed_first_is_left_alone_and_nothing_is_sent(self):
+        key, folder = self.wait_on_dep("rc", 248)
+        self.run_ledger(folder, "new", "fix", "fix")
+        self.run_ledger(folder, "set", "fix", "state=active")
+        (self.h.stubs / "on-set").write_text(f'LEDGER_DIR="{folder}" ledger set rc wait_for=fix --as rc\n')
+        self.run_ledger(folder, "set", "dep", "state=done")
+        wait_until(lambda: not (self.h.stubs / "on-set").exists())
+        self.ticks(folder, 3)
+        t = self.board_task(folder, "rc")
+        self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "fix"))
+        self.assertEqual((self.sends("me/rc"), self.wakes(folder), self.alerts(key)), ([], [], {}))
+        self.assertEqual((self.h.state("Lead", key).get("wait") or {}).get("status"), "waiting")
+
+    def test_a_gone_lead_whose_wait_is_released_is_resumed_with_the_release(self):
+        key, folder = self.wait_on_dep("rr", 249)
+        self.unpane("rr")
+        wait_until(lambda: self.seen(key)["where"] == "gone")
+        self.assertEqual([r for r in self.resumed() if r.startswith("rr ")], [])
+        self.run_ledger(folder, "set", "dep", "state=done")
+        wait_until(lambda: "rr own-rr" in self.resumed())
+        self.assertTrue(self.resume_task("rr").startswith("cos-heartbeat: dependency dep is done;"))
+        self.assertEqual(self.board_task(folder, "rr")["state"], "active")
+
+    def test_a_dropped_dependency_alerts_and_sends_nothing(self):
+        key, folder = self.wait_on_dep("dm", 250)
+        self.run_ledger(folder, "set", "dep", "state=dropped")
+        wait_until(lambda: "dependency:dm" in self.alerts(key))
+        self.observe(key, 250, "c2")
+        self.ticks(folder)
+        self.assertEqual(self.sends("me/dm"), [])
+
+    def test_a_healthy_lead_is_left_alone_and_a_failed_rex_read_changes_nothing(self):
+        key, folder = self.lead("qt", 251)
+        self.ticks(folder, 3)
+        self.assertEqual((self.alerts(key), self.sends("me/qt")), ({}, []))
+        self.flag("rex-agents-down")
+        self.unpane("qt")
+        self.ticks(folder, 3)
+        self.assertEqual((self.seen(key)["where"], self.alerts(key)), ("live", {}))
+        self.assertEqual([r for r in self.resumed() if r.startswith("qt ")], [])
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: "qt own-qt" in self.resumed())
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LeadChaseTests(Leads, unittest.TestCase):
+    ENV = {"COS_SILENT_S": "5"}
+    CHASE = ('cos-heartbeat: no ledger event from you for 90 minutes. Record where you are with ledger say '
+             '"$LEDGER_AS" "<status>"; do not answer this message.')
+
+    def chases(self, task):
+        return [e for e in self.sends(f"me/{task}") if e == self.CHASE]
+
+    def test_a_silent_lead_is_chased_once_then_alerted_after_three_ignored_ticks_until_it_answers(self):
+        key, folder = self.lead("ch", 260)
+        wait_until(lambda: self.chases("ch"))
+        wait_until(lambda: "silent:ch" in self.alerts(key))
+        self.assertEqual(len(self.chases("ch")), 1)
+        self.run_ledger(folder, "say", "ch", "on it")
+        wait_until(lambda: "silent:ch" not in self.alerts(key))
+        wait_until(lambda: len(self.chases("ch")) == 2)
+
+    def test_a_failed_chase_alerts_silent(self):
+        self.flag("fail-me_cf")
+        key, folder = self.lead("cf", 261)
+        wait_until(lambda: "silent:cf" in self.alerts(key))
+        self.assertEqual(self.h.state("Lead", key).get("chase"), None)
+        self.flag("fail-me_cf", False)
+        wait_until(lambda: self.h.state("Lead", key).get("chase"))
+
+    def test_a_working_pane_is_not_chased_until_hung_and_an_unreadable_one_is(self):
+        self.pane_state("hw", "working")
+        key, folder = self.lead("hw", 262)
+        time.sleep(5)
+        self.ticks(folder, 3)
+        self.assertEqual(self.chases("hw"), [])
+        self.pane_state("hw", "working", age=31 * 60)
+        wait_until(lambda: self.chases("hw"))
+        self.pane_state("hu", "working")
+        key, folder = self.lead("hu", 263)
+        self.flag("pane-down")
+        wait_until(lambda: self.chases("hu"))
+        self.flag("pane-down", False)
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LeadAbortTests(Leads, unittest.TestCase):
+    """restate-server aborts and reruns an attempt silent past its inactivity plus abort timeouts (1 s + 2 s here,
+    1 min + 10 min by default): Lead's own abort timeout keeps a long effect from running twice."""
+    ENV = {"RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT": "1s", "RESTATE_WORKER__INVOKER__ABORT_TIMEOUT": "2s"}
+
+    def test_an_effect_longer_than_the_servers_timeouts_runs_once(self):
+        key, _ = self.lead("ab", 270, state="review")
+        self.flag("close-slow")
+        self.addCleanup(self.flag, "close-slow", False)
+        self.observe(key, 270, "c1", flags=(), state="MERGED")
+        self.assertEqual(self.closes("ab"), ["close ab"])
+        self.assertTrue(self.h.state("Lead", key)["end"]["closed"])
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())

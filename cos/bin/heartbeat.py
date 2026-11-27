@@ -9,31 +9,26 @@ import time
 import traceback
 from pathlib import Path
 
-import leadpane
 import pace
 import prstate
 from claim import state_root
 import effects
-from effects import (HUNG_S, REASON, append_log, as_reason, ask, ci_round, classify, conversation_address, fast_forward,
-                     human_merged, lessons, live_workers, minutes, open_rows, packet, pane_records, prune_log,
-                     outcome_record, read_board, read_json, refresh_includes, request_reviewers, root, run,
-                     wake_record)
-from identities import as_conversation, owner_hash, remember_worker, worker_conversation
+from effects import (CHASE_TEXT, HINTS, HUNG_S, REASON, RELEASE_TEXT, RESUME_TEXT, SILENT_S, WAIT_S, alert_line,
+                     append_log, ask, ci_round, classify, conversation_address, fast_forward, human_merged, lessons,
+                     live_workers, minutes, open_rows, packet, pane_records, prune_log, outcome_record, read_board,
+                     read_json, refresh_includes, request_reviewers, root, run, since, wake_record)
+from identities import owner_hash, remember_worker, worker_conversation
 from leases import write_owner
 
 HERE = Path(__file__).resolve().parent
 LEDGER = os.environ.get("LEDGER_DIR") or "."
 
 
-SILENT_S = minutes("COS_SILENT_MIN", 90)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
-WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 # shortcut: a ledger's wakes.jsonl is pruned only at the end of a cycle that runs for it, so an
 # idle ledger (which --once --all skips) keeps its old lines, at most effects.WAKES_MAX_LINES; prune
 # the skipped ledgers in the --all loop if idle ledgers matter.
 STALE_S = minutes("COS_WAKE_STALE_MIN", 120)
-RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
-               '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 
 
 NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no lesson: line, though it was woken. '
@@ -41,10 +36,6 @@ NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no les
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
               '<link or file:line>". The merge closes you.')
 WHO_HOLD = 3
-
-
-CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
-              'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
 
 
 def read_directory_cache(ledger):
@@ -58,13 +49,6 @@ def read_directory_cache(ledger):
 def active_urls(board):
     return [t["fields"]["pr"] for t in board["tasks"]
             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-
-
-def since(iso, now):
-    at = prstate.epoch(iso)
-    if at is None:
-        raise ValueError(f"not a timestamp: {iso!r}")
-    return now - at
 
 
 def digest(text):
@@ -227,14 +211,7 @@ class Cycle:
         return ("live" if mine else "gone"), mine
 
     def reopen(self, t, text):
-        refresh_includes(t, live=False)
-        owner = t["fields"]["owner"]
-        resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
-        try:
-            return leadpane.run(LEDGER, resume, lambda argv: run(*argv, env=as_conversation(owner))[0], owner)
-        except (leadpane.Error, OSError) as exc:
-            print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
-            return False
+        return effects.resume_lead(LEDGER, t, text)
 
     def reach(self, t, text, key):
         where = self.locate(t)[0] if self.live is not None else "unread"
@@ -267,10 +244,7 @@ class Cycle:
         return lessons(task)
 
     def show(self, t):
-        doing = f"cos {t['id']} ({t.get('state')}): {t.get('title')}"
-        ok, _, err = run(REASON, "status", doing, env=as_reason(t["conv"]))
-        if not ok:
-            print(f"cos-heartbeat: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
+        effects.set_status(t, t["conv"])
 
     def ask(self, task, text, to, key):
         return ask(task, text, to, key)
@@ -280,8 +254,7 @@ class Cycle:
         return text not in (None, False) and self.notify(f"#{n} waits on you: {text}")
 
     def due_reminders(self, t):
-        return [(r["n"], r["text"]) for r in t.get("reminders") or []
-                if since(r["due"], time.time()) >= 0 and not self.was(f"remind:#{r['n']}")]
+        return effects.due_reminders(t, time.time(), lambda n: self.was(f"remind:#{n}"))
 
     def ci_round(self, task, pr, owner, s):
         return ci_round(prstate.ci_rounds(self.sent, task, pr), pr, owner, s)
@@ -408,26 +381,14 @@ class Cycle:
         return self.alerts
 
     def panes(self, t, h):
-        rows = [w for w in self.live if w["name"] == (t.get("lead") or t["id"])]
-        return rows, [w for w in rows if w["owner"] == h]
+        return effects.lead_panes(t, self.live)
 
     def gone_together(self, rows, snap):
-        seen = {}
-        for t, _, _, wait_status in rows:
-            try:
-                task, f = t.get("id"), t.get("fields") or {}
-                h, s = owner_hash(f.get("owner") or ""), snap["prs"].get(task) or {}
-                if (h is None or t.get("state") not in ("active", "review", "blocked")
-                        or wait_status in ("waiting", "invalid") or self.resumed(task, f["owner"])
-                        or (f.get("pr") and s.get("cycle") == snap["cycle"] and s.get("state") in ("MERGED", "CLOSED"))):
-                    continue
-                named, mine = self.panes(t, h)
-                if len(mine) <= 1 and not (named and not mine):
-                    seen[task] = not mine
-            except Exception:
-                continue
-        gone = {task for task, g in seen.items() if g}
-        return gone if len(gone) >= 2 and 2 * len(gone) > len(seen) else set()
+        def held(t):
+            f, s = t.get("fields") or {}, snap["prs"].get(t.get("id")) or {}
+            return self.resumed(t.get("id"), f["owner"]) or bool(
+                f.get("pr") and s.get("cycle") == snap["cycle"] and s.get("state") in ("MERGED", "CLOSED"))
+        return effects.gone_together(rows, self.live, held)
 
     def bad(self, what, exc):
         print(f"cos-heartbeat: {what}: skipped, bad data: {exc!r}", file=sys.stderr)
@@ -541,18 +502,15 @@ class Cycle:
             if gone and self.resumed(task, owner):
                 self.alerts.add(f"no-worker:{task}")
                 return False
-            held = ("--if", f"wait_for={wait_for}", "--if", "state=blocked")
-            if not run("ledger", "set", task, *held, "state=active", "wait_for=", "--as", "heartbeat")[0]:
+            if not effects.release(task, wait_for):
                 return False
-            wake = (f"cos-heartbeat: dependency {wait_for} is done; cos-heartbeat set you active and cleared wait_for. "
-                    f"Verify its result; if it does not unblock you, set state=blocked wait_for={wait_for} again.")
+            wake = RELEASE_TEXT.format(w=wait_for)
             # shortcut: a kill between the set and the send, or a failed re-park below, leaves
             # the lead active and untold; the silent chase reaches it. Upgrade to a pending-release mark.
             if not gone:
                 refresh_includes(t, live=True)
             if not (resume(wake) if gone else self.to_lead(t, wake)):
-                run("ledger", "set", task, "--if", "state=active", "--if", "wait_for=",
-                    "state=blocked", f"wait_for={wait_for}", "--as", "heartbeat")
+                effects.repark(task, wait_for)
                 self.alerts.add(f"no-worker:{task}")
                 return False
             if gone:
@@ -642,40 +600,7 @@ class Cycle:
                 self.alerts.add(f"stalled:{task}")
         return False
 
-HINTS = {
-    "no-worker": "resume failed or its live pane has no Reason session: cos start --recover <lead> to see why",
-    "silent": "the chase failed or was ignored three cycles: reach it with list_team",
-    "stalled": "telling the human its PR waits on review failed: request the review",
-    "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
-    "close-failed": "cos close refused: run it to see why",
-    "pr-ready": "telling the human its PR is ready failed: tell them",
-    "human-wait": "the reminder to the human failed: remind them",
-    "waiting": "its pane waits on a prompt: tell the human, do not answer it; cos board shows the prompt",
-    "dependency": "its wait_for is missing, dropped or cyclic: repair it",
-    "bad-data": "a field it reads is malformed: ledger show it and fix the field",
-    "owner": "no owner field, or its lead's pane is another conversation's or not one: ledger show it",
-    "unresolved": "a WAKE it was sent is still its PR's state: read the PR (cos pr <lead>) and ledger show <lead>, "
-                  "then re-brief it, take it over or tell the human",
-    "ci-rounds": "the same CI check failed on 3 or more of its heads in a row: read the PR (cos pr <lead>) and "
-                 "ledger show <lead>, then re-brief it, take it over or tell the human",
-    "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
-                "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
-    "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
-                "and Rex; if they ended, cos revive",
-}
-
-
 PR_ALERTS = ("pr-ready", "stalled", "rerequest", "close-failed", "unresolved", "ci-rounds", "evidence")
-
-
-DECISION_ALERTS = ("pr-ready", "evidence", "human-wait", "waiting")
-
-
-def alert_line(alerts):
-    decision = [a for a in sorted(alerts) if a.split(":", 1)[0] in DECISION_ALERTS]
-    ops = [a for a in sorted(alerts) if a not in decision]
-    return " ".join(([f"decision: {' '.join(decision)}"] if decision else [])
-                    + ([f"ops: {' '.join(ops)}"] if ops else []))
 
 
 def chief_address():
