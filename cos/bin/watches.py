@@ -12,8 +12,9 @@ One row per PR, from the ledgers and Restate; no gh call and no write. How it is
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
                the object's invocation timeline in the Restate UI; each subscriber's own Owner object (keyed by
                its conversation) adds its timeline link and the last wake it got for that PR
-The owner is the session woken: the task's lead, else the PR object's owner; while a lead is bound to the PR
-(PR.leads), its subscribers are not woken.
+The owner is the session woken: the task's lead, else the PR object's owner. A subscriber is woken when the walk
+reaches it: the first candidate, or one behind offline ones only; a lead's entry is first, so the sessions behind
+an active lead are not woken.
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
@@ -174,15 +175,19 @@ def new_row(key, url):
 
 
 def read_restate(rows, snaps, contacts, objects):
-    """One watch per subscriber of each PR and Branch object in Restate, beside the other rows: its status is
-    the session's liveness and `subscription` is Restate's; a PR's subscribers are not woken while a lead is bound
-    to it."""
+    """One watch per session subscriber of each PR and Branch object in Restate, beside the other rows (a lead
+    entry's is its ledger task's): its status is the session's liveness, `subscription` is Restate's, and it is
+    woken when a PR's walk reaches it: up to the first active candidate, the lead entries first."""
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue
-        subs = ingress.subscribers(state)
+        everyone = ingress.subscribers(state)
+        subs = [s for s in everyone if not ingress.is_lead(s)]
         if not subs:
             continue
+        order = ingress.walk(everyone, state.get("owner"))
+        reached = {s["owner"] for s in order[:next((i + 1 for i, s in enumerate(order) if s["status"] == "active"),
+                                                    len(order))]}
         repo, _, branch = key.partition(" ")
         if kind == "PR":
             url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
@@ -199,15 +204,15 @@ def read_restate(rows, snaps, contacts, objects):
                                    object=kind, key=key, timeline=ingress.timeline(kind, key)))
         for s in subs:
             via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
-            mine = objects.get(("Owner", s["conv"]))
+            mine = objects.get(("Owner", s["owner"]))
             wake = prstate.owner_marks(mine, key).get("wake") if kind == "PR" else None
             row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
                                      else "restate", subscription=subscription, conv=s["conv"],
                                      worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
-                                     owner=s["conv"] == state.get("owner"),
-                                     woken=subscription == "active" and not state.get("leads"),
+                                     owner=s["owner"] == state.get("owner"),
+                                     woken=s["owner"] in reached if kind == "PR" else subscription == "active",
                                      since=s.get("since"), push=s.get("push"), offline=s.get("offline"),
-                                     **({"timeline": ingress.timeline("Owner", s["conv"]),
+                                     **({"timeline": ingress.timeline("Owner", s["owner"]),
                                          "owner_wake": wake if isinstance(wake, dict) else None} if mine else {})))
 
 

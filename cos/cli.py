@@ -502,15 +502,15 @@ def watch(args):
         print(f"cos watch: {e}", file=sys.stderr)
         return 1
     subs = ingress.subscribers(state)
-    if any(s["conv"] == conv and s.get("status") == "declined" for s in subs):
+    if any(s["owner"] == conv and s.get("status") == "declined" for s in subs):
         print(f"cos watch: this session declined {url} with cos unwatch; cos watch {url} --take watches it again",
               file=sys.stderr)
         return 1
-    first = next((s for s in sorted(subs, key=lambda s: s["conv"] != state.get("owner")) if s.get("status") == "active"),
-                 {"conv": conv})
-    print(f"watching {url}: " + ("this session gets its wakes" if first["conv"] == conv else
-                                f"{first.get('address') or first['conv']} gets its wakes first, this session when "
-                                "it does not answer; --take puts this session first"))
+    first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
+    print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
+                                f"{first.get('address') or first['owner']} gets its wakes first, this session when "
+                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
+                                                        "; --take puts this session first")))
     return 0
 
 
@@ -527,7 +527,8 @@ def unwatch(args):
         return 1
     branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
     try:
-        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get"))] if branch else []
+        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get")) if x.get("conv")] \
+            if branch else []
         changed = [ingress.call("PR", url, "decline", {"conv": c}, idem=f"decline:{url}:{c or '*'}:{run}")["changed"]
                    for c in [*pending, conv]]
     except ingress.Error as e:

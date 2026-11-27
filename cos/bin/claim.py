@@ -154,7 +154,8 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def subscribed(conv, status, timeout):
+def subscribed(conv, status, timeout, leads=False):
+    """The PRs where an entry holds conv with status: a session's own entry, or with leads a lead entry too."""
     found = []
     for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
                              f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
@@ -163,7 +164,7 @@ def subscribed(conv, status, timeout):
         except (KeyError, TypeError, ValueError):
             continue
         if isinstance(subs, list) and any(isinstance(s, dict) and (s.get("conv"), s.get("status")) == (conv, status)
-                                          for s in subs):
+                                          and (leads or s.get("owner", conv) == conv) for s in subs):
             found.append(row["service_key"])
     return found
 
@@ -171,7 +172,8 @@ def subscribed(conv, status, timeout):
 def ended(conv):
     stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
-    for key in subscribed(conv, "active", left()):
+    # A lead's session ending hands its wake on too; its way back is its Owner's (Owner.check), not this hook's.
+    for key in subscribed(conv, "active", left(), leads=True):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
 
 

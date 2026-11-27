@@ -52,8 +52,12 @@ class Ledgers:
     def start(self, folder):
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
 
+    def subs(self, n):
+        return self.h.state("PR", URL.format(n)).get("subscribers") or []
+
     def leads(self, n):
-        return self.h.state("PR", URL.format(n)).get("leads") or {}
+        """PR n's lead entries by Owner key."""
+        return {s["owner"]: s for s in self.subs(n) if ingress.is_lead(s)}
 
     def invocations(self, target):
         return ingress.query(f"SELECT id, status, idempotency_key, completion_result, completion_failure "
@@ -81,8 +85,8 @@ class BindTests(Ledgers, unittest.TestCase):
         slot = self.h.state("Ledger", "cos-bind")["slot"]
         wait_until(lambda: self.leads(1) and self.leads(2))
         for n, task in ((1, "a"), (2, "b"), (3, "c")):
-            self.assertEqual(list(self.leads(n)), [f"cos-bind/{task}"])
-            self.assertEqual(self.leads(n)[f"cos-bind/{task}"]["via"], "ledger")
+            self.assertEqual([(s["owner"], s["conv"], s["via"], s["status"]) for s in self.subs(n)],
+                             [(f"cos-bind/{task}", None, "ledger", "active")], "a lead entry with no push yet")
         binds = [r["idempotency_key"] for r in self.invocations(f"PR/{URL.format(1)}/bind")]
         self.assertEqual(len(binds), 1)
         self.assertTrue(binds[0].startswith(f"bind:{URL.format(1)}:cos-bind/a:"), binds)
@@ -93,6 +97,7 @@ class BindTests(Ledgers, unittest.TestCase):
         self.ledger(folder, "set", "a", "state=done")
         self.ledger(folder, "set", "b", "state=dropped")
         wait_until(lambda: not self.leads(1) and not self.leads(2))
+        self.assertEqual((self.subs(1), self.subs(2)), ([], []), "a confirmed lead entry goes with its unbind")
         self.assertEqual(self.h.state("Ledger", "cos-bind")["bound"], {"c": URL.format(3)})
         time.sleep(2.5)
         self.assertEqual(len(self.invocations(f"PR/{URL.format(1)}/bind")), 1)
@@ -117,11 +122,17 @@ class BindTests(Ledgers, unittest.TestCase):
             self.assertEqual(list(self.leads(n)), [f"cos-push/{task}"])
             self.assertEqual(self.leads(n)[f"cos-push/{task}"]["via"], "push")
         since = self.leads(4)["cos-push/e"]["since"]
-        self.assertEqual([s["conv"] for s in self.h.state("PR", URL.format(6))["subscribers"]], ["claude-code:c6"])
+        # One entry per agent: a lead's push makes its lead entry, holding the conversation that pushed.
+        self.assertEqual([(s["owner"], s["conv"]) for s in self.subs(6)], [("cos-push/ghost", "claude-code:c6")])
         self.start(folder)
         wait_until(lambda: not self.leads(5) and not self.leads(19) and not self.leads(6)
                    and self.leads(4)["cos-push/e"]["via"] == "ledger")
-        self.assertEqual(self.leads(4), {"cos-push/e": {"via": "ledger", "since": since}})
+        self.assertEqual([(s["owner"], s["conv"], s["via"], s["since"]) for s in self.subs(4)],
+                         [("cos-push/e", "claude-code:c4", "ledger", since)])
+        # Unbound, a push-made entry its task never confirmed stays as its conversation's session entry.
+        for n in (5, 19, 6):
+            self.assertEqual([(s["owner"], s["conv"], s["via"], s["status"]) for s in self.subs(n)],
+                             [(f"claude-code:c{n}", f"claude-code:c{n}", "push", "active")])
         state = self.h.state("Ledger", "cos-push")
         self.assertEqual((state["bound"], "pushed" in state), ({"e": URL.format(4)}, False))
         self.h.call("PR", URL.format(4), "subscribe", {"sub": push(4, {"ledger": "cos-push", "task": "e"}, sha="s2")})

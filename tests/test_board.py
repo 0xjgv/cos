@@ -123,7 +123,7 @@ class Board(unittest.TestCase):
             + rows("PR", URL.format(6), last=dict(last(6, state="MERGED"), read_at=iso(3600)))
             + rows("PR", URL.format(7), last=last(7, ci="FAILURE"))
             + rows("Owner", "cos-x/a", seen=seen(), prs={URL.format(1): {
-                   "wake": {"key": f"{a['wake_key']}@{ME}", "id": "w1", "open": True, "at": int(time.time()) - 720},
+                   "wake": {"key": a["wake_key"], "id": "w1", "open": True, "at": int(time.time()) - 720},
                    "ci": {"pr": URL.format(1), "owner": ME, "sha": a["sha"], "failed": ["unit"], "round": 2},
                    "rerequested": {"rev": f"{a['sha'][:7]} {int(time.time()) - 60}"}}})
             + rows("Owner", "cos-x/b", seen=seen(activity="idle", ago_s=50), prs={URL.format(2): {
