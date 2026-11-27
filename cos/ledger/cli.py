@@ -195,7 +195,7 @@ def cmd_decide(store, a):
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
         if a.verdict != "note" and a.sha:
-            need(not any(e.get("kind") == "decision" and e.get("v") == 3 and e.get("item") == a.id
+            need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
@@ -354,7 +354,7 @@ def render_event(e):
             "remind": lambda: f"remind {e.get('due')}: {e.get('text')}",
             "decision": lambda: f"decision {e.get('verdict')} {e.get('item')}" + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
                                 + (f": {e['reason']}" if e.get("reason") else "")}.get(k)
-    text = body() if body and e.get("v") == 3 else f"{k} " + (e.get("text") or e.get("question") or e.get("why") or e.get("name") or "")
+    text = body() if body else f"{k} " + (e.get("text") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
 
