@@ -1,4 +1,5 @@
-"""Covers cos/teammate.py: `cos teammate ask` (the answer and its thread printed and logged, `--thread` resuming a
+"""Covers cos/teammate.py: a teammate that lives on another Reason Network machine (asked there, never run here) and
+`cos teammate host` answering for this machine's teammates, `cos teammate ask` (the answer and its thread printed and logged, `--thread` resuming a
 session within a day and an unknown or old one answering fresh with a note, a `lesson:` logged against its thread and
 never run, a failed run one line and rc 1, the asker's agent session variables dropped), the `claude -p` run fenced to
 the teammate's directory and under run.lock, `cos teammate tidy`, `locate` (refusals, a worktree resolving to the main
@@ -457,6 +458,158 @@ class AskTest(RepoTest):
         self.assertFalse((self.tmp / "state/teammates/nobody").exists())
 
 
+REASON_STUB = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+box, args = pathlib.Path(os.environ["STUB_DIR"]), sys.argv[1:]
+with (box / "calls.jsonl").open("a") as f:
+    f.write(json.dumps(args) + "\n")
+if args[:2] == ["team", "--json"]:
+    sys.exit(print((box / "team.json").read_text()) or 0) if (box / "team.json").exists() else sys.exit(1)
+if args[0] == "send":
+    sender = args[args.index("--from") + 1] if "--from" in args else "terminal"
+    # A host on the other machine: answers a question sent to its teammates session.
+    if args[1].endswith("/teammates") and (box / "host-reply").exists():
+        (box / f"inbox-{sender}").write_text('<reason-message from="lp/teammates" agent="cli" repo="r" id="R9">\n'
+                                             + (box / "host-reply").read_text() + "\n</reason-message>\nFrom lp.\n")
+    sys.exit(int((box / "send-rc").read_text()) if (box / "send-rc").exists() else 0)
+if args[0] == "listen":
+    inbox = box / f"inbox-{args[args.index('--as') + 1]}"
+    for _ in range(50):
+        if inbox.exists():
+            print(inbox.read_text())
+            inbox.unlink()
+            sys.exit(0)
+        time.sleep(0.05)
+    sys.exit(1)
+"""
+
+
+class OverReasonTest(RepoTest):
+    """A teammate with `machine: laptop`, asked on another machine (mini) and hosted on its own, against a stub
+    reason-network that records every call and plays the other machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.box = self.tmp / "reason"
+        self.box.mkdir()
+        stub = self.box / "reason-network"
+        stub.write_text(REASON_STUB)
+        stub.chmod(0o755)
+        patch = mock.patch.dict(os.environ, REASON_NETWORK=str(stub), STUB_DIR=str(self.box), LEDGER_AS="lead-x")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.profile = write_profile(self.repo / "teammates/ds/PROFILE.md", "description: d\nmachine: laptop\n")
+        self.machine("mini")
+
+    def machine(self, me):
+        self.box.joinpath("team.json").write_text(json.dumps({"machine": me, "members": [
+            {"person": "lp", "machine": "laptop"}, {"person": "mp", "machine": "mini"}]}))
+
+    def calls(self):
+        return [json.loads(line) for line in (self.box / "calls.jsonl").read_text().splitlines()]
+
+    def run_quietly(self, call, claude_result=OK_RUN):
+        """call() with claude stubbed (git and the stub reason-network run for real); its rc, stdout, stderr, claude runs."""
+        claude = []
+
+        def run(command, **kwargs):
+            if command[0] in ("git", str(self.box / "reason-network")):
+                return REAL_RUN(command, **kwargs)
+            claude.append(command)
+            return claude_result
+        with mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stdout") as out, \
+                mock.patch("sys.stderr") as err:
+            rc = call()
+        printed = lambda stream: "".join(c.args[0] for c in stream.write.call_args_list)
+        return rc, printed(out), printed(err), claude
+
+    def test_ask_on_another_machine_sends_the_question_to_its_host_and_prints_the_reply(self):
+        self.box.joinpath("host-reply").write_text(json.dumps(
+            {"wire": teammate.WIRE, "rc": 0, "out": "ANSWER: 7\n\nthread: s-1\n", "err": "note\n"}))
+        rc, out, err, claude = self.run_quietly(lambda: teammate.ask("ds", "how many?", "s-0"))
+        self.assertEqual((rc, out, err, claude), (0, "ANSWER: 7\n\nthread: s-1\n", "note\n", []))
+        send = next(c for c in self.calls() if c[0] == "send")
+        self.assertEqual(send[1], "lp/teammates")
+        reply_as = send[send.index("--from") + 1]
+        self.assertRegex(reply_as, r"^teammate-reply-[0-9a-f]{12}$")
+        self.assertEqual(json.loads(send[-1]), {"wire": teammate.WIRE, "teammate": "ds", "question": "how many?",
+                                                "thread": "s-0", "asker": "lead-x"})
+        self.assertIn(["listen", "--as", reply_as, "--wait", str(teammate.ANSWER_TIMEOUT_S + 120)], self.calls())
+        self.assertFalse((self.tmp / "state/teammates/ds").exists(), "nothing runs or is logged on the asking machine")
+
+    def test_a_teammate_with_a_machine_never_runs_elsewhere(self):
+        cases = {"not on the team": lambda: self.machine("air") or self.box.joinpath("team.json").write_text(
+                     json.dumps({"machine": "mini", "members": [{"person": "mp", "machine": "mini"}]})),
+                 "reason down": lambda: self.box.joinpath("team.json").unlink(),
+                 "send fails": lambda: self.box.joinpath("send-rc").write_text("1"),
+                 "no reply": lambda: None}
+        errors = {"not on the team": "ds lives on laptop, which is not on this Reason Network team",
+                  "reason down": "reason-network team failed", "send fails": "reason-network send to lp/teammates failed",
+                  "no reply": "no answer from lp/teammates"}
+        for case, setup in cases.items():
+            self.machine("mini")
+            (self.box / "send-rc").unlink(missing_ok=True)
+            setup()
+            with mock.patch.object(teammate.time, "sleep"):
+                rc, out, err, claude = self.run_quietly(lambda: teammate.ask("ds", "q?"))
+            self.assertEqual((rc, out, claude, err.count("\n")), (1, "", [], 1), (case, err))
+            self.assertIn(errors[case], err, case)
+            self.assertFalse((self.tmp / "state/teammates/ds").exists(), case)
+
+    def test_on_its_own_machine_a_teammate_answers_here_without_reason(self):
+        self.machine("laptop")
+        rc, out, err, claude = self.run_quietly(lambda: teammate.ask("ds", "q?"))
+        self.assertEqual((rc, out, err, len(claude)), (0, "ANSWER: 7\n\nthread: s-1\n", "", 1))
+        self.assertEqual([c[0] for c in self.calls()], ["team"])
+        # A teammate without a machine never asks Reason at all.
+        write_profile(self.repo / "teammates/echo/PROFILE.md", "description: d\n")
+        (self.box / "calls.jsonl").unlink()
+        self.assertEqual(self.run_quietly(lambda: teammate.ask("echo", "q?"))[0], 0)
+        self.assertFalse((self.box / "calls.jsonl").exists())
+
+    def request(self, **fields):
+        body = json.dumps({"wire": teammate.WIRE, "teammate": "ds", "question": "how many?", "thread": None,
+                           "asker": "lead-y", **fields})
+        self.box.joinpath("inbox-teammates").write_text(
+            f'<reason-message from="mp/lead-y" agent="claude-code" repo="r" id="Q1">\n{body}\n</reason-message>\n')
+
+    def replies(self):
+        return [c for c in self.calls() if c[0] == "send"]
+
+    def test_host_answers_a_request_as_the_teammate_and_replies_to_its_sender(self):
+        self.machine("laptop")
+        (self.tmp / "state/teammates/ds").mkdir(parents=True)
+        (self.tmp / "state/teammates/ds/profile.json").write_text(json.dumps({"profile": str(self.profile)}))
+        self.request()
+        rc, _, _, claude = self.run_quietly(lambda: teammate.host(once=True))
+        self.assertEqual((rc, len(claude)), (0, 1))
+        self.assertIn(["listen", "--as", "teammates", "--wait", str(teammate.LISTEN_S)], self.calls())
+        reply = self.replies()[-1]
+        self.assertEqual(reply[:6], ["send", "mp/lead-y", "--from", "teammates", "--reply-to", "Q1"])
+        self.assertEqual(json.loads(reply[-1]), {"wire": teammate.WIRE, "rc": 0,
+                                                 "out": "ANSWER: 7\n\nthread: s-1\n", "err": ""})
+        self.assertEqual(teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[-1]["from"],
+                         "lead-y via mp/lead-y")
+
+    def test_host_refuses_a_teammate_that_does_not_live_here_and_answers_a_stray_message_with_a_note(self):
+        self.machine("laptop")
+        other = write_profile(self.repo / "teammates/pm/PROFILE.md", "description: d\nmachine: air\n")
+        (self.tmp / "state/teammates/pm").mkdir(parents=True)
+        (self.tmp / "state/teammates/pm/profile.json").write_text(json.dumps({"profile": str(other)}))
+        for fields in ({"teammate": "pm"}, {"teammate": "nobody"}):
+            self.request(**fields)
+            rc, _, _, claude = self.run_quietly(lambda: teammate.host(once=True))
+            reply = json.loads(self.replies()[-1][-1])
+            self.assertEqual((rc, claude, reply["rc"], reply["out"]), (0, [], 1, ""), fields)
+            self.assertIn(f"{fields['teammate']} is not hosted on laptop", reply["err"])
+        self.box.joinpath("inbox-teammates").write_text(
+            '<reason-message from="mp/x" agent="cli" repo="r" id="Q2">\nhello?\n</reason-message>\n')
+        rc, _, _, claude = self.run_quietly(lambda: teammate.host(once=True))
+        self.assertEqual((rc, claude), (0, []))
+        self.assertEqual(self.replies()[-1][:6], ["send", "mp/x", "--from", "teammates", "--reply-to", "Q2"])
+        self.assertIn("not a cos teammate request", self.replies()[-1][-1])
+
+
 class ListingTest(StateTest):
     def setUp(self):
         super().setUp()
@@ -492,17 +645,21 @@ class ListingTest(StateTest):
         found, rc = teammate.listing(everyone=True)
         self.assertEqual((rc, [(t["name"], t["scope"]) for t in found]), (0, [("up", str(self.tmp / "b"))]))
 
-    def test_cos_teammates_prints_each_with_its_scope(self):
+    def test_cos_teammates_prints_each_with_its_scope_and_the_machine_it_lives_on(self):
         up = write_profile(self.tmp / "a/teammates/up/PROFILE.md", "description: Near.\n")
+        ds = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: Data.\nmachine: laptop\n")
         text = cos("teammates", cwd=self.tmp / "a")
-        self.assertEqual((text.returncode, text.stdout, text.stderr), (0, f"up: Near.\n  scope: {self.tmp / 'a'}\n", ""))
+        self.assertEqual((text.returncode, text.stdout, text.stderr),
+                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n", ""))
         listed = cos("teammates", "--json", cwd=self.tmp / "a")
-        self.assertEqual(json.loads(listed.stdout), [{"name": "up", "description": "Near.", "profile": str(up),
-                                                      "scope": str(self.tmp / "a")}])
+        self.assertEqual(json.loads(listed.stdout), [
+            {"name": "ds", "description": "Data.", "profile": str(ds), "scope": str(self.tmp / "a"), "machine": "laptop"},
+            {"name": "up", "description": "Near.", "profile": str(up), "scope": str(self.tmp / "a"), "machine": None}])
         for bad in (["teammates", "up"], ["teammates", "--all", "--all"], ["teammates", "--json", "--report"],
                     ["teammate", "start", "up"], ["teammate", "ask", "up"], ["teammate", "ask", "up", "--thread", "t"],
                     ["teammate", "ask", "../x", "q"], ["teammate", "ask", "up", " "], ["teammate", "stop", "up"],
-                    ["teammate", "tidy"], ["teammate", "tidy", "up", "x"]):
+                    ["teammate", "tidy"], ["teammate", "tidy", "up", "x"], ["teammate", "host", "up"],
+                    ["teammate", "host", "--once"]):
             got = cos(*bad, cwd=self.tmp / "a")
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
             self.assertIn(f"usage: cos {bad[0]}", got.stderr)
