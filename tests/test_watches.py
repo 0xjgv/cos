@@ -33,7 +33,7 @@ def snap(n, branch, state="OPEN", flags=()):
 class Admin(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.seen.append((self.path, json.loads(self.rfile.read(int(self.headers["content-length"])))))
-        data = json.dumps({"rows": self.server.rows}).encode()
+        data = json.dumps({"rows": self.server.lasts + self.server.rows}).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -47,6 +47,11 @@ def state_rows(kind, key, **values):
     return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
 
 
+def last_rows(*snaps):
+    """Each PR's last read in its PR object, as the poller keeps it."""
+    return [r for s in snaps for r in state_rows("PR", s["url"], last=dict(s, read_at=s["checked_at"]))]
+
+
 def subscriber(conv, status="active", via="push", **extra):
     return dict({"conv": conv, "address": f"me/{conv.split(':')[1]}@m", "worktree": "/w/x", "via": via, "status": status,
                  "since": "2026-11-25T08:00:00Z", "push": None, "offline": None}, **extra)
@@ -56,7 +61,7 @@ class Watches(unittest.TestCase):
     def setUp(self):
         t = self.tmp = Path(tempfile.mkdtemp())
         self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
-        self.admin.rows, self.admin.seen = [], []
+        self.admin.rows, self.admin.seen, self.admin.lasts = [], [], []
         threading.Thread(target=self.admin.serve_forever, daemon=True).start()
         self.addCleanup(self.admin.server_close)
         self.addCleanup(self.admin.shutdown)
@@ -100,7 +105,7 @@ class Watches(unittest.TestCase):
             for a in asks:
                 ev("ask", actor="heartbeat", task=None, to="driver", options=[], **a)
             (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
-            (d / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs or {}}))
+            self.admin.lasts += last_rows(*(prs or {}).values())
             (d / "wakes.jsonl").write_text("".join(json.dumps(w) + "\n" for w in wakes) + '{"torn": ')
 
         ledger("cos-x", [("a", {"owner": ME, "pr": URL.format(1), "worktree": "/w/a"}),
@@ -222,11 +227,27 @@ class Watches(unittest.TestCase):
         self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
+    def test_a_pr_a_lead_is_bound_to_wakes_no_subscriber_so_none_flags_it(self):
+        self.admin.rows = (state_rows("PR", URL.format(4), subscribers=[subscriber("claude-code:gone")],
+                                      leads={"cos-x/a": {"via": "ledger", "since": "2026-11-25T08:00:00Z"}})
+                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone")]))
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual([(w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]], [("gone", False)])
+        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#5"]["flags"]), ([], ["restate:push owner gone"]))
+
+    def test_each_pr_state_is_its_pr_objects_last_read(self):
+        self.admin.lasts = last_rows(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual((rows["o/r#1"]["flags_pr"], rows["o/r#1"]["checked_at"]), (["ci-failed"], "2026-11-25T10:30:00Z"))
+        self.assertEqual(rows["o/r#2"]["state"], "", "a PR Restate has not read has no state")
+        self.assertEqual(len(self.admin.seen), 1, "one admin query")
+
     def test_a_branch_reused_after_a_merge_keeps_the_newest_push(self):
-        path = self.state / "cos-x/pr-state.json"
-        snapshot = json.loads(path.read_text())
-        snapshot["prs"].update(six=snap(6, "c6"), seven=snap(7, "c6", state="MERGED"))
-        path.write_text(json.dumps(snapshot))
+        base = list(self.admin.lasts)
+        seven = snap(7, "c6", state="MERGED")
+        self.admin.lasts = base + last_rows(snap(6, "c6"), seven)
         old, new = {"sha": "7" * 40, "at": 1795000000}, {"sha": "6" * 40, "at": 1795600000}
         self.admin.rows = state_rows("Branch", "o/r c6", subscribers=[
             subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
@@ -238,9 +259,7 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#6"]["state"], "OPEN")
         self.admin.rows = state_rows("Branch", "o/r c9", subscribers=[
             subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
-        snapshot["prs"]["seven"]["branch"] = "c9"
-        snapshot["prs"]["eight"] = dict(snap(8, "c9"), sha="6" * 40)
-        path.write_text(json.dumps(snapshot))
+        self.admin.lasts = base + last_rows(snap(6, "c6"), dict(seven, branch="c9"), dict(snap(8, "c9"), sha="6" * 40))
         _, d = self.data()
         self.assertIn("o/r#8", {x["label"]: x for x in d["rows"]}, "the newest push picks the open PR, not the merged one")
 
@@ -251,8 +270,8 @@ class Watches(unittest.TestCase):
         r, d = self.data()
         self.assertEqual(r.returncode, 1)
         self.assertTrue(d["restate"].startswith("unreachable: POST "), d["restate"])
-        self.assertIn(f"restate {d['restate']}: its subscribers are not shown", d["problems"])
-        self.assertEqual([x["label"] for x in d["rows"]], ["o/r#2", "o/r#1"])
+        self.assertIn(f"restate {d['restate']}: its subscribers and PR states are not shown", d["problems"])
+        self.assertEqual([(x["label"], x["state"]) for x in d["rows"]], [("o/r#2", ""), ("o/r#1", "")])
         self.assertIn("cos watches: restate unreachable", r.stderr)
 
     def test_a_failed_inbox_read_keeps_the_rows(self):

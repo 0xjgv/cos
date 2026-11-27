@@ -75,12 +75,18 @@ def lit(text):
     return "'" + text.replace("'", "''") + "'"
 
 
+# The state keys the read side shows: a PR's or Branch's subscribers and wakes, a PR's last read and bound leads,
+# a Lead's pane, wake and PR marks, a Ledger's alerts.
+KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "leads", "of", "seen",
+        "wake", "ci", "evidence", "rerequested", "alerts")
+
+
 def objects(*names):
     quoted = ", ".join(lit(n) for n in names)
+    keys = ", ".join(lit(k) for k in KEYS)
     out = {}
     for row in query("SELECT service_name, service_key, key, value_utf8 FROM state "
-                     f"WHERE service_name IN ({quoted}) AND key IN "
-                     "('subscribers', 'owner', 'pending', 'ended', 'missed', 'ready', 'decisions')"):
+                     f"WHERE service_name IN ({quoted}) AND key IN ({keys})"):
         try:
             out.setdefault((row["service_name"], row["service_key"]), {})[row["key"]] = json.loads(row["value_utf8"])
         except (KeyError, TypeError, ValueError):

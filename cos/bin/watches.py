@@ -5,16 +5,17 @@ the heartbeat sent.
   cos watches [--json]                  print one line per watched PR
   cos watches --serve [--port N]        serve the rows and an event feed as a local page
 
-One row per PR, from what the heartbeat and Restate keep; no gh call and no write. How it is watched:
+One row per PR, from the ledgers and Restate; no gh call and no write. How it is watched:
   ledger task  an open task with a pr field in a ledger (its lead is woken)
   restate      a subscriber in Restate's PR object (or its Branch object before the PR exists), from cos watch
                or a push (cos claim-hook): restate:<how it subscribed>, the owner marked, each subscriber's
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
                the object's invocation timeline in the Restate UI
-The owner is the session woken: the task's lead, else the PR object's owner.
-The Restate rows come from the admin SQL API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does
-not answer they are left out, the JSON `restate` field says "unreachable: <reason>", and the exit is 1, as for
-any other failed read.
+The owner is the session woken: the task's lead, else the PR object's owner; while a lead is bound to the PR
+(PR.leads), its subscribers are not woken.
+The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
+(COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
+field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
 Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
@@ -41,8 +42,8 @@ from http.server import HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import board
 import effects
-import heartbeat
 import ingress
 import prstate
 import review_queue
@@ -104,22 +105,18 @@ class Contacts:
         return dict({"status": "live", "address": got.get("address")}, **({"detail": detail} if detail else {}))
 
 
-def read_ledger(ledger, contacts, rows, events, problems, snaps):
+def read_ledger(ledger, contacts, rows, events, problems, objects):
     env = dict(os.environ, LEDGER_DIR=ledger)
     name = Path(ledger).name
-    board = effects.read_board(env)
-    if board is None:
+    found = effects.read_board(env)
+    if found is None:
         problems.append(f"{ledger}: ledger read failed")
         return
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
     if inbox is None:
         problems.append(f"{ledger}: ledger inbox read failed: its alerts are not shown")
-    prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
-    for s in prs.values():
-        if isinstance(s, dict) and s.get("url") and not s.get("read_failed"):
-            snaps.append(s)
-    tasks = {t.get("id"): t for t in board["tasks"]}
-    for t, _, _, _ in effects.open_rows(board):
+    tasks = {t.get("id"): t for t in found["tasks"]}
+    for t, _, _, _ in effects.open_rows(found):
         f = t.get("fields") or {}
         url = f.get("pr") or ""
         key = prstate.pr_key(url)
@@ -131,7 +128,7 @@ def read_ledger(ledger, contacts, rows, events, problems, snaps):
             row["watch"].append(dict(contacts.lead(t, conv), how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
                                      worktree=f.get("worktree") or ""))
-            row["snapshot"] = row["snapshot"] or review_queue.matched(prs.get(t["id"]), url) or None
+            row["snapshot"] = row["snapshot"] or board.last(objects or {}, url)
         except (KeyError, TypeError, AttributeError) as exc:
             problems.append(f"{name} {t.get('id')}: skipped, bad data: {exc!r}")
     for i in inbox or []:
@@ -175,14 +172,13 @@ def new_row(key, url):
     return {"key": key, "url": url, "watch": [], "snapshot": None, "durable": []}
 
 
-def read_restate(rows, snaps, contacts):
+def read_restate(rows, snaps, contacts, objects):
     """One watch per subscriber of each PR and Branch object in Restate, beside the other rows: its status is
-    the session's liveness and `subscription` is Restate's. Returns "ok", or why Restate could not be read."""
-    try:
-        objects = ingress.objects("PR", "Branch")
-    except ingress.Error as exc:
-        return f"unreachable: {exc}"
+    the session's liveness and `subscription` is Restate's; a PR's subscribers are not woken while a lead is bound
+    to it."""
     for (kind, key), state in sorted(objects.items()):
+        if kind not in ("PR", "Branch"):
+            continue
         subs = ingress.subscribers(state)
         if not subs:
             continue
@@ -205,32 +201,37 @@ def read_restate(rows, snaps, contacts):
             row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
                                      else "restate", subscription=subscription, conv=s["conv"],
                                      worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
-                                     owner=s["conv"] == state.get("owner"), woken=subscription == "active",
+                                     owner=s["conv"] == state.get("owner"),
+                                     woken=subscription == "active" and not state.get("leads"),
                                      since=s.get("since"), push=s.get("push"), offline=s.get("offline")))
-    return "ok"
 
 
 def find_pr(snaps, repo, branch, sha):
-    """A branch's PR: the snapshot entry for it at the pushed sha, else the newest open one.
+    """A branch's PR: the last read of it at the pushed sha, else the newest open one.
     An ended PR at another sha is an older PR on a reused branch."""
     hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo
             and (s.get("sha") == sha or s.get("state") == "OPEN")]
-    hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("checked_at") or ""))
+    hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("read_at") or ""))
     return hits[-1] if hits else None
 
 
 def report():
-    found = heartbeat.ledgers()[1]
-    problems, events, rows, snaps = [], [], {}, []
+    found = effects.ledgers()[1]
+    problems, events, rows = [], [], {}
     live = effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
+    try:
+        objects, restate = board.read(), "ok"
+    except ingress.Error as exc:
+        objects, restate = None, f"unreachable: {exc}"
+        problems.append(f"restate {restate}: its subscribers and PR states are not shown")
     contacts = Contacts(live, problems)
     for ledger in found:
-        read_ledger(ledger, contacts, rows, events, problems, snaps)
-    restate = read_restate(rows, snaps, contacts)
-    if restate != "ok":
-        problems.append(f"restate {restate}: its subscribers are not shown")
+        read_ledger(ledger, contacts, rows, events, problems, objects)
+    if objects is not None:
+        snaps = [s for kind, key in objects if kind == "PR" and (s := board.last(objects, key))]
+        read_restate(rows, snaps, contacts, objects)
     last = {}
     outcomes = {e["wake"]: e for e in events if e["kind"] == "outcome"}
     for e in events:
@@ -263,7 +264,7 @@ def finish(row, wake, alerts):
         "key": row["key"], "url": row["url"] if m else "", "label": label, "number": int(m[3]) if m else None,
         "title": s.get("title") or "", "branch": s.get("branch") or next(
             (w.get("branch") for w in row["watch"] if w.get("branch")), ""),
-        "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("checked_at") or "",
+        "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("read_at") or "",
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
         "watch": row["watch"], "durable": row["durable"], "how": " + ".join(dict.fromkeys(hows)),
@@ -363,7 +364,7 @@ function rowEl(r) {
   tr.append(
     cell(pr, flags, meta(r.title), meta(r.branch)),
     owners,
-    cell(r.state ? el("span", r.state + " · checks " + r.checks + " · review " + r.review) : meta("no snapshot"),
+    cell(r.state ? el("span", r.state + " · checks " + r.checks + " · review " + r.review) : meta("not read yet"),
          r.state ? meta("mergeable " + (r.mergeable || "-") + " · flags " + (r.flags_pr.join("+") || "-") + " · threads " + r.threads) : null,
          r.sha ? el("code", r.sha.slice(0, 12)) : null, meta(r.checked_at ? "read " + r.checked_at : ""),
          ...r.alerts.map(a => el("span", "alert " + a, "flag"))),

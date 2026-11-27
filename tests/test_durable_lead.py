@@ -300,6 +300,22 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.assertEqual(self.h.state("Lead", key)["wake"]["key"],
                          f"{pr_state(201)['wake_key']}@claude-code:own-w")
 
+    def test_cos_board_shows_the_lead_its_pr_and_its_wake_from_the_real_objects(self):
+        key, folder = self.lead("bd", 299)
+        self.pane_state("bd", "working")
+        self.ticks(folder)
+        self.observe(key, 299, "c1", next="lead fixing")
+        wait_until(lambda: (self.h.state("Lead", key).get("wake") or {}).get("open"))
+        got = subprocess.run([sys.executable, "-m", "cos.cli", "board"], env=dict(self.h.env, LEDGER_DIR=str(folder)),
+                             cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertRegex(lines[0], r"^restate: oldest PR read \d+s ago, oldest pane read \d+s ago$")
+        self.assertEqual(lines[2], "leads working:")
+        self.assertRegex(lines[3], re.escape(f"  bd - active [#299 t]({URL.format(299)}) ci=FAILURE review=NONE "
+                                             "threads=0 worker=working next: lead fixing ci-failed, lead woken ")
+                         + r"\d+s ago, no push since$")
+
     def test_a_failed_send_logs_nothing_and_alerts_then_the_next_read_delivers(self):
         key, folder = self.lead("f", 202)
         self.flag("fail-me_f")

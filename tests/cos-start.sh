@@ -11,11 +11,19 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null; rm
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# A stub restate-server ingress: cos start sends Ledger.start after each launch.
-python3 -c 'import http.server, json, sys
+# A stub restate-server: cos start sends Ledger.start to its ingress after each launch, and cos queue reads
+# its admin /query (the rows in query.json, else none).
+python3 -c 'import http.server, json, os, sys
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path == "/query":
+            rows = os.path.join(os.path.dirname(sys.argv[1]), "query.json")
+            data = open(rows, "rb").read() if os.path.exists(rows) else b"{\"rows\": []}"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+            return
         with open(sys.argv[1], "a") as log:
             log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"), "body": json.loads(body)}) + "\n")
         self.send_response(202)
@@ -28,7 +36,7 @@ print(server.server_port, flush=True)
 server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" &
 ingress=$!
 for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
-export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port")
+export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")
 
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'
@@ -41,7 +49,7 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
-  board) cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+  board) [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
   inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
@@ -207,10 +215,12 @@ no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sent
 
 jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
   fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
-jq -n '{schema: 1, cycle: "1", prs: ([range(1; 3) as $n | {key: "w\($n)", value: {state: "OPEN", number: $n,
-  title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)", task_url: "https://github.com/o/r/pull/\($n)",
+# Two stalled PRs, as their PR objects last read them.
+jq -n '{rows: [range(1; 3) as $n | {service_name: "PR", service_key: "https://github.com/o/r/pull/\($n)", key: "last",
+  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)",
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
-  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}}}] | from_entries)}' >"$LEDGER_DIR/pr-state.json"
+  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
+  >"$tmp/query.json"
 held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
   printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
     "cos-start: hold a until one merges or closes, then rerun: ${s% }"; }
@@ -219,7 +229,7 @@ COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-ru
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-mv "$LEDGER_DIR/pr-state.json" "$tmp/pr-state.json"
+rm "$tmp/query.json"
 rm "$tmp/board"
 
 # The chief's pane, as cos chief records it in chief.lock, on the left of its tab with any extra panes in a
