@@ -198,6 +198,7 @@ class Watches(unittest.TestCase):
             + state_rows("Branch", "o/r b", subscribers=[subscriber("claude-code:flaky")])
             + state_rows("Branch", "o/r new-branch", subscribers=[subscriber(other)])
             + state_rows("PR", URL.format(12), owner="claude-code:live")
+            + state_rows("Owner", live, prs={URL.format(4): {"wake": {"key": "k1", "at": 5}}})
             + [{"service_name": "PR", "service_key": URL.format(13), "key": "subscribers", "value_utf8": "not json"}])
         r, d = self.data()
         self.assertEqual(d["restate"], "ok")
@@ -209,6 +210,11 @@ class Watches(unittest.TestCase):
         self.assertEqual([(w["conv"], w["status"], w["subscription"], w["owner"], w["woken"], w["address"])
                           for w in four["watch"]],
                          [(live, "live", "active", True, True, "me/live@m"), (other, "gone", "declined", False, False, None)])
+        self.assertEqual((four["watch"][0]["timeline"], four["watch"][0]["owner_wake"]),
+                         (f"{self.admin_url}/ui/virtual-objects/Owner/claude-code%3Alive", {"key": "k1", "at": 5}),
+                         "a session's own Owner object: its timeline and its last wake on this PR")
+        self.assertNotIn("timeline", four["watch"][1], "a session with no Owner object has no link")
+        self.assertEqual(rows["o/r#5"]["watch"][0].get("owner_wake"), None)
         timeline = f"{self.admin_url}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F4"
         self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": "me/live@m"}, "object": "PR",
                                             "key": URL.format(4), "timeline": timeline}])

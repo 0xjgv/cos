@@ -139,6 +139,27 @@ class Harness:
         sql = f"SELECT status, completion_result FROM sys_invocation WHERE id = {lit(sent['invocationId'])}"
         return wait_until(lambda: next((r for r in ingress.query(sql) if r["status"] == "completed"), None))
 
+    def quiet(self, prefix, services=("PR", "Owner")):
+        """Waits until every invocation whose target starts with prefix, and every one each sent at once in turn
+        (to services, read from its journal), has completed: a PR's offer, report and end chain. Delayed sends
+        (ack timers, prunes) are left out until they fire."""
+        roots = ingress.query(f"SELECT id FROM sys_invocation WHERE target LIKE {lit(prefix + '%')} "
+                              "AND status != 'scheduled'")
+        todo, seen = [r["id"] for r in roots], set()
+        while todo:
+            inv = todo.pop()
+            if inv in seen:
+                continue
+            seen.add(inv)
+            sql = f"SELECT status FROM sys_invocation WHERE id = {lit(inv)}"
+            wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
+            for row in ingress.query(f"SELECT entry_lite_json FROM sys_journal WHERE id = {lit(inv)} "
+                                     "AND entry_type = 'Command: OneWayCall'"):
+                call = json.loads(row["entry_lite_json"])["Command"]["OneWayCall"]
+                target = call["invocation_target"].get("VirtualObject") or {}
+                if not call.get("invoke_time") and target.get("name") in services:
+                    todo.append(call["invocation_id"])
+
     def stop(self):
         for proc in reversed(self.procs):
             if proc.poll() is None:
