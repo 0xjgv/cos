@@ -715,7 +715,8 @@ class OwnerTickTests(Leads, unittest.TestCase):
         key, folder = self.lead("rg", 246, where="gone")
         wait_until(lambda: "rg own-rg" in self.resumed())
         self.pane("rg")
-        wait_until(lambda: "resumed" not in self.h.state("Owner", key))
+        # The resume log is written before the check that resumed commits, so wait for a check that saw the pane.
+        wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
         self.unpane("rg")
         self.flag("resume-down")
         wait_until(lambda: self.seen(key)["where"] == "gone")
