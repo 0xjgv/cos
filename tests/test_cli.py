@@ -648,7 +648,8 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-f/events.jsonl").write_text("junk\n")  # unreadable, so checked as open
         self.replies["state"] = {"rows": [{"service_key": key, "value_utf8": json.dumps(time.time() + seconds)}
                                           for key, seconds in (("cos-b", -1080), ("cos-c", -900), ("cos-e", 300))]}
-        kick = f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable`"
+        kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable` "
+                "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos-durable`)")
         missing = "open tasks and no Ledger tick in Restate; restart `cos durable serve` to start it: " + kick
         want = [f"PROBLEM ledger cos-a: {missing}",
                 "PROBLEM ledger cos-b: its Ledger tick was due 18 minutes ago, more than 3 ticks late; a paused "
@@ -664,7 +665,8 @@ class DoctorTests(unittest.TestCase):
     def test_alert_pops_up_a_down_endpoint_or_none_registered(self):
         down = closed_port()
         self.replies["/deployments"] = {"deployments": [{"uri": down + "/", "id": "dp_1", "services": [{"name": "PR"}]}]}
-        kick = f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable`"
+        kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable` "
+                "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos-durable`)")
         for args in ((), ("--alert",)):
             got = self.doctor(*args)
             self.assertEqual(got.returncode, 1, got.stdout)
