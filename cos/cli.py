@@ -728,6 +728,15 @@ def _alert(problems):
     return 1 if problems else 0
 
 
+def _launchd_domain(label):
+    """Where launchd has label loaded: gui (a LaunchAgent `cos install-launchd` wrote), system (a LaunchDaemon an
+    admin installed, as on a machine that runs cos with no screen login), or None."""
+    for domain in (f"gui/{os.getuid()}", "system"):
+        if _output("launchctl", "print", f"{domain}/{label}") is not None:
+            return domain.split("/")[0]
+    return None
+
+
 def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
@@ -779,12 +788,17 @@ def doctor(args):
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
         for label in (RESTATE_LABEL, DURABLE_LABEL, DOCTOR_LABEL):
-            loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{label}") is not None
-            line(f"launchd {label}: loaded" if loaded else
-                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not loaded)
+            domain = _launchd_domain(label)
+            line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
+                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
         for label in RETIRED_LABELS:
-            if _output("launchctl", "print", f"gui/{os.getuid()}/{label}") is not None:
+            domain = _launchd_domain(label)
+            if domain == "gui":
                 line(f"launchd {label}: loaded, but cos no longer ships it; run `cos install-launchd --refresh`",
+                     problem=True)
+            elif domain == "system":
+                line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
+                     f"`sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist",
                      problem=True)
         restate = shutil.which("restate-server")
         line(f"restate-server: {restate}" if restate else

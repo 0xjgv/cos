@@ -560,6 +560,19 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
 
+    def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
+        # A machine with no screen login: no gui domain, every job a LaunchDaemon, the heartbeat's among them.
+        stub(self.bin, "launchctl", 'case $2 in system/*) echo loaded;; *) exit 113;; esac')
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        for label in ("restate-server", "cos-durable", "cos-doctor"):
+            self.assertIn(f"launchd com.0xjgv.{label}: loaded (system)", got.stdout)
+        problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
+        self.assertEqual(problems, ["PROBLEM launchd com.0xjgv.cos-heartbeat: loaded as a LaunchDaemon, but cos no "
+                                    "longer ships it; as an admin, run `sudo launchctl bootout "
+                                    "system/com.0xjgv.cos-heartbeat` and remove "
+                                    "/Library/LaunchDaemons/com.0xjgv.cos-heartbeat.plist"], got.stdout)
+
     def test_old_names_warn_without_failing(self):
         self.ps.write_text("   24     1 bash /u/.local/bin/cos-start a\n"
                            "   25     1 vim distill\n"
