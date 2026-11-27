@@ -242,6 +242,15 @@ class Ledger(unittest.TestCase):
         log.write_text(log.read_text().replace('"seq": 2', '"seq": 5'))
         self.assertIn("sequence gap", self.run_l("board", ok=False).stderr)
 
+    def test_an_event_that_is_not_v3_is_refused(self):
+        self.run_l("new", "x", "X")
+        log = self.repo / ".git/ledger/events.jsonl"
+        with open(log, "a") as fh:
+            fh.write(json.dumps({"seq": 2, "at": "2026-11-09T00:00:00Z", "kind": "close", "task": "x"}) + "\n")
+        r = self.run_l("board", "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "corrupt_log")
+        self.assertIn("line 2 (seq 2) is not a v3 event", r.stderr)
+
     def test_hook(self):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("ask", "x", "q?", "--to", "ana")
@@ -412,41 +421,6 @@ class Ledger(unittest.TestCase):
             r = self.run_l(*argv, ok=False)
             self.assertEqual((r.returncode, r.stdout, r.stderr),
                              (2, "", "ledger update: ledger ships with cos; reinstall cos\n"), argv)
-
-
-def v2(seq, kind, **fields):
-    return {"seq": seq, "at": "2026-11-09T00:00:00Z", "kind": kind, **fields}
-
-
-class Migration(unittest.TestCase):
-    def test_v2_events_fold(self):
-        s = model.fold([
-            v2(1, "init", session="proc:1:x"),
-            v2(2, "new", actor="driver", task="t", title="T", reqs=[]),
-            v2(3, "assign", actor="driver", task="t", role="lead", name="sol"),
-            v2(4, "assign", actor="driver", task="t", role="reviewer", name="rev"),
-            v2(5, "start", actor="sol", task="t", role="lead"),
-            v2(6, "ask", actor="sol", task="t", to="driver", text="ok?", blocking=True),
-            v2(7, "answer", actor="driver", request=6, text="yes"),
-            v2(8, "propose", actor="sol", task="t", text="idea"),
-            v2(9, "decide", actor="driver", task="t", question="which?", options=["a", "b"],
-               option_notes={"a": "first"}, **{"from": 8}),
-            v2(10, "ask", actor="driver", task="t", to="lead", text="status?"),
-            v2(11, "prove", actor="sol", task="t", req="tests", passed=True),
-            v2(12, "decision", actor="human", request=9, option="a", why="simpler"),
-        ])
-        t = s.tasks["t"]
-        self.assertEqual((t["state"], t["lead"], t["fields"]), ("active", "sol", {"reviewer": "rev"}))
-        self.assertEqual(s.items[6]["answer"], "yes")
-        self.assertEqual(s.items[8]["answer"], "forwarded as #9")
-        self.assertEqual((s.items[9]["to"], s.items[9]["options"], s.items[9]["answer"]),
-                         ("human", ["a: first", "b"], "a: simpler"))
-        self.assertEqual([i["n"] for i in s.inbox()], [10])
-        self.assertEqual(s.items[10]["to"], "sol")
-        self.assertEqual({i["key"] for i in s.items.values()}, {None})
-        s = model.fold([v2(1, "new", task="t", title="T", reqs=[]), v2(2, "close", task="t")])
-        self.assertEqual(s.tasks["t"]["state"], "done")
-        self.assertEqual(s.moves["t"], [("2026-11-09T00:00:00Z", "todo"), ("2026-11-09T00:00:00Z", "done")])
 
 
 if __name__ == "__main__":

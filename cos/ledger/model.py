@@ -37,10 +37,7 @@ def fold(events, on_task=None):
     for e in events:
         s.head = e["seq"]
         before = s.tasks.get(e.get("task"), {}).get("state")
-        if e.get("v") == 3:
-            _apply(s, e)
-        else:
-            _apply_v2(s, e)
+        _apply(s, e)
         if e.get("task") in s.tasks:
             s.tasks[e["task"]]["updated"] = e["at"]
             s.history.setdefault(e["task"], []).append(e)
@@ -99,38 +96,8 @@ def _ask(s, e, to, text, options):
                          "seen": False, "key": e.get("key")}
 
 
-def _answer(s, e, n, text, seen=False):
+def _answer(s, e, n, text):
     item = s.items.get(n)
     if item and item["status"] == "open":
         item.update(status="answered", answer=text, by=e.get("actor"), answered=e["at"],
-                    seen=seen or e.get("actor") == item["from"])
-
-
-def _apply_v2(s, e):
-    k, t = e["kind"], s.tasks.get(e.get("task"))
-    if k == "new":
-        _new(s, e, None)
-    elif k == "assign":
-        _set(s, e, {"lead" if e["role"] == "lead" else e["role"]: e["name"]})
-    elif k == "start" and t and t["state"] == "todo" and e.get("role") == "lead":
-        _set(s, e, {"state": "active"})
-    elif k in ("close", "drop"):
-        _set(s, e, {"state": "done" if k == "close" else "dropped"})
-    elif k in ("ask", "propose", "decide"):
-        to = e.get("to") or {"propose": "driver", "decide": "human"}[k]
-        if t and to == "lead":
-            to = t["lead"]
-        elif t and to in t["fields"] and to not in ("driver", "human"):
-            to = t["fields"][to]
-        notes = e.get("option_notes") or {}
-        options = [f"{o}: {notes[o]}" if notes.get(o) else o for o in e.get("options") or []]
-        _ask(s, e, to, e.get("text") or e.get("question"), options)
-        if k == "decide" and e.get("from"):
-            _answer(s, e, e["from"], f"forwarded as #{e['seq']}", seen=True)
-    elif k == "answer":
-        _answer(s, e, e["request"], e["text"], seen=True)
-    elif k == "decision":
-        _answer(s, e, e["request"], f"{e['option']}: {e.get('why') or ''}".rstrip(": "), seen=True)
-    elif k in ("cancel", "decline"):
-        word = "cancelled" if k == "cancel" else "declined"
-        _answer(s, e, e["request"], word + (f": {e['why']}" if e.get("why") else ""), seen=True)
+                    seen=e.get("actor") == item["from"])
