@@ -9,15 +9,25 @@ variables. `ask` prints the answer, then `thread: <id>`; `ask --thread <id>` wit
 answer resumes its session, and any other question starts clean, so only memory carries over. A question that starts
 `lesson:` is logged, never run; `tidy` hands the lessons to one run as the teammate, which checks each before it
 changes a note. run.lock keeps two runs from writing memory/ at once.
+
+A teammate whose PROFILE.md names a `machine:` lives on that Reason Network machine only: there it answers as above,
+and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
+so the teammate's access (an MCP server's credentials, say) never has to leave its machine. `cos teammate host`, run
+there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
+it is asked, as before.
 """
+import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,6 +50,12 @@ SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPO
                "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "COS_CHIEF_TOKEN", "LEDGER_AS", "LEDGER_DIR",
                "CODEX_THREAD_ID")
 THREAD_DAYS = 1
+# Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
+# each machine's host listens as, and how long one `reason-network listen` waits before it is run again.
+WIRE = "cos-teammate/1"
+HOST_SESSION = "teammates"
+LISTEN_S = 3600
+MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
 
 
 def state(name):
@@ -99,6 +115,34 @@ def locate(name):
         raise profiles.Error(f"no teammate {name} at or above {reach()[0]}, and no {paths[-1]}")
     role(path)
     return path
+
+
+def reason_network():
+    return os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+
+
+def reason(*args, timeout=60):
+    return subprocess.run([reason_network(), *args], capture_output=True, text=True, timeout=timeout)
+
+
+def home_machine(path):
+    """The Reason Network machine a teammate lives on (`machine:` in its PROFILE.md); None when it answers anywhere."""
+    return profiles.parse(path)[0].get("machine") or None
+
+
+def team():
+    """This machine's Reason Network name and the team's machines, as {machine: person}."""
+    done = reason("team", "--json")
+    if done.returncode:
+        raise profiles.Error(f"reason-network team failed: {' '.join((done.stderr or done.stdout).split())[-200:]}")
+    data = json.loads(done.stdout)
+    return data["machine"], {m["machine"]: m["person"] for m in data.get("members", [])}
+
+
+def received(text):
+    """(from, id, body) of the message `reason-network listen` printed, or None when it printed none."""
+    found = MESSAGE.search(text or "")
+    return found.groups() if found else None
 
 
 def new(name, description, harness, globally=False):
@@ -211,13 +255,62 @@ def answer(home, terms, harness, asker, body, resume=None):
 
 
 def ask(name, question, thread_id=None):
-    """Answer one question as the teammate now: print the answer, then `thread: <id>` to continue it. rc 1 when
-    there is no such teammate or the run fails."""
+    """Answer one question as the teammate now: print the answer, then `thread: <id>` to continue it; a teammate
+    that lives on another machine answers there, over Reason Network. rc 1 when there is no such teammate, its
+    machine cannot be asked, or the run fails. A teammate with a machine never runs anywhere else: when Reason
+    cannot say which machine this is, the question is refused."""
     try:
         path = locate(name)
-    except (profiles.Error, OSError) as e:
-        print(f"cos teammate: {e}", file=sys.stderr)
+        machine = home_machine(path)
+        if machine:
+            me, machines = team()
+            if machine != me:
+                return ask_remote(name, machine, machines, question, thread_id)
+    except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
+        print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
         return 1
+    return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()))
+
+
+def ask_remote(name, machine, machines, question, thread_id):
+    """Send the question to the teammates session on machine and print its reply: the answer and thread on stdout,
+    its notes on stderr. Raises when the machine is not on the team, the send fails or no reply comes."""
+    person = machines.get(machine)
+    if not person:
+        raise profiles.Error(f"{name} lives on {machine}, which is not on this Reason Network team")
+    to, reply_as = f"{person}/{HOST_SESSION}", f"teammate-reply-{uuid.uuid4().hex[:12]}"
+    request = json.dumps({"wire": WIRE, "teammate": name, "question": question, "thread": thread_id,
+                          "asker": os.environ.get("LEDGER_AS") or str(Path.cwd())})
+    # The reply session exists once its listen runs, so the send names it as the sender and the reply lands here.
+    # Popen's exit closes the listener's pipes and waits for it, a killed one included.
+    with subprocess.Popen([reason_network(), "listen", "--as", reply_as, "--wait", str(ANSWER_TIMEOUT_S + 120)],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as listener:
+        try:
+            for _ in range(5):
+                sent = reason("send", to, "--from", reply_as, "--purpose", "question", request)
+                if not sent.returncode:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError(f"reason-network send to {to} failed: "
+                                   f"{' '.join((sent.stderr or sent.stdout).split())[-200:]}")
+            out, _ = listener.communicate(timeout=ANSWER_TIMEOUT_S + 180)
+        finally:
+            if listener.poll() is None:
+                listener.kill()
+    got = received(out)
+    if not got:
+        raise RuntimeError(f"no answer from {to} within {ANSWER_TIMEOUT_S + 120} s; is cos teammate host running on {machine}?")
+    reply = json.loads(got[2])
+    if not isinstance(reply, dict) or reply.get("wire") != WIRE or not isinstance(reply.get("rc"), int):
+        raise RuntimeError(f"{to} replied with something other than a cos teammate answer")
+    sys.stdout.write(reply.get("out") or "")
+    sys.stderr.write(reply.get("err") or "")
+    return reply["rc"]
+
+
+def answer_here(name, path, question, thread_id, asker):
+    """ask's work on this machine: the teammate at path answers as itself, logged under asker."""
     try:
         before = profile_of(name)
     except (OSError, ValueError, KeyError, TypeError):
@@ -231,7 +324,7 @@ def ask(name, question, thread_id=None):
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
-    log, asker = folder / "requests.jsonl", os.environ.get("LEDGER_AS") or str(Path.cwd())
+    log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id})
         print(f"cos teammate: lesson logged for {name}; cos teammate tidy {name} checks it")
@@ -258,6 +351,69 @@ def ask(name, question, thread_id=None):
         return 1
     print(f"{reply}\n\nthread: {session}")
     return 0
+
+
+def host(once=False):
+    """Answer questions that the team's other machines send to this machine's teammates session, one at a time,
+    as the teammates whose PROFILE.md names this machine and that answered here before (their profile.json). Each
+    reply goes back to its sender with the answer's stdout, stderr and rc. With once, after one message."""
+    try:
+        me, _ = team()
+    except (profiles.Error, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
+        print(f"cos teammate host: {' '.join(str(e).split())[:300]}", file=sys.stderr)
+        return 1
+    while True:
+        try:
+            done = subprocess.run([reason_network(), "listen", "--as", HOST_SESSION, "--wait", str(LISTEN_S)],
+                                  capture_output=True, text=True, timeout=LISTEN_S + 60)
+            got = received(done.stdout)
+            if got:
+                serve(me, *got)
+            elif done.returncode:
+                print(f"cos teammate host: reason-network listen exit {done.returncode}: "
+                      f"{' '.join((done.stderr or done.stdout).split())[-200:]}", file=sys.stderr, flush=True)
+                time.sleep(10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"cos teammate host: {e}", file=sys.stderr, flush=True)
+            time.sleep(10)
+        if once:
+            return 0
+
+
+def serve(me, sender, message_id, body):
+    """Answer one request from sender as its teammate on this machine, and send the reply back."""
+    try:
+        try:
+            request = json.loads(body)
+        except ValueError:
+            request = None
+        if not isinstance(request, dict) or request.get("wire") != WIRE:
+            raise ValueError("not a cos teammate request")
+        name, question = request.get("teammate"), request.get("question")
+        if not isinstance(name, str) or not profiles.NAME.fullmatch(name) or not isinstance(question, str) \
+                or not question.strip():
+            raise ValueError("a cos teammate request needs a teammate name and a question")
+    except ValueError as e:
+        reason("send", sender, "--from", HOST_SESSION, "--reply-to", message_id,
+               f"cos teammate host on {me}: {e}; ask with: cos teammate ask <name> <question>")
+        return
+    thread_id = request.get("thread") if isinstance(request.get("thread"), str) else None
+    asker = f"{request['asker']} via {sender}" if isinstance(request.get("asker"), str) else sender
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            path = profile_of(name)
+            if home_machine(path) != me:
+                raise profiles.Error(f"{name} does not live on {me}")
+            rc = answer_here(name, path, question, thread_id, asker)
+        except (profiles.Error, OSError, ValueError, KeyError, TypeError) as e:
+            print(f"cos teammate: {name} is not hosted on {me}: {' '.join(str(e).split())[:200]}", file=sys.stderr)
+            rc = 1
+    reply = json.dumps({"wire": WIRE, "rc": rc, "out": out.getvalue(), "err": err.getvalue()})
+    sent = reason("send", sender, "--from", HOST_SESSION, "--reply-to", message_id, reply)
+    if sent.returncode:
+        print(f"cos teammate host: reply to {sender} failed: {' '.join((sent.stderr or sent.stdout).split())[-200:]}",
+              file=sys.stderr, flush=True)
 
 
 def tidy(name):
@@ -327,7 +483,7 @@ def listing(everyone=False):
             continue
         names.add(name)
         found.append({"name": name, "description": description, "profile": str(path),
-                      "scope": str(scope(path) or "global")})
+                      "scope": str(scope(path) or "global"), "machine": home_machine(path)})
     return found, rc
 
 
