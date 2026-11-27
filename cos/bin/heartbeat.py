@@ -11,12 +11,11 @@ from pathlib import Path
 
 import pace
 import prstate
-from claim import state_root
 import effects
 from effects import (CHASE_TEXT, HINTS, HUNG_S, REASON, RELEASE_TEXT, RESUME_TEXT, SILENT_S, WAIT_S, alert_line,
-                     append_log, ask, ci_round, classify, conversation_address, fast_forward, human_merged, lessons,
-                     live_workers, minutes, open_rows, packet, pane_records, prune_log, outcome_record, read_board,
-                     read_json, refresh_includes, request_reviewers, root, run, since, wake_record)
+                     append_log, ask, ci_round, classify, conversation_address, fast_forward, human_merged, ledgers,
+                     lessons, live_workers, minutes, open_rows, packet, pane_records, prune_log, outcome_record,
+                     read_board, read_json, refresh_includes, request_reviewers, root, run, since, wake_record)
 from identities import owner_hash, remember_worker, worker_conversation
 from leases import write_owner
 
@@ -680,13 +679,6 @@ def run_cycle(cycle, *args):
     return found
 
 
-def ledgers():
-    root = state_root()
-    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
-        if Path(root).is_dir() else []
-    return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
-
-
 def use_ledger(ledger):
     global LEDGER
     LEDGER = ledger
@@ -826,8 +818,10 @@ def show_board(ledger, live_read, env=None):
                                  root(records).get("msg"))
         if up:
             ids.append(t["id"])
-    print(prstate.board(snap, Path(ledger) / "heartbeat-sent.json", " ".join(ids), rows,
-                         board.get("inbox"), activity))
+    data = prstate.load(snap)
+    print(prstate.snapshot_line(data))
+    print(prstate.board(data.get("prs") or {}, prstate.load(Path(ledger) / "heartbeat-sent.json"), " ".join(ids), rows,
+                        board.get("inbox"), activity))
     return 0
 
 

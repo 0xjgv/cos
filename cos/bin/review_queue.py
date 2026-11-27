@@ -7,10 +7,11 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
   cos decide <id> approve|reject|note [--reason <text>]
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
-${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board, inbox and pr-state.json
-snapshot, and the leads' panes from Rex; and the cos watch PRs from Restate's PR objects (the admin
-SQL API, COS_RESTATE_ADMIN; when it does not answer they are left out and the exit is 1). No gh call
-and no write. Ranked:
+${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
+from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
+last read it (PR.last), its Lead's last cos evidence run, and the cos watch PRs' PR objects. When
+Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
+No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, and alert: a heartbeat alert that needs a
               decision (pr-ready, human-wait, waiting) and no other item covers; oldest first
@@ -23,7 +24,7 @@ and no write. Ranked:
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
-An item whose task has a PR carries the snapshot's diff summary (+/- lines, files, most-changed files)
+An item whose task has a PR carries its last read's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
 checks failed), merged or closed. A ready item also carries what the lead's evidence names to review
 first and what it left unproven (the review and unproven lines cos evidence prints), one line each.
@@ -74,6 +75,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import board
 import effects
 import heartbeat
 import ingress
@@ -91,16 +93,16 @@ REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
 
 
-def ledger_items(ledger, live, reads):
+def ledger_items(ledger, live, reads, objects):
     env = dict(os.environ, LEDGER_DIR=ledger)
-    board = effects.read_board(env)
+    found = effects.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
-    if board is None or inbox is None:
+    if found is None or inbox is None:
         return None
     name, items = Path(ledger).name, []
-    prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
-    tasks = {t.get("id"): t for t in board["tasks"]}
-    sent = prstate.load(Path(ledger) / "heartbeat-sent.json")
+    prs = board.reads(objects or {}, found["tasks"])
+    tasks = {t.get("id"): t for t in found["tasks"]}
+    leads = board.leads(objects or {}, Path(ledger).resolve().name)
     covered = set()
 
     def add(kind, ref, t, at, ask, **extra):
@@ -112,7 +114,7 @@ def ledger_items(ledger, live, reads):
                       "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
-    for t, after, _, _ in effects.open_rows(board):
+    for t, after, _, _ in effects.open_rows(found):
         try:
             f = t.get("fields") or {}
             if live is not None:
@@ -131,7 +133,8 @@ def ledger_items(ledger, live, reads):
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
-                ev = prstate.evidence(sent, url)
+                lead = leads.get(t["id"]) or {}
+                ev = lead.get("evidence") if lead.get("of") == prstate.pr_key(url) else None
                 if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
@@ -155,15 +158,12 @@ def ledger_items(ledger, live, reads):
     return items
 
 
-def watch_items(problems):
+def watch_items(objects):
     """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head."""
-    try:
-        objects = ingress.objects("PR")
-    except ingress.Error as exc:
-        problems.append(f"restate unreachable: cos watch PRs are not listed: {exc}")
-        return []
     items = []
-    for (_, url), st in sorted(objects.items()):
+    for (kind, url), st in sorted(objects.items()):
+        if kind != "PR":
+            continue
         try:
             r, m = st.get("ready"), prstate.URL.search(url)
             if not m or not isinstance(r, dict) or not r.get("sha") or not ingress.watched(ingress.subscribers(st)) \
@@ -189,7 +189,7 @@ def full(text):
 
 
 def matched(s, url):
-    """The snapshot entry when it is a good read of the task's current PR, else {}."""
+    """The last read when it is a good read of the task's current PR, else {}."""
     s = s or {}
     return s if url and s.get("sha") and not s.get("read_failed") and s.get("task_url", url) == url else {}
 
@@ -208,15 +208,15 @@ def pr_status(s):
     return {"status": status, "detail": detail}
 
 
-def ledger_cards(ledger, live, reads, needs):
+def ledger_cards(ledger, live, reads, needs, objects):
     """Every open task of one ledger not already in the queue, and its PRs that ended in the last 24h."""
     env = dict(os.environ, LEDGER_DIR=ledger)
-    board = effects.read_board(env)
-    if board is None:
+    found = effects.read_board(env)
+    if found is None:
         return None
     name, cards = Path(ledger).name, []
-    prs = prstate.load(Path(ledger) / "pr-state.json").get("prs") or {}
-    rows = effects.open_rows(board)
+    prs = board.reads(objects or {}, found["tasks"])
+    rows = effects.open_rows(found)
     for t, after, wait_for, wait_status in rows:
         if (name, t["id"]) in needs:
             continue
@@ -256,12 +256,12 @@ def card(ledger, task, lead, title, url, s, column, nxt, worker):
             "status": pr_status(s), "diff": s.get("diff")}
 
 
-def kanban(items, live, reads):
+def kanban(items, live, reads, objects):
     needs = {(i["ledger"], i["task"]) for i in items if i["task"]}
     cards, problems = [], []
-    found = heartbeat.ledgers()[1]
+    found = effects.ledgers()[1]
     for ledger in found:
-        got = ledger_cards(ledger, live, reads, needs)
+        got = ledger_cards(ledger, live, reads, needs, objects)
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
         cards += got or []
@@ -275,25 +275,31 @@ def decided(task, sha, env):
 
 
 def queue(only=None, reads=None):
-    found = [d for d in heartbeat.ledgers()[1] if only in (None, Path(d).name)]
+    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None)."""
+    found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
     live = effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
+    try:
+        objects = board.read()
+    except ingress.Error as exc:
+        objects = None
+        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
     for ledger in found:
-        got = ledger_items(ledger, live, reads)
+        got = ledger_items(ledger, live, reads, objects)
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
         items += got or []
-    if only in (None, WATCH):
-        items += watch_items(problems)
+    if only in (None, WATCH) and objects is not None:
+        items += watch_items(objects)
     now = time.time()
     items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
     for n, i in enumerate(items, 1):
         at = prstate.epoch(i["at"])
         i.update(rank=n, age_s=None if at is None else max(0, int(now - at)),
                  age="-" if at is None else prstate.ago(now - at))
-    return items, problems, live
+    return items, problems, live, objects
 
 
 def public(item):
@@ -324,7 +330,7 @@ def decide(qid, verdict, reason, shown=None):
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
     if verdict != "approve" and not reason:
         return 2, f"cos decide: a {verdict} needs --reason"
-    items, problems, live = queue(only=qid.split(":", 1)[0])
+    items, problems, live, _ = queue(only=qid.split(":", 1)[0])
     item = next((i for i in items if i["id"] == qid), None)
     if item is None:
         return 1, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
@@ -738,8 +744,8 @@ class Page(BaseHTTPRequestHandler):
             return self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
         if url.path == "/items":
             reads = {}
-            items, problems, live = queue(reads=reads)
-            cards, more = kanban(items, live, reads)
+            items, problems, live, objects = queue(reads=reads)
+            cards, more = kanban(items, live, reads, objects)
             problems += [m for m in more if m not in problems]
             return self.reply(200, {"items": [public(i) for i in items], "board": cards, "problems": problems})
         self.reply(404, {"ok": False, "message": "not found"})
@@ -793,7 +799,7 @@ def main(argv):
     a = p.parse_args(argv[1:])
     if a.serve:
         return serve(a.port)
-    items, problems, _ = queue()
+    items, problems, _, _ = queue()
     print(json.dumps([public(i) for i in items], indent=2) if a.json else show(items))
     for problem in problems:
         print(f"cos queue: {problem}", file=sys.stderr)

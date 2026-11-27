@@ -31,6 +31,11 @@ def state_rows(kind, key, **values):
     return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
 
 
+def last(state, read_at="2026-11-25T10:00:00Z", url="https://github.com/owner/repo/pull/17", **extra):
+    """A PR object's last read, as the poller keeps it (full: false for a lifecycle-only read)."""
+    return state_rows("PR", url, last=dict({"url": url, "state": state, "read_at": read_at}, **extra))
+
+
 def subscriber(conv, status="active", via="push"):
     return {"conv": conv, "address": "me/recorded", "worktree": "/w/x", "via": via, "status": status,
             "since": "2026-11-25T08:00:00Z", "push": None, "offline": None}
@@ -194,8 +199,9 @@ print(dest)
         env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
         record.write_text(json.dumps(dict(rec, kind="codex", id="new-lead", env=env)))
         self.assertEqual(self.entry("same")["owner"], old["owner"])
-        (self.root / "github-state").write_text("OPEN")
+        # The heartbeat's cycle records the lead's conversation from its worker record.
         self.run_cos("heartbeat", "--once", "--all")
+        self.admin.rows = last("OPEN", sha="abcd1111")
         record.unlink()
         (self.root / "workers").unlink()
         current = self.entry("same")
@@ -230,48 +236,39 @@ print(dest)
         (self.root / "github-state").write_text("MERGED")
         self.run_cos("close", "same")
         self.assertFalse(record.exists())
-        self.run_cos("heartbeat", "--once", "--all")
+        self.admin.rows = last("MERGED", full=False)
         entry = self.entry(PR, "--archive")
         self.assertEqual((entry["task_state"], entry["pr"]["state"]), ("done", "MERGED"))
         self.assertEqual(entry["owner"]["conversation"]["id"], "old-lead")
 
-    def test_close_archive_and_reopen_outlive_snapshot_and_task(self):
+    def test_close_archive_and_reopen_follow_the_prs_last_read_after_its_task(self):
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=claude-code:driver", "lead_conversation=codex:old-lead", "state=active")
         # Ending the task alone keeps the PR in the working log.
         self.set("task", "state=dropped")
         precheck = self.entry("same")
-        self.assertIsNone(precheck["pr"]["state"])
+        self.assertEqual((precheck["pr"]["state"], precheck["pr"]["status"]), (None, "unobserved"))
         self.assertEqual(self.listing(PR, "--archive"), [])
-        state = self.root / "github-state"
-        state.write_text("OPEN")
-        self.run_cos("heartbeat", "--once", "--all")
-        self.assertEqual(self.entry(PR)["pr"]["state"], "OPEN")
-        state.unlink()
-        self.run_cos("heartbeat", "--once", "--all")
-        read_failed = self.entry(PR)["pr"]
-        self.assertEqual((read_failed["state"], read_failed["status"]), ("OPEN", "read_failed"))
-        self.assertIsInstance(read_failed["age_seconds"], int)
-        state.write_text("CLOSED")
-        self.run_cos("heartbeat", "--once", "--all")
-        (self.ledger / "pr-state.json").unlink(missing_ok=True)
+        self.admin.rows = last("OPEN", full=False)
+        opened = self.entry(PR)["pr"]
+        self.assertEqual((opened["state"], opened["status"], opened["checked_at"]),
+                         ("OPEN", "observed", "2026-11-25T10:00:00Z"))
+        self.assertIsInstance(opened["age_seconds"], int)
+        self.admin.rows = last("CLOSED", full=False)
         self.assertEqual(self.listing(PR), [])
         archived = self.entry(PR, "--archive")
         self.assertEqual(archived["pr"]["state"], "CLOSED")
         self.assertEqual(archived["history"], precheck["history"])
-        state.unlink()
-        self.run_cos("heartbeat", "--once", "--all")
-        self.assertEqual(self.entry(PR, "--archive")["pr"]["status"], "read_failed")
-        state.write_text("OPEN")
-        self.run_cos("heartbeat", "--once", "--all")
+        self.admin.rows = last("OPEN", sha="abcd1111", flags=[])
         self.assertEqual(self.listing(PR, "--archive"), [])
         self.assertEqual(self.entry(PR)["history"], archived["history"])
-        state.write_text("MERGED")
-        self.run_cos("heartbeat", "--once", "--all")
-        count = (self.root / "gh-calls").read_text()
-        self.run_cos("heartbeat", "--once", "--all")
+        self.admin.rows = last("MERGED", full=False)
         self.assertEqual(self.entry(PR, "--archive")["pr"]["state"], "MERGED")
-        self.assertEqual((self.root / "gh-calls").read_text(), count)
+        self.admin.shutdown()
+        self.admin.server_close()
+        down = json.loads(self.run_cos("directory", "--json", "same", status=0))["ledgers"][0]["entries"][0]["pr"]
+        self.assertEqual((down["state"], down["status"]), (None, "unavailable"))
+        self.assertFalse((self.root / "gh-calls").exists())
         self.assertFalse((self.root / "effects").exists())
 
     def test_legacy_same_names_chiefs_and_unavailable_reads(self):
@@ -289,8 +286,7 @@ print(dest)
         (other / "chief-address.json").write_text(json.dumps({
             "session_id": "new-chief", "address": "me/stale-chief", "token": "new",
         }))
-        snapshot = {"prs": {"task": {"url": PR, "state": "OPEN", "checked_at": "2020-01-01T00:00:00Z"}}}
-        (self.ledger / "pr-state.json").write_text(json.dumps(snapshot))
+        self.admin.rows = last("OPEN", read_at="2020-01-01T00:00:00Z")
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         with (other / "chief.lock").open("w+") as lock:
             lock.write('{"token":"new"}')
@@ -371,10 +367,8 @@ print(dest)
 
     def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):
         merged, closed = "https://github.com/owner/repo/pull/17", "https://github.com/owner/repo/pull/18"
-        at = {"checked_at": "2026-11-25T10:00:00Z"}
-        (self.ledger / "pr-state.json").write_text(json.dumps({"prs": {"a": dict(at, url=merged, state="MERGED"),
-                                                                     "b": dict(at, url=closed, state="CLOSED")}}))
-        self.admin.rows = (state_rows("PR", merged, subscribers=[subscriber("claude-code:new-lead")])
+        self.admin.rows = (last("MERGED", url=merged) + last("CLOSED", url=closed, full=False)
+                           + state_rows("PR", merged, subscribers=[subscriber("claude-code:new-lead")])
                            + state_rows("PR", closed, subscribers=[subscriber("claude-code:new-lead")])
                            + state_rows("PR", "https://github.com/owner/repo/pull/19",
                                         subscribers=[subscriber("claude-code:new-lead")]))

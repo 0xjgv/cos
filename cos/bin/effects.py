@@ -14,6 +14,7 @@ from pathlib import Path
 
 import leadpane
 import prstate
+from claim import state_root
 from identities import OWNER, as_conversation, owner_hash
 from leases import lease_status
 
@@ -303,6 +304,14 @@ def read_json(check, *command, env=None, timeout=None):
     except ValueError:
         return None
     return data if data is not None and check(data) else None
+
+
+def ledgers():
+    """(the state root, each ledger directory under it: a named folder holding events.jsonl)."""
+    root = state_root()
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
+        if Path(root).is_dir() else []
+    return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
 
 
 def read_board(env=None):

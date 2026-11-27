@@ -1,4 +1,4 @@
-"""Read task assignments, cached GitHub observations, Restate PR subscribers, and current Reason addresses."""
+"""Read task assignments, each PR's last GitHub state and subscribers in Restate, and current Reason addresses."""
 import argparse
 import json
 import os
@@ -113,7 +113,17 @@ def observed_state(entry, unavailable):
     }
 
 
-def ledger_section(ledger, target, archive):
+def observations(objects):
+    """{pr_key: {state, checked_at}} from each PR object's last read (a full or a lifecycle-only one)."""
+    seen = {}
+    for (kind, key), state in (objects or {}).items():
+        last = state.get("last") if kind == "PR" else None
+        if isinstance(last, dict) and last.get("state") in prstate.PR_STATES and prstate.epoch(last.get("read_at")):
+            seen[key] = {"state": last["state"], "checked_at": last["read_at"]}
+    return seen
+
+
+def ledger_section(ledger, target, archive, objects):
     errors = []
     section = {"ledger": str(ledger), "name": ledger.name, "chief": None, "entries": [], "errors": errors}
     try:
@@ -131,19 +141,7 @@ def ledger_section(ledger, target, archive):
         return section
     if torn:
         errors.append("ledger: incomplete last event")
-    unavailable = False
-    try:
-        observations = prstate.directory_cache(ledger)
-    except (OSError, ValueError) as exc:
-        errors.append(f"PR cache: {exc}")
-        observations = {}
-        unavailable = True
-    try:
-        legacy = prstate.snapshot_observations(json_file(ledger / "pr-state.json", {}))
-        observations = {**legacy, **observations}
-    except (OSError, ValueError, AttributeError, TypeError) as exc:
-        errors.append(f"PR snapshot: {exc}")
-        unavailable = True
+    unavailable, seen = objects is None, observations(objects)
     target_url = prstate.pr_key(target) or target
     for task_id, task in tasks.items():
         links = index.prs.get(task_id, {})
@@ -152,7 +150,7 @@ def ledger_section(ledger, target, archive):
         for url, history in links.items():
             pr = None
             if url:
-                pr = dict(url=url, **observed_state(observations.get(url, {}), unavailable))
+                pr = dict(url=url, **observed_state(seen.get(url, {}), unavailable))
             ended = pr is not None and pr["state"] in ("CLOSED", "MERGED")
             if ended != archive:
                 continue
@@ -169,38 +167,18 @@ def ledger_section(ledger, target, archive):
     return section
 
 
-def cached_states(ledgers):
-    """The last confirmed state of each PR in the ledgers' cached observations."""
-    states = {}
-    for ledger in ledgers:
-        ledger = Path(ledger)
-        for read in (lambda: prstate.directory_cache(ledger),
-                     lambda: prstate.snapshot_observations(json_file(ledger / "pr-state.json", {}))):
-            try:
-                found = read()
-            except (OSError, ValueError, AttributeError, TypeError):
-                continue
-            for url, entry in found.items():
-                state = observed_state(entry, False)["state"]
-                if state:
-                    states.setdefault(url, state)
-    return states
-
-
-def restate_section(sections, ledgers, target, archive):
+def restate_section(sections, objects, error, target, archive):
     """Subscribers of the PR and Branch objects in Restate: the PRs of the matched tasks, or one PR, or all.
-    A PR is ended when Restate says so or its last confirmed GitHub state is closed or merged."""
-    out = {"error": None, "prs": []}
-    try:
-        objects = ingress.objects("PR", "Branch")
-    except ingress.Error as exc:
-        return dict(out, error=str(exc))
+    A PR is ended when Restate says so or its last read on GitHub is closed or merged."""
+    out = {"error": error, "prs": []}
+    if objects is None:
+        return out
     matched = {e["pr"]["url"] for section in sections for e in section["entries"] if e["pr"]}
     wanted = prstate.pr_key(target)
-    cached = cached_states(ledgers)
+    seen = observations(objects)
     for (kind, key), state in sorted(objects.items()):
         subs = [s for s in ingress.subscribers(state) if native(s["conv"])]
-        if not subs or bool(state.get("ended") or cached.get(key) in ("CLOSED", "MERGED")) != archive:
+        if not subs or bool(state.get("ended") or (seen.get(key) or {}).get("state") in ("CLOSED", "MERGED")) != archive:
             continue
         if target and (target == "chief" or key != wanted and key not in matched):
             continue
@@ -310,16 +288,18 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
-    ledgers = []
     try:
-        ledgers = list(directories(args.all))
-        sections = [ledger_section(d, args.target, args.archive) for d in ledgers]
+        objects, error = ingress.objects("PR", "Branch"), None
+    except ingress.Error as exc:
+        objects, error = None, str(exc)
+    try:
+        sections = [ledger_section(d, args.target, args.archive, objects) for d in directories(args.all)]
         errors = []
     except (OSError, Refuse, ValueError) as exc:
         sections, errors = [], [str(exc)]
     if args.target:
         sections = [s for s in sections if args.target == "chief" or s["entries"] or s["errors"]]
-    restate = restate_section(sections, ledgers, args.target, args.archive)
+    restate = restate_section(sections, objects, error, args.target, args.archive)
     if args.json:
         print(json.dumps({"ledgers": sections, "errors": errors, "restate": restate}, indent=2))
     else:

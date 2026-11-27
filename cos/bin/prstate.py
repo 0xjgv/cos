@@ -528,13 +528,17 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
-def board(snapshot, sent, live, rows, inbox=None, activity=None):
-    snap, sent, live = load(snapshot), load(sent), f" {live} "
-    prs = snap.get("prs") or {}
+def snapshot_line(snap):
     at = epoch(snap.get("checked_at") or "")
-    out = [f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
-           "snapshot: none yet; run cos board --live, or keep cos heartbeat running",
-           inbox_line(inbox)]
+    return (f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
+            "snapshot: none yet; run cos board --live, or keep cos heartbeat running")
+
+
+def board(prs, sent, live, rows, inbox=None, activity=None):
+    """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), sent holds the
+    heartbeat's marks, live names the tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
+    live = f" {live} "
+    out = [inbox_line(inbox)]
     groups = {"needs the human": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
@@ -556,7 +560,7 @@ def board(snapshot, sent, live, rows, inbox=None, activity=None):
         elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:
             nxt = nxt or ("resume" if gone else "-")
             why = "gh read failed" if s and s.get("read_failed") and s.get("task_url", url) == url \
-                else "not in snapshot yet"
+                else "not read yet"
             line = f"{head} {url} ({why}) worker={worker} next: {nxt}"
         else:
             if s["state"] in ("MERGED", "CLOSED"):
