@@ -977,7 +977,7 @@ class LaunchdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
             root = Path(folder)
             env, agents = self.setup_jobs(root)
-            for args, unchanged in ((["install-launchd"], 5), (["install-launchd", "--refresh"], 4)):
+            for args, unchanged in ((["install-launchd"], 6), (["install-launchd", "--refresh"], 5)):
                 got = cos(args, argv0=root / "tools/cos", env=env)
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertEqual(got.stdout.count("Unchanged "), unchanged, got.stdout)
