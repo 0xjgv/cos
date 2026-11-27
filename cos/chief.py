@@ -8,6 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from .bin import ingress
 from .bin.leases import read_owner, write_owner
 
 
@@ -44,6 +45,10 @@ def launch(args):
             command = ["claude", "--model", "opus", "--name", name, *args,
                        "--settings", json.dumps(settings),
                        "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
+            try:
+                ingress.start_ledger(ledger, timeout=2)
+            except ingress.Error as e:
+                print(f"cos chief: Ledger.start: {e}", file=sys.stderr)
             os.set_inheritable(lease.fileno(), True)
             os.execvpe(command[0], command, env)
     except OSError as exc:

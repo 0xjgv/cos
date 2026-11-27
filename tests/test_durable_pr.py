@@ -76,9 +76,9 @@ class Wakes:
             self.live(n, k)
             self.h.call("PR", URL.format(n), "subscribe", {"sub": sub(n, k, **more)})
 
-    def observe(self, n, cycle="c1", tracked=False, **kw):
+    def observe(self, n, cycle="c1", **kw):
         s = pr_state(n, **kw)
-        self.h.wait_completed(self.h.send("PR", URL.format(n), "observe", {"s": s, "cycle": cycle, "tracked": tracked},
+        self.h.wait_completed(self.h.send("PR", URL.format(n), "observe", {"s": s, "cycle": cycle},
                                           f"observe:{URL.format(n)}:{cycle}"))
         return s
 
@@ -198,7 +198,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         s = pr_state(124)
         s["wake_key"] = "nope"
         with self.assertRaises(durable_harness.ingress.Error):
-            self.h.call("PR", URL.format(124), "observe", {"s": s, "cycle": "c1", "tracked": False})
+            self.h.call("PR", URL.format(124), "observe", {"s": s, "cycle": "c1"})
 
     def test_the_owner_pushing_acks_and_another_subscriber_does_not(self):
         self.subscribe(108, 1, 2)
@@ -311,14 +311,23 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.sends(114)], ["a114/s1", "a114/s2", "a114/s2"])
         self.assertIn("ended", self.state(114))
 
-    def test_a_tracked_pr_is_left_to_the_ledger_task(self):
+    def test_a_bound_lead_silences_the_subscribers(self):
         self.subscribe(115, 1)
-        self.observe(115, tracked=True)
-        self.observe(115, "c2", tracked=True, state="MERGED", flags=())
-        self.observe(115, "c3", tracked=True, flags=(), rerequest=["alice"])
+        self.h.call("PR", URL.format(115), "bind", {"lead": "cos-x/t"})
+        self.observe(115)
+        self.observe(115, "c2", flags=(), ready=True, rerequest=["alice"])
+        self.observe(115, "c3", state="MERGED", flags=())
         self.assertEqual(self.sends(115), [])
         self.assertEqual(self.gh_posts(115), [])
-        self.assertEqual([k for k in ("owner", "delivered", "told", "ended") if k in self.state(115)], [])
+        st = self.state(115)
+        self.assertEqual([k for k in ("owner", "delivered", "pending", "ready", "popped", "told", "ended") if k in st], [])
+        self.assertEqual((st["last"]["state"], st["last"]["sha"], "read_at" in st["last"]), ("MERGED", "aaaaaaa1", True))
+        self.assertEqual(list(st["leads"]), ["cos-x/t"])
+        self.assertEqual(self.h.call("PR", URL.format(115), "unbind", {"lead": "cos-x/t"}), {"changed": True})
+        self.assertNotIn("leads", self.state(115))
+        self.h.wait_completed(self.h.send("PR", URL.format(115), "observe",
+                                          {"s": pr_state(115), "cycle": "c4", "tracked": True}))
+        self.assertEqual([e.split()[1] for e in self.sends(115)], ["a115/s1"])
 
     def test_a_reviewer_past_the_head_is_re_requested_once_per_head(self):
         self.subscribe(130, 1)

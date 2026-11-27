@@ -1,5 +1,4 @@
 import json
-import shutil
 import sys
 import time
 import unittest
@@ -128,8 +127,7 @@ class PollerTests(unittest.TestCase):
             for idem, arg in seen:
                 slot = arg["cycle"].split(":")[1]
                 self.assertEqual(idem, f"observe:{url('obs', n)}:obs:{slot}")
-                self.assertEqual(arg, {"s": dict(prstate.derive(pr), viewer="me"), "cycle": f"obs:{slot}",
-                                       "tracked": False})
+                self.assertEqual(arg, {"s": dict(prstate.derive(pr), viewer="me"), "cycle": f"obs:{slot}"})
         self.assertEqual(seen[0][1]["s"]["state"], "MERGED")
         self.assertEqual(self.inputs(f"PR/{url('obs', 1)}/observe")[0][1]["s"]["flags"], ["conflict"])
 
@@ -187,31 +185,31 @@ class PollerTests(unittest.TestCase):
         self.assertEqual(self.h.state("Branch", "mg/r other")["subscribers"][0]["push"]["sha"], "z")
         self.assertNotIn("subscribers", self.h.state("PR", url("mg", 6)))
 
-    def test_a_ledger_task_pr_is_observed_as_tracked(self):
-        ledger = self.h.dir / "state" / "L1"
-        ledger.mkdir(parents=True)
-        self.addCleanup(shutil.rmtree, ledger)
-        (ledger / "events.jsonl").write_text("")
-        (ledger / "board.json").write_text(json.dumps({"tasks": [
-            {"id": "a", "state": "active", "fields": {"pr": url("trk", 1)}},
-            {"id": "b", "state": "active", "fields": {"pr": url("trk", 2), "kind": "solo"}},
-            {"id": "c", "state": "done", "fields": {"pr": url("trk", 3)}}]}))
+    def test_a_lifecycle_key_reads_its_state_until_it_merges(self):
+        for n, state in ((1, "CLOSED"), (2, "OPEN"), (3, "OPEN")):
+            self.fixture(f"pr-life-r-{n}", node("life", n, state=state))
+        self.watch("life", url("life", 3))
         for n in (1, 2, 3):
-            self.fixture(f"pr-trk-r-{n}", node("trk", n))
-        self.watch("trk", *(url("trk", n) for n in (1, 2, 3)))
-        wait_until(lambda: all(self.inputs(f"PR/{url('trk', n)}/observe") for n in (1, 2, 3)))
-        self.assertEqual([{arg["tracked"] for _, arg in self.inputs(f"PR/{url('trk', n)}/observe")} for n in (1, 2, 3)],
-                         [{True}, {False}, {False}])
-
-    def test_a_failed_ledger_read_observes_every_pr_as_tracked(self):
-        ledger = self.h.dir / "state" / "L2"
-        ledger.mkdir(parents=True)
-        self.addCleanup(shutil.rmtree, ledger)
-        (ledger / "events.jsonl").write_text("")
-        self.fixture("pr-lgr-r-1", node("lgr", 1))
-        self.watch("lgr", url("lgr", 1))
-        wait_until(lambda: self.inputs(f"PR/{url('lgr', 1)}/observe"), timeout=30)
-        self.assertEqual({arg["tracked"] for _, arg in self.inputs(f"PR/{url('lgr', 1)}/observe")}, {True})
+            self.send("Poller", "life", "add", {"key": url("life", n), "full": False})
+        self.assertEqual(self.h.state("Poller", "life")["keys"], [url("life", 3)])
+        wait_until(lambda: all(len(self.inputs(f"PR/{url('life', n)}/observe")) >= 2 for n in (1, 2)))
+        self.assertEqual(self.h.state("Poller", "life")["lifecycle"],
+                         {url("life", 1): "CLOSED", url("life", 2): "OPEN", url("life", 3): "OPEN"})
+        for n, state in ((1, "CLOSED"), (2, "OPEN")):
+            for _, arg in self.inputs(f"PR/{url('life', n)}/observe"):
+                self.assertEqual(arg, {"s": {"url": url("life", n), "state": state}, "cycle": arg["cycle"], "full": False})
+            last = self.h.state("PR", url("life", n))["last"]
+            self.assertEqual(last, {"url": url("life", n), "state": state, "read_at": last["read_at"], "full": False})
+        self.assertTrue(all("full" not in arg and "checks" in arg["s"] for _, arg in self.inputs(f"PR/{url('life', 3)}/observe")))
+        self.assertIn("checks", self.h.state("PR", url("life", 3))["last"])
+        self.fixture("pr-life-r-2", node("life", 2, state="MERGED"))
+        wait_until(lambda: self.h.state("Poller", "life")["lifecycle"][url("life", 2)] == "MERGED")
+        self.assertEqual(self.h.state("PR", url("life", 2))["last"]["state"], "MERGED")
+        merged = len(self.h.log("stub/gh").splitlines())
+        wait_until(lambda: len([l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]) >= 2)
+        later = [l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]
+        self.assertEqual([sorted(v for k, v in (kv.split("=") for kv in l.split()) if k[0] == "n") for l in later],
+                         [["1", "3"]] * len(later))
 
     def test_prune_clears_a_branch_a_week_after_its_last_push(self):
         self.send("Branch", "pr/r old", "subscribe", {"sub": sub(1, "a", 100)})
@@ -264,20 +262,14 @@ class CadenceTests(unittest.TestCase):
         self.watch("new", url("new", 1))
         wait_until(lambda: self.ticked("run", 3) and self.ticked("new", 3), timeout=10)
 
-    def test_an_idle_pr_or_a_tracked_one_reads_at_the_cold_delay(self):
-        ledger = self.h.dir / "state" / "L1"
-        ledger.mkdir(parents=True)
-        self.addCleanup(shutil.rmtree, ledger)
-        (ledger / "events.jsonl").write_text("")
-        (ledger / "board.json").write_text(json.dumps({"tasks": [
-            {"id": "a", "state": "active", "fields": {"pr": url("trk", 1)}}]}))
+    def test_an_idle_pr_or_only_lifecycle_keys_read_at_the_cold_delay(self):
         self.fixture("pr-idle-r-1", node("idle", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
-        self.fixture("pr-trk-r-1", node("trk", 1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
+        self.fixture("pr-hist-r-1", node("hist", 1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
         self.watch("idle", url("idle", 1))
-        self.watch("trk", url("trk", 1))
-        wait_until(lambda: self.ticked("idle", 1) and self.ticked("trk", 1))
+        self.send("Poller", "hist", "add", {"key": url("hist", 1), "full": False})
+        wait_until(lambda: self.ticked("idle", 1) and self.ticked("hist", 1))
         time.sleep(4)
-        self.assertEqual((self.ticks("idle"), self.ticks("trk")), (1, 1))
+        self.assertEqual((self.ticks("idle"), self.ticks("hist")), (1, 1))
 
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
         (self.h.stubs / "who-c1-1.json").write_text(json.dumps({"person": "me", "sessions": [

@@ -20,6 +20,9 @@ RUN = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=2))
 KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
+NAME = re.compile(r"[\w.-]+", re.ASCII)
+LEAD_KEY = re.compile(r"([\w.-]+)/([\w.-]+)", re.ASCII)
+PR_STATES = ("OPEN", "CLOSED", "MERGED")
 VERDICTS = ("approve", "reject", "note")
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
@@ -35,14 +38,19 @@ def iso(seconds):
 
 def subscriber(sub, since):
     push = sub.get("push") if isinstance(sub, dict) else None
+    lead = sub.get("lead") if isinstance(sub, dict) else None
     if not isinstance(sub, dict) or not conversation(sub.get("conv")) or not (
             push is None or isinstance(push, dict) and isinstance(push.get("sha"), str) and push["sha"]
             and isinstance(push.get("at"), int)) or not all(
-            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via")):
+            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via")) or not (
+            lead is None or isinstance(lead, dict) and all(
+                isinstance(lead.get(name), str) and NAME.fullmatch(lead[name]) for name in ("ledger", "task"))):
         raise restate.TerminalError(f"not a subscriber: {sub!r}")
+    # Only a lead's push has a lead: its LEDGER_DIR name and LEDGER_AS, from the claim hook.
     return {"conv": sub["conv"], "address": sub.get("address") or "", "worktree": sub.get("worktree") or "",
             "via": sub.get("via") or "", "status": "active", "since": since,
-            "push": push and {"sha": push["sha"], "at": push["at"]}, "offline": None}
+            "push": push and {"sha": push["sha"], "at": push["at"]}, "offline": None,
+            **({"lead": {"ledger": lead["ledger"], "task": lead["task"]}} if lead else {})}
 
 
 def merge(subs, new, take=False):
@@ -55,7 +63,7 @@ def merge(subs, new, take=False):
     entry = dict(old, address=new["address"] or old["address"], worktree=new["worktree"] or old["worktree"],
                  push=push, status="declined" if declined else "active",
                  via="watch" if new["via"] == "watch" else old["via"],
-                 offline=old.get("offline") if declined else None)
+                 offline=old.get("offline") if declined else None, **({"lead": new["lead"]} if "lead" in new else {}))
     rest = subs[:i] + subs[i + 1:]
     merged = [entry, *rest] if take else subs[:i] + [entry] + subs[i + 1:]
     return None if merged == subs else merged
@@ -287,6 +295,31 @@ async def end(ctx, key, state):
         ctx.object_send(pr_prune, key=key, arg={"at": now}, send_delay=PRUNE, idempotency_key=f"prune:{key}:{now}")
 
 
+async def bind_lead(ctx, name, via, since):
+    """Record a lead on this PR; a push never downgrades a ledger binding. Session wake state goes: the lead takes it."""
+    leads = await ctx.get("leads", type_hint=dict) or {}
+    old = leads.get(name)
+    if old and (old["via"] == "ledger" or via == "push"):
+        return False
+    ctx.set("leads", {**leads, name: {"via": via, "since": old["since"] if old else since}})
+    for field in ("pending", "missed", "ready"):
+        ctx.clear(field)
+    if via == "push":
+        from .ledger import pushed
+        ledger, task = name.split("/")
+        ctx.object_send(pushed, key=ledger, arg={"task": task, "pr": ctx.key()},
+                        idempotency_key=f"pushed:{ctx.key()}:{name}:{ctx.request().id}")
+    return True
+
+
+def lead_arg(handler, key, arg):
+    name = arg.get("lead") if isinstance(arg, dict) else None
+    if pr_key(key) != key or not isinstance(name, str) or not LEAD_KEY.fullmatch(name):
+        raise restate.TerminalError(f"PR.{handler}: {key!r} is not a pr_key, or {arg!r} is not "
+                                    '{"lead": "<ledger>/<task>"}')
+    return name
+
+
 @pr.handler()
 async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     url = ctx.key()
@@ -297,6 +330,8 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     subs = await ctx.get("subscribers", type_hint=list) or []
     if arg.get("branch") is True and (not subs or await ctx.get("ended", type_hint=dict)):
         return {"changed": False, "ended": True}
+    lead = new.get("lead")
+    binds = bool(lead) and await bind_lead(ctx, f"{lead['ledger']}/{lead['task']}", "push", new["since"])
     merged = merge(subs, new, take)
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != new["conv"]
@@ -304,7 +339,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     acks = bool(new["push"]) and new["push"]["at"] > before and owner == new["conv"] \
         and await ctx.get("pending", type_hint=dict) is not None
     missed = await ctx.get("missed", type_hint=dict)
-    if merged is None and not owns and not acks and not missed:
+    if merged is None and not owns and not acks and not missed and not binds:
         return {"changed": False}
     if merged is not None:
         ctx.set("subscribers", merged)
@@ -313,7 +348,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if acks:
         ctx.clear("pending")
     delivered = bool(missed) and await deliver(ctx, url, missed["key"], missed["packet"]) is True
-    if merged is None and not owns and not acks and not delivered:
+    if merged is None and not owns and not acks and not delivered and not binds:
         return {"changed": False}
     watch_key(ctx, url)
     return {"changed": True}
@@ -338,14 +373,45 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 
 @pr.handler()
+async def bind(ctx: restate.ObjectContext, arg: dict) -> dict:
+    name = lead_arg("bind", ctx.key(), arg)
+    if not await bind_lead(ctx, name, "ledger", iso(await ctx.time())):
+        return {"changed": False}
+    watch_key(ctx, ctx.key())
+    return {"changed": True}
+
+
+@pr.handler()
+async def unbind(ctx: restate.ObjectContext, arg: dict) -> dict:
+    name = lead_arg("unbind", ctx.key(), arg)
+    leads = await ctx.get("leads", type_hint=dict) or {}
+    if name not in leads:
+        return {"changed": False}
+    rest = {k: v for k, v in leads.items() if k != name}
+    if rest:
+        ctx.set("leads", rest)
+    else:
+        ctx.clear("leads")
+    return {"changed": True}
+
+
+@pr.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     s = arg.get("s") if isinstance(arg, dict) else None
+    key = ctx.key()
+    if isinstance(arg, dict) and arg.get("full") is False:
+        if not isinstance(s, dict) or s.get("state") not in PR_STATES or pr_key(s.get("url")) != key:
+            raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s: {{url, state}}, cycle, full: false}}")
+        ctx.set("last", {"url": s["url"], "state": s["state"], "read_at": iso(await ctx.time()), "full": False})
+        return
     if not isinstance(s, dict) or not isinstance(s.get("state"), str) or not isinstance(s.get("flags"), list) \
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
-        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle, tracked}} with a derived state")
-    key = ctx.key()
-    if arg.get("tracked"):
+        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
+    if s["state"] == "OPEN":
+        s = await grace(ctx, s)
+    ctx.set("last", dict(s, read_at=iso(await ctx.time())))
+    if await ctx.get("leads", type_hint=dict):
         ctx.clear("ready")
         return
     if s["state"] in ("MERGED", "CLOSED"):
@@ -357,7 +423,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("ended")
         ctx.clear("told")
         ctx.clear("delivered")
-    s = await grace(ctx, s)
     await ready(ctx, key, s)
     await rerequest(ctx, key, s)
     if not s["flags"]:
@@ -473,7 +538,7 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if promoted:
         # The forward only acks a pending wake at once. The push still waits on the branch for the poller, which
         # moves it to the PR at its sha: the PR may have merged unseen, and the branch been reused for a new one.
-        sub = {name: new[name] for name in ("conv", "address", "worktree", "via", "push")}
+        sub = {name: new[name] for name in ("conv", "address", "worktree", "via", "push", "lead") if name in new}
         got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": sub, "take": False, "branch": True})
         forwarded = got["changed"]
         if got.get("ended"):
@@ -511,12 +576,20 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
 
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
-    keys = await ctx.get("keys", type_hint=list) or []
     key = arg.get("key") if isinstance(arg, dict) else None
-    if not isinstance(key, str) or pr_key(key) != key and not TREE_KEY.fullmatch(key):
-        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <pr_key or tree URL>}}")
-    if key not in keys:
-        ctx.set("keys", sorted([*keys, key]))
+    full = not isinstance(arg, dict) or arg.get("full") is not False
+    if not isinstance(key, str) or pr_key(key) != key and (not full or not TREE_KEY.fullmatch(key)):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <pr_key or tree URL>}} "
+                                    'or {"key": <pr_key>, "full": false}')
+    if full:
+        keys = await ctx.get("keys", type_hint=list) or []
+        if key not in keys:
+            ctx.set("keys", sorted([*keys, key]))
+    else:
+        # lifecycle: {pr_key: its last state, or null before a read}; MERGED is final, so it is never read again
+        lifecycle = await ctx.get("lifecycle", type_hint=dict) or {}
+        if key not in lifecycle:
+            ctx.set("lifecycle", {**lifecycle, key: None})
     from .poller import begin
     await begin(ctx)
 

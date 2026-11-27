@@ -199,6 +199,12 @@ def main():
     if not conversation(conv):
         return
     root = state_root()
+    # A lead's push names its ledger task, so its PR binds the lead before any read; the chief (driver) leads none.
+    lead = None
+    if os.environ.get("LEDGER_DIR") and os.environ.get("LEDGER_AS") != "driver":
+        lead = {"ledger": os.path.basename(os.path.realpath(os.environ["LEDGER_DIR"])), "task": os.environ.get("LEDGER_AS") or ""}
+        if not all(re.fullmatch(r"[\w.-]+", name, re.ASCII) for name in lead.values()):
+            lead = None
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
         for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
@@ -207,7 +213,8 @@ def main():
             # reflog in a PreToolUse hook if that happens.
             if not first(root, repo, branch, sha, pushed):
                 continue
-            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}}
+            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed},
+                   **({"lead": lead} if lead else {})}
             try:
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
