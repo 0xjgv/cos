@@ -225,6 +225,21 @@ async def grace(ctx, s):
     return s
 
 
+async def settled(ctx, key, s):
+    """Whether s's wake is due (prstate.wake_due). A key once due stays due, until the flags clear or the key
+    changes, so the read after a failed delivery is due at once; a key held to settle gets its next read hot."""
+    settle = await ctx.get("settle", type_hint=dict)
+    if settle and settle.get("due"):
+        if settle["key"] == s["wake_key"]:
+            return True
+        settle = None
+    due, record = wake_due(s, settle, await ctx.time())
+    ctx.set("settle", dict(record, due=True) if due else record)
+    if not due:
+        ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
+    return due
+
+
 async def ready(ctx, key, s):
     if s.get("ready") is not True:
         ctx.clear("ready")
@@ -418,12 +433,15 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     ctx.set("last", dict(s, read_at=iso(await ctx.time())))
+    if s["state"] == "OPEN" and not s["flags"]:
+        ctx.clear("settle")
     leads = await ctx.get("leads", type_hint=dict) or {}
     if leads:
         from .owner import observe as owner_observe
         cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
+        due = s["state"] == "OPEN" and bool(s["flags"]) and await settled(ctx, key, s)
         for name in sorted(leads):
-            ctx.object_send(owner_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key},
+            ctx.object_send(owner_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key, "due": due},
                             idempotency_key=f"oobserve:{name}:{cycle}:{key}")
     if s["state"] in ("MERGED", "CLOSED"):
         ctx.clear("ready")
@@ -442,18 +460,13 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
-        ctx.clear("settle")
         return
     wake_key = s["wake_key"]
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
     ctx.clear("pending")
-    due, settle = wake_due(s, await ctx.get("settle", type_hint=dict), await ctx.time())
-    if not due:
-        ctx.set("settle", settle)
-        ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
+    if not await settled(ctx, key, s):
         return
-    ctx.clear("settle")
     await revive(ctx)
     wake = await ctx.get("wake", type_hint=dict)
     base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
