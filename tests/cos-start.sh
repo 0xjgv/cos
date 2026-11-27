@@ -6,9 +6,29 @@ PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+ingress=
+trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null; rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# A stub restate-server ingress: cos start sends Ledger.start after each launch.
+python3 -c 'import http.server, json, sys
+class Ingress(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        with open(sys.argv[1], "a") as log:
+            log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"), "body": json.loads(body)}) + "\n")
+        self.send_response(202)
+        self.end_headers()
+        self.wfile.write(b"{}")
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+print(server.server_port, flush=True)
+server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" &
+ingress=$!
+for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
+export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port")
 
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'
@@ -215,7 +235,7 @@ echo '{"pid": 1, "session": null, "block": "block:chief"}' >"$LEDGER_DIR/chief.l
 python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3600)' \
   "$LEDGER_DIR/chief.lock" &
 lease=$!
-trap 'kill $lease 2>/dev/null; wait $lease 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'kill $lease "$ingress" 2>/dev/null; wait $lease "$ingress" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
@@ -313,11 +333,16 @@ export COS_LEAD_CONFIG="$tmp/work config"
 # The chief's pane is gone: the lead opens in a tab of its own in Rex session cos-chief-leads.
 echo '{"block": "block:gone"}' >"$LEDGER_DIR/chief.lock"
 rm -f "$tmp/log" "$tmp/rex-log"
+: >"$tmp/ingress.log"
 dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/rex-log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
+[[ ! -s $tmp/ingress.log ]] || fail "dry run: sent $(cat "$tmp/ingress.log")"
 out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b) || fail "start b: exited $?"
+jq -se --arg dir "$LEDGER_DIR" 'length == 1 and .[0].path == "/restate/send/Ledger/cos-chief/start" and .[0].body == {dir: $dir}
+  and (.[0].idem | test("^start:cos-chief:[0-9a-f]{32}$"))' "$tmp/ingress.log" >/dev/null ||
+  fail "start b: Ledger.start not sent once: $(cat "$tmp/ingress.log" 2>/dev/null)"
 [[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
   fail "start b: chief session and lease token not recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed

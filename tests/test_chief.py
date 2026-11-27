@@ -1,3 +1,4 @@
+import http.server
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
@@ -26,7 +28,7 @@ class ChiefTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
-                        COS_HEARTBEAT_INTERVAL="300")
+                        COS_HEARTBEAT_INTERVAL="300", COS_RESTATE_INGRESS="http://127.0.0.1:9")
         for key in ("COS_CHIEF_TOKEN", "LEDGER_AS"):
             self.env.pop(key, None)
         self.script("ledger", """#!/bin/sh
@@ -115,6 +117,34 @@ sys.stdin.readline()
 
     def chief_ready(self):
         return (self.root / "ledger" / "ready").is_file()
+
+    def test_chief_starts_its_ledgers_durable_tick(self):
+        got = []
+
+        class Ingress(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("content-length") or 0))
+                got.append((self.path, self.headers.get("idempotency-key"), json.loads(body)))
+                self.send_response(202)
+                self.end_headers()
+                self.wfile.write(b'{"status": "Accepted"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        result = self.cli("chief", "--report", env=dict(self.env, COS_RESTATE_INGRESS=f"http://127.0.0.1:{server.server_port}"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([(path, body) for path, _, body in got],
+                         [("/restate/send/Ledger/ledger/start", {"dir": os.path.realpath(self.env["LEDGER_DIR"])})])
+        self.assertRegex(got[0][1], r"^start:ledger:[0-9a-f]{32}$")
+        down = self.cli("chief", "--report")
+        self.assertEqual(down.returncode, 0, down.stderr)
+        self.assertEqual(len(down.stdout.splitlines()), 1)
+        self.assertEqual([line.split(": ")[:2] for line in down.stderr.splitlines()], [["cos chief", "Ledger.start"]])
 
     def test_default_name_ledger_and_claude_args(self):
         repo = self.root / ".my repo"

@@ -146,10 +146,20 @@ hook "main, once origin/HEAD names another default" s-6 "$tmp/wt" "git push orig
 subscribed "main, not the default" s-6 main 5
 
 git -C "$tmp/wt" checkout -q "$branch"
+git -C "$tmp/wt" commit -q --allow-empty -m lead
+LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=a-lead hook "a lead's push" s-10 "$tmp/wt" "git push origin $branch"
+[[ $(sent) == 6 ]] && tail -n 1 "$tmp/ingress.log" | jq -e '.body.sub.lead == {ledger: "cos-x", task: "a-lead"}' >/dev/null ||
+  fail "a lead's push names no lead: $(tail -n 1 "$tmp/ingress.log")"
+git -C "$tmp/wt" commit -q --allow-empty -m bad-lead
+LEDGER_DIR=$tmp/state/cos-x LEDGER_AS="not a name" hook "a bad LEDGER_AS" s-10 "$tmp/wt" "git push origin $branch"
+subscribed "a bad LEDGER_AS names no lead" s-10 "$branch" 7
+git -C "$tmp/wt" commit -q --allow-empty -m driver
+LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=driver hook "the chief's push" s-10 "$tmp/wt" "git push origin $branch"
+subscribed "the chief's push names no lead" s-10 "$branch" 8
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 6
+subscribed "restate-server refuses: sent" s-9 "$branch" 9
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"

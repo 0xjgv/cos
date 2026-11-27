@@ -1,9 +1,12 @@
 import http.client
 import json
 import os
+import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 INGRESS = "http://127.0.0.1:18080"
 ADMIN = "http://127.0.0.1:19070"
@@ -112,3 +115,23 @@ def deployments():
 
 def health(timeout=2):
     request(admin_url() + "/health", method="GET", timeout=timeout)
+
+
+def start_ledger(folder, timeout=5):
+    """Send Ledger.start for the ledger directory folder, so its durable tick runs."""
+    folder = os.path.realpath(folder)
+    name = os.path.basename(folder)
+    if not re.fullmatch(r"[\w.-]+", name, re.ASCII):
+        raise Error(f"{name!r} is not a ledger name")
+    return send("Ledger", name, "start", {"dir": folder}, idem=f"start:{name}:{uuid.uuid4().hex}", timeout=timeout)
+
+
+if __name__ == "__main__":
+    # cos start runs it as: python3 ingress.py ledger-start <dir>; a failed send is one line, and exit 0.
+    if sys.argv[1:2] != ["ledger-start"] or len(sys.argv) != 3:
+        print("usage: ingress.py ledger-start <ledger dir>", file=sys.stderr)
+        sys.exit(2)
+    try:
+        start_ledger(sys.argv[2], timeout=2)
+    except Error as e:
+        print(f"cos: Ledger.start: {e}", file=sys.stderr)

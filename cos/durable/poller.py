@@ -10,8 +10,6 @@ from ..bin.prstate import pr_key
 from .objects import BRANCH_KEY, branch, decline, observe, owner_of, poller, poller_add, poller_remove, pr, subscribe
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
-import effects
-import heartbeat
 from watches import find_pr
 
 POLL = timedelta(seconds=max(1, int(os.environ.get("COS_POLL_S") or 330)))
@@ -20,26 +18,16 @@ FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
 
 
-def read(keys) -> dict:
-    got = prstate.states(keys)
-    if any(pr_key(k) == k for k in keys) and all(got[k] is None for k in keys):
-        raise RuntimeError(f"no PR read of {len(keys)}")
+def read(keys, lifecycle=()) -> dict:
+    got = prstate.states(keys, lifecycle)
+    prs = [k for k in [*keys, *lifecycle] if pr_key(k) == k]
+    if prs and all(got[k] is None for k in prs):
+        raise RuntimeError(f"no PR read of {len(prs)}")
     return got
 
 
 def hot(s, now):
     return s["state"] == "OPEN" and (prstate.pending(s) or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
-
-
-def tracked() -> list:
-    urls = set()
-    for ledger in heartbeat.ledgers()[1]:
-        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-        if board is None:
-            raise RuntimeError(f"{ledger}: ledger board failed")
-        urls.update(pr_key((t.get("fields") or {}).get("pr")) for t in board["tasks"]
-                    if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("kind") != "solo")
-    return sorted(urls - {None})
 
 
 def schedule(ctx, slot, now, delay):
@@ -66,24 +54,30 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     if await ctx.get("due", type_hint=float) is None or slot != await ctx.get("slot", type_hint=int):
         return
     keys = await ctx.get("keys", type_hint=list) or []
-    if not keys:
+    lifecycle = await ctx.get("lifecycle", type_hint=dict) or {}
+    life = [k for k in sorted(lifecycle) if lifecycle[k] != "MERGED" and k not in keys]
+    if not keys and not life:
         ctx.clear("due")
         return
     owner = ctx.key()
     try:
-        got = await ctx.run_typed("read", read, RETRY, keys)
+        got = await ctx.run_typed("read", read, RETRY, keys, life)
     except restate.TerminalError:
         got = {}
-    try:
-        mine = set(await ctx.run_typed("tracked", tracked, RETRY)) if got else set()
-    except restate.TerminalError:
-        mine = set(keys)
+    for key in life:
+        s = got.get(key)
+        if s:
+            ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}", "full": False},
+                            idempotency_key=f"observe:{key}:{owner}:{slot}")
+    seen = {k: got[k]["state"] for k in sorted(lifecycle) if got.get(k) and got[k]["state"] != lifecycle[k]}
+    if seen:
+        ctx.set("lifecycle", {**lifecycle, **seen})
     prs = [got[k] for k in keys if pr_key(k) == k and got.get(k)]
     for key in keys:
         s = got.get(key)
         if pr_key(key) == key:
             if s:
-                ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}", "tracked": key in mine},
+                ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}"},
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.search(key)
@@ -99,7 +93,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
     now = await ctx.time()
-    warm = any(pr_key(k) != k or got.get(k) and k not in mine and hot(got[k], now) for k in keys)
+    warm = any(pr_key(k) != k or got.get(k) and hot(got[k], now) for k in keys)
     schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 
@@ -119,7 +113,7 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
     for s in subs:
         push = s.get("push") or {}
         idem = f"promote:{ctx.key()}:{url}:{s['conv']}:{push.get('sha')}:{push.get('at')}"
-        sub = {name: s.get(name) for name in ("conv", "address", "worktree", "via", "push")}
+        sub = {name: s.get(name) for name in ("conv", "address", "worktree", "via", "push", "lead") if name in s}
         ctx.object_send(subscribe, key=url, arg={"sub": sub, "take": False}, idempotency_key=idem)
         if s.get("status") == "declined":
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")

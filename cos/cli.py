@@ -223,6 +223,7 @@ ENV = """the environment cos reads
   COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
+  COS_LEDGER_S            seconds between `cos durable serve`'s ledger ticks, which bind leads to PRs (330)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
