@@ -81,7 +81,7 @@ prompt "${D12}T10:06:00.000Z" task-notification "<task-notification>
 <task-id>b1</task-id>
 <status>completed</status>
 </task-notification>"
-prompt "${D12}T10:06:30.000Z" peer "$(msg 01RX9 "cos-heartbeat: no ledger event from you for 30 minutes.")"
+prompt "${D12}T10:06:30.000Z" peer "$(msg 01RX9 "cos: no ledger event from you for 30 minutes.")"
 bash_ "${D12}T10:07:00.000Z" "git push -q"
 prompt "${D12}T10:10:00.000Z" human "now do CANARY_NEXT"
 bash_ "${D12}T10:10:05.000Z" "git rebase main"
@@ -156,6 +156,7 @@ wake cos-x w-x13r t13 "${D8}T09:00:00Z" claude-code:c13 3 1313131aaaa conflict r
 wake cos-x w-x13a t13 "${D8}T10:00:00Z" claude-code:c13 3 1313131aaaa conflict
 wake cos-x w-x13b t13 "${D8}T11:00:00Z" claude-code:c13 3 1313131aaaa conflict
 T c13
+# The retired cos-heartbeat: prefix, as an older transcript holds it, still marks a notice.
 prompt "${D8}T09:00:00.000Z" peer "$(msg 01RX13R "cos-heartbeat: dependency t0 is done; cos-heartbeat set you active and cleared wait_for.")"
 queued "${D8}T10:00:00.000Z" "$(msg 01RX13A "$H13")"
 prompt "${D8}T10:00:01.000Z" peer "$(msg 01RX13A "$H13")"

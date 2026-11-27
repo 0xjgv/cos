@@ -167,7 +167,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         if problem:
             bad[t["id"]] = problem
             own[f"bad-data:{t['id']}"] = problem
-            print(f"cos-heartbeat: {name}: {t['id']}: skipped, bad data: {problem}", file=sys.stderr)
+            print(f"cos: {name}: {t['id']}: skipped, bad data: {problem}", file=sys.stderr)
 
     def held(t):
         r = reports.get(t["id"]) or {}
@@ -190,7 +190,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("tasks", sorted(found))
     if reports != (await ctx.get("reports", type_hint=dict) or {}):
         ctx.set("reports", reports)
-    # Alerts go out only from a tick whose Rex and inbox reads worked, as the heartbeat's did.
+    # Alerts go out only from a tick whose Rex and inbox reads worked.
     if panes is None or human is None:
         return
     for i in human:
@@ -208,10 +208,9 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
 
 
 async def deliver(ctx, folder, slot, found, human, now):
-    """The heartbeat's deliver(): each alert asked once as a driver item (keyed by its count, so a retried ask
-    reuses it) and rung once, to the chief or else as the human's pop-up; a human-wait: alert is the human's
-    reminder instead; an alert gone from found has its item answered cleared. Then the driver's items that waited
-    WAIT_S, each told once."""
+    """Each alert asked once as a driver item (keyed by its count, so a retried ask reuses it) and rung once, to
+    the chief or else as the human's pop-up; a human-wait: alert is the human's reminder instead; an alert gone
+    from found has its item answered cleared. Then the driver's items that waited WAIT_S, each told once."""
     name = ctx.key()
     before = await ctx.get("alerts", type_hint=dict) or {}
     alerts = dict(before)
@@ -255,7 +254,7 @@ async def deliver(ctx, folder, slot, found, human, now):
     nobody = "the chief has no Reason address" if live else "no chief is live"
     if ring:
         nums = " ".join(f"#{alerts[a]['item']}" for a in ring if isinstance(alerts[a]["item"], int))
-        line = f"cos-heartbeat {name}: {effects.alert_line(ring)}" + (f" (ledger inbox {nums})" if nums else "")
+        line = f"cos {name}: {effects.alert_line(ring)}" + (f" (ledger inbox {nums})" if nums else "")
         to_human = f"{nobody}: {effects.alert_line(ring)}" + (f"; ledger inbox {nums}" if nums else "")
         if address and await ctx.run_typed(f"chief:ring:{slot}", send, RUN, address, line) or await ctx.run_typed(
                 f"popup:ring:{slot}", notify, RUN, folder, to_human):
@@ -264,7 +263,7 @@ async def deliver(ctx, folder, slot, found, human, now):
         ctx.set("alerts", alerts)
     for i, waited in waits:
         n, text = i.get("n"), str(i.get("text"))[:300]
-        line = f"cos-heartbeat {name}: #{n} from {i.get('from')} has waited {int(waited // 60)}m in your inbox: {text}"
+        line = f"cos {name}: #{n} from {i.get('from')} has waited {int(waited // 60)}m in your inbox: {text}"
         if address and await ctx.run_typed(f"chief:driver-wait:{n}", send, RUN, address, line) or await ctx.run_typed(
                 f"popup:driver-wait:{n}", notify, RUN, folder, f"{nobody}: #{n} from {i.get('from')} waits: {text}"):
             told = [*told, n]

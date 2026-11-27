@@ -1,11 +1,11 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
 and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
-`cos pace`, `cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill, heartbeat,
-restate-server, durable and doctor jobs), `cos doctor --alert`, `cos durable` usage and status, and `cos update`."""
+`cos doctor` on a healthy and a broken machine, `cos install-launchd` (the distill, restate-server, durable and
+doctor jobs, and the retired heartbeat job removed), `cos doctor --alert`, `cos durable` usage and status, and
+`cos update`."""
 
 import ast
 import contextlib
-import fcntl
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -147,7 +147,7 @@ class HelpTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
         tagged = {row[0] for row in rows if row[-1] == "[LEDGER_DIR]"}
-        self.assertLessEqual({"start", "pace", "chief-address", "close"}, tagged)
+        self.assertLessEqual({"start", "chief-address", "close"}, tagged)
         self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
         self.assertEqual(cos(["--help"]).stdout, got.stdout)
 
@@ -178,8 +178,6 @@ class HelpTests(unittest.TestCase):
     def test_script_usage_matches_the_scripts_own(self):
         for name, script in cli.SCRIPTS.items():
             source = (cli.PKG / "bin" / script).read_text()
-            if name == "heartbeat":
-                source = (cli.PKG / "bin" / "heartbeat.py").read_text()
             first = cli.usage(name).splitlines()[0]
             self.assertIn(first, source, name)
 
@@ -379,55 +377,6 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertFalse((self.tmp / "state").exists())
 
 
-class PaceTests(unittest.TestCase):
-    """cos pace: writes $LEDGER_DIR/heartbeat-pace.json within the caps; off removes it; bad input writes nothing."""
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
-        (self.tmp / "events.jsonl").touch()
-        self.file = self.tmp / "heartbeat-pace.json"
-        self.env = dict(os.environ, LEDGER_DIR=str(self.tmp))
-
-    def test_writes_the_pace_within_the_caps(self):
-        for args, every, span in ((["6m"], 360, 8 * 3600), (["60m", "--for", "12h"], 3600, 12 * 3600),
-                                  (["1h", "--for", "90m"], 3600, 5400), (["15m", "--for", "30s"], 900, 30)):
-            before = int(time.time())
-            got = cos(["pace", *args], env=self.env)
-            self.assertEqual(got.returncode, 0, got.stderr)
-            pace = json.loads(self.file.read_text())
-            self.assertEqual((pace["every_s"], pace["last_full"], pace["head"]), (every, None, None), args)
-            self.assertTrue(before + span <= pace["until"] <= int(time.time()) + span, args)
-        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.startswith(".")], [])  # no temp file left
-
-    def test_bad_input_is_refused_and_writes_nothing(self):
-        for args in ([], ["5m"], ["61m"], ["2h"], ["6"], ["0m"], ["390s"], ["x"], ["10m", "--for", "13h"],
-                     ["10m", "--for", "721m"], ["10m", "--for"], ["10m", "--for", "8"], ["10m", "--until", "1h"],
-                     ["10m", "--for", "1h", "x"], ["off", "now"]):
-            got = cos(["pace", *args], env=self.env)
-            self.assertEqual((got.returncode, got.stdout), (2, ""), args)
-            self.assertIn("usage: cos pace", got.stderr, args)
-            self.assertFalse(self.file.exists(), args)
-
-    def test_off_removes_it(self):
-        for word in ("off", "normal"):
-            self.assertEqual(cos(["pace", "10m"], env=self.env).returncode, 0)
-            got = cos(["pace", word], env=self.env)
-            self.assertEqual(got.returncode, 0, got.stderr)
-            self.assertFalse(self.file.exists())
-        got = cos(["pace", "off"], env=self.env)
-        self.assertEqual(got.returncode, 0)
-        self.assertIn("was not paced", got.stdout)
-
-    def test_refused_outside_a_ledger(self):
-        for env in (dict(os.environ, LEDGER_DIR=str(self.tmp / "none")), {k: v for k, v in os.environ.items()
-                                                                          if k != "LEDGER_DIR"}):
-            got = cos(["pace", "10m"], env=env)
-            self.assertEqual(got.returncode, 2)
-            self.assertIn("is not a ledger", got.stderr)
-        self.assertIn("pace <6m..60m>", cos(["help"]).stdout)
-
-
 class PrTests(unittest.TestCase):
     """cos pr: one gh api graphql call, read-only, printed as a few lines."""
 
@@ -537,7 +486,9 @@ class DoctorTests(unittest.TestCase):
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
         stub(self.bin, "restate-server", 'exit 0')
-        stub(self.bin, "launchctl", f'[ -e "{self.dir}/unloaded" ] && exit 113; echo loaded')
+        # Every job loaded but the retired heartbeat's, which is loaded while heartbeat-loaded exists.
+        stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos-heartbeat) [ -e "{self.dir}/heartbeat-loaded" ] || '
+                                    f'exit 113;; *) [ -e "{self.dir}/unloaded" ] && exit 113;; esac; echo loaded')
         stub(self.bin, "gh", 'echo "  ✓ Logged in to github.com account alice (keyring)"\n'
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
         self.ps = self.dir / "ps.txt"
@@ -570,14 +521,6 @@ class DoctorTests(unittest.TestCase):
         self.env.pop("REASON_NETWORK", None)
         self.env.pop("COS_LEDGER_S", None)
 
-    def lease(self, ledger, owner):
-        """Holds ledger's heartbeat lease, as a running heartbeat does."""
-        f = (self.state / ledger / "heartbeat.lock").open("a+")
-        self.addCleanup(f.close)
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        json.dump(owner, f)
-        f.flush()
-
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
 
@@ -603,20 +546,12 @@ class DoctorTests(unittest.TestCase):
         return json.loads(record.read_text()) if record.exists() else None
 
     def test_healthy(self):
-        self.lease("cos-a", {"pid": 11, "invoked_as": "cos heartbeat"})
-        self.lease("cos-b", {"pid": 15, "invoked_as": "cos heartbeat --once --all"})
         pkg = cli.PKG / "bin"
-        self.ps.write_text(f"   11     1 python3 {pkg}/cos-heartbeat-owner.py {pkg}/cos-heartbeat\n"
-                           f"   12    11 bash {pkg}/cos-heartbeat --owned\n"
-                           f"   13    12 bash {pkg}/cos-heartbeat --owned\n"
-                           f"   14     1 bash {pkg}/cos-heartbeat --board\n"
-                           f"   15     1 bash {pkg}/cos-heartbeat --once --all\n")
+        self.ps.write_text(f"   11     1 bash {pkg}/cos-start a\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
-        for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0",
-                     "heartbeat cos-a: 1 (pid 11, started as cos heartbeat)",
-                     "heartbeat cos-b: 1 (pid 15, started as cos heartbeat --once --all)",
-                     "gh accounts: alice, bob", "launchd com.0xjgv.cos-heartbeat: loaded",
+        self.assertNotIn("com.0xjgv.cos-heartbeat", got.stdout)
+        for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
                      "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.cos-durable: loaded",
                      "launchd com.0xjgv.cos-doctor: loaded",
                      f"restate-server: {self.bin}/restate-server", f"restate admin {self.env['COS_RESTATE_ADMIN']}: up",
@@ -626,28 +561,21 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("warning", got.stdout)
 
     def test_old_names_warn_without_failing(self):
-        self.lease("cos-a", {"pid": 21})  # a lease from before invoked_as: the old name
-        self.ps.write_text("   21     1 python3 /u/.utils/bin/cos-heartbeat-owner.py /u/.utils/bin/cos-heartbeat\n"
-                           "   22    21 bash /u/.utils/bin/cos-heartbeat --owned\n"
-                           "   23    22 bash /u/.utils/bin/cos-heartbeat --owned\n"
-                           "   24     1 bash /u/.local/bin/cos-start a\n"
+        self.ps.write_text("   24     1 bash /u/.local/bin/cos-start a\n"
                            "   25     1 vim distill\n"
                            "   26     1 bash /u/.local/bin/distill\n")  # the Bash distill, still running
         stub(self.bin, "cos-close", "exit 0")  # left by an old install
         stub(self.bin, "distill", "exit 0")  # the Bash distill, before distill.py
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
-        self.assertIn("warning: heartbeat cos-a was started as cos-heartbeat; re-arm it as `cos heartbeat`", got.stdout)
         self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
         self.assertIn(f"warning: {self.bin}/distill is an old cos command; use `cos distill`", got.stdout)
-        for pid in (21, 22, 24, 26):
+        for pid in (24, 26):
             self.assertIn(f"warning: pid {pid} runs", got.stdout)
-        for pid in (23, 25):  # a subshell of 22, an editor
-            self.assertNotIn(f"warning: pid {pid}", got.stdout)
+        self.assertNotIn("warning: pid 25", got.stdout)  # an editor
 
     def test_problems_fail(self):
-        self.ps.write_text("   31     1 bash /u/.local/bin/cos-heartbeat\n"
-                           "   32    31 bash /u/.local/bin/cos-heartbeat\n")
+        (self.dir / "heartbeat-loaded").touch()
         other = self.dir / "other"
         other.mkdir()
         stub(other, "cos", "exit 0")  # first on PATH, not the installed one
@@ -662,10 +590,11 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 1)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
-        self.assertEqual(len(problems), 12, got.stdout)
+        self.assertEqual(len(problems), 11, got.stdout)
         for want in (f"ledger: not on PATH, not this install's {os.path.realpath(self.tool / 'ledger')}",
-                     "heartbeat pid 31 holds no ledger lease", "gh accounts: none",
-                     "launchd com.0xjgv.cos-heartbeat: not loaded; run `cos install-launchd`",
+                     "gh accounts: none",
+                     "launchd com.0xjgv.cos-heartbeat: loaded, but cos no longer ships it; "
+                     "run `cos install-launchd --refresh`",
                      "launchd com.0xjgv.restate-server: not loaded", "launchd com.0xjgv.cos-durable: not loaded",
                      "launchd com.0xjgv.cos-doctor: not loaded",
                      "restate-server: not on PATH; brew install restatedev/tap/restate-server",
@@ -886,17 +815,12 @@ class LaunchdTests(unittest.TestCase):
             got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
             self.assertEqual(got.returncode, 0, got.stderr)
             agents = root / "home/Library/LaunchAgents"
-            distill, beat = agents / "com.0xjgv.distill.plist", agents / "com.0xjgv.cos-heartbeat.plist"
+            distill = agents / "com.0xjgv.distill.plist"
+            self.assertFalse((agents / "com.0xjgv.cos-heartbeat.plist").exists())
             server, durable = agents / "com.0xjgv.restate-server.plist", agents / "com.0xjgv.cos-durable.plist"
             text = distill.read_text()
             self.assertIn(f"<string>exec '{root}/tools/cos' distill</string>", text)
             self.assertIn(f"<string>{root}/home/.local/state/cos/distill/launchd.log</string>", text)
-            beat_text = beat.read_text()
-            self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>heartbeat</string>\n"
-                          "    <string>--once</string>\n    <string>--all</string>", beat_text)
-            self.assertIn("<key>StartInterval</key>\n  <integer>330</integer>", beat_text)
-            self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", beat_text)
-            self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", beat_text)
             server_text, durable_text = server.read_text(), durable.read_text()
             self.assertIn(f"<string>{root}/bin/restate-server</string>\n    <string>--no-logo</string>", server_text)
             for key, value in (("RESTATE_NODE_NAME", "cos"), ("RESTATE_BASE_DIR", f"{root}/state/.restate"), ("RESTATE_BIND_IP", "127.0.0.1"),
@@ -906,6 +830,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>durable</string>\n"
                           "    <string>serve</string>", durable_text)
             self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", durable_text)
+            self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", durable_text)
             for body in (server_text, durable_text):
                 self.assertIn("<key>KeepAlive</key>\n  <true/>", body)
             doctor = agents / "com.0xjgv.cos-doctor.plist"
@@ -918,8 +843,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", doctor_text)
             self.assertEqual(doctor_text.count(f"<string>{root}/home/.local/state/cos/doctor-launchd.log</string>"), 2)
             self.assertTrue((root / "state/.restate").is_dir())
-            for agent, body in ((distill, text), (beat, beat_text), (server, server_text), (durable, durable_text),
-                                (doctor, doctor_text)):
+            for agent, body in ((distill, text), (server, server_text), (durable, durable_text), (doctor, doctor_text)):
                 self.assertNotRegex(body, r"__[A-Z]+(_[A-Z]+)*__")
                 self.assertNotIn("/Users/juan", body)
                 self.assertEqual(subprocess.run(["plutil", "-lint", str(agent)], capture_output=True).returncode, 0)
@@ -927,7 +851,6 @@ class LaunchdTests(unittest.TestCase):
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.distill\nbootout gui/{uid} {distill}\nbootstrap gui/{uid} {distill}\n"
-                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\nbootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.restate-server\nbootout gui/{uid} {server}\nbootstrap gui/{uid} {server}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-durable\nbootout gui/{uid} {durable}\nbootstrap gui/{uid} {durable}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\nbootout gui/{uid} {doctor}\nbootstrap gui/{uid} {doctor}\n")
@@ -945,7 +868,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("restate-server is not on PATH: brew install restatedev/tap/restate-server", got.stderr)
             agents = root / "home/Library/LaunchAgents"
             self.assertFalse((agents / "com.0xjgv.restate-server.plist").exists())
-            for label in ("distill", "cos-heartbeat", "cos-durable", "cos-doctor"):
+            for label in ("distill", "cos-durable", "cos-doctor"):
                 self.assertIn(f"Loaded {agents}/com.0xjgv.{label}.plist", got.stdout)
 
     def setup_jobs(self, root):
@@ -960,8 +883,8 @@ class LaunchdTests(unittest.TestCase):
                    COS_STATE=str(root / "state"))
         got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
-        (root / "loaded.txt").write_text("com.0xjgv.distill\ncom.0xjgv.cos-heartbeat\ncom.0xjgv.restate-server\n"
-                                         "com.0xjgv.cos-durable\ncom.0xjgv.cos-doctor\n")
+        (root / "loaded.txt").write_text("com.0xjgv.distill\ncom.0xjgv.restate-server\ncom.0xjgv.cos-durable\n"
+                                         "com.0xjgv.cos-doctor\n")
         (root / "launchctl.log").unlink()
         return env, root / "home/Library/LaunchAgents"
 
@@ -969,7 +892,7 @@ class LaunchdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
             root = Path(folder)
             env, agents = self.setup_jobs(root)
-            for args, unchanged in ((["install-launchd"], 5), (["install-launchd", "--refresh"], 4)):
+            for args, unchanged in ((["install-launchd"], 4), (["install-launchd", "--refresh"], 3)):
                 got = cos(args, argv0=root / "tools/cos", env=env)
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertEqual(got.stdout.count("Unchanged "), unchanged, got.stdout)
@@ -981,7 +904,7 @@ class LaunchdTests(unittest.TestCase):
             # An unloaded job is loaded again even when its file is the same.
             (root / "loaded.txt").write_text("com.0xjgv.distill\n")
             got = cos(["install-launchd", "--refresh"], argv0=root / "tools/cos", env=env)
-            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-doctor.plist", got.stdout)
             self.assertIn(f"Loaded {agents}/com.0xjgv.cos-durable.plist", got.stdout)
             self.assertIn(f"Unchanged {agents}/com.0xjgv.distill.plist", got.stdout)
 
@@ -996,47 +919,60 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("Skipped com.0xjgv.distill: disabled in launchd", got.stdout)
             self.assertNotIn(f"bootstrap gui/{os.getuid()} {agents}/com.0xjgv.distill.plist",
                              (root / "launchctl.log").read_text())
-            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-doctor.plist", got.stdout)
             (root / "disabled.txt").unlink()
             stub(root / "bin", "launchctl", '[ "$1" = print ] && exit 1\n[ "$1" = bootstrap ] && case $3 in *distill*) exit 5;; esac; exit 0')
-            (agents / "com.0xjgv.cos-heartbeat.plist").write_text("changed")
+            (agents / "com.0xjgv.cos-doctor.plist").write_text("changed")
             got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
             self.assertEqual(got.returncode, 1)
             self.assertIn("com.0xjgv.distill.plist failed", got.stderr)
-            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-heartbeat.plist", got.stdout)
+            self.assertIn(f"Loaded {agents}/com.0xjgv.cos-doctor.plist", got.stdout)
 
     def test_refresh_keeps_the_jobs_env_and_removes_retired_jobs(self):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
             root = Path(folder)
             env, agents = self.setup_jobs(root)
-            beat, distill = agents / "com.0xjgv.cos-heartbeat.plist", agents / "com.0xjgv.distill.plist"
+            doctor, durable = agents / "com.0xjgv.cos-doctor.plist", agents / "com.0xjgv.cos-durable.plist"
+            distill = agents / "com.0xjgv.distill.plist"
             distill.unlink()
+            # The heartbeat job an older cos installed, and another job this cos no longer ships.
+            beat = agents / "com.0xjgv.cos-heartbeat.plist"
+            beat.write_text(doctor.read_text().replace("com.0xjgv.cos-doctor", "com.0xjgv.cos-heartbeat")
+                            .replace("<string>doctor</string>\n    <string>--alert</string>",
+                                     "<string>heartbeat</string>\n    <string>--once</string>\n    <string>--all</string>"))
             retired = agents / "com.0xjgv.cos-old.plist"
-            retired.write_text(beat.read_text().replace("com.0xjgv.cos-heartbeat", "com.0xjgv.cos-old"))
+            retired.write_text(doctor.read_text().replace("com.0xjgv.cos-doctor", "com.0xjgv.cos-old"))
             other = agents / "com.0xjgv.ssh-keys.plist"
-            other.write_text(beat.read_text().replace(str(root / "tools/cos"), "/usr/bin/ssh-add"))
-            beat.write_text(beat.read_text().replace("<integer>330</integer>", "<integer>60</integer>"))
+            other.write_text(doctor.read_text().replace(str(root / "tools/cos"), "/usr/bin/ssh-add"))
+            doctor.write_text(doctor.read_text().replace("<integer>900</integer>", "<integer>60</integer>"))
+            # A durable job from before it carried REX_SERVER: the doctor job's is kept.
+            rex = "    <key>REX_SERVER</key>\n    <string>unix:///rex</string>\n"
+            self.assertIn(rex, durable.read_text())
+            durable.write_text(durable.read_text().replace(rex, ""))
             shell = dict(env, PATH=f"{root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere",
                          COS_STATE=str(root / "elsewhere"))
             got = cos(["install-launchd", "--refresh"], argv0=root / "tools/cos", env=shell)
             self.assertEqual(got.returncode, 0, got.stderr)
-            text = beat.read_text()
-            self.assertIn("<integer>330</integer>", text)
-            self.assertIn(f"<string>{root / 'bin'}:/usr/bin:/bin</string>", text)
-            self.assertIn("<string>unix:///rex</string>", text)
+            for job in (doctor, durable):
+                text = job.read_text()
+                self.assertIn(f"<string>{root / 'bin'}:/usr/bin:/bin</string>", text)
+                self.assertIn(rex, text)
+            self.assertIn("<integer>900</integer>", doctor.read_text())
             self.assertFalse(distill.exists(), "a refresh installs no job this cos did not have")
+            self.assertFalse(beat.exists())
             self.assertFalse(retired.exists())
             self.assertTrue(other.exists())
+            self.assertIn(f"Removed {beat}: cos no longer ships it", got.stdout)
             self.assertIn(f"<string>{root}/state/.restate</string>", (agents / "com.0xjgv.restate-server.plist").read_text())
             self.assertFalse((root / "elsewhere").exists())
             uid = os.getuid()
             self.assertEqual((root / "launchctl.log").read_text(),
-                             f"bootout gui/{uid} {retired}\nprint-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\n"
-                             f"bootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n"
+                             f"bootout gui/{uid} {beat}\nbootout gui/{uid} {retired}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.restate-server\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-durable\n"
-                             f"kickstart -k gui/{uid}/com.0xjgv.cos-durable\n"
-                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\n")
+                             f"bootout gui/{uid} {durable}\nbootstrap gui/{uid} {durable}\n"
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\n"
+                             f"bootout gui/{uid} {doctor}\nbootstrap gui/{uid} {doctor}\n")
             # Another cos's jobs (a trial install) are not this one's to refresh or retire.
             (root / "launchctl.log").unlink()
             got = cos(["install-launchd", "--refresh"], argv0=root / "trial/cos", env=shell)

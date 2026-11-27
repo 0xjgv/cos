@@ -490,7 +490,7 @@ class Queue(unittest.TestCase):
         call, *_, good = self.serve()
         before = len(self.log())
         moved = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "9" * 40})
-        status, reply = call("POST", "/decide", good, moved)  # the heartbeat saw a new head after the page loaded
+        status, reply = call("POST", "/decide", good, moved)  # Restate read a new head after the page loaded
         self.assertEqual(status, 409)
         self.assertIn("head is 1111111 now, not 9999999 as shown; nothing recorded", json.loads(reply)["message"])
         self.assertEqual(len(self.log()), before)

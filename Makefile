@@ -17,7 +17,6 @@ test: export COS_RESTATE_INGRESS = http://127.0.0.1:9
 test: export COS_RESTATE_ADMIN = http://127.0.0.1:9
 test:
 	@set -e; for t in tests/*.sh; do bash "$$t"; done
-	$(PYTHON) tests/cos-heartbeat-owner.py
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 
 package:

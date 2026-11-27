@@ -8,9 +8,8 @@ from collections import Counter
 from pathlib import Path
 
 import effects
-import heartbeat as hb
 import leadpane
-from identities import as_conversation
+from identities import as_conversation, owner_hash
 from leases import lease_status
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
@@ -48,7 +47,7 @@ def revive_ledger(ledger, live, dry):
             continue
         say = lambda msg: print(f"{label}/{task}: {msg}")
         owner = f.get("owner") or ""
-        h = hb.owner_hash(owner)
+        h = owner_hash(owner)
         if h is None:
             say("skipped: no owner recorded")
             continue
@@ -118,7 +117,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     if "--all" in argv:
-        root, found = hb.ledgers()
+        root, found = effects.ledgers()
         if not found:
             print(f"no ledgers under {root}")
             return 0

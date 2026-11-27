@@ -154,7 +154,7 @@ class BindTests(Ledgers, unittest.TestCase):
         (stuck / "wakes.jsonl").mkdir()
         self.start(stuck)
         self.assertIs(self.h.call("Ledger", "cos-stuck", "log", {"records": [wake]}), False)
-        self.assertEqual(self.h.log("durable").count(f"cos-heartbeat: cannot write {stuck / 'wakes.jsonl'}"), 1)
+        self.assertEqual(self.h.log("durable").count(f"cos: cannot write {stuck / 'wakes.jsonl'}"), 1)
         for arg in ({"records": []}, {"record": wake}, {"records": [dict(wake, v=2)]}, {"records": [dict(out, wake="")]}):
             with self.subTest(arg=arg), self.assertRaises(ingress.Error):
                 self.h.call("Ledger", "cos-log", "log", arg)
@@ -236,7 +236,7 @@ OWNER_HINT = "no owner field, or its lead's pane is another conversation's or no
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class AlertTests(Leads, unittest.TestCase):
-    """Ledger.tick delivers its Leads' alerts and its own, as the heartbeat's deliver() did."""
+    """Ledger.tick delivers its Leads' alerts and its own."""
     ENV = {"COS_HUMAN_WAIT_S": "1"}
 
     def items(self, folder, to="driver"):
@@ -267,7 +267,8 @@ class AlertTests(Leads, unittest.TestCase):
         self.unpane("ga")
         self.pane("ga", owner="claude-code:other")
         wait_until(lambda: len(self.popups("cos-ga no chief is live")) == 2)
-        self.assertEqual(self.h.state("Ledger", "cos-ga")["alerts"]["owner:ga"]["count"], 2)
+        # The pop-up runs mid-tick; the tick's state lands when it completes.
+        wait_until(lambda: self.h.state("Ledger", "cos-ga")["alerts"]["owner:ga"]["count"] == 2)
         self.assertEqual(len([i for i in self.items(folder) if i["status"] == "open"]), 1)
 
     def test_a_failed_ask_still_rings_then_is_retried_with_no_second_bell(self):
@@ -294,7 +295,7 @@ class AlertTests(Leads, unittest.TestCase):
         self.chief(folder, "me/chief-gd")
         wait_until(lambda: self.sends("me/chief-gd"))
         [item] = self.items(folder)
-        self.assertEqual(self.sends("me/chief-gd"), [f"cos-heartbeat cos-gd: ops: owner:gd (ledger inbox #{item['n']})"])
+        self.assertEqual(self.sends("me/chief-gd"), [f"cos cos-gd: ops: owner:gd (ledger inbox #{item['n']})"])
         self.assertEqual(self.popups("cos-gd"), [])
         key, folder = self.stranger("ge")
         lock = open(folder / "chief.lock", "a")
@@ -319,7 +320,7 @@ class AlertTests(Leads, unittest.TestCase):
         self.run_ledger(folder, "ask", "dw", "DONE: x", "--to", "driver", "--as", "dw")
         wait_until(lambda: self.sends("me/chief-dw"))
         self.ticks(folder, 3)
-        self.assertEqual(self.sends("me/chief-dw"), [f"cos-heartbeat cos-dw: #{n + 1} from dw has waited 0m in your inbox: DONE: x"])
+        self.assertEqual(self.sends("me/chief-dw"), [f"cos cos-dw: #{n + 1} from dw has waited 0m in your inbox: DONE: x"])
 
     def test_an_item_waiting_on_the_human_is_reminded_once_in_a_ledger_with_no_task(self):
         folder = Path(self.h.env["COS_STATE"]) / "cos-hw"
@@ -382,7 +383,7 @@ class AlertTests(Leads, unittest.TestCase):
                                        "a field it reads is malformed: ledger show it and fix the field")
         self.assertEqual(self.h.state("Lead", "cos-bd/bx"), {})
         wait_until(lambda: self.seen("cos-bd/bo").get("where") == "live")
-        self.assertIn("cos-heartbeat: cos-bd: bx: skipped, bad data: a reminder is not {n, due, text}", self.h.log("durable"))
+        self.assertIn("cos: cos-bd: bx: skipped, bad data: a reminder is not {n, due, text}", self.h.log("durable"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """Subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, shared by
-heartbeat.py and cos/durable; it imports neither."""
+cos/durable and the CLI's scripts; it imports neither."""
 import contextlib
 import fcntl
 import json
@@ -28,16 +28,17 @@ def minutes(name, default):
 HUNG_S = minutes("COS_HUNG_MIN", 30)
 SILENT_S = minutes("COS_SILENT_MIN", 90)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
+STALLED_S = minutes("COS_STALLED_MIN", 120)
 PANE_READ_S = 10
-RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
+RESUME_TEXT = ('Your pane ended and cos reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
-CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
+CHASE_TEXT = (f"cos: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
               'ledger say "$LEDGER_AS" "<status>"; do not answer this message.')
-RELEASE_TEXT = ("cos-heartbeat: dependency {w} is done; cos-heartbeat set you active and cleared wait_for. "
+RELEASE_TEXT = ("cos: dependency {w} is done; cos set you active and cleared wait_for. "
                 "Verify its result; if it does not unblock you, set state=blocked wait_for={w} again.")
 HINTS = {
     "no-worker": "resume failed or its live pane has no Reason session: cos start --recover <lead> to see why",
-    "silent": "the chase failed or was ignored three cycles: reach it with list_team",
+    "silent": "the chase failed or was ignored three ticks: reach it with list_team",
     "stalled": "telling the human its PR waits on review failed: request the review",
     "rerequest": "re-requesting a reviewer failed: cos pr <lead>, then request it",
     "close-failed": "cos close refused: run it to see why",
@@ -53,7 +54,7 @@ HINTS = {
                  "ledger show <lead>, then re-brief it, take it over or tell the human",
     "evidence": "its PR is ready but cos evidence fails at the head, so the human was not told; the lead has "
                 "the failing lines: check it fixes them (cos evidence <lead>), or tell the human",
-    "vanished": "over half its leads left rex-agents status --all in one cycle, so none was resumed: check REX_SERVER "
+    "vanished": "over half its leads left rex-agents status --all in one tick, so none was resumed: check REX_SERVER "
                 "and Rex; if they ended, cos revive",
 }
 DECISION_ALERTS = ("pr-ready", "evidence", "human-wait", "waiting")
@@ -108,7 +109,7 @@ def ask(task, text, to, key, env=None, timeout=None):
         item = json.loads(out) if ok else {}
         return int(item.get("n") or item.get("seq"))
     except (ValueError, TypeError, AttributeError):
-        print(f"cos-heartbeat: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
+        print(f"cos: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
         return None
 
 
@@ -181,7 +182,7 @@ def append_log(path, record):
             fh.flush()
             os.fsync(fh.fileno())
     except OSError as exc:
-        print(f"cos-heartbeat: cannot write {path}: {exc}", file=sys.stderr)
+        print(f"cos: cannot write {path}: {exc}", file=sys.stderr)
         return False
     return True
 
@@ -217,7 +218,7 @@ def prune_log(path, now):
     except (FileNotFoundError, IsADirectoryError):
         return
     except OSError as exc:
-        print(f"cos-heartbeat: cannot prune {path}: {exc}", file=sys.stderr)
+        print(f"cos: cannot prune {path}: {exc}", file=sys.stderr)
 
 
 GIT_S = 30
@@ -294,7 +295,7 @@ def refresh_includes(t, live):
     except (OSError, subprocess.TimeoutExpired) as exc:
         err = str(exc)
     if err:
-        print(f"cos-heartbeat: {t.get('id')}: wt-impl {branch} failed in {root}: {err}", file=sys.stderr)
+        print(f"cos: {t.get('id')}: wt-impl {branch} failed in {root}: {err}", file=sys.stderr)
 
 
 def read_json(check, *command, env=None, timeout=None):
@@ -442,7 +443,7 @@ def set_status(t, conv, timeout=None):
     ok, _, err = run(REASON, "status", f"cos {t['id']} ({t.get('state')}): {t.get('title')}", env=as_reason(conv),
                      timeout=timeout)
     if not ok:
-        print(f"cos-heartbeat: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
+        print(f"cos: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
     return ok
 
 
@@ -455,7 +456,7 @@ def resume_lead(ledger, t, text, timeout=None):
         return leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
                             owner)
     except (leadpane.Error, OSError) as exc:
-        print(f"cos-heartbeat: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+        print(f"cos: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
         return False
 
 

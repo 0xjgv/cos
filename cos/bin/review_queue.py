@@ -13,10 +13,10 @@ last read it (PR.last), its Lead's last cos evidence run, and the cos watch PRs'
 Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
 No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
-  2. ask      an inbox item open for the human, and alert: a heartbeat alert that needs a
+  2. ask      an inbox item open for the human, and alert: a cos durable alert that needs a
               decision (pr-ready, human-wait, waiting) and no other item covers; oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one the heartbeat holds (by its after field, or
+              nothing open), oldest head first; one held (by its after field, or
               until cos evidence passes at its head) is not listed; a cos watch PR is listed while its PR
               object reads it ready and a cos watch subscriber has not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
@@ -41,7 +41,7 @@ verdict, reason, the PR head sha, time), then acts:
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached: exit 1)
   ready, stalled   reject sends the
-                   reason to the task's lead as the heartbeat delivers (its live session, else
+                   reason to the task's lead as its Lead delivers (its live session, else
                    reopened with it; a lead it cannot reach gets an inbox item and cos decide
                    exits 1, so you tell it). One approve or reject per item and head: either
                    leaves the queue until the PR's head moves
@@ -77,10 +77,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
-import heartbeat
 import ingress
 import prstate
 from effects import read_json, run
+from identities import owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
 COVERS = {"pr-ready": "ready", "waiting": "prompt", "human-wait": "ask"}
@@ -91,6 +91,36 @@ AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAU
 REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
+
+
+def lead_pane(t, live, reads, env=None):
+    """(the panes t's owner runs for its lead, their status records when there is one pane, else None)."""
+    _, mine = effects.lead_panes(t, live)
+    if len(mine) != 1:
+        return mine, None
+    if mine[0]["block"] not in reads:
+        reads[mine[0]["block"]] = effects.pane_records(mine[0], env)
+    return mine, reads[mine[0]["block"]]
+
+
+def reach(ledger, t, text, key, live):
+    """Tells t's lead text as Lead does: its live session over Reason, else a gone lead reopened with it as its
+    owner, else an inbox item for it. live is rex-agents' workers, or None when that read failed."""
+    owner = (t.get("fields") or {}).get("owner") or ""
+    where = "unread"
+    if live is not None and owner_hash(owner) is not None:
+        named, mine = effects.lead_panes(t, live)
+        if len(mine) <= 1 and not (named and not mine):
+            where = "live" if mine else "gone"
+    if where == "live":
+        conv = worker_conversation(owner, t.get("lead") or t["id"])
+        to = effects.conversation_address(conv) if conv else None
+        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+            return True, "sent to its session"
+    if where == "gone" and effects.resume_lead(ledger, t, text):
+        return True, "reopened with it"
+    n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
+    return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
 
 def ledger_items(ledger, live, reads, objects):
@@ -118,7 +148,7 @@ def ledger_items(ledger, live, reads, objects):
         try:
             f = t.get("fields") or {}
             if live is not None:
-                mine, records = heartbeat.lead_pane(t, live, reads, env)
+                mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
                     r = effects.root(records)
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
@@ -138,7 +168,7 @@ def ledger_items(ledger, live, reads, objects):
                 if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
-            elif not s.get("flags") and updated is not None and time.time() - updated >= heartbeat.STALLED_S:
+            elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {name} {t.get('id')}: skipped, bad data: {exc!r}", file=sys.stderr)
@@ -226,7 +256,7 @@ def ledger_cards(ledger, live, reads, needs, objects):
             s = matched(prs.get(t["id"]), url)
             worker = "unknown"
             if live is not None:
-                mine, records = heartbeat.lead_pane(t, live, reads, env)
+                mine, records = lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else effects.classify(records, time.time()) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
                 column, nxt = "done", s["state"].lower()
@@ -340,16 +370,15 @@ def decide(qid, verdict, reason, shown=None):
                    "nothing recorded. Reload and decide again.")
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
-    before = os.environ.get("LEDGER_DIR"), heartbeat.LEDGER
-    heartbeat.use_ledger(item["dir"])
+    before = os.environ.get("LEDGER_DIR")
+    os.environ["LEDGER_DIR"] = item["dir"]
     try:
         return act(item, qid, verdict, reason, live)
     finally:
-        heartbeat.LEDGER = before[1]
-        if before[0] is None:
+        if before is None:
             os.environ.pop("LEDGER_DIR", None)
         else:
-            os.environ["LEDGER_DIR"] = before[0]
+            os.environ["LEDGER_DIR"] = before
 
 
 def merge(item):
@@ -399,10 +428,8 @@ def act(item, qid, verdict, reason, live):
     elif kind == "stalled" and verdict == "approve":
         lines.append(f"merge it on GitHub: {item['pr']}")
     elif kind in ("ready", "stalled") and verdict == "reject":
-        cycle = heartbeat.Cycle()
-        cycle.live = live
         text = REJECTED.format(pr=item["pr"], sha=item["sha"][:7], reason=reason)
-        reached, how = cycle.reach(t, text, f"decision:{qid}#{seq}")
+        reached, how = reach(item["dir"], t, text, f"decision:{qid}#{seq}", live)
         if not reached:
             return 1, "\n".join(lines + [f"cos decide: {item['lead']} was not reached ({how}); tell it yourself: {reason}"])
         lines.append(f"told {item['lead']}: {how}")
