@@ -38,6 +38,8 @@ class Store:
                 raise Corrupt(f"malformed line {n}") from None
             if event.get("seq") != len(events) + 1:
                 raise Corrupt(f"sequence gap at line {n}")
+            if event.get("v") != 3:
+                raise Corrupt(f"line {n} (seq {event['seq']}) is not a v3 event")
             events.append(event)
         return events, len(tail)
 

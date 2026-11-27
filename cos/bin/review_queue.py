@@ -270,7 +270,7 @@ def kanban(items, live, reads):
 
 def decided(task, sha, env):
     shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
-    return any(e.get("kind") == "decision" and e.get("v") == 3 and e.get("sha") == sha
+    return any(e.get("kind") == "decision" and e.get("sha") == sha
                and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
 
 
