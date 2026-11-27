@@ -100,18 +100,21 @@ class BindTests(Ledgers, unittest.TestCase):
         self.ledger(folder, "new", "f", "F", "--lead", "f")
         self.h.call("PR", URL.format(4), "subscribe", {"sub": push(4, {"ledger": "cos-push", "task": "e"})})
         self.h.call("PR", URL.format(5), "subscribe", {"sub": push(5, {"ledger": "cos-push", "task": "f"})})
+        # A second PR pushed by the same task before a tick must not orphan the first binding.
+        self.h.call("PR", URL.format(19), "subscribe", {"sub": push(19, {"ledger": "cos-push", "task": "f"})})
         self.h.call("Branch", "o/r feat", "subscribe", {"sub": push(6, {"ledger": "cos-push", "task": "ghost"})})
         self.h.call("Branch", "o/r feat", "promote", {"url": URL.format(6)})
-        wait_until(lambda: len(self.h.state("Ledger", "cos-push").get("pushed", {})) == 3)
+        wait_until(lambda: sum(map(len, self.h.state("Ledger", "cos-push").get("pushed", {}).values())) == 4)
         self.assertEqual(self.h.state("Ledger", "cos-push")["pushed"],
-                         {"e": URL.format(4), "f": URL.format(5), "ghost": URL.format(6)})
-        for n, task in ((4, "e"), (5, "f"), (6, "ghost")):
+                         {"e": [URL.format(4)], "f": [URL.format(19), URL.format(5)], "ghost": [URL.format(6)]})
+        for n, task in ((4, "e"), (5, "f"), (19, "f"), (6, "ghost")):
             self.assertEqual(list(self.leads(n)), [f"cos-push/{task}"])
             self.assertEqual(self.leads(n)[f"cos-push/{task}"]["via"], "push")
         since = self.leads(4)["cos-push/e"]["since"]
         self.assertEqual([s["conv"] for s in self.h.state("PR", URL.format(6))["subscribers"]], ["claude-code:c6"])
         self.start(folder)
-        wait_until(lambda: not self.leads(5) and not self.leads(6) and self.leads(4)["cos-push/e"]["via"] == "ledger")
+        wait_until(lambda: not self.leads(5) and not self.leads(19) and not self.leads(6)
+                   and self.leads(4)["cos-push/e"]["via"] == "ledger")
         self.assertEqual(self.leads(4), {"cos-push/e": {"via": "ledger", "since": since}})
         state = self.h.state("Ledger", "cos-push")
         self.assertEqual((state["bound"], "pushed" in state), ({"e": URL.format(4)}, False))

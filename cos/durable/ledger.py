@@ -78,10 +78,11 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         if want.get(task) != url:
             ctx.object_send(unbind, key=url, arg={"lead": f"{name}/{task}"},
                             idempotency_key=f"unbind:{url}:{name}/{task}:{slot}")
-    for task, url in sorted(pushed.items()):
-        if want.get(task) != url and bound.get(task) != url:
-            ctx.object_send(unbind, key=url, arg={"lead": f"{name}/{task}"},
-                            idempotency_key=f"unbind:{url}:{name}/{task}:{slot}")
+    for task, urls in sorted(pushed.items()):
+        for url in urls:
+            if want.get(task) != url and bound.get(task) != url:
+                ctx.object_send(unbind, key=url, arg={"lead": f"{name}/{task}"},
+                                idempotency_key=f"unbind:{url}:{name}/{task}:{slot}")
     for task, url in sorted(want.items()):
         if bound.get(task) != url:
             ctx.object_send(bind, key=url, arg={"lead": f"{name}/{task}"},
@@ -108,9 +109,10 @@ async def pushed(ctx: restate.ObjectContext, arg: dict) -> None:
     if not NAME.fullmatch(ctx.key()) or not isinstance(task, str) or not NAME.fullmatch(task) \
             or not isinstance(url, str) or pr_key(url) != url:
         raise restate.TerminalError(f"Ledger.pushed: {arg!r} is not {{\"task\": <task>, \"pr\": <pr_key>}}")
+    # Every PR a task's pushes bound is kept, so a second PR between ticks does not orphan the first.
     found = await ctx.get("pushed", type_hint=dict) or {}
-    if found.get(task) != url:
-        ctx.set("pushed", {**found, task: url})
+    if url not in found.get(task, []):
+        ctx.set("pushed", {**found, task: sorted([*found.get(task, []), url])})
 
 
 @ledger.handler()
