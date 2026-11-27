@@ -1,6 +1,6 @@
 # One poller on Restate: design
 
-Status: proposed, not built. Base: main @ 9fc9238. It assumes two PRs in flight land first:
+Status: PR 1 and PR 3 landed (#91, #96), and both PRs below landed first (#89, #90). The rest is built as the fresh-machine stack in section 7. Base at writing: main @ 9fc9238. It assumed two PRs in flight would land first:
 
 - **Branch ack** (worktree `fix-durable-gotchas`). `Branch` keeps a pointer to its promoted PR, so a push acks at once. `PR.ack` is deleted. `cos doctor` reports paused invocations.
 - **Settle** (worktree `durable-settle`). A pure settle rule in `prstate` makes a wake key due after one confirming read with no checks pending, capped at 10 minutes, and makes a conflict due at once. `PR.observe` uses it. `Poller.tick` runs every 60 s while any key is hot and every 330 s when idle.
@@ -12,7 +12,7 @@ Status: proposed, not built. Base: main @ 9fc9238. It assumes two PRs in flight 
 - A lead is a PR subscriber with its own delivery. `PR` stores it in a `leads` map beside `subscribers`. While a lead is bound, it is the only recipient. Its delivery is `Lead.observe`, which sends to the live lead, resumes a gone one as its owner, or leaves an inbox item. A lead is never failed over to another session.
 - The heartbeat retires: `heartbeat.py`'s cycle, `cos-heartbeat`, `cos-heartbeat-owner.py`, `pace.py`, `--once --all`, the launchd heartbeat job, `pr-state.json`, `heartbeat-sent.json` and `directory-prs.json`.
 - One launchd job stays outside Restate. `cos doctor --alert` runs every 15 minutes and pops up the human when Restate stops ticking. Nothing inside Restate can report that Restate is down.
-- Migration: 8 PRs and one live step. Each ledger moves over on its own under its heartbeat lease, with its marks imported, and it can move back with its marks exported.
+- Migration: a fresh-machine stack of PRs (section 7). cos moved to the mini with fresh ledgers, so no heartbeat marks move over.
 
 Runner-up: a slim launchd supervisor that reads PR state from Restate instead of GitHub. It loses because it keeps two schedulers, two state stores and two owners of each wake (section 2).
 
@@ -358,7 +358,16 @@ Other suites the retirement touches: `tests/cos-heartbeat-owner.py` is deleted. 
 
 ## 7. Migration
 
-Each step is one PR with its own checks. Until PR 7, the heartbeat wakes every lead. PR 7 moves one ledger at a time, under that ledger's heartbeat lease, with its marks. A lead is never owned by both sides or by neither side. PR 8 lands only after every ledger has run on Restate for 3 days with no release.
+PR 1 (#91) and PR 3 (#96) landed on 2026-11-26. The rest is a fresh-machine build.
+
+cos moved to the mini on 2026-11-27, with a fresh Restate and fresh ledgers. No ledger there holds heartbeat marks, so nothing has to move over under a lease. That removes the migration machinery the plan below once carried: `adopt` and `release`, the `restate-owned` gate, the mark import table, the dark PRs, the shadow soak and the ledger-by-ledger live step. The stack is the target architecture built straight, then one install on the mini.
+
+Rules for the stack:
+
+- Each PR branches from the one below it and has its own green `make test`. They merge in order once the top one is green, so main never holds a state where the heartbeat and `Lead` both act on a lead.
+- Nothing is installed until P5 merges. The one live check runs on the mini after that install (below).
+- The 3.6 to 3.8 and section 4 rules hold as written. Wherever they mention adoption, the `adopted` field or `restate-owned`, read "a `Ledger` acts from its first tick".
+
 
 ### PR 1. `refactor(heartbeat): delete untracked-session offers and solo leftovers`
 
@@ -381,97 +390,52 @@ Each step is one PR with its own checks. Until PR 7, the heartbeat wakes every l
 - Live, scenario "same heartbeat". Pass when 1 day of `heartbeat-launchd.log` has no `Traceback`, and `cos board --all` shows the same groups as before.
 - Rollback: revert.
 
-### PR 4. `feat(durable): Ledger binds lead PRs; Poller drops tracked()`
+### P0. `refactor(ledger): drop v2 event folding`
 
-- Change: add `Ledger` with `start`, `tick` (bind, unbind and lifecycle keys only), `stop` and `get`. Add `PR.bind`, `PR.unbind`, `PR.leads` and `PR.last`. `PR.observe` skips session delivery while `leads` is non-empty and records `last`. It forwards nothing yet. Delete `poller.tracked()` and the `tracked` argument (an old `tracked` key is ignored, rule 1 of safe redeploys). Lifecycle keys go into `Poller`. `cos durable serve` starts each `Ledger`. The claim hook sends `lead: {ledger, task}`.
-- Harness: TG `bind` (a task's PR is bound within one tick, unbound when the task is done or dropped, a push binding with no matching task unbound), TP `lifecycle`, TPR `leads silence subscribers` (a bound PR wakes no subscriber, sends no ready pop-up and no end notice), and a `Ledger.stop` case that cancels the scheduled tick.
-- Live, scenario "shadow binding". Pass when, for 2 hours:
-  - `cos durable status` shows one `Ledger` object per ledger directory;
-  - every open task with a `pr` appears in its `PR`'s `leads` within 330 s of `ledger set pr=`;
-  - for each lead PR, `PR.last.wake_key` equals `pr-state.json`'s `wake_key` in every sample taken 60 s after a heartbeat cycle;
-  - no `PR` with `leads` gains a `delivered` entry.
-- Rollback: `cos durable` sends `Ledger.stop` to each ledger, then revert. Until the stop has run, a scheduled `Ledger.tick` would target a removed service.
+The old PR 2, unchanged. Independent of the rest: it branches from main and can merge at any time.
 
-### PR 5. `feat(durable): Lead handles its PR's reads (dark)`
+### P1. `feat(durable): Ledger binds lead PRs; Poller drops tracked()`
 
-- Change: add `Lead` with `observe`, `stale`, `adopt`, `retire` and `get`, and `Ledger.log` and `Ledger.report`. `PR.observe` sends each read to each bound `Lead`. `Lead.observe` holds rows 4-9, 15-17, 26-29, 31-32, 35-36, 38-39, 41-42 and 46 of the map in section 5. It acts only once it has a task row, so it does nothing in this PR.
-- Harness: TL for each row named. TG `log` and `prune`.
-- Live, scenario "dark Leads". Pass when, for 1 day: the admin query `SELECT count(*) FROM state WHERE service_name='Lead' AND key='task'` returns 0; the `Lead` objects of bound PRs hold `pr` with a `pr_cycle` that is at most one poll old; and `wakes.jsonl` gains no line from `Ledger.log` (no record has an id that the heartbeat did not write).
-- Rollback: revert. `Lead` state is `pr` only and has no effects.
+- Change: the old PR 4's change. Add `Ledger` with `start`, `tick` (bind, unbind and lifecycle keys only), `stop` and `get`. Add `PR.bind`, `PR.unbind`, `PR.leads` and `PR.last`. `PR.observe` runs no session delivery while `leads` is non-empty, and it records `last`. Delete `poller.tracked()` and the `tracked` argument (an old `tracked` key is ignored). Lifecycle keys go into `Poller`. `cos durable serve` sends `Ledger.start` for each ledger directory under the state root, and `cos chief` and `cos start` send it too. The claim hook sends `lead: {ledger, task}` when `LEDGER_DIR` and `LEDGER_AS` are set.
+- Unit: TG `bind` (a task's PR bound within one tick, unbound when the task is done or dropped, a push binding with no matching task unbound), TP `lifecycle`, TPR `leads silence subscribers` (a bound PR wakes no subscriber, sends no ready pop-up and no end notice), a `Ledger.stop` case that cancels the scheduled tick, and a case that settles whether a paused exclusive invocation holds its key in restate-server 1.8.1.
 
-### PR 6. `feat(durable): Lead and Ledger supervise on the tick (dark)`
+### P2. `feat(durable): Lead handles its PR's reads`
 
-- Change: add `Lead.check` (rows 1-2, 10-13, 22, 34, 45 and the resume path) and the rest of `Ledger.tick`: the fan-out, alert delivery, driver and human waits, `bad-data:` and `vanished:`. Everything is gated on `adopted`. No ledger is adopted in this PR.
-- Harness: TL and TG for each row named. TR for the pure functions.
-- Live: the same predicate as PR 5. No `Lead` has `task`, and no `ledger ask --as heartbeat` item has a key that the heartbeat did not write.
-- Rollback: revert.
+- Change: the old PR 5, acting rather than dark. Add `Lead` with `observe`, `stale`, `retire` and `get`, and `Ledger.log` and `Ledger.report`. `PR.observe` sends each read to each bound `Lead`. `Lead.observe` holds rows 4-9, 15-17, 26-29, 31-32, 35-36, 38-39, 41-42 and 46 of the map in section 5. It acts once it has a task row.
+- Unit: TL for each row named. TG `log` and `prune`.
 
-### PR 7. `feat(durable): adopt and release a ledger; the read side and the doctor job`
+### P3. `feat(durable): Lead and Ledger supervise on the tick`
 
-- Change:
-  - `cos durable adopt <ledger>|--all` calls `Ledger.adopt`. In one `ctx.run`, it takes `heartbeat.lock` (waits up to 60 s for a running cycle), reads `heartbeat-sent.json`, writes `restate-owned`, and lets the lock go. It then sends `Lead.adopt` with each open task's marks, using the table below, and starts the fan-out.
-  - `cos durable release <ledger>|--all` calls `Ledger.release`. It reads each `Lead` through `get`, writes the marks back into `heartbeat-sent.json` with the same table, removes `restate-owned` under the lock, retires the `Lead`s and stops the fan-out.
-  - The heartbeat skips a ledger that holds `restate-owned`, checked again after it takes the ledger's `heartbeat.lock` and before `run_cycle`. `once_all` lists its ledgers and reads GitHub before it takes each lease, so an adoption in that gap would otherwise leave both sides acting. Filtering `acted_ledgers()` alone is not enough. A loop-mode heartbeat holds the lease for its whole life, so `adopt` times out on its ledger and changes nothing until it stops. PR 8 deletes both checks.
-  - `cos board`, `cos queue`, `cos pr`, `cos watches` and `cos directory` read an adopted ledger from Restate through `board.py`, and the others from the files.
-  - Add the `cos doctor --alert` launchd job (3.8).
-- Harness: TG `adopt` (no duplicate wake, alert, ready pop-up or reminder after adopt; an open wake's outcome line is written by `Ledger.log`; an alert item keeps its number and is answered `cleared` later), TG `release` (the heartbeat's next cycle sends nothing that `Lead` had sent), and a round trip: adopt, release, adopt leaves the same `Lead` state. TB against a stub `/query`. test_cli for the doctor job and the `adopt` and `release` usage.
-- Live: the cutover below, cos-cos first.
-- Rollback: `cos durable release --all`, then revert.
+- Change: the old PR 6 with no gate. Add `Lead.check` (rows 1-2, 10-13, 22, 34, 45 and the resume path) and the rest of `Ledger.tick`: the fan-out, alert delivery, driver and human waits, `bad-data:` and `vanished:`.
+- Unit: TL and TG for each row named. TR for the pure functions.
 
-| Mark in `heartbeat-sent.json` | Field after import |
-|---|---|
-| `<pr>:wake` (a bare value gets `@<owner>` added), `<pr>:wake-open`, `<pr>:woken-at` | `Lead.wake` |
-| `ci-rounds:<task>` | `Lead.ci` |
-| `<pr>:evidence`, `<pr>:evidence-told` | `Lead.evidence` |
-| `<pr>:ready`, `:ready-said`, `:ready-told`, `:lessons-asked` | `Lead.ready` |
-| `<pr>:stalled`, `<pr>:rerequested:<login>` | `Lead.stalled`, `Lead.rerequested` |
-| `chase:<task>`, `resume:<task>` (a value of `1` means the current owner) | `Lead.chase`, `Lead.resumed` |
-| `remind:#n` | `Lead.reminded` of the task that holds reminder `n` |
-| `<pr>:ended*`, `<pr>:root`, `<pr>:who-held`, `<pr>:close-told` | `Lead.end` |
-| `alert:<name>`, `count:<name>`, `rang:<name>` | `Ledger.alerts` |
-| `driver-wait:#n` | `Ledger.driver_waits` |
-| marks of PRs whose task is done or dropped | not imported |
+### P4. `feat: the read side from Restate and the doctor job`
 
-### Live step. Adopt the ledgers (no code)
+- Change: `cos board`, `cos queue`, `cos pr`, `cos watches` and `cos directory` read from Restate through `cos/bin/board.py` (section 4, read side). `cos board --live` reads GitHub and writes nothing. Add the `cos doctor --alert` launchd job (3.8).
+- Unit: TB against a stub `/query`. test_cli for the doctor job.
 
-1. Check before the first adoption: `cos doctor` is clean (no paused invocations, the `Ledger` ticks on time), and PR 4's shadow predicate held for the last day.
-2. `cos durable adopt cos-cos`. It is the dogfood ledger and had 4 open tasks on 2026-11-26.
-3. Watch it for 1 day. Pass when all of these hold:
-   - `heartbeat-launchd.log` has no `== cos-cos` line after the adoption time.
-   - `wakes.jsonl` has no two `wake` lines with the same (task, sha, flags) within 30 minutes.
-   - The rate of re-wakes on the same head at the next cycle is at or below the baseline of 14 in 138.
-   - Every lead PR that gains flags in `PR.last` has a `wake` line within 3 minutes of the read that settled it.
-   - A merged PR's task reaches `done` within 2 Ledger ticks, with an `ended:` item and a successful `cos close`.
-   - `cos board` shows the same groups from Restate as `cos board --live` shows from GitHub.
-4. Drill the rollback once. `cos durable release cos-cos`. Pass when `== cos-cos` returns to the heartbeat log within 6 minutes and the heartbeat sends nothing that `Lead` had already sent. Then `cos durable adopt cos-cos` again.
-5. `cos durable adopt cos-corgea`, the busiest ledger (292 marks), and watch it for 1 day with the same predicates.
-6. `cos durable adopt --all`. Leave it for 3 days.
+### P5. `refactor: retire the heartbeat`
 
-The rollback for each ledger is `cos durable release <ledger>`.
+- Change: the old PR 8 with nothing to un-gate. Delete `heartbeat.py`'s cycle (`Cycle`, `deliver`, `once_all`, `loop`, `main`), `cos-heartbeat`, `cos-heartbeat-owner.py`, `pace.py`, `cos heartbeat` and `cos pace`. Remove the launchd heartbeat job through `install-launchd --refresh`. Delete the file readers of `pr-state.json`, `heartbeat-sent.json` and `directory-prs.json`, and `tests/cos-heartbeat.sh` and `tests/cos-heartbeat-owner.py`. Update README (Heartbeat and "Who gets a WAKE"), AGENTS.md (its "Two pollers" rule becomes one), `cos/agents/cos.md` and `cos/agents/lead.md` (alerts and wakes come from `cos durable`, and there is no pace).
+- Unit: `make test` green, with every row of section 5 now in TL, TG, TR, RH or TB, or deleted with its reason.
 
-### PR 8. `refactor: retire the heartbeat`
+### Live, on the mini after P5 is installed
 
-- Change:
-  - delete `heartbeat.py`'s cycle (`Cycle`, `deliver`, `once_all`, `loop`, `main`), `cos-heartbeat`, `cos-heartbeat-owner.py`, `pace.py`, `cos heartbeat` and `cos pace`;
-  - delete the `restate-owned` gate, `adopt`, `release` and the mark table. A new ledger's `Ledger.start` acts at once;
-  - remove the launchd heartbeat job through `install-launchd --refresh`, which already removes a retired job that runs this cos (AGENTS.md);
-  - delete the file readers of `pr-state.json`, `heartbeat-sent.json` and `directory-prs.json`, and `tests/cos-heartbeat.sh` and `tests/cos-heartbeat-owner.py`;
-  - update README (Heartbeat and "Who gets a WAKE"), AGENTS.md, `cos/agents/cos.md` (lines 10-26, 51, 59-65: alerts come from `cos durable`, no pace) and `cos/agents/lead.md` (lines 40, 80, 100, 108: "`cos durable` reads every PR").
-- Unit: `make test` green, with every row of section 5 now in TL, TG, TR, RH or TB.
-- Live, scenario "heartbeat gone". Pass when:
-  - `launchctl list | grep cos-heartbeat` prints nothing;
-  - no `pr-state.json`, `heartbeat-sent.json` or `heartbeat-pace.json` mtime moves for a day;
-  - `cos board --all` works;
-  - a drill of `launchctl kill TERM gui/$UID/com.0xjgv.cos-durable` with KeepAlive off pops up the human within 15 minutes through the doctor job. Turn KeepAlive back on after the drill.
-- Rollback: `cos update <previous tag>`, then `cos install-launchd --refresh`, which reinstalls the heartbeat job, then `cos durable release --all` from that version.
+Scenario "one poller". Pass when, over one day with at least one lead:
+
+- `launchctl print gui/$UID/com.0xjgv.cos-heartbeat` finds no job, and `cos durable status` shows one `Ledger` per ledger directory with a tick no older than 3 intervals;
+- a lead PR that gains flags in `PR.last` has a `wake` line in `wakes.jsonl` within 3 minutes of the read that settled it, and no two `wake` lines share (task, sha, flags) within 30 minutes;
+- a merged PR's task reaches `done` within 2 Ledger ticks, with an `ended:` item and a successful `cos close`;
+- `cos board` shows the same groups as `cos board --live`;
+- a drill of `launchctl kill TERM gui/$UID/com.0xjgv.cos-durable` with KeepAlive off pops up the human within 15 minutes through the doctor job. Turn KeepAlive back on after the drill.
+
+Rollback: `cos update <previous tag>`, then `cos install-launchd --refresh`, which reinstalls the heartbeat job.
 
 ### Why this order
 
-- PR 1 to PR 3 subtract and move. The heartbeat still does everything, so a broken step shows up as a test failure or a `Traceback`, not as a lost wake.
-- PR 4 proves on live data that Restate reads lead PRs the way the heartbeat does, before anything acts on those reads.
-- PR 5 and PR 6 land the new code dark. Their live check is that nothing acts.
-- PR 7 is the first change in who owns a lead. Ownership moves under the lease that every heartbeat cycle takes, together with the marks. One switch, the `restate-owned` file, decides ownership for both sides.
-- PR 8 deletes only after every ledger has run 3 days with no release.
+- P1 to P3 build the objects bottom up: binding, then the read path, then the tick. Each one is tested through the real restate-server harness before the next builds on it.
+- P4 moves the readers off the files before P5 deletes the writer.
+- P5 deletes in one wave once every caller has moved (Migrate Callers Then Delete Legacy APIs).
 
 ## 8. Risks and what stays unproven
 
