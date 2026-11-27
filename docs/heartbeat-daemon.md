@@ -1,3 +1,5 @@
+Retired by P5 of [docs/one-poller.md](one-poller.md), its successor: Restate's `Ledger` and `Lead` objects replace this heartbeat. Kept for why launchd and owner identity were chosen.
+
 # Heartbeat daemon: design
 
 Status: approved by the chief (D1-D5). The proposal below is kept as written; where it differs from the code (ensure from `cos start`, idle exit, the no-owner fallback), "As built" is what shipped. Base origin/main @ 027cc33.

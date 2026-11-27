@@ -1,6 +1,6 @@
 # One poller on Restate: design
 
-Status: PR 1 and PR 3 landed (#91, #96), and both PRs below landed first (#89, #90). The rest is built as the fresh-machine stack in section 7. Base at writing: main @ 9fc9238. It assumed two PRs in flight would land first:
+Status: PR 1 and PR 3 landed (#91, #96), and both PRs below landed first (#89, #90). The rest is built as the fresh-machine stack in section 7, and P5 retires the heartbeat: `cos durable serve` is the one poller. Base at writing: main @ 9fc9238. It assumed two PRs in flight would land first:
 
 - **Branch ack** (worktree `fix-durable-gotchas`). `Branch` keeps a pointer to its promoted PR, so a push acks at once. `PR.ack` is deleted. `cos doctor` reports paused invocations.
 - **Settle** (worktree `durable-settle`). A pure settle rule in `prstate` makes a wake key due after one confirming read with no checks pending, capped at 10 minutes, and makes a conflict due at once. `PR.observe` uses it. `Poller.tick` runs every 60 s while any key is hot and every 330 s when idle.
@@ -429,7 +429,7 @@ Scenario "one poller". Pass when, over one day with at least one lead:
 - `cos board` shows the same groups as `cos board --live`;
 - a drill of `launchctl kill TERM gui/$UID/com.0xjgv.cos-durable` with KeepAlive off pops up the human within 15 minutes through the doctor job. Turn KeepAlive back on after the drill.
 
-Rollback: `cos update <previous tag>`, then `cos install-launchd --refresh`, which reinstalls the heartbeat job.
+Rollback: `cos update <previous tag>`, then `cos install-launchd` (not `--refresh`, which skips a job whose file is gone), which reinstalls the heartbeat job.
 
 ### Why this order
 

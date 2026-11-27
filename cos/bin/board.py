@@ -59,7 +59,7 @@ def leads(objects, ledger):
 
 
 def marks(lead, url, task, alerts):
-    """The heartbeat's marks prstate.board reads, from a Lead's state for its task's PR url and its Ledger's alerts:
+    """The marks prstate.board reads, from a Lead's state for its task's PR url and its Ledger's alerts:
     the wake, the CI round, the evidence run, the re-requests and the alerts the chief was asked."""
     out = {f"alert:{a}": str(e["item"]) for a, e in alerts.items()
            if isinstance(e, dict) and isinstance(e.get("item"), int)}

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cos"
 dynamic = ["version"]
-description = "The chief of staff's tools: heartbeat, start, close, evidence, retro, distill and prompts"
+description = "The chief of staff's tools: start, close, evidence, retro, distill and prompts"
 requires-python = ">=3.11"
 dependencies = ["restate-sdk[serve]==1.4.2"]
 

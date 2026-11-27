@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cos watches: every PR the heartbeat watches, who owns it, whether that session is alive, and what
-the heartbeat sent.
+"""cos watches: every PR cos watches, who owns it, whether that session is alive, and what
+cos sent.
 
   cos watches [--json]                  print one line per watched PR
   cos watches --serve [--port N]        serve the rows and an event feed as a local page
@@ -16,13 +16,13 @@ The owner is the session woken: the task's lead, else the PR object's owner; whi
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
-Live or gone comes from the heartbeat's own reads (rex-agents status --all for a lead's pane,
+Live or gone comes from Lead's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
-lead's pane is live with no Reason session (the heartbeat cannot reach it).
+lead's pane is live with no Reason session (cos cannot reach it).
 
 Events, newest first: each ledger's wakes.jsonl line (wakes and their outcomes) and each
-inbox item the heartbeat opened (alerts such as no-worker:, waiting:, and resume asks).
+inbox item cos opened as `heartbeat` (alerts such as no-worker:, waiting:, and resume asks).
 
 --serve binds 127.0.0.1 (port N, default any free one) with cos queue --serve's checks: every request
 needs the token printed in its URL and a Host of 127.0.0.1:<port> or localhost:<port>, else 403.
@@ -50,7 +50,7 @@ import review_queue
 from effects import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
-INTERVAL_S = max(30.0, float(os.environ.get("COS_HEARTBEAT_INTERVAL") or 330))
+INTERVAL_S = max(30.0, float(os.environ.get("COS_LEDGER_S") or 330))
 
 
 def jsonl(path):
@@ -94,7 +94,7 @@ class Contacts:
         return {"status": "live", "address": to} if to else {"status": "gone", "address": None}
 
     def lead(self, t, conv):
-        """A lead is live while its rex-agents pane is, as the heartbeat judges it; its address from Reason."""
+        """A lead is live while its rex-agents pane is, as Lead judges it; its address from Reason."""
         if self.live is None:
             return {"status": "unknown", "address": None, "detail": "rex-agents status --all failed"}
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")

@@ -276,7 +276,7 @@ async def end(ctx, key, state, led=False):
     subs = [] if led else await ctx.get("subscribers", type_hint=list) or []
     told = await ctx.get("told", type_hint=dict) or {}
     label = pr_label(key)
-    text = (f"cos-heartbeat: {label} {key} {state.lower()}; nothing more comes for it. "
+    text = (f"cos: {label} {key} {state.lower()}; nothing more comes for it. "
             "Carry on with what waited on it, if anything.")
     now, done = iso(await ctx.time()), True
     for sub in subs:

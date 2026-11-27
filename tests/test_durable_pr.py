@@ -290,7 +290,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         got = self.sends(113)
         self.assertEqual([e.split()[1] for e in got], ["a113/s1", "a113/s3"])
         want = f"o/r#113 {URL.format(113)} merged; nothing more comes for it. Carry on with what waited on it, if anything."
-        self.assertEqual([e.split(" ", 2)[2].strip() for e in got], [f"cos-heartbeat: {want}"] * 2)
+        self.assertEqual([e.split(" ", 2)[2].strip() for e in got], [f"cos: {want}"] * 2)
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])

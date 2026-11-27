@@ -402,7 +402,7 @@ def parser():
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
-    add("remind", cmd_remind, "tell the task's lead something later: the heartbeat sends it once it is due",
+    add("remind", cmd_remind, "tell the task's lead something later: cos sends it once it is due",
         A("task"), A("--in", dest="delay", required=True, metavar="<N>m|<N>h"), A("text"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("decide", cmd_decide, "record the human's decision on a queue item (cos decide writes it)",

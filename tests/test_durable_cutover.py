@@ -200,7 +200,7 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.sends(key), [f"send me/o1 {wake(failing('ro', 1, sha='r1'), key)}"])
         self.fixture("pr-ro-r-1", node("ro", 1, state="MERGED", sha="r1"))
         wait_until(lambda: len(self.sends(key)) == 2)
-        self.assertEqual(self.sends(key)[1], f"send me/o1 cos-heartbeat: ro/r#1 {key} merged; nothing more comes for "
+        self.assertEqual(self.sends(key)[1], f"send me/o1 cos: ro/r#1 {key} merged; nothing more comes for "
                                              "it. Carry on with what waited on it, if anything.")
         self.assertIn(key, self.h.state("Poller", "ro")["keys"])
         self.fixture("pr-ro-r-1", failing("ro", 1, sha="r1"))

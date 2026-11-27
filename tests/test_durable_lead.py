@@ -16,9 +16,9 @@ from cos.bin import prstate
 from cos.bin.identities import owner_hash
 
 URL = "https://github.com/o/r/pull/{}"
-RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
+RESUME_TEXT = ('Your pane ended and cos reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
-# on-set runs once before the heartbeat's next set, as a lead that changes its task between the tick's read and
+# on-set runs once before cos's next set (as heartbeat), as a lead that changes its task between the tick's read and
 # that set would.
 LEDGER = (f'case "$1" in say|ask|set) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
           f'[ "$1 $3" = "inbox driver" ] && [ -e "$STUB/ledger-driver-inbox-down" ] && exit 1\n'
@@ -439,7 +439,7 @@ class LeadReadTests(Leads, unittest.TestCase):
             f"me cos-e e: #206 t {URL.format(206)} is ready to merge (review NONE, checks green); review cos/x.py:1 why; "
             "unproven: load"])
         self.assertEqual(self.sends("me/chief"), [
-            f"cos-heartbeat cos-e: ready to merge, told the human: e #206 {URL.format(206)} @ aaaaaaa"])
+            f"cos cos-e: ready to merge, told the human: e #206 {URL.format(206)} @ aaaaaaa"])
         self.flag("ledger-say-down", False)
         self.observe(key, 206, "c5", flags=(), ready=True)
         self.observe(key, 206, "c6", flags=(), ready=True)
@@ -465,6 +465,8 @@ class LeadReadTests(Leads, unittest.TestCase):
     def test_the_stalled_notice_goes_once_per_head_and_a_failed_one_alerts(self):
         key, _ = self.lead("s", 210, state="review")
         old = iso(time.time() - 3 * 3600)
+        self.observe(key, 210, "c0", review="REVIEW_REQUIRED", updated_at=old)
+        self.assertEqual(self.popups("no GitHub activity"), [], "a flagged PR is its lead's to fix, not stalled")
         self.observe(key, 210, "c1", flags=(), review="REVIEW_REQUIRED", updated_at=old)
         self.observe(key, 210, "c2", flags=(), review="REVIEW_REQUIRED", updated_at=old)
         self.assertEqual(self.popups("no GitHub activity"), [
@@ -490,12 +492,12 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.chief(folder, "me/chief-m")
         self.observe(key, 212, "c1", flags=(), state="MERGED")
         self.assertEqual(self.sends("me/m"), [
-            f"cos-heartbeat: m {URL.format(212)} merged; nothing more comes for it. Carry on with what waited on it, if anything."])
+            f"cos: m {URL.format(212)} merged; nothing more comes for it. Carry on with what waited on it, if anything."])
         [item] = self.inbox(folder)
-        self.assertEqual(item["text"], f"ended:m: {URL.format(212)} merged; the heartbeat closes its lead. root {repo} "
+        self.assertEqual(item["text"], f"ended:m: {URL.format(212)} merged; cos closes its lead. root {repo} "
                                        "left alone: not a git checkout; fast-forward it yourself once that is settled. "
                                        "Record its lessons, start what waited on it, then answer this item.")
-        self.assertEqual(self.sends("me/chief-m"), [f"cos-heartbeat cos-m: ended:m {URL.format(212)} merged (ledger inbox #{item['n']})"])
+        self.assertEqual(self.sends("me/chief-m"), [f"cos cos-m: ended:m {URL.format(212)} merged (ledger inbox #{item['n']})"])
         self.assertEqual(self.popups("ended:m"), [])
         self.assertEqual(self.closes("m"), ["close m"])
         self.assertEqual(self.popups("m merged:"), [f"me cos-m m merged: {URL.format(212)}; closed m"])
@@ -514,24 +516,27 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.observe(key, 214, "c2", flags=(), state="CLOSED")
         self.assertEqual(self.closes("x"), ["close x", "close x"])
         self.assertEqual([e for e in self.sends("me/x") if "refused" in e], [
-            "cos-heartbeat: cos close x refused: x: worktree is dirty. Fix what it names; the heartbeat runs it again "
-            "each cycle."])
+            "cos: cos close x refused: x: worktree is dirty. Fix what it names; cos runs it again each tick."])
         self.assertEqual(self.popups("x closed:"), [])
 
     def test_a_failed_ended_item_falls_back_to_the_humans_pop_up_and_the_close_waits_when_that_fails(self):
         self.flag("ledger-ask-down")
-        key, folder = self.lead("a", 215, state="review")
-        self.observe(key, 215, "c1", flags=(), state="CLOSED")
+        repo = self.h.dir / "not-a-repo-a"
+        repo.mkdir()
+        key, folder = self.lead("a", 215, state="review", repo=str(repo))
+        self.observe(key, 215, "c1", flags=(), state="MERGED")
         self.assertEqual(self.popups("ended:a"), [
-            f"me cos-a the chief was not rung: ended:a {URL.format(215)} closed; its ledger inbox item failed"])
+            f"me cos-a the chief was not rung: ended:a {URL.format(215)} merged; its ledger inbox item failed; "
+            f"root {repo} left alone: not a git checkout"])
         self.assertEqual(self.closes("a"), ["close a"])
         self.flag("fail---notify")
-        key, _ = self.lead("b", 216, state="review")
+        key, _ = self.lead("b", 216, state="review", repo=str(repo))
         self.observe(key, 216, "c1", flags=(), state="CLOSED")
         self.assertEqual(self.closes("b"), [])
         self.flag("fail---notify", False)
         self.observe(key, 216, "c2", flags=(), state="CLOSED")
         self.assertEqual(len(self.popups("ended:b")), 2)
+        self.assertEqual([p for p in self.popups("ended:b") if "root" in p], [], "a closed PR leaves the root")
         self.assertEqual(self.closes("b"), ["close b"])
 
     def test_a_failed_who_holds_the_close_three_reads_then_tells_only_the_lead(self):
@@ -612,7 +617,7 @@ class LeadReadTests(Leads, unittest.TestCase):
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class LeadTickTests(Leads, unittest.TestCase):
-    """Lead.check: what the heartbeat's cycle did for a lead each tick, from its pane in rex-agents status --all."""
+    """Lead.check: what cos does for a lead each tick, from its pane in rex-agents status --all."""
 
     def test_a_blocked_pane_alerts_waiting_in_one_tick_kept_through_a_failed_read(self):
         self.pane_state("wa", "blocked", kind="permission", msg="approve Bash: touch probe")
@@ -702,7 +707,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.flag("fail-me_rm", False)
         wait_until(lambda: "no-worker:rm" not in self.alerts(key))
         sent = self.sends("me/rm")
-        self.assertEqual(set(sent), {f"cos-heartbeat: reminder #{n}: check the deploy"})
+        self.assertEqual(set(sent), {f"cos: reminder #{n}: check the deploy"})
         self.ticks(folder, 3)
         self.assertEqual(self.sends("me/rm"), sent)
 
@@ -750,7 +755,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         wait_until(lambda: self.wakes(folder))
         sent = self.sends("me/rl")
         self.assertEqual(set(sent), {
-            "cos-heartbeat: dependency dep is done; cos-heartbeat set you active and cleared wait_for. Verify its "
+            "cos: dependency dep is done; cos set you active and cleared wait_for. Verify its "
             "result; if it does not unblock you, set state=blocked wait_for=dep again."})
         self.assertEqual([(w["via"], w["flags"]) for w in self.wakes(folder)], [("release", ["ci-failed"])])
         wait_until(lambda: "no-worker:rl" not in self.alerts(key))
@@ -778,7 +783,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.assertEqual([r for r in self.resumed() if r.startswith("rr ")], [])
         self.run_ledger(folder, "set", "dep", "state=done")
         wait_until(lambda: "rr own-rr" in self.resumed())
-        self.assertTrue(self.resume_task("rr").startswith("cos-heartbeat: dependency dep is done;"))
+        self.assertTrue(self.resume_task("rr").startswith("cos: dependency dep is done;"))
         self.assertEqual(self.board_task(folder, "rr")["state"], "active")
 
     def test_a_dropped_dependency_alerts_and_sends_nothing(self):
@@ -805,7 +810,7 @@ class LeadTickTests(Leads, unittest.TestCase):
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class LeadChaseTests(Leads, unittest.TestCase):
     ENV = {"COS_SILENT_S": "5"}
-    CHASE = ('cos-heartbeat: no ledger event from you for 90 minutes. Record where you are with ledger say '
+    CHASE = ('cos: no ledger event from you for 90 minutes. Record where you are with ledger say '
              '"$LEDGER_AS" "<status>"; do not answer this message.')
 
     def chases(self, task):
@@ -884,6 +889,16 @@ class LeadTimerTests(Leads, unittest.TestCase):
         self.assertEqual(list(self.alerts(key)), ["unresolved:u@aaaaaaa"])
         self.observe(key, 231, "c4", sha="aaaaaaa2", flags=())
         wait_until(lambda: self.alerts(key) == {})
+
+    def test_an_unresolved_wake_is_kept_through_ticks_with_no_read_and_cleared_when_the_pr_ends(self):
+        key, folder = self.lead("ue", 232)
+        self.observe(key, 232, "c1")
+        self.observe(key, 232, "c2")
+        wait_until(lambda: "unresolved:ue@aaaaaaa" in self.alerts(key), timeout=10)
+        self.ticks(folder)
+        self.assertIn("unresolved:ue@aaaaaaa", self.alerts(key))
+        self.observe(key, 232, "c3", flags=(), state="MERGED")
+        wait_until(lambda: "unresolved:ue@aaaaaaa" not in self.alerts(key))
 
 
 if __name__ == "__main__":

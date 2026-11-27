@@ -1,10 +1,8 @@
-import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,9 +39,6 @@ MAX_THREADS = 10
 SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
-ENDED_KEPT_S = 7 * 24 * 3600
-SCHEMA = 1
-DIRECTORY_FILE = "directory-prs.json"
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
@@ -275,14 +270,6 @@ def ago(seconds):
     return f"{seconds}s"
 
 
-def load(path):
-    try:
-        data = json.loads(Path(path).read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def pr_key(url):
     if not isinstance(url, str):
         return None
@@ -291,85 +278,6 @@ def pr_key(url):
     if match:
         return "https://github.com/{}/{}/pull/{}".format(match[1].lower(), match[2].lower(), int(match[3]))
     return None
-
-
-def directory_cache(ledger):
-    try:
-        data = json.loads((Path(ledger) / DIRECTORY_FILE).read_text())
-    except FileNotFoundError:
-        return {}
-    if not isinstance(data, dict) or any(
-            key != pr_key(key) or not isinstance(entry, dict)
-            or ("state" in entry and (entry["state"] not in PR_STATES or epoch(entry.get("checked_at")) is None))
-            for key, entry in data.items()):
-        raise ValueError("invalid directory PR cache")
-    return data
-
-
-def snapshot_observations(snapshot):
-    seen = {}
-    for entry in (snapshot.get("prs") or {}).values():
-        if not isinstance(entry, dict):
-            continue
-        key = pr_key(entry.get("task_url") or entry.get("url"))
-        if (key and key == pr_key(entry.get("url")) and entry.get("state") in PR_STATES
-                and epoch(entry.get("checked_at")) is not None):
-            prior = seen.get(key, {})
-            if entry["checked_at"] >= prior.get("checked_at", ""):
-                seen[key] = {k: entry[k] for k in ("state", "checked_at")}
-                seen[key]["read_failed"] = bool(entry.get("read_failed"))
-    return seen
-
-
-def directory_urls(board, cache):
-    # Merges are final. Keep checking closes, including those whose tasks ended.
-    return list(dict.fromkeys(key for url in board.get("pr_urls", ()) if (key := pr_key(url))
-                              and cache.get(key, {}).get("state") != "MERGED"))
-
-
-def observe_directory(ledger, cache, urls, read, snapshot):
-    old = dict(cache)
-    legacy = snapshot_observations(snapshot) if isinstance(snapshot.get("prs"), dict) else {}
-    now = now_iso()
-    for url in urls:
-        key = pr_key(url)
-        if key is None:
-            continue
-        observed = read.get(url) or read.get(key) or {}
-        entry = cache.get(key, legacy.get(key, {}))
-        confirmed = observed.get("state") in PR_STATES and pr_key(observed.get("url")) == key
-        if confirmed:
-            entry = {"state": observed["state"], "checked_at": now}
-        cache[key] = dict(entry, attempted_at=now, read_failed=not confirmed)
-    if cache != old:
-        save(Path(ledger) / DIRECTORY_FILE, cache)
-
-
-def refresh(snapshot, board, read=None):
-    old = load(snapshot).get("prs") or {}
-    cycle = f"{time.time():.6f}"
-    checked = now_iso()
-    prs = {}
-    tasks = [t for t in board.get("tasks") or []
-             if t.get("state") not in ("done", "dropped") and (t.get("fields") or {}).get("pr")]
-    urls = [t["fields"]["pr"] for t in tasks]
-    read = dict(read or {})
-    read.update(states([u for u in urls if u not in read]) if any(u not in read for u in urls) else {})
-    for t in tasks:
-        tid, url = t.get("id"), t["fields"]["pr"]
-        s = read.get(url)
-        if s is None:
-            prs[tid] = dict(old.get(tid) or {"url": url}, read_failed=True)
-        else:
-            prs[tid] = s = dict(s, task=tid, lead=t.get("lead") or tid, task_url=url, cycle=cycle, checked_at=checked)
-            no_checks(s, old.get(tid) or {}, time.time())
-    for tid, entry in old.items():
-        at = epoch(entry.get("checked_at") or "")
-        if tid not in prs and at and time.time() - at < ENDED_KEPT_S:
-            prs[tid] = entry
-    snap = {"schema": SCHEMA, "checked_at": checked, "cycle": cycle, "prs": prs}
-    save(snapshot, snap)
-    return snap
 
 
 def no_checks(s, prev, now):
@@ -381,20 +289,6 @@ def no_checks(s, prev, now):
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
         settle(s, True)
-
-
-def save(path, data):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=Path(path).parent, prefix=f".{Path(path).stem}.")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(data, indent=1) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        # A stop's SystemExit can land just after the rename; a failed unlink must not replace it.
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(tmp)
-        raise
 
 
 def log_tail(url, check_url, budget):
@@ -528,15 +422,9 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
-def snapshot_line(snap):
-    at = epoch(snap.get("checked_at") or "")
-    return (f"snapshot: {ago(time.time() - at)} old ({snap['checked_at']})" if at else
-            "snapshot: none yet; run cos board --live, or keep cos heartbeat running")
-
-
 def board(prs, sent, live, rows, inbox=None, activity=None):
     """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), sent holds the
-    heartbeat's marks, live names the tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
+    marks board.py builds from Restate, live names the tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
     live = f" {live} "
     out = [inbox_line(inbox)]
     groups = {"needs the human": [], "leads working": [], "quiet": []}

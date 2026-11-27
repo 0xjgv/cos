@@ -1,4 +1,4 @@
-"""Lead, one per open ledger task (key <ledger>/<task>): what the heartbeat's cycle did for one lead.
+"""Lead, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
 PR.observe sends it each read of its bound PR; Ledger.tick sends it the task row and its panes each tick
 (Lead.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
 acts on a read it has not acted on yet."""
@@ -26,7 +26,6 @@ ABORT = timedelta(minutes=30)
 lead = restate.VirtualObject("Lead", idempotency_retention=RETENTION, abort_timeout=ABORT)
 
 STALE = timedelta(seconds=float(os.environ.get("COS_WAKE_STALE_S") or effects.minutes("COS_WAKE_STALE_MIN", 120)))
-STALLED_S = effects.minutes("COS_STALLED_MIN", 120)
 SILENT_S = float(os.environ.get("COS_SILENT_S") or effects.SILENT_S)
 WHO_HOLD = 3
 RESUME_S = 120
@@ -34,7 +33,7 @@ SLOW = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=10))
 WAITS = ("none", "waiting", "ready", "invalid")
 # The PR a Lead's PR-scoped state belongs to; a task that moves to another PR starts them over.
 PR_SCOPED = ("wake", "settle", "ci", "evidence", "ready", "stalled", "rerequested", "end")
-NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no lesson: line, though it was woken. '
+NUDGE_TEXT = ('cos: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
               '<link or file:line>". The merge closes you.')
@@ -114,7 +113,7 @@ def status(t: dict, conv: str) -> bool:
 
 def remember(folder: str, t: dict) -> bool:
     if not remember_worker(folder, t):
-        print(f"cos-heartbeat: {t['id']}: could not record lead identity", file=sys.stderr)
+        print(f"cos: {t['id']}: could not record lead identity", file=sys.stderr)
     return True
 
 
@@ -288,7 +287,7 @@ class Turn:
         sha = s["sha"][:7]
         self.found[a] = f"PR #{s['number']} is ready but cos evidence fails at {sha}: {'; '.join(m['lines'])}"
         if m.get("told") != s["sha"] and await self.to_lead(f"send:evidence:{s['sha']}", (
-                f"cos-heartbeat: PR #{s['number']} @ {sha} is ready to merge, but cos evidence fails, so the "
+                f"cos: PR #{s['number']} @ {sha} is ready to merge, but cos evidence fails, so the "
                 "human is not told:\n" + "\n".join(m["lines"]) + '\ndo: fix .cos/evidence.json at the PR head '
                 'until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.')):
             self.ctx.set("evidence", dict(m, told=s["sha"]))
@@ -313,7 +312,7 @@ class Turn:
                     r = dict(r, said=sha)
                 chief = await self.run(f"chief:{sha}", chief_of, self.folder) if r.get("told") == f"due {sha}" else None
                 if chief and await self.run(f"chief:ready:{sha}", send, chief, (
-                        f"cos-heartbeat {ledger}: ready to merge, told the human: {self.task} #{s['number']} "
+                        f"cos {ledger}: ready to merge, told the human: {self.task} #{s['number']} "
                         f"{self.f.get('pr')} @ {sha}")):
                     r = dict(r, told=sha)
                 if r != await self.get("ready"):
@@ -328,10 +327,10 @@ class Turn:
     async def stalled(self):
         s, sha = self.s, self.s["sha"][:7]
         updated = prstate.epoch(s.get("updated_at") or "")
-        if updated is None or self.now - updated < STALLED_S or s["flags"] or await self.get("stalled", str) == sha:
+        if updated is None or self.now - updated < effects.STALLED_S or s["flags"] or await self.get("stalled", str) == sha:
             return
         if await self.run(f"popup:stalled:{sha}", notify, self.folder, (
-                f"PR {self.f.get('pr')} has had no GitHub activity for {STALLED_S // 60} minutes: "
+                f"PR {self.f.get('pr')} has had no GitHub activity for {effects.STALLED_S // 60} minutes: "
                 f"checks {s['checks']['rollup']}, review {s['review']}")):
             self.ctx.set("stalled", sha)
         else:
@@ -351,7 +350,7 @@ class Turn:
         lead_to = lead_to if where == "live" else None
         told = e.get("told") or {}
         if lead_to and lead_to not in told and await self.run(f"send:ended:{lead_to}", send, lead_to, (
-                f"cos-heartbeat: {task} {pr} {state}; nothing more comes for it. "
+                f"cos: {task} {pr} {state}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")):
             e = dict(e, told={**told, lead_to: 1})
             self.ctx.set("end", e)
@@ -361,7 +360,7 @@ class Turn:
         left = "" if e.get("root") in (None, "-") else e["root"]
         if "item" not in e:
             n = await self.run("ask:ended", ask_driver, self.folder, (
-                f"ended:{task}: {pr} {state}; the heartbeat closes its lead. "
+                f"ended:{task}: {pr} {state}; cos closes its lead. "
                 + (f"{left}; fast-forward it yourself once that is settled. " if left else "")
                 + "Record its lessons, start what waited on it, then answer this item."), f"{pr}:ended")
             if n is not None:
@@ -374,7 +373,7 @@ class Turn:
                 line = f"ended:{task} {pr} {state}" + (
                     "; its ledger inbox item failed" + (f"; {left}" if left else "") if n is None
                     else f" (ledger inbox #{n})")
-                if not (chief and await self.run("chief:ended", send, chief, f"cos-heartbeat {ledger}: {line}")
+                if not (chief and await self.run("chief:ended", send, chief, f"cos {ledger}: {line}")
                         or await self.run("popup:rang", notify, self.folder, f"the chief was not rung: {line}")):
                     return
                 e = dict(e, rang=True, **({"item": "-"} if n is None else {}))
@@ -389,8 +388,8 @@ class Turn:
             return
         self.found[f"close-failed:{task}"] = ""
         if lead_to and not e.get("close_told") and await self.run("send:close-refused", send, lead_to, (
-                f"cos-heartbeat: cos close {task} refused: {(got['err'] or got['out']).strip()[:300]}. "
-                "Fix what it names; the heartbeat runs it again each cycle.")):
+                f"cos: cos close {task} refused: {(got['err'] or got['out']).strip()[:300]}. "
+                "Fix what it names; cos runs it again each tick.")):
             self.ctx.set("end", dict(e, close_told=True))
 
 
@@ -426,7 +425,7 @@ class Turn:
         return ok
 
     async def supervise(self, seen, observed, old):
-        """One tick for the lead (the heartbeat's act() before its PR's reads): the alerts it raises."""
+        """One tick for the lead (before its PR's reads): the alerts it raises."""
         t, task, owner, found = self.t, self.task, self.owner, {}
         tstate, s = t.get("state"), self.s if self.s and self.s["key"] == self.url else None
         state = s["state"] if s else ""
@@ -446,7 +445,7 @@ class Turn:
         was_resumed = bool(owner) and resumed == owner
         if reminders and not gone and not blind:
             for n, text in reminders:
-                if await self.to_lead(f"send:remind:{n}", f"cos-heartbeat: reminder #{n}: {text}"):
+                if await self.to_lead(f"send:remind:{n}", f"cos: reminder #{n}: {text}"):
                     reminded = sorted({*reminded, n})
                     self.ctx.set("reminded", reminded)
                 else:
