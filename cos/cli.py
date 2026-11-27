@@ -33,6 +33,7 @@ HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
 RESTATE_LABEL = "com.0xjgv.restate-server"
 DURABLE_LABEL = "com.0xjgv.cos-durable"
 DOCTOR_LABEL = "com.0xjgv.cos-doctor"
+TEAMMATES_LABEL = "com.0xjgv.cos-teammates"
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
@@ -96,9 +97,9 @@ HELP = (
          ("profiles [--json]",), (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
-        ("teammate", "new|ask|tidy <name>", "create a teammate, or ask it one question now", "w",
+        ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
          ("teammate new <name> --description <text> [--harness <spec>] [--global]",
-          "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>"), (
+          "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from a template and nothing else; a commit keeps it",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -106,7 +107,10 @@ HELP = (
             "its answer, then `thread: <id>`; it takes minutes, so run it in the background",
             "`--thread <id>` continues that conversation within a day of its last answer; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
-            "`tidy`, from any directory, has the teammate check its lessons and tidy memory/")),
+            "`tidy`, from any directory, has the teammate check its lessons and tidy memory/",
+            "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
+            "machine sends the question there and prints the reply, so its access never leaves its machine",
+            "`host` answers those questions on the teammate's machine; its launchd job (cos install-launchd) runs it")),
         ("teammates", "[--json|--all|--report]", "list the teammates you can ask from here", "r",
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "each teammate in teammates/ at or above this repo (or dir), nearest first, then the global ones; "
@@ -389,6 +393,8 @@ def teammate(args):
         question = " ".join(rest).strip()
         if question:
             return teammate_loop.ask(args[1], question, thread)
+    if args == ["host"]:
+        return teammate_loop.host()
     if len(args) != 2 or args[0] != "tidy" or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
@@ -412,6 +418,8 @@ def teammates(args):
     for t in found:
         print(f"{t['name']}: {t['description']}")
         print(f"  scope: {t['scope']}")
+        if t["machine"]:
+            print(f"  lives on: {t['machine']}")
     return rc
 
 
@@ -900,7 +908,8 @@ def install_launchd(args):
             (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"),
             (RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
             (DURABLE_LABEL, "cos durable serve: kept running on 127.0.0.1:19080"),
-            (DOCTOR_LABEL, "cos doctor --alert: at login and every 15 minutes"))
+            (DOCTOR_LABEL, "cos doctor --alert: at login and every 15 minutes"),
+            (TEAMMATES_LABEL, "cos teammate host: answers this machine's teammates over Reason Network"))
     labels = {label for label, _ in jobs}
     for agent in sorted(agents.glob("*.plist")):
         if agent.stem not in labels and _cos_job(agent, cos):

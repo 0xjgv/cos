@@ -888,6 +888,7 @@ class LaunchdTests(unittest.TestCase):
             agents = root / "home/Library/LaunchAgents"
             distill, beat = agents / "com.0xjgv.distill.plist", agents / "com.0xjgv.cos-heartbeat.plist"
             server, durable = agents / "com.0xjgv.restate-server.plist", agents / "com.0xjgv.cos-durable.plist"
+            mates = agents / "com.0xjgv.cos-teammates.plist"
             text = distill.read_text()
             self.assertIn(f"<string>exec '{root}/tools/cos' distill</string>", text)
             self.assertIn(f"<string>{root}/home/.local/state/cos/distill/launchd.log</string>", text)
@@ -906,7 +907,11 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>durable</string>\n"
                           "    <string>serve</string>", durable_text)
             self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", durable_text)
-            for body in (server_text, durable_text):
+            mates_text = mates.read_text()
+            self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>teammate</string>\n"
+                          "    <string>host</string>", mates_text)
+            self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", mates_text)
+            for body in (server_text, durable_text, mates_text):
                 self.assertIn("<key>KeepAlive</key>\n  <true/>", body)
             doctor = agents / "com.0xjgv.cos-doctor.plist"
             doctor_text = doctor.read_text()
@@ -919,7 +924,8 @@ class LaunchdTests(unittest.TestCase):
             self.assertEqual(doctor_text.count(f"<string>{root}/home/.local/state/cos/doctor-launchd.log</string>"), 2)
             self.assertTrue((root / "state/.restate").is_dir())
             for agent, body in ((distill, text), (beat, beat_text), (server, server_text), (durable, durable_text),
-                                (doctor, doctor_text)):
+                                (doctor, doctor_text),
+                                (mates, mates_text)):
                 self.assertNotRegex(body, r"__[A-Z]+(_[A-Z]+)*__")
                 self.assertNotIn("/Users/juan", body)
                 self.assertEqual(subprocess.run(["plutil", "-lint", str(agent)], capture_output=True).returncode, 0)
@@ -930,7 +936,8 @@ class LaunchdTests(unittest.TestCase):
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-heartbeat\nbootout gui/{uid} {beat}\nbootstrap gui/{uid} {beat}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.restate-server\nbootout gui/{uid} {server}\nbootstrap gui/{uid} {server}\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-durable\nbootout gui/{uid} {durable}\nbootstrap gui/{uid} {durable}\n"
-                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\nbootout gui/{uid} {doctor}\nbootstrap gui/{uid} {doctor}\n")
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\nbootout gui/{uid} {doctor}\nbootstrap gui/{uid} {doctor}\n"
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-teammates\nbootout gui/{uid} {mates}\nbootstrap gui/{uid} {mates}\n")
             self.assertEqual(cos(["install-launchd", "--bogus"], env=env).returncode, 2)
 
     def test_restate_server_missing_fails_only_its_job(self):
@@ -945,7 +952,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("restate-server is not on PATH: brew install restatedev/tap/restate-server", got.stderr)
             agents = root / "home/Library/LaunchAgents"
             self.assertFalse((agents / "com.0xjgv.restate-server.plist").exists())
-            for label in ("distill", "cos-heartbeat", "cos-durable", "cos-doctor"):
+            for label in ("distill", "cos-heartbeat", "cos-durable", "cos-doctor", "cos-teammates"):
                 self.assertIn(f"Loaded {agents}/com.0xjgv.{label}.plist", got.stdout)
 
     def setup_jobs(self, root):
@@ -961,7 +968,8 @@ class LaunchdTests(unittest.TestCase):
         got = cos(["install-launchd"], argv0=root / "tools/cos", env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
         (root / "loaded.txt").write_text("com.0xjgv.distill\ncom.0xjgv.cos-heartbeat\ncom.0xjgv.restate-server\n"
-                                         "com.0xjgv.cos-durable\ncom.0xjgv.cos-doctor\n")
+                                         "com.0xjgv.cos-durable\ncom.0xjgv.cos-doctor\n"
+                                         "com.0xjgv.cos-teammates\n")
         (root / "launchctl.log").unlink()
         return env, root / "home/Library/LaunchAgents"
 
@@ -1036,7 +1044,8 @@ class LaunchdTests(unittest.TestCase):
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.restate-server\n"
                              f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-durable\n"
                              f"kickstart -k gui/{uid}/com.0xjgv.cos-durable\n"
-                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\n")
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-doctor\n"
+                             f"print-disabled gui/{uid}\nprint gui/{uid}/com.0xjgv.cos-teammates\n")
             # Another cos's jobs (a trial install) are not this one's to refresh or retire.
             (root / "launchctl.log").unlink()
             got = cos(["install-launchd", "--refresh"], argv0=root / "trial/cos", env=shell)
