@@ -4,6 +4,7 @@ import sys
 import time
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal, NotRequired, TypedDict
 
 import restate
 
@@ -26,6 +27,31 @@ RESULTS = ("delivered", "failed", "deferred", "unread")
 VERDICTS = ("approve", "reject", "note")
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
+
+
+class Pending(TypedDict):
+    key: str
+    to: str
+    at: str
+    gen: str
+    phase: Literal["offered", "delivered", "retry"]
+    tried: list
+    failover: NotRequired[bool]
+
+
+class EndNotice(TypedDict):
+    s: dict
+    cycle: str
+    pr: str
+    address: str
+    end: str
+
+
+class EndReport(TypedDict):
+    owner: str
+    end: str
+    ok: bool
+
 
 pr = restate.VirtualObject("PR", idempotency_retention=RETENTION)
 branch = restate.VirtualObject("Branch", idempotency_retention=RETENTION)
@@ -56,7 +82,7 @@ def lead_entry(name, since):
             "since": since, "push": None, "offline": None}
 
 
-def wire(s):
+def as_sub(s):
     m = LEAD_KEY.fullmatch(s["owner"])
     return {**{k: s[k] for k in ("conv", "address", "worktree", "via", "push") if k in s},
             **({"lead": {"ledger": m[1], "task": m[2]}} if m else {})}
@@ -155,8 +181,12 @@ def offline(subs, owner, why, at):
             else s for s in subs]
 
 
-def after(rest):
+def footer_next(rest):
     return (rest[0]["address"] or rest[0]["owner"]) if rest else "none"
+
+
+def human_reopens(s):
+    return s["status"] == "offline" and not is_lead(s)
 
 
 def wake_text(key, base, nxt):
@@ -172,7 +202,7 @@ async def nobody(ctx, key, wake_key, base, subs):
         ctx.set("wake", missed)
     sha, flags = wake_key.split("/")[:2]
     notified = await ctx.get("notified", type_hint=dict) or {}
-    gone = sorted((s for s in subs if s["status"] == "offline" and not is_lead(s)),
+    gone = sorted((s for s in subs if human_reopens(s)),
                   key=lambda s: -((s.get("push") or {}).get("at") or 0))
     if sha in notified or not gone:
         return False
@@ -191,23 +221,25 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
         return await nobody(ctx, key, wake["key"], wake["packet"], subs)
     target, gen = found[0], ctx.request().id
     ctx.set("wake", wake)
-    ctx.set("pending", {"key": wake["key"], "to": target["owner"], "at": iso(await ctx.time()), "gen": gen,
-                        "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})})
+    pending: Pending = {"key": wake["key"], "to": target["owner"], "at": iso(await ctx.time()), "gen": gen,
+                        "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})}
+    ctx.set("pending", pending)
     last = await ctx.get("last", type_hint=dict) or {}
     ctx.object_send(owner_offer, key=target["owner"], arg={
-        "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": after(found[1:]),
+        "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),
         "s": last if last.get("wake_key") == wake["key"] else None},
         idempotency_key=f"offer:{key}:{wake['key']}:{target['owner']}:{gen}")
     return True
 
 
-async def assign(ctx, owner, pending):
+async def assign(ctx, owner, pending: Pending):
     key = ctx.key()
     ctx.set("owner", owner)
     ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, pending["key"], owner))
     ctx.set("pending", pending)
     ctx.clear("missed")
-    if not LEAD_KEY.fullmatch(owner):
+    needs_ack = not LEAD_KEY.fullmatch(owner)
+    if needs_ack:
         ctx.object_send(timeout, key=key, arg=pending, send_delay=ack_delay(),
                         idempotency_key=f"timeout:{key}:{pending['key']}:{owner}:{pending['gen']}")
 
@@ -224,11 +256,10 @@ async def grace(ctx, s):
 
 async def settled(ctx, key, s):
     settle = await ctx.get("settle", type_hint=dict)
-    if settle and settle.get("due"):
-        if settle["key"] == s["wake_key"]:
-            return True
-        settle = None
-    due, record = wake_due(s, settle, await ctx.time())
+    sticky_due = bool(settle and settle.get("due"))
+    if sticky_due and settle["key"] == s["wake_key"]:
+        return True
+    due, record = wake_due(s, None if sticky_due else settle, await ctx.time())
     ctx.set("settle", dict(record, due=True) if due else record)
     if not due:
         ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
@@ -288,10 +319,10 @@ async def end(ctx, s, cycle):
     for sub in subs:
         if sub["status"] == "declined" or sub["owner"] in told or sub["owner"] in telling:
             continue
-        ctx.object_send(owner_observe, key=sub["owner"], arg={"s": s, "cycle": cycle, "pr": key, "address": sub["address"],
-                                                             "end": now},
+        notice: EndNotice = {"s": s, "cycle": cycle, "pr": key, "address": sub["address"], "end": now}
+        ctx.object_send(owner_observe, key=sub["owner"], arg=notice,
                         idempotency_key=f"oobserve:{sub['owner']}:{cycle}:{key}")
-        telling = {**telling, sub["owner"]: now}
+        telling = {**telling, sub["owner"]: notice["end"]}
     if telling:
         ctx.set("telling", telling)
     ctx.clear("pending")
@@ -606,9 +637,10 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if who and not delivered:
         await offer(ctx, missed, first=me)
         return {"changed": True, "packet": None}
-    gen, nxt = ctx.request().id, after(walk(subs, me, tried=[me]))
+    gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
     ctx.set("wake", missed)
-    await assign(ctx, me, {"key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": []})
+    resumed: Pending = {"key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": []}
+    await assign(ctx, me, resumed)
     if who:
         return {"changed": True, "packet": None}
     from .owner import offer as owner_offer
@@ -669,7 +701,7 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if promoted:
         # The forward only acks a pending wake at once. The push still waits on the branch for the poller, which
         # moves it to the PR at its sha: the PR may have merged unseen, and the branch been reused for a new one.
-        got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": wire(new), "take": False, "branch": True})
+        got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": as_sub(new), "take": False, "branch": True})
         forwarded = got["changed"]
         if got.get("ended"):
             ctx.clear("pr")

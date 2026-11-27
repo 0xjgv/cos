@@ -139,7 +139,7 @@ class Harness:
         sql = f"SELECT status, completion_result FROM sys_invocation WHERE id = {lit(sent['invocationId'])}"
         return wait_until(lambda: next((r for r in ingress.query(sql) if r["status"] == "completed"), None))
 
-    def quiet(self, prefix, services=("PR", "Owner")):
+    def wait_undelayed(self, prefix, services=("PR", "Owner")):
         roots = ingress.query(f"SELECT id FROM sys_invocation WHERE target LIKE {lit(prefix + '%')} "
                               "AND status != 'scheduled'")
         todo, seen = [r["id"] for r in roots], set()

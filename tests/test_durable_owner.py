@@ -198,6 +198,9 @@ class Leads:
         wait_until(lambda: [r for r in ingress.query(tick) if r["status"] == "completed"]
                    and ingress.query(checks)[0]["n"] >= len(self.h.state("Ledger", name).get("tasks") or []), timeout=30)
 
+    def wait_check_after_live(self, key):
+        wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
+
     def worker(self, owner, name):
         path = self.h.dir / "xdg" / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -209,7 +212,7 @@ class Leads:
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": s, "cycle": cycle}, f"observe:{url}:{cycle}"))
         sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{key}:{cycle}:{url}')}"
         wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
-        self.h.quiet(f"PR/{url}/")
+        self.h.wait_undelayed(f"PR/{url}/")
         return s
 
     def flag(self, name, on=True):
@@ -830,7 +833,7 @@ class OwnerTickTests(Leads, unittest.TestCase):
         key, folder = self.lead("rg", 246, where="gone")
         wait_until(lambda: "rg own-rg" in self.resumed())
         self.pane("rg")
-        wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
+        self.wait_check_after_live(key)
         self.unpane("rg")
         self.flag("resume-down")
         wait_until(lambda: self.seen(key)["where"] == "gone")

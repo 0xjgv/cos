@@ -45,8 +45,11 @@ exit 0
 """
 
 
+ACK_NEVER_FIRES_S = "600"
+
+
 class Wakes:
-    ACK_S, POLL_S, SETTLE_MIN = "600", "1", "0"
+    ACK_S, POLL_S, SETTLE_MIN = ACK_NEVER_FIRES_S, "1", "0"
 
     @classmethod
     def setUpClass(cls):
@@ -79,17 +82,17 @@ class Wakes:
 
     def call(self, n, handler, arg):
         got = self.h.call("PR", URL.format(n), handler, arg)
-        self.quiet(n)
+        self.wait_undelayed(n)
         return got
 
-    def quiet(self, n):
-        self.h.quiet(f"PR/{URL.format(n)}/")
+    def wait_undelayed(self, n):
+        self.h.wait_undelayed(f"PR/{URL.format(n)}/")
 
     def observe(self, n, cycle="c1", **kw):
         s = pr_state(n, **kw)
         self.h.wait_completed(self.h.send("PR", URL.format(n), "observe", {"s": s, "cycle": cycle},
                                           f"observe:{URL.format(n)}:{cycle}"))
-        self.quiet(n)
+        self.wait_undelayed(n)
         return s
 
     def owner(self, n, k):
@@ -121,7 +124,7 @@ class Wakes:
 
     def settled(self, n, count):
         wait_until(lambda: len([r for r in self.timeouts(n) if r["status"] == "completed"]) >= count)
-        self.quiet(n)
+        self.wait_undelayed(n)
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -242,7 +245,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
     def test_an_ended_pr_tells_each_non_declined_subscriber_once(self):
         self.subscribe(113, 1, 2, 3)
         self.h.wait_completed(self.h.send("PR", URL.format(113), "decline", {"conv": conv(113, 2)}))
-        self.quiet(113)
+        self.wait_undelayed(113)
         wait_until(lambda: URL.format(113) in self.h.state("Poller", "o").get("keys", []))
         self.observe(113, state="MERGED", flags=())
         got = self.sends(113)
@@ -301,7 +304,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([x["owner"] for x in self.state(115)["subscribers"]], [conv(115, 1)])
         self.h.wait_completed(self.h.send("PR", URL.format(115), "observe",
                                           {"s": pr_state(115), "cycle": "c4", "tracked": True}))
-        self.quiet(115)
+        self.wait_undelayed(115)
         self.assertEqual([e.split()[1] for e in self.sends(115)], ["a115/s1", "a115/s1"])
 
     def test_a_pr_that_ends_while_bound_tells_its_session_once_and_the_unbind_after_sends_nothing(self):
@@ -334,7 +337,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         at = self.state(133)["ended"]["at"]
         self.call(133, "bind", {"lead": "cos-x/t133"})
         self.h.wait_completed(self.h.send("PR", URL.format(133), "prune", {"at": at}))
-        self.quiet(133)
+        self.wait_undelayed(133)
         self.assertEqual([x["owner"] for x in self.state(133)["subscribers"]], ["cos-x/t133", conv(133, 1)],
                          "a lead bound after the session is pinned ahead of it")
         wait_until(lambda: URL.format(133) in self.h.state("Poller", "o").get("keys", []))
@@ -380,7 +383,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         wait_until(lambda: {URL.format(117), URL.format(118)} <= set(self.h.state("Poller", "o").get("keys", [])))
         at = self.state(117)["ended"]["at"]
         self.h.wait_completed(self.h.send("PR", URL.format(117), "prune", {"at": "2026-01-01T00:00:00Z"}))
-        self.quiet(117)
+        self.wait_undelayed(117)
         self.assertEqual(self.state(117)["ended"], {"at": at})
         for n in (117, 118):
             self.h.wait_completed(self.h.send("PR", URL.format(n), "prune", {"at": at}))
@@ -467,7 +470,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.subscribe(120, 1, 2)
         self.observe(120)
         self.h.wait_completed(self.h.send("PR", URL.format(120), "decline", {"conv": conv(120, 1)}))
-        self.quiet(120)
+        self.wait_undelayed(120)
         self.settled(120, 1)
         wait_until(lambda: self.state(120).get("owner") == conv(120, 2))
         self.assertEqual(len(self.sends(120)), 2)
@@ -523,7 +526,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["pending"]["to"], st["delivered"][s["wake_key"]]),
                          (conv(201, 2), conv(201, 2), conv(201, 2)))
         self.h.wait_completed(self.h.send("PR", URL.format(201), "timeout", armed))
-        self.quiet(201)
+        self.wait_undelayed(201)
         self.assertEqual(self.state(201), st)
         self.assertEqual(self.session(201, 1, False), {"changed": False, "packet": None})
         self.assertEqual((self.state(201), len(self.sends(201))), (st, 2))
@@ -576,10 +579,10 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.timeouts(203)), 2, "the resumed assignment arms its own timer")
         self.assertEqual(self.session(203, 1, True), {"changed": False, "packet": None})
         self.h.wait_completed(self.h.send("PR", URL.format(203), "timeout", armed))
-        self.quiet(203)
+        self.wait_undelayed(203)
         self.assertEqual(self.state(203), st)
         self.h.wait_completed(self.h.send("PR", URL.format(203), "timeout", st["pending"]))
-        self.quiet(203)
+        self.wait_undelayed(203)
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
@@ -606,7 +609,7 @@ class SessionTests(Wakes, unittest.TestCase):
     def test_a_declined_subscriber_ending_or_resuming_changes_nothing(self):
         self.subscribe(206, 1, 2)
         self.h.wait_completed(self.h.send("PR", URL.format(206), "decline", {"conv": conv(206, 2)}))
-        self.quiet(206)
+        self.wait_undelayed(206)
         self.live(206, 1, live=False)
         self.observe(206)
         before = self.state(206)
@@ -725,7 +728,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual([k for k in ("popped", "rerequested") if k in self.state(214)], [])
         self.assertNotIn("owner", self.state(214)["subscribers"][0], "a handler that writes no entry leaves them")
         self.h.wait_completed(self.h.send("PR", url, "timeout", pending))
-        self.quiet(214)
+        self.wait_undelayed(214)
         st = self.state(214)
         self.assertEqual([(x["owner"], x["status"], (x["offline"] or {}).get("why")) for x in st["subscribers"]],
                          [(conv(214, 1), "offline", "no ack"), (conv(214, 2), "active", None)])
@@ -773,7 +776,7 @@ class SettleRuleTests(unittest.TestCase):
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class SettleTests(Wakes, unittest.TestCase):
-    ACK_S = "600"
+    ACK_S = ACK_NEVER_FIRES_S
     SETTLE_MIN = "0.1"
 
     def test_a_burst_across_two_reads_is_one_wake(self):

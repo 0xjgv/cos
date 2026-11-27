@@ -93,11 +93,16 @@ def objects(*names):
 
 
 LEAD_KEY = re.compile(r"([\w.-]+)/([\w.-]+)", re.ASCII)
-REVIVABLE = ("gone", "send failed", "session ended", "resume failed")
+OFFLINE = ("gone", "send failed", "session ended", "resume failed", "no ack")
+BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
+REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
 
 
 def subscribers(state):
     subs = state.get("subscribers")
+    # shortcut: an entry an earlier build wrote with no owner is read as a session's, owner = conv, and the PR marks
+    # owner.session_read merges in go with it; delete both once this returns 0 on the mini: SELECT COUNT(*) FROM state
+    # WHERE service_name = 'PR' AND key = 'subscribers' AND strpos(value_utf8, '"owner"') = 0
     return [s if "owner" in s else dict(s, owner=s["conv"]) for s in subs if isinstance(s, dict) and (
         isinstance(s.get("owner"), str) and s["owner"] or "owner" not in s and isinstance(s.get("conv"), str)
         and s["conv"])] if isinstance(subs, list) else []
@@ -110,8 +115,14 @@ def is_lead(s):
 def walk(subs, owner, tried=(), first=None):
     found = [s for s in subs if s["owner"] not in tried and (s["status"] == "active" or s["status"] == "offline"
                                                             and (s.get("offline") or {}).get("why") in REVIVABLE)]
-    return sorted(found, key=lambda s: (0,) if is_lead(s) else (
-        1, s["owner"] != first, not (s["owner"] == owner and s["status"] == "active")))
+
+    def rank(s):
+        if is_lead(s):
+            return (0,)
+        came_back, holds_it = s["owner"] == first, s["owner"] == owner and s["status"] == "active"
+        return (1, not came_back, not holds_it)
+
+    return sorted(found, key=rank)
 
 
 def watched(subs):

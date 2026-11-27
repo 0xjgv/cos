@@ -8,7 +8,7 @@ import restate
 from ..bin import prstate
 from ..bin.prstate import pr_key
 from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove, pr,
-                      subscribe, wire)
+                      subscribe, as_sub)
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 from watches import find_pr
@@ -114,7 +114,7 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
     for s in subs:
         push = s.get("push") or {}
         idem = f"promote:{ctx.key()}:{url}:{s['conv']}:{push.get('sha')}:{push.get('at')}"
-        ctx.object_send(subscribe, key=url, arg={"sub": wire(s), "take": False}, idempotency_key=idem)
+        ctx.object_send(subscribe, key=url, arg={"sub": as_sub(s), "take": False}, idempotency_key=idem)
         if s.get("status") == "declined":
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")
     if subs:

@@ -6,14 +6,15 @@ import re
 import sys
 from datetime import timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import restate
 
 from ..bin import prstate
 from ..bin.identities import conversation, owner_hash, remember_worker, worker_conversation
 from ..bin.prstate import pr_key
-from .objects import (LEAD_KEY, NAME, RETENTION, RUN, ask_reviewers, iso, keep, lookup, popup, pr_label, send,
-                      wake_text)
+from .objects import (LEAD_KEY, NAME, RETENTION, RUN, EndReport, ask_reviewers, iso, keep, lookup, popup, pr_label,
+                      send, wake_text)
 from .objects import get as pr_get, report as pr_report, session as pr_session
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -150,12 +151,18 @@ def lead_key(key, handler):
     return m[1], m[2]
 
 
-def is_lead(key, handler):
+def is_lead_else_session(key, handler):
     if LEAD_KEY.fullmatch(key):
         return True
     if conversation(key):
         return False
     raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task> or a conversation")
+
+
+class Located(NamedTuple):
+    where: str
+    address: str | None
+    conv: str | None
 
 
 class Turn:
@@ -194,7 +201,7 @@ class Turn:
             if where == "live" and conv:
                 looked = await self.run(f"addr:{conv}", lookup, conv)
                 where, address = ("live", looked["address"] or None) if looked["read"] else ("unread", None)
-            self.seen = (where, address, conv)
+            self.seen = Located(where, address, conv)
         return self.seen
 
     async def to_lead(self, name, text):
@@ -343,7 +350,7 @@ class Turn:
                     self.put("ready", r)
         r = self.mark("ready") or {}
         if r.get("sha") == sha and r.get("lessons_asked") != sha and self.mark("wake") \
-                and (await self.locate())[0] == "live":
+                and (await self.locate()).where == "live":
             n = await self.run(f"lessons:{sha}", lesson_count, self.folder, self.task)
             if n is not None and (n or await self.to_lead(f"send:lessons:{sha}", NUDGE_TEXT)):
                 self.put("ready", dict(r, lessons_asked=sha))
@@ -592,6 +599,10 @@ async def look(ctx, t, panes, vanished, now):
     return {"where": where, "activity": activity, "prompt": prompt, "conv": conv, "at": now}, records is not None
 
 
+def forget_other_prs(url, e):
+    return {url: e}
+
+
 async def act(ctx, tick=None):
     t, prs = await ctx.get("task", type_hint=dict), await ctx.get("prs", type_hint=dict) or {}
     url = task_pr(t)
@@ -599,7 +610,7 @@ async def act(ctx, tick=None):
     s, cycle = e.get("s"), e.get("cycle")
     fresh = s is not None and cycle != e.get("acted")
     if fresh:
-        prs = {url: dict(e, acted=cycle)}
+        prs = forget_other_prs(url, dict(e, acted=cycle))
         ctx.set("prs", prs)
     if t.get("state") in ("done", "dropped"):
         return
@@ -664,8 +675,13 @@ async def session_read(ctx, arg):
         to = looked["address"] or address or ""
         text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
-        ok = await ctx.run_typed("end", send, RUN, to, text) if to else looked["read"]
-        ctx.object_send(pr_report, key=url, arg={"owner": me, "end": end, "ok": ok},
+        if to:
+            ok = await ctx.run_typed("end", send, RUN, to, text)
+        else:
+            nobody_to_tell = looked["read"]
+            ok = nobody_to_tell
+        told: EndReport = {"owner": me, "end": end, "ok": ok}
+        ctx.object_send(pr_report, key=url, arg=told,
                         idempotency_key=f"report:{url}:end:{me}:{cycle}:{end}")
         return
     if not duty:
@@ -733,7 +749,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     footer naming next), then reports delivered, failed (gone: no address; send failed) or unread (the Reason
     read failed). delivered: true is a wake the SessionStart hook printed: it is recorded and nothing is sent or
     reported."""
-    lead = is_lead(ctx.key(), "offer")
+    lead = is_lead_else_session(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
@@ -769,7 +785,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @owner.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    if not is_lead(ctx.key(), "observe"):
+    if not is_lead_else_session(ctx.key(), "observe"):
         return await session_read(ctx, arg)
     s, cycle = read_arg(arg)
     t = await ctx.get("task", type_hint=dict)
@@ -849,7 +865,7 @@ async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
 async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
     """With no argument the task left the board's open tasks: nothing is kept. With {pr}, PR.prune cleared that PR:
     its entry goes, and a session's Owner with no PR left holds nothing."""
-    lead = is_lead(ctx.key(), "retire")
+    lead = is_lead_else_session(ctx.key(), "retire")
     if arg is None:
         ctx.clear_all()
         return

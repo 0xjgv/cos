@@ -173,6 +173,12 @@ def new_row(key, url):
     return {"key": key, "url": url, "watch": [], "snapshot": None, "durable": []}
 
 
+def walked_to_first_active(subs, owner):
+    order = ingress.walk(subs, owner)
+    stop = next((i + 1 for i, s in enumerate(order) if s["status"] == "active"), len(order))
+    return {s["owner"] for s in order[:stop]}
+
+
 def read_restate(rows, snaps, contacts, objects):
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
@@ -181,9 +187,7 @@ def read_restate(rows, snaps, contacts, objects):
         subs = [s for s in everyone if not ingress.is_lead(s)]
         if not subs:
             continue
-        order = ingress.walk(everyone, state.get("owner"))
-        reached = {s["owner"] for s in order[:next((i + 1 for i, s in enumerate(order) if s["status"] == "active"),
-                                                    len(order))]}
+        reached = walked_to_first_active(everyone, state.get("owner"))
         repo, _, branch = key.partition(" ")
         if kind == "PR":
             url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
