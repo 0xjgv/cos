@@ -6,6 +6,7 @@ from pathlib import Path
 import restate
 
 from ..bin.prstate import pr_key
+from .lead import check as lead_check, retire as lead_retire
 from .objects import NAME, RETENTION, RUN, bind, owner_of, poller_add, unbind
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -27,6 +28,30 @@ def ledger_dirs():
 
 def read_board(folder: str):
     return effects.read_board(dict(os.environ, LEDGER_DIR=folder))
+
+
+def prune(folder: str, now: float) -> bool:
+    effects.prune_log(Path(folder) / "wakes.jsonl", now)
+    return True
+
+
+def append(folder: str, records: list) -> bool:
+    return all([effects.append_log(Path(folder) / "wakes.jsonl", record) for record in records])
+
+
+def record_id(r):
+    """A v1 wakes.jsonl record's wake id (a wake's id, an outcome's wake), or None for anything else."""
+    ident = r.get("id" if r.get("kind") == "wake" else "wake") if isinstance(r, dict) and r.get("v") == 1 \
+        and r.get("kind") in ("wake", "outcome") else None
+    return ident if isinstance(ident, str) and ident else None
+
+
+def rows(board) -> dict:
+    """{task: (row, its wait)} for each open task with a name, its wait state from effects.open_rows."""
+    tasks = [t for t in board["tasks"] if isinstance(t, dict) and isinstance(t.get("fields") or {}, dict)]
+    return {t["id"]: (t, {"status": status, "after": after})
+            for t, after, _, status in effects.open_rows(dict(board, tasks=tasks))
+            if isinstance(t.get("id"), str) and NAME.fullmatch(t["id"])}
 
 
 def leading(board) -> dict:
@@ -65,8 +90,11 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     # The next tick is scheduled first, so a tick that fails below still has a successor.
     await schedule(ctx, slot + 1, await ctx.time(), TICK)
+    folder = await ctx.get("dir", type_hint=str)
+    # wakes.jsonl is pruned each tick, an idle ledger's included.
+    await ctx.run_typed("prune", prune, RUN, folder, await ctx.time())
     try:
-        board = await ctx.run_typed("board", read_board, RUN, await ctx.get("dir", type_hint=str))
+        board = await ctx.run_typed("board", read_board, RUN, folder)
     except restate.TerminalError:
         board = None
     if board is None:
@@ -99,6 +127,46 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                         idempotency_key=f"add:{url}:{ctx.request().id}")
     if urls:
         ctx.set("history", sorted([*history, *urls]))
+    # Each open task's Lead gets its row each tick (Lead.check); a task that left the open ones is retired.
+    found = rows(board)
+    for task, (row, wait) in sorted(found.items()):
+        ctx.object_send(lead_check, key=f"{name}/{task}", arg={"slot": slot, "dir": folder, "task": row, "wait": wait},
+                        idempotency_key=f"check:{name}/{task}:{slot}")
+    tasks = await ctx.get("tasks", type_hint=list) or []
+    for task in sorted(set(tasks) - set(found)):
+        ctx.object_send(lead_retire, key=f"{name}/{task}", arg=None, idempotency_key=f"retire:{name}/{task}:{slot}")
+    if tasks != sorted(found):
+        ctx.set("tasks", sorted(found))
+    reports = await ctx.get("reports", type_hint=dict) or {}
+    if set(reports) - set(found):
+        ctx.set("reports", {k: v for k, v in reports.items() if k in found})
+
+
+@ledger.handler()
+async def log(ctx: restate.ObjectContext, arg: dict) -> bool:
+    """The one writer of the ledger's wakes.jsonl: a Lead's v1 wake and outcome records, one line each, in order."""
+    records = arg.get("records") if isinstance(arg, dict) else None
+    if not isinstance(records, list) or not records or not all(record_id(r) for r in records):
+        raise restate.TerminalError(f"Ledger.log: {arg!r} is not {{\"records\": [<a v1 wake or outcome>, ...]}}")
+    folder = await ctx.get("dir", type_hint=str)
+    if not folder:
+        raise restate.TerminalError(f"Ledger.log: {ctx.key()!r} was never started")
+    return await ctx.run_typed("log", append, RUN, folder, records)
+
+
+@ledger.handler()
+async def report(ctx: restate.ObjectContext, arg: dict) -> None:
+    """A Lead's PR alerts, kept by task with the slot they came in; Ledger.tick delivers them (P3)."""
+    task, alerts, ended = (arg.get(k) for k in ("task", "alerts", "pr_ended")) if isinstance(arg, dict) else (None,) * 3
+    if not isinstance(task, str) or not NAME.fullmatch(task) or not isinstance(alerts, dict) \
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in alerts.items()) or not isinstance(ended, bool):
+        raise restate.TerminalError(f"Ledger.report: {arg!r} is not {{task, alerts: {{name: note}}, pr_ended}}")
+    if task not in (await ctx.get("tasks", type_hint=list) or []):
+        return
+    reports = await ctx.get("reports", type_hint=dict) or {}
+    entry = {"slot": await ctx.get("slot", type_hint=int), "alerts": alerts, "pr_ended": ended}
+    if reports.get(task) != entry:
+        ctx.set("reports", {**reports, task: entry})
 
 
 @ledger.handler()

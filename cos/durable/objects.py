@@ -270,8 +270,10 @@ async def reach(ctx, sha, text):
     return None
 
 
-async def end(ctx, key, state):
-    subs = await ctx.get("subscribers", type_hint=list) or []
+async def end(ctx, key, state, led=False):
+    """Tells each subscriber once that the PR ended, then schedules its prune; a PR a lead is bound to tells none,
+    its Lead ends it."""
+    subs = [] if led else await ctx.get("subscribers", type_hint=list) or []
     told = await ctx.get("told", type_hint=dict) or {}
     label = pr_label(key)
     text = (f"cos-heartbeat: {label} {key} {state.lower()}; nothing more comes for it. "
@@ -392,6 +394,11 @@ async def unbind(ctx: restate.ObjectContext, arg: dict) -> dict:
         ctx.set("leads", rest)
     else:
         ctx.clear("leads")
+        ended = await ctx.get("ended", type_hint=dict)
+        if ended:
+            # A prune that came while a lead was bound kept the PR; the last lead's unbind schedules it again.
+            ctx.object_send(pr_prune, key=ctx.key(), arg={"at": ended["at"]}, send_delay=PRUNE,
+                            idempotency_key=f"prune:{ctx.key()}:{ended['at']}:{ctx.request().id}")
     return {"changed": True}
 
 
@@ -411,18 +418,25 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     ctx.set("last", dict(s, read_at=iso(await ctx.time())))
-    if await ctx.get("leads", type_hint=dict):
-        ctx.clear("ready")
-        return
+    leads = await ctx.get("leads", type_hint=dict) or {}
+    if leads:
+        from .lead import observe as lead_observe
+        cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
+        for name in sorted(leads):
+            ctx.object_send(lead_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key},
+                            idempotency_key=f"lobserve:{name}:{cycle}:{key}")
     if s["state"] in ("MERGED", "CLOSED"):
         ctx.clear("ready")
         if not await ctx.get("ended", type_hint=dict):
-            await end(ctx, key, s["state"])
+            await end(ctx, key, s["state"], led=bool(leads))
         return
     if await ctx.get("ended", type_hint=dict):
         ctx.clear("ended")
         ctx.clear("told")
         ctx.clear("delivered")
+    if leads:
+        ctx.clear("ready")
+        return
     await ready(ctx, key, s)
     await rerequest(ctx, key, s)
     if not s["flags"]:
@@ -495,7 +509,8 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
 @pr.handler(name="prune")
 async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
     ended = await ctx.get("ended", type_hint=dict)
-    if ended and isinstance(arg, dict) and arg.get("at") == ended["at"]:
+    # A bound lead keeps the PR read until its task closes; its unbind schedules the prune again.
+    if ended and isinstance(arg, dict) and arg.get("at") == ended["at"] and not await ctx.get("leads", type_hint=dict):
         ctx.clear_all()
         ctx.object_send(poller_remove, key=owner_of(ctx.key()), arg={"key": ctx.key()},
                         idempotency_key=f"remove:{ctx.key()}:{ended['at']}")

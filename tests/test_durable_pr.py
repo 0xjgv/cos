@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
-from durable_harness import wait_until
+from durable_harness import ingress, lit, wait_until
 
 from cos.bin import prstate
 
@@ -320,14 +320,43 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.sends(115), [])
         self.assertEqual(self.gh_posts(115), [])
         st = self.state(115)
-        self.assertEqual([k for k in ("owner", "delivered", "pending", "ready", "popped", "told", "ended") if k in st], [])
+        self.assertEqual([k for k in ("owner", "delivered", "pending", "ready", "popped", "told") if k in st], [])
         self.assertEqual((st["last"]["state"], st["last"]["sha"], "read_at" in st["last"]), ("MERGED", "aaaaaaa1", True))
         self.assertEqual(list(st["leads"]), ["cos-x/t"])
+        lobserve = sorted(r["idempotency_key"] for r in ingress.query(
+            f"SELECT idempotency_key FROM sys_invocation WHERE target = {lit('Lead/cos-x/t/observe')}"))
+        self.assertEqual(lobserve, [f"lobserve:cos-x/t:{c}:{URL.format(115)}" for c in ("c1", "c2", "c3")])
         self.assertEqual(self.h.call("PR", URL.format(115), "unbind", {"lead": "cos-x/t"}), {"changed": True})
         self.assertNotIn("leads", self.state(115))
         self.h.wait_completed(self.h.send("PR", URL.format(115), "observe",
                                           {"s": pr_state(115), "cycle": "c4", "tracked": True}))
         self.assertEqual([e.split()[1] for e in self.sends(115)], ["a115/s1"])
+
+    def test_a_pr_that_ends_while_bound_tells_no_subscriber_after_the_unbind(self):
+        self.subscribe(132, 1)
+        self.h.call("PR", URL.format(132), "bind", {"lead": "cos-x/t132"})
+        self.observe(132, state="MERGED", flags=())
+        at = self.state(132)["ended"]["at"]
+        self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(132)}/prune")], ["scheduled"])
+        self.h.call("PR", URL.format(132), "unbind", {"lead": "cos-x/t132"})
+        self.observe(132, "c2", state="MERGED", flags=())
+        self.assertEqual(self.sends(132), [])
+        self.assertEqual(self.state(132)["ended"], {"at": at})
+
+    def test_a_prune_keeps_a_bound_pr_until_its_last_lead_unbinds(self):
+        self.subscribe(133, 1)
+        self.observe(133, state="MERGED", flags=())
+        at = self.state(133)["ended"]["at"]
+        self.h.call("PR", URL.format(133), "bind", {"lead": "cos-x/t133"})
+        self.h.wait_completed(self.h.send("PR", URL.format(133), "prune", {"at": at}))
+        self.assertEqual(list(self.state(133)["leads"]), ["cos-x/t133"])
+        wait_until(lambda: URL.format(133) in self.h.state("Poller", "o").get("keys", []))
+        time.sleep(0.5)
+        self.assertIn(URL.format(133), self.h.state("Poller", "o")["keys"])
+        self.h.call("PR", URL.format(133), "unbind", {"lead": "cos-x/t133"})
+        sql = (f"SELECT status FROM sys_invocation WHERE target = {lit(f'PR/{URL.format(133)}/prune')} "
+               f"AND idempotency_key LIKE {lit(f'prune:{URL.format(133)}:{at}:%')}")
+        wait_until(lambda: [r["status"] for r in ingress.query(sql)] == ["scheduled"])
 
     def test_a_reviewer_past_the_head_is_re_requested_once_per_head(self):
         self.subscribe(130, 1)

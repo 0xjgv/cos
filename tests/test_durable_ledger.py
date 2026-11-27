@@ -14,6 +14,10 @@ URL = "https://github.com/o/r/pull/{}"
 LEDGER = f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"'
 
 
+def iso(at):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
 def push(n, lead=None, sha="s1"):
     sub = {"conv": f"claude-code:c{n}", "address": f"me/s{n}", "worktree": f"/w/{n}", "via": "push",
            "push": {"sha": sha, "at": int(time.time())}}
@@ -132,6 +136,46 @@ class BindTests(Ledgers, unittest.TestCase):
         self.assertEqual(self.leads(7), {})
         wait_until(lambda: {URL.format(7), URL.format(8)} <= set(self.h.state("Poller", "o").get("lifecycle", {})))
         self.assertEqual(self.h.state("Ledger", "cos-boot")["history"], [URL.format(7), URL.format(8)])
+
+    def test_log_appends_each_record_in_order_after_cutting_a_torn_tail(self):
+        folder = self.folder("cos-log")
+        self.start(folder)
+        at = iso(time.time())
+        old = {"v": 1, "kind": "wake", "id": "old", "at": at}
+        (folder / "wakes.jsonl").write_text(json.dumps(old) + '\n{"v":1,"kind":"wa')
+        wake = {"v": 1, "kind": "wake", "id": "w1", "at": at, "task": "t"}
+        out = {"v": 1, "kind": "outcome", "wake": "w1", "at": at, "after_s": 3}
+        self.assertIs(self.h.call("Ledger", "cos-log", "log", {"records": [wake, out]}), True)
+        self.assertEqual([json.loads(line) for line in (folder / "wakes.jsonl").read_text().splitlines()],
+                         [old, wake, out])
+        stuck = self.folder("cos-stuck")
+        (stuck / "wakes.jsonl").mkdir()
+        self.start(stuck)
+        self.assertIs(self.h.call("Ledger", "cos-stuck", "log", {"records": [wake]}), False)
+        self.assertEqual(self.h.log("durable").count(f"cos-heartbeat: cannot write {stuck / 'wakes.jsonl'}"), 1)
+        for arg in ({"records": []}, {"record": wake}, {"records": [dict(wake, v=2)]}, {"records": [dict(out, wake="")]}):
+            with self.subTest(arg=arg), self.assertRaises(ingress.Error):
+                self.h.call("Ledger", "cos-log", "log", arg)
+        with self.assertRaises(ingress.Error):
+            self.h.call("Ledger", "cos-never", "log", {"records": [wake]})
+
+    def test_each_tick_prunes_an_idle_ledgers_wake_log(self):
+        folder = self.folder("cos-prune")
+        log = folder / "wakes.jsonl"
+        old = iso(time.time() - 91 * 86400)
+        log.write_text("".join(json.dumps({"v": 1, "kind": "wake", "id": f"old{n}", "at": old}) + "\n" for n in (1, 2))
+                       + json.dumps({"v": 1, "kind": "wake", "id": "recent", "at": iso(time.time() - 86400)}) + "\n")
+        self.start(folder)
+        wait_until(lambda: [json.loads(line)["id"] for line in log.read_text().splitlines()] == ["recent"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir() if p.name.startswith(".wakes.")), [])
+        before = (log.stat().st_ino, log.read_bytes())
+        time.sleep(2.5)
+        self.assertEqual((log.stat().st_ino, log.read_bytes()), before)
+        at = iso(time.time() - 3600)
+        log.write_text("".join(json.dumps({"v": 1, "kind": "wake", "id": f"seed-{n}", "at": at}) + "\n"
+                               for n in range(1, 20002)))
+        wait_until(lambda: len(log.read_text().splitlines()) == 20000)
+        self.assertEqual(json.loads(log.read_text().splitlines()[0])["id"], "seed-2")
 
     def test_bad_input_fails_terminally(self):
         for obj, key, handler, arg in (

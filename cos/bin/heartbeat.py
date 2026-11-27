@@ -1,4 +1,3 @@
-import contextlib
 import fcntl
 import hashlib
 import json
@@ -6,7 +5,6 @@ import os
 import re
 import signal
 import sys
-import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -15,11 +13,13 @@ import leadpane
 import pace
 import prstate
 from claim import state_root
-from effects import (HUNG_S, REASON, as_reason, classify, conversation_address, fast_forward,
-                     live_workers, minutes, open_rows, packet, pane_records, read_board, read_json,
-                     refresh_includes, request_reviewers, root, run)
+import effects
+from effects import (HUNG_S, REASON, append_log, as_reason, ask, ci_round, classify, conversation_address, fast_forward,
+                     human_merged, lessons, live_workers, minutes, open_rows, packet, pane_records, prune_log,
+                     outcome_record, read_board, read_json, refresh_includes, request_reviewers, root, run,
+                     wake_record)
 from identities import as_conversation, owner_hash, remember_worker, worker_conversation
-from leases import lease_status, write_owner
+from leases import write_owner
 
 HERE = Path(__file__).resolve().parent
 LEDGER = os.environ.get("LEDGER_DIR") or "."
@@ -29,10 +29,8 @@ SILENT_S = minutes("COS_SILENT_MIN", 90)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 WAIT_S = minutes("COS_HUMAN_WAIT_MIN", 60)
 # shortcut: a ledger's wakes.jsonl is pruned only at the end of a cycle that runs for it, so an
-# idle ledger (which --once --all skips) keeps its old lines, at most WAKES_MAX_LINES; prune
+# idle ledger (which --once --all skips) keeps its old lines, at most effects.WAKES_MAX_LINES; prune
 # the skipped ledgers in the --all loop if idle ledgers matter.
-WAKES_KEPT_S = 90 * 24 * 3600
-WAKES_MAX_LINES = 20000
 STALE_S = minutes("COS_WAKE_STALE_MIN", 120)
 RESUME_TEXT = ('Your pane ended and cos-heartbeat reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
@@ -42,14 +40,7 @@ NUDGE_TEXT = ('cos-heartbeat: your PR is ready to merge and your task has no les
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
               '<link or file:line>". The merge closes you.')
-HUMAN_MERGED_S = 600
 WHO_HOLD = 3
-
-
-def human_merged(s):
-    at = prstate.epoch(s.get("merged_at") or "")
-    return (s.get("state") == "MERGED" and bool(s.get("merged_by")) and s.get("merged_by") == s.get("viewer")
-            and at is not None and time.time() - at < HUMAN_MERGED_S)
 
 
 CHASE_TEXT = (f"cos-heartbeat: no ledger event from you for {SILENT_S // 60} minutes. Record where you are with "
@@ -132,12 +123,7 @@ class Cycle:
         now = int(time.time())
         if self.new_wake(pr, key, s):
             wake = digest(f"{pr} {key} {time.time()}")
-            ok = self.log_wake({
-                "v": 1, "kind": "wake", "id": wake, "at": prstate.now_iso(), "task": t["id"],
-                "lead": t.get("lead") or t["id"], "owner": (t.get("fields") or {}).get("owner") or "",
-                "conv": t.get("conv"), "via": via, "pr": pr, "number": s["number"], "sha": s["sha"],
-                "flags": s["flags"], "failed": [c["name"] for c in s["checks"]["failed"]],
-                "threads": len(s["threads"])})
+            ok = self.log_wake(wake_record(wake, prstate.now_iso(), t, t.get("conv"), via, pr, s))
             self.observe(pr, s, replaced=True, next_id=wake if ok else None)
             self.mark(f"{pr}:wake-open", f"{wake} {now}" if ok else "")
             self.mark(f"{pr}:woken-at", now)
@@ -156,12 +142,7 @@ class Cycle:
         sha, flags = key[0], key[1].split("+")
         if not replaced and (s["sha"], s["flags"], s["state"]) == (sha, flags, "OPEN"):
             return
-        line = {"v": 1, "kind": "outcome", "wake": wake, "at": prstate.now_iso(),
-                "after_s": int(time.time()) - int(at), "state": s["state"], "sha": s["sha"],
-                "pushed": s["sha"] != sha, "cleared": [f for f in flags if f not in s["flags"]],
-                "still": [f for f in flags if f in s["flags"]]}
-        if next_id:
-            line["next"] = next_id
+        line = outcome_record(wake, prstate.now_iso(), int(time.time()) - int(at), sha, flags, s, next_id)
         if self.has_outcome(wake) or self.log_wake(line):
             self.mark(f"{pr}:wake-open", "")
 
@@ -182,53 +163,10 @@ class Cycle:
         return False
 
     def log_wake(self, record):
-        try:
-            with open(self.wakes_path, "a+b") as fh:
-                size = fh.seek(0, os.SEEK_END)
-                if size:
-                    fh.seek(size - 1)
-                    if fh.read(1) != b"\n":
-                        fh.seek(0)
-                        fh.truncate(fh.read().rfind(b"\n") + 1)
-                fh.write(json.dumps(record, sort_keys=True).encode() + b"\n")
-                fh.flush()
-                os.fsync(fh.fileno())
-        except OSError as exc:
-            print(f"cos-heartbeat: cannot write {self.wakes_path}: {exc}", file=sys.stderr)
-            return False
-        return True
+        return append_log(self.wakes_path, record)
 
     def prune_wakes(self):
-        path, cutoff = self.wakes_path, time.time() - WAKES_KEPT_S
-
-        def fresh(line):
-            try:
-                at = prstate.epoch(json.loads(line).get("at"))
-            except (ValueError, AttributeError):
-                return False
-            return at is not None and at >= cutoff
-
-        try:
-            with open(path, "rb") as fh:
-                lines = fh.readlines()
-            if not lines or (fresh(lines[0]) and len(lines) <= WAKES_MAX_LINES):
-                return
-            keep = [line for line in lines if fresh(line)][-WAKES_MAX_LINES:]
-            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".wakes.")
-            try:
-                with os.fdopen(fd, "wb") as f:
-                    f.writelines(keep)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, path)
-            except BaseException:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(tmp)
-                raise
-        except (FileNotFoundError, IsADirectoryError):
-            return
-        except OSError as exc:
-            print(f"cos-heartbeat: cannot prune {path}: {exc}", file=sys.stderr)
+        prune_log(self.wakes_path, time.time())
 
     def save(self):
         if not self.changed:
@@ -322,14 +260,11 @@ class Cycle:
     def pop_ended(self, pr, s, label, tail=""):
         if self.was(f"{pr}:ended-popped"):
             return
-        if human_merged(s) or self.notify(f"{label} {s['state'].lower()}: {pr}{tail}"):
+        if human_merged(s, time.time()) or self.notify(f"{label} {s['state'].lower()}: {pr}{tail}"):
             self.save_mark(f"{pr}:ended-popped", 1)
 
     def lessons(self, task):
-        t = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
-                      "ledger", "show", task, "--json")
-        return None if t is None else sum(1 for e in t["history"] if isinstance(e, dict) and e.get("kind") == "say"
-                                          and str(e.get("text") or "").startswith("lesson:"))
+        return lessons(task)
 
     def show(self, t):
         doing = f"cos {t['id']} ({t.get('state')}): {t.get('title')}"
@@ -338,14 +273,7 @@ class Cycle:
             print(f"cos-heartbeat: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
 
     def ask(self, task, text, to, key):
-        key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
-        ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", key)
-        try:
-            item = json.loads(out) if ok else {}
-            return int(item.get("n") or item.get("seq"))
-        except (ValueError, TypeError, AttributeError):
-            print(f"cos-heartbeat: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
-            return None
+        return ask(task, text, to, key)
 
     def remind(self, n):
         text = next((i.get("text") for i in self.inbox if i.get("n") == n), None)
@@ -356,15 +284,7 @@ class Cycle:
                 if since(r["due"], time.time()) >= 0 and not self.was(f"remind:#{r['n']}")]
 
     def ci_round(self, task, pr, owner, s):
-        if "ci-failed" not in s["flags"]:
-            return None
-        m = prstate.ci_rounds(self.sent, task, pr)
-        m = m if m and m.get("owner") == owner else None
-        if m and m["sha"] == s["sha"]:
-            return m
-        failed = sorted({c["name"] for c in s["checks"]["failed"]})
-        k = m["round"] + 1 if m and (set(m["failed"]) & set(failed)) - {"checks failed"} else 1
-        return {"pr": pr, "owner": owner, "sha": s["sha"], "failed": failed, "round": k}
+        return ci_round(prstate.ci_rounds(self.sent, task, pr), pr, owner, s)
 
     def escalate(self, task, pr, owner, s, wake_id):
         at, sha, flags = self.was(f"{pr}:woken-at"), s["sha"][:7], "+".join(s["flags"])
@@ -759,13 +679,7 @@ def alert_line(alerts):
 
 
 def chief_address():
-    ok, out, _ = run(sys.executable, str(HERE / "chiefaddr.py"), "lookup")
-    if ok and out.strip():
-        return True, out.strip()
-    try:
-        return lease_status(Path(LEDGER) / "chief.lock")[0], None
-    except OSError:
-        return False, None
+    return effects.chief_address(LEDGER)
 
 
 def deliver(cycle, found):
