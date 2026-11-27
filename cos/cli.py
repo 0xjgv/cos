@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 import uuid
 import webbrowser
 from pathlib import Path
@@ -664,13 +665,18 @@ def doctor(args):
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
-        for label in (HEARTBEAT_LABEL, RESTATE_LABEL, DURABLE_LABEL):
+        # COS_RESTATE_ADMIN on another machine: that machine runs restate-server and cos durable, not this one.
+        remote = urllib.parse.urlsplit(ingress.admin_url()).hostname not in ("127.0.0.1", "localhost", "::1")
+        for label in (HEARTBEAT_LABEL, *(() if remote else (RESTATE_LABEL, DURABLE_LABEL))):
             loaded = _output("launchctl", "print", f"gui/{os.getuid()}/{label}") is not None
             line(f"launchd {label}: loaded" if loaded else
                  f"launchd {label}: not loaded; run `cos install-launchd`", problem=not loaded)
-        restate = shutil.which("restate-server")
-        line(f"restate-server: {restate}" if restate else
-             "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
+        if remote:
+            line(f"launchd {RESTATE_LABEL}, {DURABLE_LABEL}: not needed here; Restate runs at {ingress.admin_url()}")
+        else:
+            restate = shutil.which("restate-server")
+            line(f"restate-server: {restate}" if restate else
+                 "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
         try:
             ingress.health()
             line(f"restate admin {ingress.admin_url()}: up")

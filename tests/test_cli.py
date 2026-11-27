@@ -604,6 +604,22 @@ class DoctorTests(unittest.TestCase):
                      f"cos: {other}/cos, not the installed cos {os.path.realpath(self.tool / 'cos')}"):
             self.assertTrue(any(want in p for p in problems), want)
 
+    def test_a_restate_on_another_machine_needs_no_local_restate_jobs(self):
+        (self.bin / "restate-server").unlink()
+        (self.dir / "unloaded").touch()
+        self.env["COS_RESTATE_ADMIN"] = "http://192.0.2.1:19070"  # TEST-NET: another machine, unreachable here
+        got = self.doctor()
+        problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
+        self.assertIn("launchd com.0xjgv.restate-server, com.0xjgv.cos-durable: not needed here; "
+                      "Restate runs at http://192.0.2.1:19070", got.stdout)
+        self.assertNotIn("restate-server: not on PATH", got.stdout)
+        self.assertFalse(any("com.0xjgv.restate-server: not loaded" in p or "com.0xjgv.cos-durable: not loaded" in p
+                             for p in problems), got.stdout)
+        # The heartbeat still runs here, and the remote admin API is still checked.
+        self.assertTrue(any("launchd com.0xjgv.cos-heartbeat: not loaded" in p for p in problems), got.stdout)
+        self.assertTrue(any(p.startswith("PROBLEM restate admin: GET http://192.0.2.1:19070/health") for p in problems),
+                        got.stdout)
+
     def test_stuck_invocations_are_a_problem_each(self):
         self.replies["/query"] = {"rows": [
             {"id": "inv_1a", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused",
