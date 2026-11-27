@@ -56,7 +56,6 @@ class Ledgers:
         return self.h.state("PR", URL.format(n)).get("subscribers") or []
 
     def leads(self, n):
-        """PR n's lead entries by Owner key."""
         return {s["owner"]: s for s in self.subs(n) if ingress.is_lead(s)}
 
     def invocations(self, target):
@@ -122,14 +121,12 @@ class BindTests(Ledgers, unittest.TestCase):
             self.assertEqual(list(self.leads(n)), [f"cos-push/{task}"])
             self.assertEqual(self.leads(n)[f"cos-push/{task}"]["via"], "push")
         since = self.leads(4)["cos-push/e"]["since"]
-        # One entry per agent: a lead's push makes its lead entry, holding the conversation that pushed.
         self.assertEqual([(s["owner"], s["conv"]) for s in self.subs(6)], [("cos-push/ghost", "claude-code:c6")])
         self.start(folder)
         wait_until(lambda: not self.leads(5) and not self.leads(19) and not self.leads(6)
                    and self.leads(4)["cos-push/e"]["via"] == "ledger")
         self.assertEqual([(s["owner"], s["conv"], s["via"], s["since"]) for s in self.subs(4)],
                          [("cos-push/e", "claude-code:c4", "ledger", since)])
-        # Unbound, a push-made entry its task never confirmed stays as its conversation's session entry.
         for n in (5, 19, 6):
             self.assertEqual([(s["owner"], s["conv"], s["via"], s["status"]) for s in self.subs(n)],
                              [(f"claude-code:c{n}", f"claude-code:c{n}", "push", "active")])

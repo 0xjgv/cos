@@ -452,7 +452,6 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    # The last wake is the task's Owner's, from Restate.
     sent, status = {}, 0
     if task:
         try:

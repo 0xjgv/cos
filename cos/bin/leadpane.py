@@ -238,8 +238,6 @@ def reflow(anchor, owner):
 
 
 def lock(ledger, wait=60):
-    """Held from the placement through the rex-agents call, so two never pick the same slot; waits at most
-    wait seconds, so a stuck holder cannot stall an Owner."""
     held = open(Path(ledger) / "leadpane.lock", "a")
     for _ in range(wait * 2):
         try:

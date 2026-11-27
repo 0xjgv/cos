@@ -281,7 +281,6 @@ def pr_key(url):
 
 
 def owner_marks(state, url):
-    """An Owner object's marks for the PR at url, its prs[<pr>] entry; {} when it holds none for that PR."""
     prs = state.get("prs") if isinstance(state, dict) else None
     e = prs.get(pr_key(url)) if isinstance(prs, dict) else None
     return e if isinstance(e, dict) else {}
@@ -346,7 +345,6 @@ def packet(s, ci_round=0):
 
 
 def round_line(k, chief=True):
-    """chief: a lead's round from CI_ROUNDS_ALERT is also the chief's alert; a session has no chief to tell."""
     return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
             "the next push" + ("; the chief has been told" if chief and k >= CI_ROUNDS_ALERT else ""))
 

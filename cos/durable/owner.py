@@ -1,17 +1,5 @@
 """Owner, one per agent cos wakes, keyed by it: a lead's is <ledger>/<task>, any other session's its conversation
-(claude-code:<id>, codex:<id>). The key's grammar is its kind.
-
-A lead's Owner is everything cos does for one lead. Its entry is pinned at the front of its PR's chain: PR.observe
-sends it each read of that PR, and PR offers it each wake (Owner.offer) before any session behind it; Ledger.tick
-sends it the task row and its panes each tick (Owner.check), which reads its pane, supervises it (resume, chase,
-reminders, wait release, Reason status), delivers a held offer and acts on a read it has not acted on yet. Its
-marks for a PR live in prs[<pr>]: the read (s, cycle, acted, duty), the offer it holds (a gone lead's, until its
-resume carries it), the wake, CI round, evidence, ready and stalled notices, re-requests and end.
-
-A session's Owner holds every PR it subscribed to (prs[<pr>]: the offer in flight, the wake, CI round, re-requests
-and ready pop-ups). PR offers it a wake (Owner.offer), and it reports what reaching the session over Reason did
-(PR.report); PR alone picks who is next. It is the duty Owner of a PR it owns: PR sends it each read, for the
-re-requests and the ready pop-up. An ended PR's read is its end notice. PR.prune retires its entry."""
+(claude-code:<id>, codex:<id>). The key's grammar is its kind."""
 import hashlib
 import os
 import re
@@ -152,7 +140,6 @@ def digest(text):
 
 
 def task_pr(t):
-    """The canonical URL of the PR the task row names, or None."""
     return pr_key(((t or {}).get("fields") or {}).get("pr"))
 
 
@@ -164,7 +151,6 @@ def lead_key(key, handler):
 
 
 def is_lead(key, handler):
-    """True for a lead's key, False for a session's; any other key is refused."""
     if LEAD_KEY.fullmatch(key):
         return True
     if conversation(key):
@@ -187,7 +173,6 @@ class Turn:
         return await self.ctx.get(name, type_hint=hint)
 
     def mark(self, name):
-        """One of the Owner's marks for the task's PR: prs[<pr>][name]."""
         return (self.prs.get(self.url) or {}).get(name)
 
     def put(self, name, value):
@@ -203,8 +188,6 @@ class Turn:
         return await self.ctx.run_typed(name, fn, options, *args)
 
     async def locate(self):
-        """(where, address, conv) from the last pane read (Owner.check's seen): live, with the Reason address of
-        its conversation, or unread when that read fails; gone, owner and vanished have none."""
         if self.seen is None:
             seen = await self.get("seen") or {}
             where, conv, address = seen.get("where") or "gone", seen.get("conv"), None
@@ -250,25 +233,19 @@ class Turn:
                              idempotency_key=f"stale:{self.ctx.key()}:{wake}")
 
     def read_of(self, o):
-        """The read the held offer o came from: its own, else the stored read when it holds o's wake key."""
         s = self.mark("s")
         return o.get("s") or (s if s and s["wake_key"] == o["key"] else None)
 
     def answer(self, o, result, why="", address=""):
-        """PR.report for the held offer o; one delivered or failed is no longer held."""
         if result != "deferred":
             self.drop("offer")
         report_offer(self.ctx, self.url, o, result, why, address)
 
     async def offered(self, found):
-        """Sends the held offer to the lead while its pane is live: delivered, failed (send failed, with no-worker:
-        in found) or deferred (its pane gone, which the next Owner.check resumes, or unreadable, or its task
-        waits)."""
         o = self.mark("offer")
         s = self.read_of(o)
         w = self.mark("wake")
         if w and w["key"] == o["key"]:
-            # A resume or a release carried it already.
             return self.answer(o, "delivered")
         if not s or self.t.get("state") in ("done", "dropped") or self.wait.get("status", "none") != "none":
             return self.answer(o, "deferred")
@@ -290,7 +267,6 @@ class Turn:
         self.answer(o, "delivered", address=address)
 
     def rounds(self, found, s):
-        """ci-rounds:<task>@<sha7> from the third CI round its owner counted."""
         ci = self.mark("ci")
         if ci and ci.get("owner") == self.owner and ci["round"] >= prstate.CI_ROUNDS_ALERT:
             found[f"ci-rounds:{self.task}@{ci['sha'][:7]}"] = (
@@ -442,9 +418,6 @@ class Turn:
 
 
     async def read(self, old):
-        """One read of the PR: the open wake's outcome, then the PR's end, or its alerts and, for the PR's duty
-        Owner, its re-requests and ready or stalled notice; a dependency wait keeps its alerts. Its wake comes as
-        an offer (Owner.offer)."""
         s = self.s
         await self.outcome()
         if s["state"] in ("MERGED", "CLOSED"):
@@ -464,8 +437,6 @@ class Turn:
             await self.stalled()
 
     async def missed(self):
-        """(key, read) of the wake the PR holds as missed, with a read of it at hand, or None: what a resume of a
-        gone lead carries when it holds no offer (one-owner.md 3.4)."""
         got = await self.ctx.object_call(pr_get, key=self.url, arg=None) if self.url else {}
         m = got.get("missed")
         if not isinstance(m, dict):
@@ -544,18 +515,15 @@ class Turn:
                 self.ctx.set("resumed", owner)
             if flags and not (w and w["key"] == key):
                 await self.woke(key, seen.get("conv"), "release")
-            # The release text is the held wake's delivery; a failed one keeps it while the task waits again.
             if o:
                 self.answer(o, "delivered")
             return found
         if gone and tstate in ("active", "review", "blocked"):
             if was_resumed:
-                # The last resume did not bring it back: a wake it holds goes to the next candidate.
                 found[f"no-worker:{task}"] = ""
                 if o:
                     self.answer(o, "failed", "resume failed")
             else:
-                # The resume carries the held offer, else the PR's missed wake, else the plain resume text.
                 held = self.read_of(o) if o else None
                 back = None if held else await self.missed()
                 wkey, ws = (o["key"], held) if held else back or (None, None)
@@ -625,10 +593,6 @@ async def look(ctx, t, panes, vanished, now):
 
 
 async def act(ctx, tick=None):
-    """Acts on the stored read of the task's PR if it has not yet, with the stored task row, then, from
-    Owner.check, on the tick (tick: the seen and whether the pane was read): one Ledger.log and one report for
-    both. A read of another PR than the task's is not acted on, and the first one of the task's PR drops the
-    marks of every other PR, so a task that moves to another PR starts them over."""
     t, prs = await ctx.get("task", type_hint=dict), await ctx.get("prs", type_hint=dict) or {}
     url = task_pr(t)
     e = prs.get(url) or {}
@@ -656,8 +620,6 @@ async def act(ctx, tick=None):
 
 
 async def report(ctx, alerts, **changes):
-    """Keeps the Owner's alerts and sends Ledger.report what changed: its tick and PR alerts as one map, whether
-    its PR ended and whether a resume is still open to it (the vanished guard's inputs)."""
     new = dict(alerts, **changes)
     if new == alerts:
         return
@@ -683,7 +645,6 @@ def read_arg(arg):
 
 
 def with_round(packet, ci):
-    """A session's packet with the CI round line, from round 2, where effects.packet puts it: after the header."""
     if not ci or ci["round"] < 2:
         return packet
     head, _, rest = packet.partition("\n")
@@ -691,9 +652,6 @@ def with_round(packet, ci):
 
 
 async def session_read(ctx, arg):
-    """A read for a session's Owner: an ended PR's is its end notice, answered with PR.report; an open one comes
-    only to the PR's duty Owner, which re-requests reviewers once per (sha, reviewer), pops up a ready head once
-    while a cos watch entry has not declined, and drops a CI round on a green read."""
     s, cycle = read_arg(arg)
     duty, watched, address, legacy, end = (arg.get(k) for k in ("duty", "watched", "address", "legacy", "end"))
     if not isinstance(watched or False, bool) or not isinstance(address or "", str) \
@@ -706,7 +664,6 @@ async def session_read(ctx, arg):
         to = looked["address"] or address or ""
         text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
-        # Told when sent, or when Reason was read and the session has no address left: nobody to tell.
         ok = await ctx.run_typed("end", send, RUN, to, text) if to else looked["read"]
         ctx.object_send(pr_report, key=url, arg={"owner": me, "end": end, "ok": ok},
                         idempotency_key=f"report:{url}:end:{me}:{cycle}:{end}")
@@ -715,7 +672,7 @@ async def session_read(ctx, arg):
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = dict(prs.get(url) or {})
-    # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with entries() in objects.py.
+    # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with ingress.subscribers().
     for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
         if isinstance(old, dict):
             e[mark] = {**old, **(e.get(mark) or {})}
@@ -752,9 +709,6 @@ def report_offer(ctx, url, o, result, why="", address=""):
 
 
 async def lead_offer(ctx, url, o):
-    """PR's offer of a wake to this lead, held in prs[pr].offer until it is delivered or fails: sent now while its
-    pane is live; a gone lead's next Owner.check resumes it with the packet (deferred until then). A lead with no
-    task row yet, or whose task leads another PR, holds it too."""
     prs = await ctx.get("prs", type_hint=dict) or {}
     prs[url] = dict(prs.get(url) or {}, offer=o)
     ctx.set("prs", prs)
@@ -823,15 +777,12 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if t and task_pr(t) != s["key"]:
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
-    # A held offer goes with a read that no longer holds its wake: PR offers that read's own once it is due.
     e = {k: v for k, v in (prs.get(s["key"]) or {}).items() if k != "duty"}
     o = e.get("offer")
     if o and (s["state"] != "OPEN" or not s["flags"] or o["key"] != s["wake_key"]):
         del e["offer"]
-    # duty: false for a lead behind the PR's first: no re-requests, ready or stalled notice from it.
     prs[s["key"]] = dict(e, s=s, cycle=cycle, **({"duty": False} if arg.get("duty") is False else {}))
     ctx.set("prs", prs)
-    # Dark until Owner.check gives it the task row; that check acts on this read.
     if t:
         await act(ctx)
 
@@ -869,7 +820,6 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
         tick = (seen, observed)
         url = task_pr(t)
         if url and seen["where"] == "live" and before != "live":
-            # Found live with no resume: PR offers it a missed wake (Owner.offer), which only a delivery clears.
             ctx.object_send(pr_session, key=url, arg={"owner": ctx.key(), "live": True},
                             idempotency_key=f"back:{url}:{ctx.key()}:{ctx.request().id}")
     e = (await ctx.get("prs", type_hint=dict) or {}).get(task_pr(t)) or {}

@@ -96,7 +96,6 @@ class Contacts:
         return {"status": "live", "address": to} if to else {"status": "gone", "address": None}
 
     def lead(self, t, conv):
-        """A lead is live while its rex-agents pane is, as Owner judges it; its address from Reason."""
         if self.live is None:
             return {"status": "unknown", "address": None, "detail": "rex-agents status --all failed"}
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")
@@ -175,9 +174,6 @@ def new_row(key, url):
 
 
 def read_restate(rows, snaps, contacts, objects):
-    """One watch per session subscriber of each PR and Branch object in Restate, beside the other rows (a lead
-    entry's is its ledger task's): its status is the session's liveness, `subscription` is Restate's, and it is
-    woken when a PR's walk reaches it: up to the first active candidate, the lead entries first."""
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue

@@ -75,8 +75,6 @@ def lit(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-# The state keys the read side shows: a PR's or Branch's subscribers and wakes, a PR's last read and bound leads,
-# an Owner's pane and its marks per PR, a Ledger's alerts.
 KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "leads", "seen", "prs",
         "alerts")
 
@@ -94,16 +92,11 @@ def objects(*names):
     return out
 
 
-# A lead's Owner key, <ledger>/<task>; a session's is its conversation, which always holds a ':'.
 LEAD_KEY = re.compile(r"([\w.-]+)/([\w.-]+)", re.ASCII)
-# The offline reasons a walk still offers a wake to: the Owner's own lookup decides. A no-ack entry comes back only
-# through its push, a take or a SessionStart resume.
 REVIVABLE = ("gone", "send failed", "session ended", "resume failed")
 
 
 def subscribers(state):
-    """A PR's or Branch's entries, each with its Owner key: an entry written before the owner field is a session's,
-    keyed by its conv."""
     subs = state.get("subscribers")
     return [s if "owner" in s else dict(s, owner=s["conv"]) for s in subs if isinstance(s, dict) and (
         isinstance(s.get("owner"), str) and s["owner"] or "owner" not in s and isinstance(s.get("conv"), str)
@@ -111,14 +104,10 @@ def subscribers(state):
 
 
 def is_lead(s):
-    """Whether the entry is a lead's: pinned at the front of its PR's chain, never declined."""
     return bool(LEAD_KEY.fullmatch(s["owner"]))
 
 
 def walk(subs, owner, tried=(), first=None):
-    """A due wake's candidates in offer order (one-owner.md 3.1): each lead entry in bind order, then first (a
-    session back with a push or a take), the PR's owner while active, then the rest in list order; each active or
-    offline for a revivable reason, and not yet tried for this wake."""
     found = [s for s in subs if s["owner"] not in tried and (s["status"] == "active" or s["status"] == "offline"
                                                             and (s.get("offline") or {}).get("why") in REVIVABLE)]
     return sorted(found, key=lambda s: (0,) if is_lead(s) else (

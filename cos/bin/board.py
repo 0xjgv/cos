@@ -29,7 +29,6 @@ USAGE = "usage: cos board [--live] [--all]"
 
 
 def read():
-    """Every PR, Branch, Owner and Ledger object's state the read side shows, from one admin query."""
     return ingress.objects("PR", "Branch", "Owner", "Ledger")
 
 
@@ -52,15 +51,12 @@ def reads(objects, tasks):
 
 
 def leads(objects, ledger):
-    """{task: its Owner object's state} for one ledger."""
     prefix = f"{ledger}/"
     return {key[len(prefix):]: state for (kind, key), state in objects.items()
             if kind == "Owner" and key.startswith(prefix)}
 
 
 def marks(lead, url, task, alerts):
-    """The marks prstate.board reads, from an Owner's marks for its task's PR url and its Ledger's alerts:
-    the wake, the CI round, the evidence run, the re-requests and the alerts the chief was asked."""
     out = {f"alert:{a}": str(e["item"]) for a, e in alerts.items()
            if isinstance(e, dict) and isinstance(e.get("item"), int)}
     mine = prstate.owner_marks(lead, url)
@@ -81,7 +77,6 @@ def pane_line(state):
 
 
 def from_restate(rows, mine):
-    """(the tasks whose lead has a pane, {task: (pane state, prompt)}, the oldest pane read) from each Owner.seen."""
     up, activity, at = [], {}, []
     for t, *_ in rows:
         seen = (mine.get(t["id"]) or {}).get("seen")

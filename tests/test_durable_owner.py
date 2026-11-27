@@ -140,8 +140,6 @@ class Leads:
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
     def lead(self, task, n, state="active", record=True, where="live", **fields):
-        """A task in its own ledger cos-<task>, leading PR n, with a lead me/<task> whose pane Rex lists (none
-        for where="gone"); returns (Owner key, dir). The ledger's ticks stop when the test ends."""
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
@@ -164,7 +162,6 @@ class Leads:
         return key, folder
 
     def entries(self, n):
-        """PR n's subscriber entries by Owner key."""
         return {s["owner"]: s for s in self.h.state("PR", URL.format(n)).get("subscribers") or []}
 
     def panes(self):
@@ -190,11 +187,9 @@ class Leads:
         return self.h.state("Owner", key).get("seen") or {}
 
     def marks(self, key, n):
-        """The Owner's marks for PR n: its prs entry."""
         return (self.h.state("Owner", key).get("prs") or {}).get(URL.format(n)) or {}
 
     def ticks(self, folder, n=2):
-        """Waits until n more ticks of folder's ledger have run, with each Owner.check the last one sent."""
         name = folder.name
         last = self.h.state("Ledger", name)["slot"] + n - 1
         tick = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'ltick:{name}:{last}')}"
@@ -214,7 +209,6 @@ class Leads:
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": s, "cycle": cycle}, f"observe:{url}:{cycle}"))
         sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{key}:{cycle}:{url}')}"
         wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
-        # The wake is PR's offer, answered by the Owner's report.
         self.h.quiet(f"PR/{url}/")
         return s
 
@@ -266,14 +260,12 @@ class Leads:
         return self.log("resumed").splitlines()
 
     def session(self, n, name):
-        """A cos watch session claude-code:<name> on PR n, live at a<n>/<name>, behind its lead."""
         self.live(name, f"a{n}/{name}")
         self.h.call("PR", URL.format(n), "subscribe", {"sub": {"conv": f"claude-code:{name}", "address": f"a{n}/{name}",
                                                                "worktree": "/w", "via": "watch"}})
         return f"claude-code:{name}"
 
     def hold_gone(self, task, n):
-        """A gone lead of PR n whose resume fails, then Rex down, so no tick acts on it until Rex is back."""
         self.flag("resume-down")
         key, folder = self.lead(task, n, where="gone")
         wait_until(lambda: f"no-worker:{task}" in self.alerts(key))
@@ -644,7 +636,6 @@ class OwnerReadTests(Leads, unittest.TestCase):
         move(241)
         self.observe(key, 241, "c2")
         self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(241)})
-        # Back on 240, the same state wakes it again: the marks of the PR it led before went with the move.
         move(240)
         self.observe(key, 240, "c3")
         self.assertEqual([e.split("\n")[0] for e in self.sends("me/mv")],
@@ -689,8 +680,6 @@ class OwnerReadTests(Leads, unittest.TestCase):
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class OwnerTickTests(Leads, unittest.TestCase):
-    """Owner.check: what cos does for a lead each tick, from its pane in rex-agents status --all."""
-
     def test_a_blocked_pane_alerts_waiting_in_one_tick_kept_through_a_failed_read(self):
         self.pane_state("wa", "blocked", kind="permission", msg="approve Bash: touch probe")
         key, folder = self.lead("wa", 240)
@@ -841,7 +830,6 @@ class OwnerTickTests(Leads, unittest.TestCase):
         key, folder = self.lead("rg", 246, where="gone")
         wait_until(lambda: "rg own-rg" in self.resumed())
         self.pane("rg")
-        # The resume log is written before the check that resumed commits, so wait for a check that saw the pane.
         wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
         self.unpane("rg")
         self.flag("resume-down")

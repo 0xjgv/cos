@@ -46,7 +46,6 @@ exit 0
 
 
 class Wakes:
-    # An ack timer only where a test waits for one, so no other step races it.
     ACK_S, POLL_S, SETTLE_MIN = "600", "1", "0"
 
     @classmethod
@@ -79,7 +78,6 @@ class Wakes:
             self.call(n, "subscribe", {"sub": sub(n, k, **more)})
 
     def call(self, n, handler, arg):
-        """PR.<handler> on PR n, once the offers, reports and end notices it set going are done."""
         got = self.h.call("PR", URL.format(n), handler, arg)
         self.quiet(n)
         return got
@@ -95,7 +93,6 @@ class Wakes:
         return s
 
     def owner(self, n, k):
-        """Session k's Owner marks for PR n."""
         return self.h.state("Owner", conv(n, k)).get("prs", {}).get(URL.format(n))
 
     def sends(self, n):
@@ -281,7 +278,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
                          [("cos-x/t", None, "ledger", "active"), (conv(115, 1), conv(115, 1), "watch", "active")])
         self.assertNotIn("leads", st)
         s = self.observe(115)
-        # The lead's Owner has no task row here, so it holds the offer (deferred) and the session gets nothing.
         st = self.state(115)
         self.assertEqual((st["pending"]["to"], st["pending"]["phase"], "owner" in st), ("cos-x/t", "offered", False))
         self.assertEqual(self.h.state("Owner", "cos-x/t")["prs"][URL.format(115)]["offer"]["key"], s["wake_key"])
@@ -691,7 +687,6 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual([(e.get("rerequested"), "ci" in e) for e in (prs[URL.format(211)], prs[URL.format(212)])],
                          [(None, True), ({"alice": b["sha"]}, False)])
         self.assertEqual([e.split()[1] for e in self.sends(211) + self.sends(212)], ["a/chief", "a/chief"])
-        # Each PR's prune retires its own entry; the last leaves the Owner nothing.
         for n, left in ((211, {URL.format(212)}), (212, None)):
             self.observe(n, "c2", state="MERGED", flags=())
             self.call(n, "prune", {"at": self.state(n)["ended"]["at"]})
@@ -712,8 +707,6 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.owner(213, 1)["ci"]["round"], 1, "a green read started the rounds over")
 
     def test_legacy_entries_pending_and_marks_read_as_before_and_are_rewritten(self):
-        # The shape an earlier build wrote: entries with no owner, a pending with no phase (its ack timer already
-        # scheduled), and the session pop-up and re-request marks in the PR.
         url, s = URL.format(214), pr_state(214, ready=True, rerequest=["alice"])
         old = [{"conv": conv(214, k), "address": f"a214/s{k}", "worktree": f"/w/214/{k}", "via": "watch",
                 "status": "active", "since": "2026-11-01T00:00:00Z", "push": None, "offline": None} for k in (1, 2)]

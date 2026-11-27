@@ -414,7 +414,6 @@ class PrTests(unittest.TestCase):
                         COS_RESTATE_ADMIN=admin(self, self.replies))
 
     def lead(self, pr, **marks):
-        """The task's Owner object in Restate holding marks for pr, as the admin /query returns its state rows."""
         key = f"{self.tmp.resolve().name}/cor-1838"
         self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": "prs",
                                             "value_utf8": json.dumps({pr: marks})}]}
@@ -437,7 +436,6 @@ class PrTests(unittest.TestCase):
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
         self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
-        # A wake its Owner sent for the PR its task led before is not this PR's.
         self.lead("https://github.com/o/r/pull/1", wake={"key": "x", "id": "w", "open": True, "at": 1})
         got = cos(["pr", "cor-1838"], env=self.env)
         self.assertEqual((got.returncode, got.stdout), (0, self.TEXT + "\n"))
