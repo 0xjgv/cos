@@ -280,6 +280,13 @@ def pr_key(url):
     return None
 
 
+def owner_marks(state, url):
+    """An Owner object's marks for the PR at url, its prs[<pr>] entry; {} when it holds none for that PR."""
+    prs = state.get("prs") if isinstance(state, dict) else None
+    e = prs.get(pr_key(url)) if isinstance(prs, dict) else None
+    return e if isinstance(e, dict) else {}
+
+
 def no_checks(s, prev, now):
     """A PR with no checks counts as green NO_CHECKS_S after its head was first read with none; prev is the
     last read of it, now the read's time. Sets no_checks_since, kept while the head stays."""

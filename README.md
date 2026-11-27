@@ -376,9 +376,10 @@ each open task's `Owner` its row and the panes named for its lead
 read, such as a malformed timestamp or reminder, gets a `bad-data:<task>` alert
 and no `Owner.check`; the rest still act. A failed board read skips the tick's
 work, and alerts go out only from a tick whose Rex and inbox reads worked. A
-`Owner` keeps its marks in its own state (the wake and its outcome, CI rounds,
-the evidence run, the ready, stalled and re-request marks, the chase, resume and
-reminder marks, the end of its PR). Each of its effects runs in a named
+`Owner` keeps its marks in its own state: per PR in `prs[<url>]` (the read it
+acted on, the wake and its outcome, CI rounds, the evidence run, the ready,
+stalled and re-request marks, the end of the PR), and for its lead the chase,
+resume and reminder marks. Each of its effects runs in a named
 journaled step, so a replay does not repeat it; a send whose process dies after
 delivery and before its journal entry repeats once.
 

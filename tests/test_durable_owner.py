@@ -185,6 +185,10 @@ class Leads:
     def seen(self, key):
         return self.h.state("Owner", key).get("seen") or {}
 
+    def marks(self, key, n):
+        """The Owner's marks for PR n: its prs entry."""
+        return (self.h.state("Owner", key).get("prs") or {}).get(URL.format(n)) or {}
+
     def ticks(self, folder, n=2):
         """Waits until n more ticks of folder's ledger have run, with each Owner.check the last one sent."""
         name = folder.name
@@ -297,15 +301,14 @@ class OwnerReadTests(Leads, unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(len(self.sends("me/w")), 1)
         self.assertEqual(len(self.wakes(folder)), 1)
-        self.assertEqual(self.h.state("Owner", key)["wake"]["key"],
-                         f"{pr_state(201)['wake_key']}@claude-code:own-w")
+        self.assertEqual(self.marks(key, 201)["wake"]["key"], f"{pr_state(201)['wake_key']}@claude-code:own-w")
 
     def test_cos_board_shows_the_lead_its_pr_and_its_wake_from_the_real_objects(self):
         key, folder = self.lead("bd", 299)
         self.pane_state("bd", "working")
         self.ticks(folder)
         self.observe(key, 299, "c1", next="lead fixing")
-        wait_until(lambda: (self.h.state("Owner", key).get("wake") or {}).get("open"))
+        wait_until(lambda: (self.marks(key, 299).get("wake") or {}).get("open"))
         got = subprocess.run([sys.executable, "-m", "cos.cli", "board"], env=dict(self.h.env, LEDGER_DIR=str(folder)),
                              cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -396,7 +399,7 @@ class OwnerReadTests(Leads, unittest.TestCase):
         self.assertIn("round 3: unit failed again on PR #205 @ aaaaaaa", self.alerts(key)["ci-rounds:c@aaaaaaa"])
         self.observe(key, 205, "c5", sha="aaaaaaa5", flags=())
         wait_until(lambda: not self.alerts(key))
-        self.assertNotIn("ci", self.h.state("Owner", key))
+        self.assertNotIn("ci", self.marks(key, 205))
         self.observe(key, 205, "c6", sha="aaaaaaa6", flags=("ci-failed",))
         self.assertNotIn("round", self.sends("me/c")[3])
 
@@ -578,12 +581,32 @@ class OwnerReadTests(Leads, unittest.TestCase):
         self.h.call("PR", url, "bind", {"lead": "cos-d/d"})
         self.observe("cos-d/d", 219, "c1")
         self.assertEqual(self.sends("me/d"), [])
-        self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"pr", "pr_cycle"})
+        self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"prs"})
+        self.assertEqual(set(self.marks("cos-d/d", 219)), {"s", "cycle"})
         _, folder = self.lead("d", 219)
         wait_until(lambda: self.sends("me/d"))
         wait_until(lambda: self.wakes(folder))
         time.sleep(1.5)
         self.assertEqual((len(self.sends("me/d")), len(self.wakes(folder))), (1, 1))
+
+    def test_a_task_that_moves_to_another_pr_starts_its_marks_over(self):
+        key, folder = self.lead("mv", 240)
+
+        def move(n):
+            self.run_ledger(folder, "set", "mv", f"pr={URL.format(n)}")
+            wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("fields", {}).get("pr") == URL.format(n)
+                       and key in (self.h.state("PR", URL.format(n)).get("leads") or {}))
+        self.observe(key, 240, "c1")
+        move(241)
+        self.observe(key, 241, "c2")
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(241)})
+        # Back on 240, the same state wakes it again: the marks of the PR it led before went with the move.
+        move(240)
+        self.observe(key, 240, "c3")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/mv")],
+                         ["WAKE ci-failed · PR #240 @ aaaaaaa", "WAKE ci-failed · PR #241 @ aaaaaaa",
+                          "WAKE ci-failed · PR #240 @ aaaaaaa"])
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(240)})
 
     def test_a_dependency_wait_holds_the_wake(self):
         key, folder = self.lead("p", 220)
@@ -860,7 +883,7 @@ class OwnerAbortTests(Leads, unittest.TestCase):
         self.addCleanup(self.flag, "close-slow", False)
         self.observe(key, 270, "c1", flags=(), state="MERGED")
         self.assertEqual(self.closes("ab"), ["close ab"])
-        self.assertTrue(self.h.state("Owner", key)["end"]["closed"])
+        self.assertTrue(self.marks(key, 270)["end"]["closed"])
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
