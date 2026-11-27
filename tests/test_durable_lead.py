@@ -1,0 +1,524 @@
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import durable_harness
+from durable_harness import ROOT, ingress, lit, wait_until
+
+from cos.bin import prstate
+from cos.bin.identities import owner_hash
+
+URL = "https://github.com/o/r/pull/{}"
+LEDGER = (f'case "$1" in say|ask) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
+          f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"')
+COS = r"""echo "$*" >>"$STUB/cos.log"
+case "$1" in
+evidence)
+  cat "$STUB/evidence.out" 2>/dev/null
+  cat "$STUB/evidence.err" >&2 2>/dev/null
+  exit "$(cat "$STUB/evidence.rc" 2>/dev/null || echo 0)" ;;
+close)
+  if [ -e "$STUB/close.err" ]; then cat "$STUB/close.err" >&2; exit 1; fi
+  echo "closed $2" ;;
+esac
+exit 0"""
+REASON = r"""
+echo "$*" >>"{d}/reason-network.log"
+case "$1" in
+who)
+  [ -z "$CLAUDE_CODE_SESSION_ID" ] && [ -e "{d}/human-who-down" ] && exit 1
+  f="{d}/who-$CLAUDE_CODE_SESSION_ID.json"
+  if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "me", "sessions": []}}'; fi ;;
+send)
+  [ -e "{d}/fail-$(echo "$2" | tr / _)" ] && exit 1 ;;
+esac
+exit 0
+"""
+STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "ledger-say-down", "ledger-ask-down",
+              "human-who-down", "fail---notify", "gh-down")
+
+
+def iso(at):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
+def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", failed=("unit",), **more):
+    red = "ci-failed" in flags
+    s = {"state": state, "number": n, "title": "t", "url": URL.format(n), "branch": "feat", "base": "main",
+         "base_sha": "b" * 40, "sha": sha, "flags": list(flags), "threads": [], "comments": [], "review": "NONE",
+         "mergeable": "MERGEABLE", "rerequest": [], "ready": False, "updated_at": iso(time.time()),
+         "merged_at": None, "merged_by": "", "viewer": "human",
+         "checks": {"rollup": "FAILURE" if red else "SUCCESS", "pass": 0,
+                    "failed": [{"name": f, "url": ""} for f in failed] if red else [], "pending": []}, **more}
+    s["wake_key"] = prstate.wake_key(s)
+    return s
+
+
+class Leads:
+    ENV = {}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness({"COS_LEDGER_S": "1", "COS_POLL_S": "3600", "COS_SETTLE_MAX_MIN": "0",
+                                         "COS_WAKE_STALE_S": "3600", "COS_NO_CHECKS_S": "2",
+                                         "CLAUDE_CODE_SESSION_ID": "", **cls.ENV})
+        cls.h.env["XDG_STATE_HOME"] = str(cls.h.dir / "xdg")
+        cls.h.stub("ledger", LEDGER)
+        cls.h.stub("cos", COS)
+        cls.h.stub("wt-impl", 'echo "$PWD $*" >>"$STUB/wt-impl.log"')
+        cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
+        cls.h.restart_endpoint()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    def setUp(self):
+        for name in STUB_FILES:
+            (self.h.stubs / name).unlink(missing_ok=True)
+
+    def run_ledger(self, folder, *args):
+        env = {k: v for k, v in self.h.env.items() if k != "LEDGER_AS"}
+        return subprocess.run(["ledger", *args], env=dict(env, LEDGER_DIR=str(folder)), check=True,
+                              capture_output=True, text=True, timeout=30).stdout
+
+    def live(self, native, address):
+        (self.h.stubs / f"who-{native}.json").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def lead(self, task, n, state="active", record=True, **fields):
+        """A task in its own ledger cos-<task>, leading PR n, with a live lead me/<task>; returns (Lead key, dir)."""
+        folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
+        folder.mkdir(parents=True)
+        (folder / "events.jsonl").touch()
+        owner = f"claude-code:own-{task}"
+        self.run_ledger(folder, "new", task, f"title {task}", "--lead", task)
+        self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(n)}", f"owner={owner}",
+                        *(f"{k}={v}" for k, v in fields.items()))
+        if state != "active":
+            self.run_ledger(folder, "set", task, f"state={state}")
+        if record:
+            self.worker(owner, task)
+        self.live(f"conv-{task}", f"me/{task}")
+        key = f"cos-{task}/{task}"
+        self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
+        wait_until(lambda: (self.h.state("Lead", key).get("task") or {}).get("state") == state
+                   and key in (self.h.state("PR", URL.format(n)).get("leads") or {}))
+        return key, folder
+
+    def worker(self, owner, name):
+        path = self.h.dir / "xdg" / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"kind": "claude", "id": f"conv-{name}"}))
+
+    def observe(self, key, n, cycle, **kw):
+        s = pr_state(n, **kw)
+        url = URL.format(n)
+        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": s, "cycle": cycle}, f"observe:{url}:{cycle}"))
+        sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'lobserve:{key}:{cycle}:{url}')}"
+        wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
+        return s
+
+    def flag(self, name, on=True):
+        path = self.h.stubs / name
+        path.touch() if on else path.unlink(missing_ok=True)
+
+    def log(self, name):
+        try:
+            return (self.h.stubs / f"{name}.log").read_text()
+        except OSError:
+            return ""
+
+    def sends(self, to):
+        entries = re.split(r"^(?=(?:send|who|status) )", self.log("reason-network"), flags=re.M)
+        return [e.rstrip("\n").split(" ", 2)[2] for e in entries if e.startswith(f"send {to} ")]
+
+    def popups(self, text):
+        return [e for e in self.sends("--notify") if text in e]
+
+    def closes(self, task):
+        return [line for line in self.log("cos").splitlines() if line == f"close {task}"]
+
+    def wakes(self, folder):
+        try:
+            return [json.loads(line) for line in (folder / "wakes.jsonl").read_text().splitlines()]
+        except OSError:
+            return []
+
+    def alerts(self, key):
+        ledger, task = key.split("/")
+        return ((self.h.state("Ledger", ledger).get("reports") or {}).get(task) or {}).get("alerts") or {}
+
+    def chief(self, folder, address):
+        """A live chief for the ledger: its lease held here, its address recorded and online."""
+        lock = open(folder / "chief.lock", "a+")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock.write(json.dumps({"token": "tok"}))
+        lock.flush()
+        native = f"chief-{folder.name}"
+        (folder / "chief-address.json").write_text(json.dumps({"session_id": native, "token": "tok", "address": address}))
+        self.live(native, address)
+
+    def inbox(self, folder):
+        return json.loads(self.run_ledger(folder, "inbox", "--for", "driver", "--json"))
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LeadReadTests(Leads, unittest.TestCase):
+    def test_a_wake_goes_to_the_lead_alone_once_and_is_logged_with_its_conversation(self):
+        key, folder = self.lead("w", 201)
+        self.live("x201", "a201/x")
+        self.h.call("PR", URL.format(201), "subscribe", {"sub": {"conv": "claude-code:x201", "address": "a201/x",
+                                                                 "worktree": "/w", "via": "watch"}})
+        self.observe(key, 201, "c1")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/w")], ["WAKE ci-failed · PR #201 @ aaaaaaa"])
+        self.assertEqual(self.sends("a201/x"), [])
+        wait_until(lambda: self.wakes(folder))
+        [w] = self.wakes(folder)
+        self.assertEqual(sorted(w), ["at", "conv", "failed", "flags", "id", "kind", "lead", "number", "owner", "pr",
+                                     "sha", "task", "threads", "v", "via"])
+        self.assertRegex(w["id"], r"^[0-9a-f]{12}$")
+        self.assertEqual({k: w[k] for k in ("v", "kind", "task", "lead", "owner", "conv", "via", "pr", "number",
+                                            "sha", "flags", "failed", "threads")},
+                         {"v": 1, "kind": "wake", "task": "w", "lead": "w", "owner": "claude-code:own-w",
+                          "conv": "claude-code:conv-w", "via": "lead", "pr": URL.format(201), "number": 201,
+                          "sha": "aaaaaaa1", "flags": ["ci-failed"], "failed": ["unit"], "threads": 0})
+        self.observe(key, 201, "c2")
+        time.sleep(0.5)
+        self.assertEqual(len(self.sends("me/w")), 1)
+        self.assertEqual(len(self.wakes(folder)), 1)
+        self.assertEqual(self.h.state("Lead", key)["wake"]["key"],
+                         f"{pr_state(201)['wake_key']}@claude-code:own-w")
+
+    def test_a_failed_send_logs_nothing_and_alerts_then_the_next_read_delivers(self):
+        key, folder = self.lead("f", 202)
+        self.flag("fail-me_f")
+        self.observe(key, 202, "c1")
+        wait_until(lambda: "no-worker:f" in self.alerts(key))
+        self.assertEqual(self.wakes(folder), [])
+        self.flag("fail-me_f", False)
+        self.observe(key, 202, "c2")
+        wait_until(lambda: "no-worker:f" not in self.alerts(key) and self.wakes(folder))
+        self.assertEqual([w["via"] for w in self.wakes(folder)], ["lead"])
+
+    def test_one_outcome_per_wake_at_the_first_changed_read_on_the_next_wake_and_on_merge(self):
+        key, folder = self.lead("o", 203)
+        self.observe(key, 203, "c1")
+        self.observe(key, 203, "c2", sha="bbbbbbb2", flags=())
+        wait_until(lambda: len(self.wakes(folder)) == 2)
+        wake, out = self.wakes(folder)
+        self.assertEqual(sorted(out), ["after_s", "at", "cleared", "kind", "pushed", "sha", "state", "still", "v", "wake"])
+        self.assertEqual({k: out[k] for k in ("v", "kind", "wake", "state", "sha", "pushed", "cleared", "still")},
+                         {"v": 1, "kind": "outcome", "wake": wake["id"], "state": "OPEN", "sha": "bbbbbbb2",
+                          "pushed": True, "cleared": ["ci-failed"], "still": []})
+        self.assertGreaterEqual(out["after_s"], 0)
+        self.observe(key, 203, "c3", sha="bbbbbbb2", flags=())
+        self.observe(key, 203, "c4", sha="ccccccc3")
+        thread = {"id": "t1", "seen": "", "path": "a.py", "line": 1, "author": "rev", "body": "fix", "url": "u"}
+        self.observe(key, 203, "c5", sha="ccccccc3", flags=("ci-failed", "review-threads"), threads=[thread])
+        self.observe(key, 203, "c6", sha="ccccccc3", flags=("ci-failed", "review-threads"),
+                     threads=[thread, dict(thread, id="t2")])
+        wait_until(lambda: len(self.wakes(folder)) == 7)
+        rows = self.wakes(folder)
+        self.assertEqual([r["kind"] for r in rows], ["wake", "outcome", "wake", "outcome", "wake", "wake", "outcome"])
+        # A changed flag set closes the last wake at the read; a new key with the same flags closes it at the next wake.
+        self.assertEqual((rows[3]["wake"], "next" in rows[3], rows[3]["pushed"], rows[3]["cleared"], rows[3]["still"]),
+                         (rows[2]["id"], False, False, [], ["ci-failed"]))
+        self.assertEqual((rows[4]["flags"], rows[4]["threads"], rows[5]["threads"]), (["ci-failed", "review-threads"], 1, 2))
+        self.assertEqual((rows[6]["wake"], rows[6]["next"], rows[6]["still"]),
+                         (rows[4]["id"], rows[5]["id"], ["ci-failed", "review-threads"]))
+        self.observe(key, 203, "c7", sha="ccccccc3", flags=(), state="MERGED")
+        wait_until(lambda: len(self.wakes(folder)) == 8)
+        last = self.wakes(folder)[7]
+        self.assertEqual((last["wake"], last["state"], last["pushed"], last["cleared"], last["still"]),
+                         (rows[5]["id"], "MERGED", False, ["ci-failed", "review-threads"], []))
+
+    def test_a_reviewer_past_the_head_is_re_requested_once_per_head_and_a_failure_alerts(self):
+        key, _ = self.lead("r", 204)
+
+        def posts():
+            return [line for line in self.log("gh").splitlines() if "/pulls/204/requested_reviewers" in line]
+        self.observe(key, 204, "c1", flags=(), rerequest=["alice", "bob"])
+        self.observe(key, 204, "c2", flags=(), rerequest=["alice", "bob"])
+        self.observe(key, 204, "c3", sha="bbbbbbb2", flags=(), rerequest=["alice"])
+        post = "api -X POST repos/o/r/pulls/204/requested_reviewers"
+        self.assertEqual(posts(), [f"{post} -f reviewers[]=alice -f reviewers[]=bob", f"{post} -f reviewers[]=alice"])
+        self.flag("gh-down")
+        self.observe(key, 204, "c4", sha="ccccccc3", flags=(), rerequest=["bob"])
+        wait_until(lambda: "rerequest:r" in self.alerts(key))
+        tried = len(posts())
+        self.flag("gh-down", False)
+        self.observe(key, 204, "c5", sha="ccccccc3", flags=(), rerequest=["bob"])
+        wait_until(lambda: "rerequest:r" not in self.alerts(key))
+        self.assertEqual(posts()[-1], f"{post} -f reviewers[]=bob")
+        self.assertGreater(len(posts()), tried)
+
+    def test_ci_rounds_count_a_shared_failed_check_on_each_new_head_and_alert_at_three(self):
+        key, _ = self.lead("c", 205)
+        self.observe(key, 205, "c1", sha="aaaaaaa1")
+        self.observe(key, 205, "c2", sha="aaaaaaa2", flags=(), checks={"rollup": "PENDING", "pass": 0,
+                                                                       "failed": [], "pending": ["unit"]})
+        self.observe(key, 205, "c3", sha="aaaaaaa3", failed=("unit", "lint"))
+        self.observe(key, 205, "c4", sha="aaaaaaa4", failed=("unit",))
+        wakes = self.sends("me/c")
+        self.assertEqual(len(wakes), 3)
+        self.assertNotIn("round", wakes[0])
+        self.assertEqual(wakes[1].split("\n")[1][:8], "round 2:")
+        self.assertIn("round 3:", wakes[2])
+        self.assertIn("the chief has been told", wakes[2])
+        wait_until(lambda: "ci-rounds:c@aaaaaaa" in self.alerts(key))
+        self.assertIn("round 3: unit failed again on PR #205 @ aaaaaaa", self.alerts(key)["ci-rounds:c@aaaaaaa"])
+        self.observe(key, 205, "c5", sha="aaaaaaa5", flags=())
+        wait_until(lambda: not self.alerts(key))
+        self.assertNotIn("ci", self.h.state("Lead", key))
+        self.observe(key, 205, "c6", sha="aaaaaaa6", flags=("ci-failed",))
+        self.assertNotIn("round", self.sends("me/c")[3])
+
+    def test_the_ready_notice_waits_for_cos_evidence_at_the_head_then_tells_the_human_and_the_chief(self):
+        work = self.h.dir / "work-e"
+        (work / ".cos").mkdir(parents=True)
+        ev = work / ".cos" / "evidence.json"
+        ev.write_text("{}")
+        key, folder = self.lead("e", 206, state="review", worktree=str(work), evidence=".cos/evidence.json")
+        (self.h.stubs / "evidence.rc").write_text("1")
+        (self.h.stubs / "evidence.err").write_text("cos-evidence: e: criterion x failed\n")
+
+        def runs():
+            return [line for line in self.log("cos").splitlines() if line == "evidence e"]
+        self.observe(key, 206, "c1", flags=(), ready=True)
+        wait_until(lambda: "evidence:e" in self.alerts(key))
+        self.assertEqual(self.alerts(key)["evidence:e"],
+                         "PR #206 is ready but cos evidence fails at aaaaaaa: e: criterion x failed")
+        told = [e for e in self.sends("me/e") if "cos evidence fails" in e]
+        self.assertEqual(len(told), 1)
+        self.assertIn("e: criterion x failed", told[0])
+        self.assertEqual((len(runs()), self.popups("e: #206")), (1, []))
+        time.sleep(2.5)  # ticks with no read keep the PR's alerts
+        self.assertIn("evidence:e", self.alerts(key))
+        self.observe(key, 206, "c2", flags=(), ready=True)
+        self.assertEqual(len(runs()), 1)
+        os.utime(ev, (time.time() + 5, time.time() + 5))
+        self.observe(key, 206, "c3", flags=(), ready=True)
+        self.assertEqual(len(runs()), 2)
+        self.assertEqual(len([e for e in self.sends("me/e") if "cos evidence fails" in e]), 1)
+        (self.h.stubs / "evidence.rc").write_text("0")
+        (self.h.stubs / "evidence.err").unlink()
+        (self.h.stubs / "evidence.out").write_text("review: cos/x.py:1 why\nunproven: load\n")
+        os.utime(ev, (time.time() + 10, time.time() + 10))
+        self.chief(folder, "me/chief")
+        self.flag("ledger-say-down")
+        self.observe(key, 206, "c4", flags=(), ready=True)
+        wait_until(lambda: "evidence:e" not in self.alerts(key))
+        self.assertEqual(self.popups("e: #206"), [
+            f"me cos-e e: #206 t {URL.format(206)} is ready to merge (review NONE, checks green); review cos/x.py:1 why; "
+            "unproven: load"])
+        self.assertEqual(self.sends("me/chief"), [
+            f"cos-heartbeat cos-e: ready to merge, told the human: e #206 {URL.format(206)} @ aaaaaaa"])
+        self.flag("ledger-say-down", False)
+        self.observe(key, 206, "c5", flags=(), ready=True)
+        self.observe(key, 206, "c6", flags=(), ready=True)
+        history = json.loads(self.run_ledger(folder, "show", "e", "--json"))["history"]
+        self.assertEqual([x["text"] for x in history if x.get("kind") == "say"], ["ready: #206 @ aaaaaaa"])
+        self.assertEqual((len(self.popups("e: #206")), len(self.sends("me/chief"))), (1, 1))
+
+    def test_the_lessons_ask_goes_once_per_ready_head_to_a_woken_lead_with_no_lesson(self):
+        asked = "your task has no lesson: line"
+        for task, n, woken, lesson in (("l1", 207, True, False), ("l2", 208, False, False), ("l3", 209, True, True)):
+            key, folder = self.lead(task, n, state="review")
+            if woken:
+                self.observe(key, n, "c1")
+            if lesson:
+                self.run_ledger(folder, "say", task, "lesson: x -> y; a.py:1")
+            self.observe(key, n, "c2", sha="aaaaaaa2", flags=(), ready=True)
+            self.observe(key, n, "c3", sha="aaaaaaa2", flags=(), ready=True)
+            with self.subTest(task=task):
+                self.assertEqual(len(self.popups(f"{task}: #{n}")), 1)
+                self.assertEqual(len([e for e in self.sends(f"me/{task}") if asked in e]),
+                                 1 if woken and not lesson else 0)
+
+    def test_the_stalled_notice_goes_once_per_head_and_a_failed_one_alerts(self):
+        key, _ = self.lead("s", 210, state="review")
+        old = iso(time.time() - 3 * 3600)
+        self.observe(key, 210, "c1", flags=(), review="REVIEW_REQUIRED", updated_at=old)
+        self.observe(key, 210, "c2", flags=(), review="REVIEW_REQUIRED", updated_at=old)
+        self.assertEqual(self.popups("no GitHub activity"), [
+            f"me cos-s PR {URL.format(210)} has had no GitHub activity for 120 minutes: checks SUCCESS, "
+            "review REVIEW_REQUIRED"])
+        self.flag("fail---notify")
+        self.observe(key, 210, "c3", sha="bbbbbbb2", flags=(), review="REVIEW_REQUIRED", updated_at=old)
+        wait_until(lambda: "stalled:s" in self.alerts(key))
+
+    def test_a_head_with_no_checks_is_ready_only_after_the_no_checks_wait(self):
+        key, _ = self.lead("n", 211, state="review")
+        none = {"rollup": "NONE", "pass": 0, "failed": [], "pending": []}
+        self.observe(key, 211, "c1", flags=(), checks=none)
+        self.assertEqual(self.popups("#211"), [])
+        time.sleep(2.2)
+        self.observe(key, 211, "c2", flags=(), checks=none)
+        self.assertEqual(len(self.popups("ready to merge (review NONE, no checks)")), 1)
+
+    def test_a_merged_pr_tells_the_lead_once_asks_the_ended_item_with_the_root_note_and_closes(self):
+        repo = self.h.dir / "not-a-repo"
+        repo.mkdir()
+        key, folder = self.lead("m", 212, state="review", repo=str(repo))
+        self.chief(folder, "me/chief-m")
+        self.observe(key, 212, "c1", flags=(), state="MERGED")
+        self.assertEqual(self.sends("me/m"), [
+            f"cos-heartbeat: m {URL.format(212)} merged; nothing more comes for it. Carry on with what waited on it, if anything."])
+        [item] = self.inbox(folder)
+        self.assertEqual(item["text"], f"ended:m: {URL.format(212)} merged; the heartbeat closes its lead. root {repo} "
+                                       "left alone: not a git checkout; fast-forward it yourself once that is settled. "
+                                       "Record its lessons, start what waited on it, then answer this item.")
+        self.assertEqual(self.sends("me/chief-m"), [f"cos-heartbeat cos-m: ended:m {URL.format(212)} merged (ledger inbox #{item['n']})"])
+        self.assertEqual(self.popups("ended:m"), [])
+        self.assertEqual(self.closes("m"), ["close m"])
+        self.assertEqual(self.popups("m merged:"), [f"me cos-m m merged: {URL.format(212)}; closed m"])
+        self.observe(key, 212, "c2", flags=(), state="MERGED")
+        self.assertEqual((len(self.sends("me/m")), len(self.inbox(folder)), len(self.closes("m")),
+                          len(self.sends("me/chief-m"))), (1, 1, 1, 1))
+        key, _ = self.lead("m2", 213, state="review")
+        self.observe(key, 213, "c1", flags=(), state="MERGED", merged_by="human", merged_at=iso(time.time() - 60))
+        self.assertEqual((self.closes("m2"), self.popups("m2 merged:")), (["close m2"], []))
+
+    def test_a_refused_close_alerts_and_tells_the_lead_why_once(self):
+        key, _ = self.lead("x", 214, state="review")
+        (self.h.stubs / "close.err").write_text("x: worktree is dirty\n")
+        self.observe(key, 214, "c1", flags=(), state="CLOSED")
+        wait_until(lambda: "close-failed:x" in self.alerts(key))
+        self.observe(key, 214, "c2", flags=(), state="CLOSED")
+        self.assertEqual(self.closes("x"), ["close x", "close x"])
+        self.assertEqual([e for e in self.sends("me/x") if "refused" in e], [
+            "cos-heartbeat: cos close x refused: x: worktree is dirty. Fix what it names; the heartbeat runs it again "
+            "each cycle."])
+        self.assertEqual(self.popups("x closed:"), [])
+
+    def test_a_failed_ended_item_falls_back_to_the_humans_pop_up_and_the_close_waits_when_that_fails(self):
+        self.flag("ledger-ask-down")
+        key, folder = self.lead("a", 215, state="review")
+        self.observe(key, 215, "c1", flags=(), state="CLOSED")
+        self.assertEqual(self.popups("ended:a"), [
+            f"me cos-a the chief was not rung: ended:a {URL.format(215)} closed; its ledger inbox item failed"])
+        self.assertEqual(self.closes("a"), ["close a"])
+        self.flag("fail---notify")
+        key, _ = self.lead("b", 216, state="review")
+        self.observe(key, 216, "c1", flags=(), state="CLOSED")
+        self.assertEqual(self.closes("b"), [])
+        self.flag("fail---notify", False)
+        self.observe(key, 216, "c2", flags=(), state="CLOSED")
+        self.assertEqual(len(self.popups("ended:b")), 2)
+        self.assertEqual(self.closes("b"), ["close b"])
+
+    def test_a_failed_who_holds_the_close_three_reads_then_tells_only_the_lead(self):
+        key, _ = self.lead("h", 217, state="review")
+        self.flag("human-who-down")
+        for cycle in ("c1", "c2", "c3"):
+            self.observe(key, 217, cycle, flags=(), state="MERGED")
+        self.assertEqual((self.closes("h"), self.sends("me/h")), ([], []))
+        self.observe(key, 217, "c4", flags=(), state="MERGED")
+        self.assertEqual(self.closes("h"), ["close h"])
+        self.assertEqual(len(self.sends("me/h")), 1)
+        self.assertEqual(self.popups("h merged:"), [])
+
+    def test_a_live_wake_refreshes_the_includes_only_for_a_clean_worktree_at_origin(self):
+        base = self.h.dir / "git-i"
+        root, wt = base / "root", base / "wt"
+
+        def git(*args, cwd=root):
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+        git("init", "--bare", "-q", str(base / "origin.git"), cwd=self.h.dir)
+        git("clone", "-q", str(base / "origin.git"), str(root), cwd=self.h.dir)
+        (root / "f").write_text("1")
+        git("add", "f")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one")
+        git("push", "-q", "origin", "HEAD:main", "HEAD:feat")
+        git("fetch", "-q", "origin")
+        git("worktree", "add", "-q", str(wt), "-b", "feat", "origin/feat")
+        key, _ = self.lead("i", 218, worktree=str(wt), branch="feat")
+        self.observe(key, 218, "c1")
+        self.assertEqual(self.log("wt-impl").splitlines(), [f"{os.path.realpath(root)} feat"])
+        self.assertEqual(len(self.sends("me/i")), 1)
+        (wt / "f").write_text("2")
+        self.observe(key, 218, "c2", sha="aaaaaaa2")
+        self.assertEqual(len(self.log("wt-impl").splitlines()), 1)
+        self.assertEqual(len(self.sends("me/i")), 2)
+
+    def test_a_read_before_the_task_row_waits_for_the_first_check(self):
+        url = URL.format(219)
+        self.h.call("PR", url, "bind", {"lead": "cos-d/d"})
+        self.observe("cos-d/d", 219, "c1")
+        self.assertEqual(self.sends("me/d"), [])
+        self.assertEqual(set(self.h.state("Lead", "cos-d/d")), {"pr", "pr_cycle"})
+        _, folder = self.lead("d", 219)
+        wait_until(lambda: self.sends("me/d"))
+        wait_until(lambda: self.wakes(folder))
+        time.sleep(1.5)
+        self.assertEqual((len(self.sends("me/d")), len(self.wakes(folder))), (1, 1))
+
+    def test_a_dependency_wait_holds_the_wake(self):
+        key, folder = self.lead("p", 220)
+        self.run_ledger(folder, "new", "dep", "dep")
+        self.run_ledger(folder, "set", "p", "state=blocked", "wait_for=dep")
+        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        self.observe(key, 220, "c1")
+        self.assertEqual(self.sends("me/p"), [])
+
+    def test_a_task_that_leaves_the_board_is_retired(self):
+        key, folder = self.lead("t", 221)
+        self.observe(key, 221, "c1", flags=(), state="MERGED")
+        wait_until(lambda: "t" in (self.h.state("Ledger", "cos-t").get("reports") or {}))
+        self.run_ledger(folder, "set", "t", "state=done")
+        wait_until(lambda: self.h.state("Lead", key) == {})
+        wait_until(lambda: "t" not in (self.h.state("Ledger", "cos-t").get("reports") or {}))
+
+    def test_bad_input_fails_terminally(self):
+        s = pr_state(222)
+        for key, handler, arg in (
+                ("no-slash", "observe", {"s": s, "cycle": "c", "pr": URL.format(222)}),
+                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": "https://github.com/O/r/pull/222"}),
+                ("cos-z/z", "observe", {"s": dict(s, flags="x"), "cycle": "c", "pr": URL.format(222)}),
+                ("cos-z/z", "check", {"task": {"id": "other"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
+                ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-y", "wait": {"status": "none", "after": "-"}}),
+                ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}})):
+            with self.subTest(handler=handler, arg=arg), self.assertRaises(ingress.Error):
+                self.h.call("Lead", key, handler, arg)
+        self.assertEqual(self.h.state("Lead", "cos-z/z"), {})
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LeadTimerTests(Leads, unittest.TestCase):
+    ENV = {"COS_SETTLE_MAX_MIN": "0.1", "COS_WAKE_STALE_S": "3"}
+
+    def test_a_new_key_waits_for_one_confirming_read(self):
+        key, _ = self.lead("q", 230)
+        self.observe(key, 230, "c1")
+        self.assertEqual(self.sends("me/q"), [])
+        self.observe(key, 230, "c2")
+        self.assertEqual(len(self.sends("me/q")), 1)
+
+    def test_a_delivered_wake_still_unresolved_after_the_stale_time_alerts_until_a_push(self):
+        key, _ = self.lead("u", 231)
+        self.observe(key, 231, "c1")
+        self.observe(key, 231, "c2")
+        delivered = time.time()
+        self.assertEqual(len(self.sends("me/u")), 1)
+        time.sleep(1.5)
+        self.assertEqual(self.alerts(key), {})
+        wait_until(lambda: "unresolved:u@aaaaaaa" in self.alerts(key), timeout=10)
+        self.assertGreaterEqual(time.time() - delivered, 3)
+        self.assertRegex(self.alerts(key)["unresolved:u@aaaaaaa"], r"^WAKE ci-failed · PR #231 delivered \ds ago$")
+        self.observe(key, 231, "c3")
+        self.assertEqual(list(self.alerts(key)), ["unresolved:u@aaaaaaa"])
+        self.observe(key, 231, "c4", sha="aaaaaaa2", flags=())
+        wait_until(lambda: self.alerts(key) == {})
+
+
+if __name__ == "__main__":
+    unittest.main()
