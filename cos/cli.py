@@ -969,11 +969,14 @@ def install_launchd(args):
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
     agents = home / "Library/LaunchAgents"
-    if refresh and not any(_cos_job(path, cos) for folder in (agents, LAUNCH_DAEMONS) for path in folder.glob("*.plist")):
+    daemons = any(_cos_job(path, cos) for path in LAUNCH_DAEMONS.glob("*.plist"))
+    if refresh and not daemons and not any(_cos_job(path, cos) for path in agents.glob("*.plist")):
         return int(failed)
     # With no screen login (the mini: FileVault on, no auto-login) there is no gui domain and no LaunchAgent loads:
-    # the jobs are LaunchDaemons that run as this user, which only an admin installs.
-    gui = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}"], capture_output=True).returncode == 0
+    # the jobs are LaunchDaemons that run as this user, which only an admin installs. A machine whose daemons run
+    # this cos keeps them when someone logs in at its screen.
+    gui = not daemons and \
+        subprocess.run(["launchctl", "print", f"gui/{os.getuid()}"], capture_output=True).returncode == 0
     domain, folder = (f"gui/{os.getuid()}", agents) if gui else ("system", LAUNCH_DAEMONS)
     role = _role()
     labels = {label for label, _ in JOBS[role]}

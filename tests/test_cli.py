@@ -1094,6 +1094,7 @@ class LaunchdTests(unittest.TestCase):
         self.role(LAPTOP)
         self.assertEqual(self.install().returncode, 0)
         shutil.copy(self.boot / "com.0xjgv.cos.plist", self.daemons / "com.0xjgv.cos.plist")
+        (self.root / "gui").touch()  # someone logged in at the screen: the daemon stays the job
         serving = subprocess.Popen(["sleep", "600"])
         self.addCleanup(serving.kill)
         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
@@ -1103,6 +1104,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host "
                                      f"and doctor): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
+        self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
         staged, daemon = (shlex.quote(str(folder / "com.0xjgv.cos.plist")) for folder in (self.boot, self.daemons))
         self.assertEqual(got.stdout.splitlines()[1:], ["  sudo launchctl bootout system/com.0xjgv.cos",
