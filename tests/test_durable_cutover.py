@@ -177,22 +177,6 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.cos("unwatch", key).stdout, f"cos unwatch: {key} has no active subscriber to decline\n")
         self.assertEqual(self.sends(key), [])
 
-    def test_a_pinned_lead_stays_first_through_a_take_and_an_unwatch_outside_a_session(self):
-        key = url("lw", 1)
-        self.fixture("pr-lw-r-1", node("lw", 1))
-        self.live("l-1", "me/l1")
-        self.h.call("PR", key, "bind", {"lead": "cos-x/lw"})
-        self.assertEqual(self.cos("watch", key, "--take", sid="l-1").stdout,
-                         f"watching {key}: cos-x/lw gets its wakes first, this session when it does not answer; "
-                         "a lead's entry stays first\n")
-        self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "active")])
-        self.assertEqual(self.cos("unwatch", key).stdout, f"declined {key} for every subscriber: later pushes and "
-                                                          f"watches stay declined until cos watch {key} --take\n")
-        self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "declined")], "a lead entry is never declined")
-        self.assertEqual(self.sends(key), [])
-
     def test_unwatch_outside_a_session_declines_a_branch_subscriber_before_its_promotion(self):
         key, wt = url("uw", 1), self.repo("uw")
         sha, _ = self.push(wt)

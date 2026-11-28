@@ -4,18 +4,17 @@ the last 24h.
 
   cos board [--live] [--all]
 
-It reads the ledger (ledger board --all) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as
-its PR object last read it (PR.last), the lead's pane as its Owner object last read it (Owner.seen), and the Owner's
-wake, CI round, evidence and re-requests with the Ledger's alerts. No gh call, no Rex call and no write; when
-Restate does not answer it prints one line and exits 1. --live reads the open tasks' PRs from GitHub and the leads'
-panes from Rex instead, and Restate only for the marks (left out, with one line and exit 1, when it does not
-answer); it writes nothing either. --all prints every ledger under the state root, one section each.
+It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
+pane) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
+(PR.last). No gh call and no write; when Restate does not answer it prints one line and exits 1. --live reads the
+open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
+exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
+section each.
 
-The PR, Owner and Ledger readers cos queue and cos watches share live here too.
+The Restate readers cos queue and cos watches share live here too.
 
 Runs under the system python3 (3.9); stdlib only.
 """
-import json
 import os
 import sys
 import time
@@ -29,7 +28,7 @@ USAGE = "usage: cos board [--live] [--all]"
 
 
 def read():
-    return ingress.objects("PR", "Branch", "Owner", "Ledger")
+    return ingress.objects("PR", "Branch", "Owner")
 
 
 def last(objects, url):
@@ -50,44 +49,8 @@ def reads(objects, tasks):
             and (s := last(objects, t["fields"].get("pr")))}
 
 
-def leads(objects, ledger):
-    prefix = f"{ledger}/"
-    return {key[len(prefix):]: state for (kind, key), state in objects.items()
-            if kind == "Owner" and key.startswith(prefix)}
-
-
-def marks(lead, url, task, alerts):
-    out = {f"alert:{a}": str(e["item"]) for a, e in alerts.items()
-           if isinstance(e, dict) and isinstance(e.get("item"), int)}
-    mine = prstate.owner_marks(lead, url)
-    w, ci, ev = mine.get("wake"), mine.get("ci"), mine.get("evidence")
-    if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
-        out.update({f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])})
-    if isinstance(ci, dict):
-        out[f"ci-rounds:{task}"] = json.dumps(dict(ci, pr=url))
-    if isinstance(ev, dict):
-        out[f"{url}:evidence"] = json.dumps(dict(ev, pr=url))
-    for who, value in (mine.get("rerequested") or {}).items():
-        out[f"{url}:rerequested:{who}"] = str(value)
-    return out
-
-
 def pane_line(state):
     return f"working (no Rex status update for {effects.HUNG_S // 60}+ min)" if state == "hung" else state
-
-
-def from_restate(rows, mine):
-    up, activity, at = [], {}, []
-    for t, *_ in rows:
-        seen = (mine.get(t["id"]) or {}).get("seen")
-        if not isinstance(seen, dict):
-            continue
-        if isinstance(seen.get("at"), (int, float)):
-            at.append(seen["at"])
-        if seen.get("where") == "live":
-            up.append(t["id"])
-            activity[t["id"]] = (pane_line(seen.get("activity") or "unknown"), seen.get("prompt") or "")
-    return up, activity, min(at, default=None)
 
 
 def from_rex(rows, workers, env):
@@ -119,16 +82,13 @@ def show(ledger, objects, live, one_line):
     if one_line and not rows:
         print("no open tasks" + pending)
         return 0
-    name = Path(ledger).resolve().name
-    mine = leads(objects, name) if objects is not None else {}
-    alerts = ((objects or {}).get(("Ledger", name)) or {}).get("alerts") or {}
     # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])
+    workers = effects.live_workers(env)
+    if workers is None:
+        print("cos board: Rex read failed", file=sys.stderr)
+        return 1
     if live:
-        workers = effects.live_workers(env)
-        if workers is None:
-            print("cos board: Rex read failed", file=sys.stderr)
-            return 1
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
         read, now = prstate.states([u for _, u in urls]) if urls else {}, prstate.now_iso()
         for t, url in urls:
@@ -139,17 +99,12 @@ def show(ledger, objects, live, one_line):
             prs[t["id"]] = s = task_read(s, t, url, now)
             # The no-checks wait counts from Restate's last read of this head, as the PR object's does.
             prstate.no_checks(s, last(objects or {}, url) or {}, time.time())
-        up, activity = from_rex(rows, workers, env)
-        print("live: PRs from GitHub and panes from Rex, read now")
+        print("live: PRs from GitHub, read now")
     else:
-        up, activity, panes_at = from_restate(rows, mine)
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
-        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}, "
-              f"oldest pane read {ago(panes_at)}")
-    sent = {}
-    for t, *_ in rows:
-        sent.update(marks(mine.get(t["id"]) or {}, (t.get("fields") or {}).get("pr") or "", t["id"], alerts))
-    print(prstate.board(prs, sent, " ".join(up), rows, board.get("inbox"), activity))
+        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}")
+    up, activity = from_rex(rows, workers, env)
+    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity))
     return 0
 
 
@@ -182,7 +137,7 @@ def main(argv):
     if every and not found:
         print(f"no ledgers under {root}")
     if problem:
-        print(f"cos board: {problem}: wake, CI round and evidence marks are left out", file=sys.stderr)
+        print(f"cos board: {problem}", file=sys.stderr)
         status = 1
     return status
 

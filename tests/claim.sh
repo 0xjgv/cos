@@ -148,18 +148,11 @@ subscribed "main, not the default" s-6 main 5
 git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m lead
 LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=a-lead hook "a lead's push" s-10 "$tmp/wt" "git push origin $branch"
-[[ $(sent) == 6 ]] && tail -n 1 "$tmp/ingress.log" | jq -e '.body.sub.lead == {ledger: "cos-x", task: "a-lead"}' >/dev/null ||
-  fail "a lead's push names no lead: $(tail -n 1 "$tmp/ingress.log")"
-git -C "$tmp/wt" commit -q --allow-empty -m bad-lead
-LEDGER_DIR=$tmp/state/cos-x LEDGER_AS="not a name" hook "a bad LEDGER_AS" s-10 "$tmp/wt" "git push origin $branch"
-subscribed "a bad LEDGER_AS names no lead" s-10 "$branch" 7
-git -C "$tmp/wt" commit -q --allow-empty -m driver
-LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=driver hook "the chief's push" s-10 "$tmp/wt" "git push origin $branch"
-subscribed "the chief's push names no lead" s-10 "$branch" 8
+subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch" 6
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 9
+subscribed "restate-server refuses: sent" s-9 "$branch" 7
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
@@ -185,7 +178,8 @@ jq -n --arg u https://github.com/o/r/pull/ '
                      row("7"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "active"}]),
                      row("8"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "offline"}])]},
    (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
-   (call("6")): {changed: true, packet: null}}' >"$log.replies"
+   (call("6")): {changed: true, packet: null},
+   (call("8")): {changed: true, packet: null}}' >"$log.replies"
 serve "$log"
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 session() {
@@ -206,15 +200,15 @@ requests() {
 call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3"; }
 
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
-requests "SessionEnd sends live false to each PR where the session or the lead entry holding it is active" 3 \
+requests "SessionEnd sends live false to each PR where the session (an earlier build's lead entry too) is active" 3 \
   ".[1] == $(call send 1 false) and .[2] == $(call send 7 false)"
 : >"$log"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' \
   "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
 WAKE ci-failed · PR #2
 You own this wake."
-requests "SessionStart resume calls live true on each PR where the session, not a lead entry holding it, is offline" 3 \
-  ".[1] == $(call call 2 true) and .[2] == $(call call 6 true)"
+requests "SessionStart resume calls live true on each PR where the session (an earlier build's lead entry too) is offline" 4 \
+  ".[1] == $(call call 2 true) and .[2] == $(call call 6 true) and .[3] == $(call call 8 true)"
 : >"$log"
 for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \
             '{"hook_event_name": "SessionEnd", "session_id": "bad id"}'; do

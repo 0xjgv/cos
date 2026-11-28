@@ -227,8 +227,6 @@ launch_steps() {
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
   (( dry )) || remember_launch "$owner" || exit 1
-  # Ledger.start keeps the ledger's durable tick running; a failed send is one stderr line.
-  (( dry )) || python3 "$pkg/bin/ingress.py" ledger-start "$LEDGER_DIR"
 }
 
 if (( recover )); then

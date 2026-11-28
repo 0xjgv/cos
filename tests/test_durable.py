@@ -82,9 +82,11 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(ingress.objects("PR", "Branch"), {("PR", "k"): {"owner": "claude-code:a"},
                                                          ("Branch", "o/r b"): {"subscribers": []}})
         self.assertIn("service_name IN ('PR', 'Branch') AND key IN ('subscribers', ", json.loads(self.server.seen[0][3])["query"])
+        # An earlier build's entries: no owner, a lead's owner (read as its conversation's), a ledger's binding with
+        # no conversation (dropped), and a second entry of one conversation (dropped).
         self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5, {"owner": "l/t", "conv": None},
-                                                              {"owner": None, "conv": "c"}]}),
-                         [{"conv": "c", "owner": "c"}, {"owner": "l/t", "conv": None}])
+                                                              {"owner": "l/t", "conv": "d"}, {"owner": None, "conv": "c"}]}),
+                         [{"conv": "c", "owner": "c"}, {"owner": "d", "conv": "d"}])
         self.assertEqual((ingress.subscribers({"subscribers": 5}), ingress.subscribers({})), ([], []))
         self.assertEqual(ingress.timeline("Branch", "o/r b"), f"{ingress.admin_url()}/ui/virtual-objects/Branch/o%2Fr%20b")
 
@@ -243,32 +245,32 @@ class DurableTests(unittest.TestCase):
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
 
     def test_a_forced_register_drops_a_service_the_endpoint_no_longer_serves(self):
-        # The endpoint an install replaces served a Lead object at the same URI; restate-server 1.8.1 takes the
+        # The endpoint an install replaces served a Ledger object at the same URI; restate-server 1.8.1 takes the
         # forced update and drops the service.
         self.h.endpoint.terminate()
         self.h.endpoint.wait(10)
-        app = ("import asyncio, restate, sys\nlead = restate.VirtualObject('Lead')\n"
-               "@lead.handler()\nasync def check(ctx: restate.ObjectContext) -> None:\n    return None\n"
-               "asyncio.run(restate.serve(restate.app([lead]), host='127.0.0.1', port=int(sys.argv[1])))\n")
+        app = ("import asyncio, restate, sys\nledger = restate.VirtualObject('Ledger')\n"
+               "@ledger.handler()\nasync def start(ctx: restate.ObjectContext) -> None:\n    return None\n"
+               "asyncio.run(restate.serve(restate.app([ledger]), host='127.0.0.1', port=int(sys.argv[1])))\n")
         old = self.h.spawn("old", [*durable_harness.python_argv(), "-c", app, str(self.h.port)], self.h.env)
         uri = ingress.endpoint(self.h.port)
         wait_until(lambda: ingress.register(uri), timeout=60)
-        self.assertIn("Lead", self.services())
+        self.assertIn("Ledger", self.services())
         old.terminate()
         old.wait(10)
         self.h.restart_endpoint()
         self.assertEqual(len(ingress.deployments()), 1)
-        self.assertIn("Owner", self.services())
-        self.assertNotIn("Lead", self.services())
-        with self.assertRaisesRegex(ingress.Error, "HTTP 404: .*service 'Lead' not found"):
-            self.h.send("Lead", "cos-x/t", "check")
+        self.assertEqual(self.services(), {"PR", "Branch", "Poller", "Owner"})
+        with self.assertRaisesRegex(ingress.Error, "HTTP 404: .*service 'Ledger' not found"):
+            self.h.send("Ledger", "cos-x", "start")
 
     def services(self):
         return {s["name"] for s in ingress.request(ingress.admin_url() + "/services", method="GET")["services"]}
 
     def cos(self, *args, **env):
         return subprocess.run([*durable_harness.python_argv(), "-m", "cos.cli", *args], cwd=durable_harness.ROOT,
-                              env=dict(self.h.env, **env), capture_output=True, text=True, timeout=120)
+                              env={k: v for k, v in dict(self.h.env, **env).items() if v is not None},
+                              capture_output=True, text=True, timeout=120)
 
     def test_cos_watches_and_directory_show_a_subscriber_and_ui_opens_the_ui(self):
         url = URL.format(20)
@@ -288,7 +290,8 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(timeline, f"{ingress.admin_url()}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F20")
         with urllib.request.urlopen(timeline, timeout=10) as page:
             self.assertEqual((page.status, "Restate" in page.read().decode()), (200, True))
-        got = self.cos("directory", "--all", "--json", url)
+        # make test's junk LEDGER_DIR is no ledger: directory would fail on it.
+        got = self.cos("directory", "--all", "--json", url, LEDGER_DIR=None)
         self.assertEqual(got.returncode, 0, got.stderr)
         pr, = json.loads(got.stdout)["restate"]["prs"]
         self.assertEqual([(p["conversation"]["id"], p["owner"], p["address"], p["detail"]) for p in pr["subscribers"]],

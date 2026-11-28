@@ -19,9 +19,7 @@ from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
-from .ledger import model
 from .ledger.cli import main as ledger_main
-from .ledger.store import Corrupt, Store
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
@@ -47,13 +45,13 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
-            "a Restate admin API or a `cos durable serve` that does not answer, a ledger with open tasks whose "
-            "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation, more Claude Code "
-            "or Codex sessions running here than `reason-network who` lists on this machine",
+            "a Restate admin API or a `cos durable serve` that does not answer, a paused or backing-off Restate "
+            "invocation, more Claude Code or Codex sessions running here than `reason-network who` lists on this "
+            "machine",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
-            "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, the Ledger ticks, "
-            "paused invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
+            "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, paused "
+            "invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
             "once it has cleared and come back")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
@@ -148,9 +146,9 @@ HELP = (
             "one row per PR: watched by a ledger task or a Restate subscriber (`cos watch` or a push); "
             "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
-            "ledger tick")),
+            "poll")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "checks, review, open threads and flags from one GraphQL call; the last wake from its Owner in Restate",
+            "checks, review, open threads and flags from one GraphQL call",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -231,11 +229,10 @@ ENV = """the environment cos reads
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
-  COS_LEDGER_S            seconds between `cos durable serve`'s ledger ticks, which supervise each lead (330)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
-  COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
-                          the Owner's thresholds in minutes: see Leads in the README"""
+  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
+  COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
 
 def tags(marks):
@@ -456,18 +453,8 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    sent, status = {}, 0
-    if task:
-        try:
-            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
-        except ingress.Error as e:
-            print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
-            lead, status = {}, 1
-        w = prstate.owner_marks(lead, url).get("wake")
-        if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
-            sent = {f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])}
-    print(prstate.show(s, task, sent, url))
-    return status
+    print(prstate.show(s, task))
+    return 0
 
 
 def _conv():
@@ -512,8 +499,7 @@ def watch(args):
     first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
     print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
                                 f"{first.get('address') or first['owner']} gets its wakes first, this session when "
-                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
-                                                        "; --take puts this session first")))
+                                "it does not answer; --take puts this session first"))
     return 0
 
 
@@ -623,38 +609,15 @@ def _processes():
     return procs
 
 
-def _open_ledgers():
-    """The name of each ledger directory under the state root (a named folder holding events.jsonl, as
-    `cos durable serve` starts a Ledger for) with a task not done or dropped. A log that cannot be read counts as
-    open, so its tick is checked all the same."""
-    root = profile_config.state_root()
-    names = []
-    for folder in sorted(root.iterdir()) if root.is_dir() else []:
-        if not (folder.is_dir() and re.fullmatch(r"[\w.-]+", folder.name, re.ASCII)
-                and not folder.name.startswith(".") and (folder / "events.jsonl").exists()):
-            continue
-        try:
-            states = [t["state"] for t in model.fold(Store(folder).read()[0]).tasks.values()]
-        except (Corrupt, OSError, ValueError, TypeError, AttributeError, KeyError):
-            states = [None]
-        if any(state not in model.ENDED for state in states):
-            names.append(folder.name)
-    return names
-
-
 def _restate_problems(alert=False):
     """The Restate checks `cos doctor` and `cos doctor --alert` share, as {key: text}; --alert pops up each key once.
-    They are the admin API not answering, no registered `cos durable serve` answering its /health, a ledger with
-    open tasks whose Ledger tick is missing or was due more than 3 ticks ago, each paused invocation (it holds its
-    object's key), and, but for --alert, each backing-off one, which retries by itself."""
-    tick = max(1, int(os.environ.get("COS_LEDGER_S") or 330))
+    They are the admin API not answering, no registered `cos durable serve` answering its /health, each paused
+    invocation (it holds its object's key), and, but for --alert, each backing-off one, which retries by itself."""
     try:
         ingress.health()
         served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
         stuck = ingress.query("SELECT id, target, status, retry_count, last_failure FROM sys_invocation "
                               "WHERE status IN ('paused', 'backing-off')")
-        due = {row.get("service_key"): row.get("value_utf8") for row in ingress.query(
-            "SELECT service_key, value_utf8 FROM state WHERE service_name = 'Ledger' AND key = 'due'")}
     except ingress.Error as e:
         return {"admin": f"restate admin: {e}"}
     problems = {}
@@ -670,17 +633,6 @@ def _restate_problems(alert=False):
             problems["endpoint"] = f"cos durable serve does not answer ({e}): no Restate handler runs: {kick}"
     if not served:
         problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
-    for name in _open_ledgers():
-        try:
-            late = time.time() - float(json.loads(due.get(name)))
-        except (TypeError, ValueError):
-            problems[f"ledger:{name}"] = (f"ledger {name}: open tasks and no Ledger tick in Restate; "
-                                          f"restart `cos durable serve` to start it: {kick}")
-            continue
-        if late > 3 * tick:
-            problems[f"ledger:{name}"] = (f"ledger {name}: its Ledger tick was due {late / 60:.0f} minutes ago, more "
-                                          f"than 3 ticks late; a paused invocation holds it, or `cos durable serve` "
-                                          f"is down: {kick}")
     inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
     for inv in stuck:
         if alert and inv.get("status") != "paused":
