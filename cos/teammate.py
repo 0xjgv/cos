@@ -14,7 +14,8 @@ A teammate whose PROFILE.md names a `machine:` lives on that Reason Network mach
 and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
 so the teammate's access (an MCP server's credentials, say) never has to leave its machine. `cos teammate host`, run
 there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
-it is asked, as before.
+it is asked, as before. The host also runs the orchestrator's deliver action on this machine's cos-actions session
+(cos/bin/deliver.py), in its own thread.
 """
 import contextlib
 import fcntl
@@ -26,6 +27,7 @@ import re
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -356,21 +358,30 @@ def answer_here(name, path, question, thread_id, asker):
 def host(once=False):
     """Answer questions that the team's other machines send to this machine's teammates session, one at a time,
     as the teammates whose PROFILE.md names this machine and that answered here before (their profile.json). Each
-    reply goes back to its sender with the answer's stdout, stderr and rc. With once, after one message."""
+    reply goes back to its sender with the answer's stdout, stderr and rc. With once, after one message.
+
+    Beside it, in its own thread so no answer holds it up, the cos-actions session runs deliver (actions)."""
     try:
         me, _ = team()
     except (profiles.Error, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
         print(f"cos teammate host: {' '.join(str(e).split())[:300]}", file=sys.stderr)
         return 1
+    if not once:
+        threading.Thread(target=actions, daemon=True).start()
+    return listen(HOST_SESSION, lambda *got: serve(me, *got), once)
+
+
+def listen(session, handle, once=False):
+    """handle(sender, id, body) for each message to this machine's Reason session `session`, one at a time."""
     while True:
         try:
-            done = subprocess.run([reason_network(), "listen", "--as", HOST_SESSION, "--wait", str(LISTEN_S)],
+            done = subprocess.run([reason_network(), "listen", "--as", session, "--wait", str(LISTEN_S)],
                                   capture_output=True, text=True, timeout=LISTEN_S + 60)
             got = received(done.stdout)
             if got:
-                serve(me, *got)
+                handle(*got)
             elif done.returncode:
-                print(f"cos teammate host: reason-network listen exit {done.returncode}: "
+                print(f"cos teammate host: reason-network listen --as {session} exit {done.returncode}: "
                       f"{' '.join((done.stderr or done.stdout).split())[-200:]}", file=sys.stderr, flush=True)
                 time.sleep(10)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -378,6 +389,27 @@ def host(once=False):
             time.sleep(10)
         if once:
             return 0
+
+
+def actions(once=False):
+    """Run cos/bin/deliver.py's deliver for each message to this machine's cos-actions session, and reply to its
+    sender with --reply-to; a sender deliver refuses gets no reply. With once, after one message."""
+    sys.path.append(str(Path(__file__).resolve().parent / "bin"))
+    import deliver
+
+    def handle(sender, message_id, body):
+        try:
+            reply = deliver.serve(sender, body)
+        except Exception as e:  # the thread outlives any one request
+            print(f"cos deliver: {sender}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            reply = {"id": None, "result": "unknown", "why": f"deliver failed here: {type(e).__name__}"}
+        if reply is None:
+            return
+        sent = reason("send", sender, "--from", deliver.SESSION, "--reply-to", message_id, json.dumps(reply))
+        if sent.returncode:
+            print(f"cos deliver: reply to {sender} failed: {' '.join((sent.stderr or sent.stdout).split())[-200:]}",
+                  file=sys.stderr, flush=True)
+    return listen(deliver.SESSION, handle, once)
 
 
 def serve(me, sender, message_id, body):
