@@ -139,7 +139,7 @@ class Leads:
         (self.h.stubs / f"who-{native}.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
-    def lead(self, task, n, state="active", record=True, where="live", **fields):
+    def lead(self, task, n, state="active", record=True, where="live", unwritable=False, **fields):
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
@@ -155,6 +155,8 @@ class Leads:
         if where == "live":
             self.pane(task)
         key = f"cos-{task}/{task}"
+        if unwritable:
+            (folder / "events.jsonl").chmod(0o444)
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
         self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
         wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("state") == state

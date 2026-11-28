@@ -1,5 +1,3 @@
-import contextlib
-import fcntl
 import json
 import os
 import time
@@ -11,19 +9,12 @@ class Corrupt(Exception):
 
 
 class Store:
+    """A ledger's events.jsonl. Only the Ledger object writes it, one exclusive call at a time, so it takes no lock."""
+
     def __init__(self, root):
         self.root = Path(root)
         self.log = self.root / "events.jsonl"
-
-    @contextlib.contextmanager
-    def lock(self):
-        self.root.mkdir(parents=True, exist_ok=True)
-        with open(self.root / "lock", "a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(fh, fcntl.LOCK_UN)
+        self.staged = []
 
     def read(self):
         if not self.log.exists():
@@ -43,15 +34,29 @@ class Store:
             events.append(event)
         return events, len(tail)
 
-    def append(self, events, torn, event):
+    def stage(self, events, torn, event):
+        """The event numbered after events, held in staged until commit writes it."""
+        if torn:
+            event = dict(event, repaired_torn_bytes=torn)
+        event = {"seq": len(events) + 1, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **event}
+        self.staged.append(event)
+        return event
+
+    def commit(self, staged):
+        """Write the staged events the log does not hold yet, after cutting a torn tail, and return the log as it
+        stands then. A replay of a commit that already landed writes nothing."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        events, torn = self.read()
         if torn:
             with open(self.log, "r+b") as fh:
                 fh.truncate(self.log.stat().st_size - torn)
                 os.fsync(fh.fileno())
-            event = dict(event, repaired_torn_bytes=torn)
-        event = {"seq": len(events) + 1, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **event}
-        with open(self.log, "ab") as fh:
-            fh.write(json.dumps(event, sort_keys=True).encode() + b"\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        return event
+        todo = [e for e in staged if e["seq"] > len(events)]
+        if todo and todo[0]["seq"] != len(events) + 1:
+            raise Corrupt(f"sequence gap: the log ends at seq {len(events)}, the next event is seq {todo[0]['seq']}")
+        if todo:
+            with open(self.log, "ab") as fh:
+                fh.write(b"".join(json.dumps(e, sort_keys=True).encode() + b"\n" for e in todo))
+                fh.flush()
+                os.fsync(fh.fileno())
+        return events + todo

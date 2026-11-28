@@ -25,6 +25,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+import ledger_ingress  # noqa: E402
 from cos import __version__, cli  # noqa: E402
 for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
@@ -117,7 +119,8 @@ class DispatchTests(unittest.TestCase):
     def test_ledger_runs_the_ledger_cli(self):
         self.assertEqual(cos(["ledger", "version"]).stdout, __version__ + "\n")
         with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ, LEDGER_DIR=str(Path(tmp) / "store"))
+            env = dict(os.environ, LEDGER_DIR=str(Path(tmp) / "store"), COS_STATE=tmp,
+                       COS_RESTATE_INGRESS=ledger_ingress.serve(self, tmp))
             self.assertEqual(cos(["ledger", "new", "t", "T"], env=env).returncode, 0)
             board = json.loads(cos(["ledger", "board", "--json"], env=env).stdout)
             self.assertEqual([t["id"] for t in board["tasks"]], ["t"])

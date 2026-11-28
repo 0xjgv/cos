@@ -10,7 +10,7 @@ from pathlib import Path
 from .bin import chiefaddr, identities, ingress, prstate
 from .bin.leases import lease_status
 from .ledger import model
-from .ledger.cli import Refuse, open_store
+from .ledger.cli import Refuse, folder
 from .ledger.store import Corrupt, Store
 
 
@@ -197,7 +197,7 @@ def restate_section(sections, objects, error, target, archive):
 
 def directories(all_ledgers):
     if not all_ledgers:
-        yield open_store().root.resolve()
+        yield folder().resolve()
         return
     selected = os.environ.get("LEDGER_DIR")
     state = (Path(selected).resolve().parent if selected else
@@ -206,10 +206,10 @@ def directories(all_ledgers):
     roots = {d.resolve() for d in state.iterdir() if d.is_dir() and not d.name.startswith(".")
              and any((d / f).exists() for f in ("events.jsonl", "chief.lock", chiefaddr.NAME))} if state.is_dir() else set()
     if selected:
-        roots.add(open_store().root.resolve())
+        roots.add(folder().resolve())
     else:
         try:
-            current = open_store().root.resolve()
+            current = folder().resolve()
         except Refuse:
             pass
         else:

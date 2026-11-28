@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import ledger_ingress  # noqa: E402
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import prstate  # noqa: E402
 
@@ -90,7 +92,8 @@ class Board(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
-                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
+                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}",
+                        COS_RESTATE_INGRESS=ledger_ingress.serve(self, t / "state"))
         self.ledger = self.make("cos-x", [
             ("a", {"pr": URL.format(1), "branch": "b1"}), ("b", {"pr": URL.format(2), "branch": "b2"}),
             ("c", {}), ("d", {}), ("e", {"pr": URL.format(5)}), ("g", {}), ("m", {"pr": URL.format(7)}),

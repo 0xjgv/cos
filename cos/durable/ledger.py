@@ -1,6 +1,9 @@
-"""Ledger, one per ledger directory (key: its name): the durable tick that binds its leads' PRs, hands each open
-task's Owner its row and panes, and delivers the alerts its Owners report and its own (bad-data:, vanished:,
-human-wait:) to the chief, with the driver and human wait reminders; and the one writer of wakes.jsonl."""
+"""Ledger, one per ledger directory (key: its name): the one writer of its events.jsonl and wakes.jsonl, and the
+durable tick that binds its leads' PRs, hands each open task's Owner its row and panes, and delivers the alerts its
+Owners report and its own (bad-data:, vanished:, human-wait:) to the chief, with the driver and human wait reminders.
+
+The ledger CLI sends each verb here: a write to append, which runs it and appends the events it staged, a read to the
+shared handler named after it. view is model.fold of the log, kept for readers of Restate state."""
 import os
 import re
 import sys
@@ -10,8 +13,10 @@ from pathlib import Path
 import restate
 
 from ..bin.prstate import pr_key
+from ..ledger import cli as verbs, model
+from ..ledger.store import Corrupt, Store
 from .objects import NAME, RETENTION, RUN, bind, login_of, poller_add, send, unbind
-from .owner import check as owner_check, ledger_env, notify, retire as owner_retire
+from .owner import check as owner_check, notify, retire as owner_retire
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -31,16 +36,12 @@ def ledger_dirs():
                   and (d / "events.jsonl").exists()) if root.is_dir() else []
 
 
-def read_board(folder: str):
-    return effects.read_board(dict(os.environ, LEDGER_DIR=folder))
-
-
 def prune(folder: str, now: float) -> bool:
     effects.prune_log(Path(folder) / "wakes.jsonl", now)
     return True
 
 
-def append(folder: str, records: list) -> bool:
+def append_wakes(folder: str, records: list) -> bool:
     return all([effects.append_log(Path(folder) / "wakes.jsonl", record) for record in records])
 
 
@@ -48,20 +49,66 @@ def workers():
     return effects.live_workers()
 
 
-def inbox(folder: str, name: str):
-    return effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--for", name, "--as", "heartbeat",
-                             "--json", env=ledger_env(folder), timeout=20)
+async def home(ctx) -> str:
+    """The ledger's directory: the one Ledger.start recorded, else <state root>/<key>."""
+    if not verbs.LEDGER.fullmatch(ctx.key()):
+        raise restate.TerminalError(f"Ledger: {ctx.key()!r} is not a ledger name")
+    return await ctx.get("dir", type_hint=str) or str(profiles.state_root() / ctx.key())
 
 
-def answer(folder: str, n: int) -> bool:
-    """Answers an alert's item cleared; an item already answered, closed or gone counts as done."""
-    ok, out, err = effects.run("ledger", "answer", str(n), "cleared", "--as", "heartbeat", env=ledger_env(folder),
-                               timeout=20)
-    return ok or bool(re.search(r"is (answered|closed)|[Uu]nknown", out + err))
+def commit(folder: str, staged: list) -> dict:
+    return vars(model.fold(Store(folder).commit(staged)))
 
 
-def ask_alert(folder: str, text: str, key: str):
-    return effects.ask("-", text, "driver", key, env=ledger_env(folder), timeout=20)
+def imported(folder: str) -> dict:
+    try:
+        events = Store(folder).read()[0]
+    except Corrupt as exc:
+        return {"error": "corrupt_log", "message": f"{folder}/events.jsonl: {exc}"}
+    view = vars(model.fold(events))
+    return {"view": view, "data": {"ledger": Path(folder).name, "head": view["head"]},
+            "text": f"imported {Path(folder).name}: head {view['head']}"}
+
+
+def read(folder: str, argv: list):
+    """A read verb's data, run in place by the tick, or None when the ledger refuses it."""
+    return verbs.run(folder, argv, "heartbeat").get("data")
+
+
+def parse(arg, allowed):
+    argv, actor = (arg.get("argv"), arg.get("actor")) if isinstance(arg, dict) else (None, None)
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv) or argv[0] not in allowed \
+            or not isinstance(actor, str):
+        raise restate.TerminalError(f"Ledger: {arg!r} is not {{\"argv\": [<{' or '.join(allowed)}>, ...], "
+                                    '"actor": <name>}')
+    return argv, actor
+
+
+async def verb(ctx, label, argv, actor="heartbeat"):
+    """Run one write verb as the ledger's one writer. The verb runs in one journaled step and its staged events are
+    appended in a second, which writes only what the log lacks, so a replay after a crash writes nothing twice."""
+    folder = await home(ctx)
+    out = await ctx.run_typed(label, verbs.run, RUN, folder, argv, actor)
+    staged = out.pop("events", None)
+    if staged:
+        ctx.set("view", await ctx.run_typed(f"append:{staged[0]['seq']}", commit, RUN, folder, staged))
+    return out
+
+
+async def attempt(ctx, label, argv):
+    """verb, or {"error": "failed"} once its steps failed every retry (an unwritable log), so the tick goes on."""
+    try:
+        return await verb(ctx, label, argv)
+    except restate.TerminalError as exc:
+        print(f"cos: {ctx.key()}: ledger {argv[0]} failed: {exc}", file=sys.stderr)
+        return {"error": "failed", "message": str(exc)}
+
+
+async def shared(ctx, name, arg):
+    argv, actor = parse(arg, (name,))
+    out = await ctx.run_typed(name, verbs.run, RUN, await home(ctx), argv, actor)
+    out.pop("events", None)
+    return out
 
 
 def chief(folder: str) -> list:
@@ -106,6 +153,10 @@ async def start(ctx: restate.ObjectContext, arg: dict) -> None:
                                     '{"dir": <its absolute path>}')
     if await ctx.get("dir", type_hint=str) != folder:
         ctx.set("dir", folder)
+    if "view" not in await ctx.state_keys():
+        out = await ctx.run_typed("import", imported, RUN, folder)
+        if "view" in out:
+            ctx.set("view", out["view"])
     due, now = await ctx.get("due", type_hint=float), await ctx.time()
     if due is None or now > due + TICK.total_seconds():
         await schedule(ctx, (await ctx.get("slot", type_hint=int) or 0) + 1, now, timedelta())
@@ -122,7 +173,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     # wakes.jsonl is pruned each tick, an idle ledger's included.
     await ctx.run_typed("prune", prune, RUN, folder, await ctx.time())
     try:
-        board = await ctx.run_typed("board", read_board, RUN, folder)
+        board = await ctx.run_typed("board", read, RUN, folder, ["board", "--all"])
     except restate.TerminalError:
         board = None
     if board is None:
@@ -158,7 +209,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     listed = rows(board)
     found = {r[0]["id"] for r in listed}
     panes = await ctx.run_typed("workers", workers, RUN) if listed else []
-    human = await ctx.run_typed("inbox:human", inbox, RUN, folder, "human")
+    human = await ctx.run_typed("inbox:human", read, RUN, folder, ["inbox", "--for", "human"])
     reports = {k: v for k, v in (await ctx.get("reports", type_hint=dict) or {}).items() if k in found}
     now, own, bad = await ctx.time(), {}, {}
     for t, *_ in listed:
@@ -217,7 +268,9 @@ async def deliver(ctx, folder, slot, found, human, now):
         item = alerts[a].get("item")
         if item is None:
             continue
-        if isinstance(item, int) and not await ctx.run_typed(f"answer:{item}", answer, RUN, folder, item):
+        # An item already answered, closed or gone counts as cleared.
+        if isinstance(item, int) and (await attempt(ctx, f"answer:{item}", ["answer", str(item), "cleared"])).get(
+                "error") not in (None, "item_closed", "unknown_item"):
             continue
         alerts[a] = {"count": alerts[a]["count"]}
     for a in sorted(found):
@@ -233,12 +286,13 @@ async def deliver(ctx, folder, slot, found, human, now):
         if e.get("item") is None:
             e = {"count": e["count"] + 1, "item": "?", "rang": False}
         note = f"{found[a]}; " if found[a] else ""
-        got = await ctx.run_typed(f"ask:alert:{a}#{e['count']}", ask_alert, RUN, folder,
-                                  f"{a}: {note}{effects.HINTS.get(a.split(':')[0], '')}", f"alert:{a}#{e['count']}")
-        alerts[a] = dict(e, item=got) if got is not None else e
+        asked = await attempt(ctx, f"ask:alert:{a}#{e['count']}", [
+            "ask", "-", f"{a}: {note}{effects.HINTS.get(a.split(':')[0], '')}", "--to", "driver",
+            "--key", effects.item_key(f"alert:{a}#{e['count']}")])
+        alerts[a] = dict(e, item=asked["data"]["seq"]) if "data" in asked else e
     ring = [a for a in sorted(found) if alerts[a].get("item") is not None and not alerts[a].get("rang")]
-    read = await ctx.run_typed("inbox:driver", inbox, RUN, folder, "driver")
-    items = read or []
+    found_driver = await ctx.run_typed("inbox:driver", read, RUN, folder, ["inbox", "--for", "driver"])
+    items = found_driver or []
     told = await ctx.get("driver_waits", type_hint=list) or []
     waits = []
     for i in items:
@@ -267,7 +321,7 @@ async def deliver(ctx, folder, slot, found, human, now):
                 f"popup:driver-wait:{n}", notify, RUN, folder, f"{nobody}: #{n} from {i.get('from')} waits: {text}"):
             told = [*told, n]
     # A failed inbox read keeps every mark, so an item already told is not told again once the read comes back.
-    kept = told if read is None else [n for n in told if n in {i.get("n") for i in items if isinstance(i, dict)}]
+    kept = told if found_driver is None else [n for n in told if n in {i.get("n") for i in items if isinstance(i, dict)}]
     if kept != (await ctx.get("driver_waits", type_hint=list) or []):
         ctx.set("driver_waits", kept)
 
@@ -281,7 +335,7 @@ async def log(ctx: restate.ObjectContext, arg: dict) -> bool:
     folder = await ctx.get("dir", type_hint=str)
     if not folder:
         raise restate.TerminalError(f"Ledger.log: {ctx.key()!r} was never started")
-    return await ctx.run_typed("log", append, RUN, folder, records)
+    return await ctx.run_typed("log", append_wakes, RUN, folder, records)
 
 
 @ledger.handler()
@@ -313,6 +367,48 @@ async def pushed(ctx: restate.ObjectContext, arg: dict) -> None:
     found = await ctx.get("pushed", type_hint=dict) or {}
     if url not in found.get(task, []):
         ctx.set("pushed", {**found, task: sorted([*found.get(task, []), url])})
+
+
+@ledger.handler()
+async def append(ctx: restate.ObjectContext, arg: dict) -> dict:
+    """A write verb from the ledger CLI: {"argv": [...], "actor"}; its {"data", "text"} or {"error", "message"}."""
+    argv, actor = parse(arg, verbs.WRITES)
+    return await verb(ctx, argv[0], argv, actor)
+
+
+@ledger.handler(kind="shared")
+async def board(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    return await shared(ctx, "board", arg)
+
+
+@ledger.handler(kind="shared")
+async def show(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    return await shared(ctx, "show", arg)
+
+
+@ledger.handler(kind="shared")
+async def stats(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    return await shared(ctx, "stats", arg)
+
+
+@ledger.handler(kind="shared")
+async def recall(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    return await shared(ctx, "recall", arg)
+
+
+@ledger.handler(kind="shared")
+async def inbox(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    """An inbox read that marks nothing seen: for another name, --all, or the SessionStart hook."""
+    return await shared(ctx, "inbox", arg)
+
+
+@ledger.handler(name="import")
+async def import_(ctx: restate.ObjectContext) -> dict:
+    """Fold the log, as copied onto this host, into view."""
+    out = await ctx.run_typed("import", imported, RUN, await home(ctx))
+    if "view" in out:
+        ctx.set("view", out.pop("view"))
+    return out
 
 
 @ledger.handler()

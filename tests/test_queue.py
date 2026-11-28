@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import ledger_ingress  # noqa: E402
 ME = "claude-code:me"
 
 
@@ -38,8 +40,10 @@ def pr(n, ready, updated_s, committed_s):
 class Restate(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
-        reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
+        reply = ledger_ingress.answer(self.server.ledgers, self.path, body)
+        if reply is None:
+            self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
+            reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
         data = json.dumps(reply).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
@@ -69,6 +73,7 @@ class Queue(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
         self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
+        self.restate.ledgers = self.tmp / "state"
         threading.Thread(target=self.restate.serve_forever, daemon=True).start()
         self.addCleanup(self.restate.server_close)
         self.addCleanup(self.restate.shutdown)

@@ -91,23 +91,12 @@ def remember_worker(ledger, task):
     return done.returncode == 0
 
 
-def current_ledger():
-    if ledger := os.environ.get("LEDGER_DIR"):
-        return ledger
-    try:
-        done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                              capture_output=True, text=True, timeout=10)
-        if done.returncode == 0:
-            return Path(done.stdout.strip()) / "ledger"
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    return None
 
 
 if __name__ == "__main__":
     # cos start and cos close have confirmed the launch/pane before invoking this.
     task = json.loads(sys.stdin.read())
-    ledger = current_ledger()
+    ledger = os.environ.get("LEDGER_DIR")
     if ledger and task.get("fields", {}).get("owner") == sys.argv[1] and not remember_worker(ledger, task):
         print(f"cos directory: could not record the identity of {task['id']}", file=sys.stderr)
         sys.exit(1)

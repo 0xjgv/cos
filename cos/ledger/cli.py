@@ -1,4 +1,8 @@
-"""ledger: tasks, leads, states, messages, and an inbox, kept per repo for a driver agent and its leads."""
+"""ledger: tasks, leads, states, messages, and an inbox, kept for a driver agent and its leads.
+
+Every ledger lives on the orchestrator, where the Ledger object (cos/durable/ledger.py) is its one writer. main is
+an ingress client: it parses the verb, then sends its argv to that object, which runs the verb's cmd_ function
+against the ledger's events.jsonl (run) and appends what it staged (Store.commit)."""
 import argparse
 import json
 import os
@@ -12,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
+from ..bin import ingress, profiles
 from . import model
 from .store import Store, Corrupt
 
@@ -21,6 +26,9 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 AGENT_MARKERS = ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
+LEDGER = re.compile(r"[\w-][\w.-]*", re.ASCII)
+READS = ("board", "show", "stats", "recall", "inbox")
+WRITES = ("new", "set", "say", "remind", "ask", "answer", "decide", "inbox")
 
 
 class Refuse(Exception):
@@ -34,15 +42,27 @@ def need(cond, code, message):
         raise Refuse(code, message)
 
 
-def open_store(cwd=None):
-    if d := os.environ.get("LEDGER_DIR"):
+def ledger_name(cwd=None):
+    """The ledger this environment names: LEDGER, else LEDGER_DIR's directory name, else the git repo's (its main
+    checkout's directory name, so its worktrees share it)."""
+    name, d = os.environ.get("LEDGER"), os.environ.get("LEDGER_DIR")
+    if not name and d:
         need(os.path.isabs(d) and Path(d).parent.is_dir(), "bad_dir",
              f"LEDGER_DIR must be an absolute path whose parent exists: {d}")
-        return Store(d)
-    r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                       cwd=cwd, capture_output=True, text=True)
-    need(r.returncode == 0, "no_repo", "Not inside a git repository.")
-    return Store(Path(r.stdout.strip()) / "ledger")
+        name = os.path.basename(os.path.realpath(d))
+    elif not name:
+        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           cwd=cwd, capture_output=True, text=True)
+        need(r.returncode == 0, "no_repo", "Not inside a git repository.")
+        name = Path(r.stdout.strip()).parent.name
+    need(LEDGER.fullmatch(name), "bad_ledger", f"{name!r} is not a ledger name: set LEDGER to one.")
+    return name
+
+
+def folder():
+    """Where the orchestrator keeps this environment's ledger: LEDGER_DIR, else <state root>/<name>."""
+    d = os.environ.get("LEDGER_DIR")
+    return Path(d) if d and not os.environ.get("LEDGER") else profiles.state_root() / ledger_name()
 
 
 def load(store):
@@ -54,10 +74,9 @@ def load(store):
 
 
 def write(store, actor, build):
-    with store.lock():
-        s, events, torn = load(store)
-        fields = build(s)
-        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+    s, events, torn = load(store)
+    fields = build(s)
+    return None if fields is None else store.stage(events, torn, {"v": 3, "actor": actor, **fields})
 
 
 def task_of(s, tid):
@@ -183,27 +202,24 @@ def cmd_answer(store, a):
 
 
 def cmd_decide(store, a):
-    agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
-    need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     task = None if a.task == "-" else a.task
-    with store.lock():
-        s, events, torn = load(store)
-        if task:
-            task_of(s, task)
-        if a.answer is not None:
-            item = item_of(s, a.answer)
-            need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-        if a.verdict != "note" and a.sha:
-            need(not any(e.get("kind") == "decision" and e.get("item") == a.id
-                         and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
-                 "decided", f"{a.id} was decided at this head already; nothing recorded.")
-        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
-                                        "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
-                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
-        if a.answer is not None:
-            store.append(events + [e], 0, {"v": 3, "actor": a.actor, "kind": "answer", "item": a.answer,
-                                           "task": item["task"], "text": a.verdict + (f": {a.reason}" if a.reason else "")})
+    s, events, torn = load(store)
+    if task:
+        task_of(s, task)
+    if a.answer is not None:
+        item = item_of(s, a.answer)
+        need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
+    if a.verdict != "note" and a.sha:
+        need(not any(e.get("kind") == "decision" and e.get("item") == a.id
+                     and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
+             "decided", f"{a.id} was decided at this head already; nothing recorded.")
+    e = store.stage(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
+                                   "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
+                                   "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
+    if a.answer is not None:
+        store.stage(events + [e], 0, {"v": 3, "actor": a.actor, "kind": "answer", "item": a.answer,
+                                      "task": item["task"], "text": a.verdict + (f": {a.reason}" if a.reason else "")})
     return e, f"#{e['seq']} {a.verdict} {a.id}" + (f", #{a.answer} answered" if a.answer is not None else "")
 
 
@@ -364,14 +380,15 @@ def hook_session_start():
         if not name:
             return 0
         payload = json.loads(sys.stdin.read() or "{}")
-        store = open_store(payload.get("cwd"))
-        if not store.log.exists():
+        ledger = ledger_name(payload.get("cwd"))
+        board = call(ledger, "board", {"argv": ["board"], "actor": name}, timeout=5)["data"]
+        if not board["head"]:
             return 0
-        s = load(store)[0]
-        mine = [f"{t['id']} ({t['state']})" for t in s.tasks.values()
-                if t["lead"] == name and t["state"] not in model.ENDED]
+        # The shared inbox read never marks answers seen.
+        items = call(ledger, "inbox", {"argv": ["inbox", "--for", name], "actor": name}, timeout=5)["data"]
+        mine = [f"{t['id']} ({t['state']})" for t in board["tasks"] if t["lead"] == name]
         text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
-                f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
+                f"Open inbox items for you: {len(items)} (`ledger inbox`).")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     except Exception:
         pass
@@ -421,8 +438,59 @@ def parser():
         A("text", nargs="?", help="only notes whose text, task id or title contains this"),
         A("--tag", action="append", help=f"note tag to read, repeatable (default: {', '.join(model.RECALL_TAGS)})"))
     add("version", cmd_version, "print the version")
+    add("import", None, "fold a ledger's events.jsonl, copied onto the orchestrator, into its Ledger object",
+        A("ledger", help="the ledger's name"))
     sub.add_parser("update", help="retired: ledger ships with cos; reinstall cos").add_argument("version", nargs="?")
     return p
+
+
+def run(root, argv, actor):
+    """One verb against the ledger kept in root, as the Ledger object runs it: {"data", "text", "events"}, where
+    events are the ones the verb staged and nobody has written yet, or {"error", "message"}."""
+    try:
+        a = parser().parse_args(argv)
+    except SystemExit:
+        return {"error": "bad_args", "message": f"Bad arguments: {argv}"}
+    a.actor = actor
+    store = Store(root)
+    try:
+        need(NAME.match(actor), "bad_name", f"Bad name: {actor}")
+        data, text = a.fn(store, a)
+    except Refuse as exc:
+        return {"error": exc.code, "message": str(exc)}
+    return {"data": data, "text": text, "events": store.staged}
+
+
+def route(a):
+    """The Ledger handler a verb goes to. A read runs shared, beside a write; inbox for yourself marks the answers it
+    shows you seen, so it is a write."""
+    if a.command == "inbox" and not a.all and (a.name or a.actor) == a.actor:
+        return "append"
+    return a.command if a.command in READS else "append"
+
+
+def call(ledger, handler, arg, timeout=30):
+    try:
+        out = ingress.call("Ledger", ledger, handler, arg, timeout=timeout)
+    except ingress.Error as exc:
+        raise Refuse("unreachable", f"Ledger {ledger}: {exc}") from None
+    need(isinstance(out, dict) and ("error" in out or "text" in out), "unreachable",
+         f"Ledger {ledger}: {handler} answered {str(out)[:300]}")
+    if "error" in out:
+        raise Refuse(out["error"], out["message"])
+    return out
+
+
+def remote(a, argv):
+    if a.command == "decide":
+        agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
+        need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
+    if a.command == "import":
+        need(LEDGER.fullmatch(a.ledger), "bad_ledger", f"{a.ledger!r} is not a ledger name.")
+        out = call(a.ledger, "import", None)
+    else:
+        out = call(ledger_name(), route(a), {"argv": argv, "actor": a.actor})
+    return out["data"], out["text"]
 
 
 def main(argv=None):
@@ -436,7 +504,7 @@ def main(argv=None):
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
         need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")
-        data, text = args.fn(None if args.command == "version" else open_store(), args)
+        data, text = cmd_version(None, args) if args.command == "version" else remote(args, argv)
     except Refuse as exc:
         print(json.dumps({"error": exc.code, "message": str(exc)}) if args.json else f"ledger: {exc}",
               file=sys.stderr)

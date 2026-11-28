@@ -11,6 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import ledger_ingress  # noqa: E402
 PR = "https://github.com/Owner/Repo/pull/17"
 
 
@@ -59,7 +61,8 @@ class DirectoryTests(unittest.TestCase):
                         LEDGER_DIR=str(self.ledger), COS_STATE=str(self.root), PYTHONPATH=str(ROOT),
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL="/dev/null",
                         GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
-                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
+                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}",
+                        COS_RESTATE_INGRESS=ledger_ingress.serve(self, self.root))
         for key in ("LEDGER_AS", "COS_CHIEF_TOKEN", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
                     "GIT_DIR", "GIT_WORK_TREE"):
             self.env.pop(key, None)

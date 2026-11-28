@@ -251,10 +251,11 @@ class AlertTests(Leads, unittest.TestCase):
         return [i for i in json.loads(self.run_ledger(folder, "inbox", "--all", "--json"))
                 if i["to"] == to and i["from"] == "heartbeat" and i["text"].startswith(("owner:", "bad-data:", "vanished:"))]
 
-    def stranger(self, task):
-        """task's lead, whose pane is another conversation's: an owner:<task> alert each tick."""
+    def stranger(self, task, unwritable=False):
+        """task's lead, whose pane is another conversation's: an owner:<task> alert each tick. An unwritable log
+        fails the tick's ask of its alert."""
         self.pane(task, owner="claude-code:other")
-        return self.lead(task, 300 + ord(task[-1]), where="owner")
+        return self.lead(task, 300 + ord(task[-1]), where="owner", unwritable=unwritable)
 
     def mend(self, task):
         self.unpane(task)
@@ -280,11 +281,10 @@ class AlertTests(Leads, unittest.TestCase):
         self.assertEqual(len([i for i in self.items(folder) if i["status"] == "open"]), 1)
 
     def test_a_failed_ask_still_rings_then_is_retried_with_no_second_bell(self):
-        self.flag("ledger-ask-down")
-        key, folder = self.stranger("gb")
+        key, folder = self.stranger("gb", unwritable=True)
         wait_until(lambda: self.popups("cos-gb no chief is live"))
         self.assertEqual(self.popups("cos-gb"), ["me cos-gb no chief is live: ops: owner:gb"])
-        self.flag("ledger-ask-down", False)
+        (folder / "events.jsonl").chmod(0o644)
         wait_until(lambda: self.items(folder))
         self.ticks(folder, 2)
         self.assertEqual((len(self.items(folder)), len(self.popups("cos-gb"))), (1, 1))
@@ -319,9 +319,10 @@ class AlertTests(Leads, unittest.TestCase):
         self.ticks(folder, 3)
         [n] = [i["n"] for i in self.inbox(folder) if i["from"] == "dw"]
         self.assertEqual(self.popups("from dw waits"), [f"me cos-dw no chief is live: #{n} from dw waits: QUESTION: which base?"])
-        self.flag("ledger-driver-inbox-down")
-        self.ticks(folder, 2)
-        self.flag("ledger-driver-inbox-down", False)
+        slot = self.h.state("Ledger", folder.name)["slot"]
+        (folder / "events.jsonl").chmod(0)  # the tick's reads fail
+        wait_until(lambda: self.h.state("Ledger", folder.name)["slot"] > slot + 2, timeout=60)
+        (folder / "events.jsonl").chmod(0o644)
         self.ticks(folder, 2)
         self.assertEqual(len(self.popups("from dw waits")), 1)
         self.chief(folder, "me/chief-dw")

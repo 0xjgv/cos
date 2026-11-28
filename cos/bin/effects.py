@@ -100,10 +100,14 @@ def human_merged(s, now):
             and at is not None and now - at < HUMAN_MERGED_S)
 
 
+def item_key(key):
+    """key as a ledger ask --key accepts it."""
+    return re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
+
+
 def ask(task, text, to, key, env=None, timeout=None):
     """ledger ask with an idempotency key, so a repeated ask reuses its open item; its number, or None."""
-    key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
-    ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", key,
+    ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", item_key(key),
                        env=env, timeout=timeout)
     try:
         item = json.loads(out) if ok else {}

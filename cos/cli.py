@@ -209,7 +209,8 @@ ENV = """the environment cos reads
   LEDGER_DIR              the ledger a [LEDGER_DIR] command acts on. `cos chief` sets it for its session
                           (default ${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>). Unset: ledger uses the
                           git repo's own ledger; `cos start` and `cos chief-address` refuse
-  LEDGER_AS               who you are in the ledger: `driver` for the chief, the lead's name for a lead
+  LEDGER                  the ledger `ledger` acts on, by name, ahead of LEDGER_DIR's directory name
+  LEDGER_AS              who you are in the ledger: `driver` for the chief, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief and for a lead with no profile

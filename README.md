@@ -308,7 +308,7 @@ Claude Code only for now; a `codex:` harness is refused.
 
 ## ledger
 
-A per-repo record of work for a driver agent (chief of staff) and its leads:
+A record of work for a driver agent (chief of staff) and its leads:
 tasks, who leads them, their state, messages, and one inbox. It records facts
 and never acts: no launching, waking, or verifying agents. It ships with cos:
 the same install puts `ledger` on PATH beside `cos`, and `cos ledger <verb>`
@@ -316,7 +316,7 @@ runs the same code. cos, its prompts and its leads call it as `ledger <verb>`.
 `ledger version` prints the cos version; `ledger update` only says to
 reinstall cos.
 
-- Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock. `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist. A chief's ledger is `LEDGER_DIR=${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
+- Store: append-only `events.jsonl` in `<state root>/<name>` on the host that runs `cos durable serve` (`${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`, or the directory `Ledger.start` recorded). Its one writer is the Restate `Ledger` object keyed by the ledger's name: `ledger` sends every verb to the ingress (`COS_RESTATE_INGRESS`), a read to the shared handler named after it (`board`, `show`, `stats`, `recall`, `inbox` for another name), a write to `append`, which runs it and appends what it adds; `Ledger` keeps `model.fold` of the log as its `view` state. The name is `LEDGER`, else `LEDGER_DIR`'s directory name (its parent must exist), else the git repo's main checkout's directory name, so a repo's worktrees share one ledger. A chief's ledger is `LEDGER_DIR=${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`. With the ingress down, a verb prints one line and exits 1. `ledger import <name>` folds a log copied onto that host into `view`; `Ledger.start` does it once for a ledger with no `view`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`. Nothing checks them.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it. It never fails a session.
 - States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`. `ledger set` refuses other moves; setting the current state again is allowed.
@@ -792,7 +792,7 @@ a line in the report, never a failed run.
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `chief-address`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its subscribe, bind, wake order, report, failover, session and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `ledger.py` the `Ledger` (ledger directory name) object, its tick, lead bindings, alert delivery and `wakes.jsonl`; `owner.py` the `Owner` object, keyed by the agent it reaches: a lead's (`<ledger>/<task>`) is everything cos does for one lead, its PR's reads and each tick's supervision; a session's (its conversation) takes `PR`'s wake offers, reports each delivery, and sends its PRs' end notices, re-requests and ready pop-ups; `app.py` serves them and registers the deployment |
 | `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the lead rules `Ledger` and `Owner` share; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Owner` and `Ledger` state, which `cos queue` and `cos watches` share; `chiefaddr.py` records and resolves the chief's address; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe`; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
-| `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
+| `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`, an ingress client whose verbs the `Ledger` object runs), the event fold (`model.py`) and the log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
 | `cos/launchd/` | The distill, restate-server, durable and doctor launchd job templates |

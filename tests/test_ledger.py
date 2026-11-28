@@ -11,16 +11,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+import durable_harness  # noqa: E402
 from cos.ledger import model  # noqa: E402
+from cos.ledger.store import Store  # noqa: E402
 LEDGER = [sys.executable, "-c",
           f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
 
 
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class Ledger(unittest.TestCase):
+    """Every verb through a real restate-server and cos durable serve: the Ledger object keeps each ledger in
+    <COS_STATE>/<name>, and a repo's ledger is named after its main checkout."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness()
+        cls.state = Path(cls.h.env["COS_STATE"])
+        cls.state.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
     def setUp(self):
         self.repo = Path(tempfile.mkdtemp())
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", "LEDGER_DIR")}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", "LEDGER_DIR", "LEDGER")}
 
     def test_env_strips_ledger_vars(self):
         with unittest.mock.patch.dict(os.environ, LEDGER_AS="ana", LEDGER_DIR="/live/store"):
@@ -38,8 +55,11 @@ class Ledger(unittest.TestCase):
     def json(self, *argv, who=None):
         return json.loads(self.run_l(*argv, "--json", who=who).stdout)
 
+    def path(self):
+        return self.state / self.repo.resolve().name / "events.jsonl"
+
     def log(self):
-        return [json.loads(line) for line in (self.repo / ".git/ledger/events.jsonl").read_text().splitlines()]
+        return [json.loads(line) for line in self.path().read_text().splitlines()]
 
     def test_task_lifecycle(self):
         self.run_l("new", "login", "Fix login", "--lead", "ana")
@@ -206,7 +226,7 @@ class Ledger(unittest.TestCase):
         self.assertIsInstance(self.json("inbox"), list)
 
     def test_ledger_dir(self):
-        store = Path(tempfile.mkdtemp()) / "store"
+        store = self.state / f"store-{self.repo.name}"
         self.env["LEDGER_DIR"] = str(store)
         plain = Path(tempfile.mkdtemp())
         self.run_l("new", "x", "X", "--lead", "ana", cwd=plain)
@@ -234,7 +254,7 @@ class Ledger(unittest.TestCase):
 
     def test_torn_tail_repaired_and_gap_refused(self):
         self.run_l("new", "x", "X")
-        log = self.repo / ".git/ledger/events.jsonl"
+        log = self.path()
         with open(log, "ab") as fh:
             fh.write(b'{"seq": 2, "half')
         self.run_l("new", "y", "Y")
@@ -244,7 +264,7 @@ class Ledger(unittest.TestCase):
 
     def test_an_event_that_is_not_v3_is_refused(self):
         self.run_l("new", "x", "X")
-        log = self.repo / ".git/ledger/events.jsonl"
+        log = self.path()
         with open(log, "a") as fh:
             fh.write(json.dumps({"seq": 2, "at": "2026-11-09T00:00:00Z", "kind": "close", "task": "x"}) + "\n")
         r = self.run_l("board", "--json", ok=False)
@@ -263,8 +283,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
     def write_log(self, events):
-        (self.repo / ".git/ledger").mkdir()
-        (self.repo / ".git/ledger/events.jsonl").write_text(
+        self.path().parent.mkdir()
+        self.path().write_text(
             "".join(json.dumps({"seq": n, "v": 3, "actor": "driver", **e}) + "\n" for n, e in enumerate(events, 1)))
 
     def test_stats(self):
@@ -414,6 +434,61 @@ class Ledger(unittest.TestCase):
         self.assertEqual({o["seq"] for o in outs}, {2})
         self.assertEqual(sorted(o["existing"] for o in outs), [False] + [True] * 5)
         self.assertEqual([e["kind"] for e in self.log()], ["new", "ask"])
+
+    def test_the_object_keeps_the_fold_of_its_log(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("ask", "x", "q?", "--to", "ana")
+        self.run_l("inbox", "--for", "ana")
+        self.assertEqual(self.h.state("Ledger", self.repo.resolve().name)["view"],
+                         json.loads(json.dumps(vars(model.fold(self.log())))))
+
+    def test_import_folds_a_log_copied_onto_the_orchestrator(self):
+        name = self.repo.resolve().name
+        self.write_log([{"at": "2026-11-09T00:00:00Z", "kind": "new", "task": "a", "title": "A", "lead": "x"}])
+        self.assertNotIn("view", self.h.state("Ledger", name))
+        self.assertEqual(self.run_l("import", name).stdout, f"imported {name}: head 1\n")
+        self.assertEqual(self.h.state("Ledger", name)["view"]["tasks"]["a"]["title"], "A")
+        self.path().write_text(self.path().read_text().replace('"seq": 1', '"seq": 3'))
+        r = self.run_l("import", name, "--json", ok=False)
+        self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "corrupt_log"))
+        self.assertEqual(self.h.state("Ledger", name)["view"]["head"], 1)
+        self.assertIn("not a ledger name", self.run_l("import", "../up", ok=False).stderr)
+
+    def test_a_replayed_commit_writes_nothing_twice(self):
+        root = Path(tempfile.mkdtemp())
+        build = Store(root)
+        first = build.stage([], 0, {"v": 3, "actor": "driver", "kind": "new", "task": "x", "title": "X", "lead": None})
+        build.stage([first], 0, {"v": 3, "actor": "driver", "kind": "say", "task": "x", "text": "hi"})
+        Store(root).commit(build.staged[:1])  # the endpoint died after the first line landed
+        for _ in range(2):
+            self.assertEqual([e["seq"] for e in Store(root).commit(build.staged)], [1, 2])
+        self.assertEqual(len((root / "events.jsonl").read_text().splitlines()), 2)
+
+    def test_ledger_names_the_ledger_and_worktrees_share_the_repos(self):
+        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "start"], check=True)
+        tree = Path(tempfile.mkdtemp()) / "tree"
+        subprocess.run([*git, "worktree", "add", "-q", str(tree)], check=True)
+        self.run_l("new", "x", "X")
+        self.assertEqual([t["id"] for t in json.loads(self.run_l("board", "--json", cwd=tree).stdout)["tasks"]], ["x"])
+        self.env["LEDGER"] = name = f"named-{self.repo.name}"
+        self.run_l("new", "y", "Y", cwd=tree)
+        self.assertEqual([e["task"] for e in self.log()], ["x"])
+        self.assertTrue((self.state / name / "events.jsonl").exists())
+        for bad in ("../up", ".hidden", "a b"):
+            self.env["LEDGER"] = bad
+            self.assertEqual(json.loads(self.run_l("board", "--json", ok=False).stderr)["error"], "bad_ledger")
+
+    def test_an_unreachable_orchestrator_is_one_line(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.env.update(COS_RESTATE_INGRESS="http://127.0.0.1:9")
+        r = self.run_l("say", "x", "hi", ok=False)
+        self.assertEqual((r.returncode, r.stdout, len(r.stderr.splitlines())), (1, "", 1))
+        self.assertTrue(r.stderr.startswith(f"ledger: Ledger {self.repo.resolve().name}: POST "), r.stderr)
+        r = subprocess.run([*LEDGER, "_hook", "session-start"], input=json.dumps({"cwd": str(self.repo)}),
+                           env=dict(self.env, LEDGER_AS="ana"), capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(len(self.log()), 1)
 
     def test_update_points_at_cos(self):
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
