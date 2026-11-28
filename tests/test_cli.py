@@ -1060,7 +1060,7 @@ class LaunchdTests(unittest.TestCase):
                      {"RESTATE_BASE_DIR": f"{self.root}/kept/.restate"})
         self.loaded("restate-server", "cos-durable", "cos-doctor", "distill")
         before = {p: p.read_bytes() for p in self.daemons.iterdir()}
-        got = self.install()
+        got = self.install(env=dict(self.env, SSH_AUTH_SOCK="/agent.sock"))
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual({p: p.read_bytes() for p in self.daemons.iterdir()}, before)
         self.assertFalse(self.agents.exists())
@@ -1073,6 +1073,9 @@ class LaunchdTests(unittest.TestCase):
                              {"HOME": str(self.root / "home"), "USER": user, "LOGNAME": user})
         serve = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(serve["ProgramArguments"], [cos_path, "serve"])
+        self.assertEqual(serve["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
+        self.assertNotIn("SSH_AUTH_SOCK", plistlib.loads((self.boot / "com.0xjgv.restate-server.plist").read_bytes())
+                         ["EnvironmentVariables"])
         server = plistlib.loads((self.boot / "com.0xjgv.restate-server.plist").read_bytes())
         self.assertEqual(server["EnvironmentVariables"]["RESTATE_BASE_DIR"], f"{self.root}/kept/.restate")
         d, b = (lambda name: shlex.quote(f"{self.daemons}/{name}")), (lambda name: shlex.quote(f"{self.boot}/{name}"))
