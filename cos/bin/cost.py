@@ -9,19 +9,26 @@ COS_LEAD_CONFIG). Each API call, one per message id, is charged to the PR of the
 its own record's cwd and gitBranch: a cwd inside a ledger task's worktree goes to that task's PR; any other needs a
 cwd inside a known worktree on that PR's branch. The worktrees come from every ledger under the state root, done
 tasks too, and from the PR objects in Restate (each subscriber's worktree, the branch of the PR's last read; one
-admin SQL query). When two PRs share a worktree and branch, a call goes to the first opened that had not ended when
-it ran. A call that matches no PR is counted in the cohort line, never guessed.
+admin SQL query). A call they do not place, on a branch that is not its repository's default (origin/HEAD, else main
+and master) or a detached HEAD, goes to a PR GitHub names for that branch in that repository: the nearest ancestor of
+its cwd that holds .git (of the path before /.worktrees/ for a worktree since removed), and its origin remote's GitHub
+repo; a fork's PR from a branch of the same name is not one. When two PRs share a worktree and branch, a call goes to
+the first opened that had not ended when it ran. A call that matches no PR is counted in the cohort line, never
+guessed: a directory gone, a repository with no GitHub origin, a branch with no PR or not read.
 
-Per PR: its state, createdAt and merge or close from GitHub (one GraphQL call per owner); its tokens before and after
+Per PR: its state, createdAt and merge or close from GitHub (one GraphQL call per owner and CHUNK PRs and branches, the
+branches' PRs read in the same answer); its tokens before and after
 createdAt (all after when GitHub was not read) and inside wake windows (a WAKE receipt to the next human or peer
 prompt, as cos distill's actions count them), in units (input 1, cache write 1.25, cache read 0.1, output 5); the
 human and peer prompts charged the same way, WAKE packets, cos notices and task notifications left out; your
 decisions (ledger decision events on its task, its PR object's); its WAKE receipts; and its rows in
-<state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge). Then, over the PRs merged since the date:
+<state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge); and its PR object's acks. Then, over the PRs
+merged since the date:
 median and p90 units, human prompts and decisions per PR, and the in-wakes share of their units; the units on PRs
 closed unmerged since the date; and the cohort: every call read and its units, charged or on no PR's branch, then
 the transcripts that could not be read and the codex sessions (a ledger task's lead_conversation or a PR subscriber),
-whose calls are not counted.
+whose calls are not counted; then the five places (repository root, else cwd, and branch) with the most units on no
+PR's branch.
 
 An unreachable admin API, an unreadable ledger or stops.jsonl, or a failed gh read is one line each on stderr and
 exit 1; the rest still prints. It writes nothing.
@@ -39,6 +46,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 import actions
+import claim
 import effects
 import ingress
 import prstate
@@ -47,7 +55,8 @@ USAGE = "usage: cos cost [--since <YYYY-MM-DD>] [--json]"
 FIELDS = {"input": "input_tokens", "cache_read": "cache_read_input_tokens",
           "cache_write": "cache_creation_input_tokens", "output": "output_tokens"}
 WEIGHTS = {"input": 1, "cache_read": 0.1, "cache_write": 1.25, "output": 5}
-# shortcut: 50 PRs per GraphQL query; raise it if one owner's PRs in a window outgrow a few queries.
+# shortcut: 50 PRs or branches per GraphQL query and 10 PRs per branch; raise them if one owner's outgrow a few
+# queries or a branch is reused more often.
 CHUNK = 50
 
 
@@ -68,8 +77,8 @@ def worktree(path):
 
 
 def table(dirs, objects, since):
-    """The rows (worktree, branch, pr, a ledger task's), decisions per PR, codex sessions and problems."""
-    rows, decisions, codex, problems = [], Counter(), set(), []
+    """The rows (worktree, branch, pr, a ledger task's), decisions and acks per PR, codex sessions and problems."""
+    rows, decisions, acks, codex, problems = [], Counter(), Counter(), set(), []
     for d in dirs:
         try:
             events = actions.lines(os.path.join(d, "events.jsonl"))
@@ -100,13 +109,14 @@ def table(dirs, objects, since):
         if kind != "PR" or not pr:
             continue
         decisions[pr] += len(st["decisions"]) if isinstance(st.get("decisions"), list) else 0
+        acks[pr] += len(st["acks"]) if isinstance(st.get("acks"), list) else 0
         branch = (st.get("last") or {}).get("branch") if isinstance(st.get("last"), dict) else None
         for s in ingress.subscribers(st):
             if s["conv"].startswith("codex:"):
                 codex.add(s["conv"])
             if worktree(s.get("worktree")) and isinstance(branch, str) and branch:
                 rows.append((worktree(s["worktree"]), branch, pr, False))
-    return rows, decisions, codex, problems
+    return rows, decisions, acks, codex, problems
 
 
 def lookup(rows, cwd, branch):
@@ -118,6 +128,19 @@ def lookup(rows, cwd, branch):
             deep = max(len(r[0]) for r in hits)
             return sorted({r[2] for r in hits if len(r[0]) == deep})
     return []
+
+
+def checkout(cwd):
+    """The repository root of cwd: its nearest ancestor holding .git, or for a removed worktree that of the path before
+    /.worktrees/; "" for a directory gone or in no repository."""
+    here = cwd if os.path.isdir(cwd) else cwd.split("/.worktrees/")[0]
+    if not os.path.isabs(here) or not os.path.isdir(here):
+        return ""
+    while not os.path.exists(os.path.join(here, ".git")):
+        if here == os.path.dirname(here):
+            return ""
+        here = os.path.dirname(here)
+    return here
 
 
 def resolve(prs, at, gh):
@@ -188,35 +211,48 @@ def read(paths):
     return calls, prompts, receipts, unreadable
 
 
-def github(urls):
-    """{url: {state, opened_at, ended_at}} for each PR GitHub answered: one GraphQL call per owner and CHUNK PRs."""
-    found, owners = {}, {}
-    for url in sorted(urls):
-        m = prstate.URL.search(url)
-        owners.setdefault(m[1], []).append((url, m))
-    for prs in owners.values():
-        for first in range(0, len(prs), CHUNK):
-            batch = prs[first:first + CHUNK]
-            args = [a for i, (_, m) in enumerate(batch)
-                    for a in ("-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}", "-F", f"n{i}={m[3]}")]
-            decl = ",".join(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!" for i in range(len(batch)))
-            body = " ".join(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i})"
-                            "{state createdAt mergedAt closedAt}}" for i in range(len(batch)))
-            out = prstate.gh(batch[0][0], "api", "graphql", *args, "-f", f"query=query({decl}){{{body}}}",
-                             partial=True)
+def github(keys):
+    """{url: {state, opened_at, ended_at}} for each PR GitHub answered and {tree: [url, ...]} for each branch it
+    answered, a key a PR URL or a branch's https://github.com/<owner>/<repo>/tree/<branch>: one GraphQL call per owner
+    and CHUNK keys."""
+    found, heads, owners = {}, {}, {}
+    for key in sorted(keys):
+        m = prstate.TREE.search(key) or prstate.URL.search(key)
+        owners.setdefault(m[1], []).append((key, m))
+    for keyed in owners.values():
+        for first in range(0, len(keyed), CHUNK):
+            batch = keyed[first:first + CHUNK]
+            args, decl, body = [], [], []
+            for i, (_, m) in enumerate(batch):
+                tree = m.re is prstate.TREE
+                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}", *(("-f", f"h{i}={m[3]}") if tree else
+                                                                     ("-F", f"n{i}={m[3]}"))]
+                decl.append(f"$o{i}:String!,$r{i}:String!," + (f"$h{i}:String!" if tree else f"$n{i}:Int!"))
+                body.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{" + (
+                    f"pullRequests(headRefName:$h{i},first:10){{nodes{{url headRepository{{nameWithOwner}} "
+                    "state createdAt mergedAt closedAt}}" if tree else
+                    f"pullRequest(number:$n{i}){{state createdAt mergedAt closedAt}}") + "}")
+            out = prstate.gh(batch[0][0], "api", "graphql", *args, "-f",
+                             f"query=query({','.join(decl)}){{{' '.join(body)}}}", partial=True)
             try:
                 data = json.loads(out)["data"]
             except (TypeError, ValueError, KeyError):
                 continue
-            for i, (url, _) in enumerate(batch):
+            for i, (key, m) in enumerate(batch):
                 try:
-                    pr = data[f"p{i}"]["pullRequest"]
-                    if pr["state"] in prstate.PR_STATES:
-                        found[url] = {"state": pr["state"], "opened_at": pr.get("createdAt"),
-                                      "ended_at": pr.get("mergedAt") or pr.get("closedAt")}
+                    repo = data[f"p{i}"]
+                    nodes = {prstate.pr_key(n.get("url")): n for n in
+                             prstate.own(repo["pullRequests"]["nodes"], f"{m[1]}/{m[2]}")} \
+                        if m.re is prstate.TREE else {key: repo["pullRequest"]}
+                    got = {u: {"state": pr["state"], "opened_at": pr.get("createdAt"),
+                               "ended_at": pr.get("mergedAt") or pr.get("closedAt")}
+                           for u, pr in nodes.items() if u and pr["state"] in prstate.PR_STATES}
                 except (TypeError, ValueError, KeyError, AttributeError):
                     continue
-    return found
+                found.update(got)
+                if m.re is prstate.TREE:
+                    heads[key] = sorted(got)
+    return found, heads
 
 
 def units(r):
@@ -246,6 +282,11 @@ def num(x, spec="g"):
     return "-" if x is None else format(x, spec)
 
 
+def tilde(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
 def show(rows, s, cohort, day):
     out = []
     for r in rows:
@@ -254,7 +295,7 @@ def show(rows, s, cohort, day):
                    f"{t['before_open']['units']:,.0f}, in wakes {t['in_wakes']['units']:,.0f}) calls "
                    f"{t['before_open']['calls'] + t['after_open']['calls']} prompts {p['human']} human {p['peer']} "
                    f"peer decisions {r['decisions']} wakes {r['wakes']} nudges {r['nudges']} would "
-                   f"{r['would_nudge']} sessions {len(r['sessions'])}")
+                   f"{r['would_nudge']} acks {r['acks']} sessions {len(r['sessions'])}")
     u, h, d, share = s["units"], s["human_prompts"], s["decisions"], s["in_wakes_share"]
     c, n = cohort["charged"], cohort["no_pr"]
     out += [f"merged since {day}: PRs {s['merged']}, units per PR median {num(u['median'], ',.0f')} p90 "
@@ -266,6 +307,8 @@ def show(rows, s, cohort, day):
             f"({c['units']:,.0f} units) + on no PR's branch {n['calls']} ({n['units']:,.0f} units); not counted: "
             f"unreadable transcripts {cohort['unreadable_transcripts']}, sessions in an unsupported harness "
             f"{cohort['unsupported_sessions']}"]
+    out += [f"on no PR's branch: {tilde(p['dir'])} {p['branch'] or '-'}, calls {p['calls']} ({p['units']:,.0f} units)"
+            for p in cohort["no_pr_top"]]
     return "\n".join(out)
 
 
@@ -299,15 +342,26 @@ def main(argv):
     except ingress.Error as exc:
         objects = {}
         problems.append(f"restate: unreachable: {exc}")
-    rows, decisions, codex, bad = table(dirs, objects, since)
+    rows, decisions, acks, codex, bad = table(dirs, objects, since)
     problems += bad
     calls, prompts, receipts, unreadable = read(transcripts(since))
     places = {(c["cwd"], c["branch"]) for c in calls.values()} | {x[:2] for x in prompts + receipts}
     cands = {p: lookup(rows, *p) for p in places}
+    roots = {cwd: checkout(cwd) for cwd in {p[0] for p, us in cands.items() if not us}}
+    origins = {r: (claim.github_repo(r, "origin"), claim.defaults(r, "origin")) for r in set(roots.values()) if r}
+    trees = {}
+    for (cwd, branch), us in cands.items():
+        repo, default = origins.get(roots.get(cwd), ("", []))
+        if not us and repo and branch not in ("", "HEAD", *default):
+            trees[(cwd, branch)] = f"https://github.com/{repo}/tree/{branch}"
     wanted = {u for us in cands.values() for u in us}
-    gh = github(wanted) if wanted else {}
-    if wanted - set(gh):
-        problems.append(f"gh: {len(wanted - set(gh))} of {len(wanted)} PRs not read, first {min(wanted - set(gh))}")
+    gh, heads = github(wanted | set(trees.values()))
+    for p, tree in trees.items():
+        cands[p] = heads.get(tree, [])
+    for what, asked, got in (("PRs", wanted, gh), ("branches", set(trees.values()), heads)):
+        lost = asked - set(got)
+        if lost:
+            problems.append(f"gh: {len(lost)} of {len(asked)} {what} not read, first {min(lost)}")
     out = {}
 
     def row(url):
@@ -317,13 +371,14 @@ def main(argv):
                         "ended_at": s.get("ended_at"), "sessions": set(),
                         "tokens": {k: tokens() for k in ("before_open", "after_open", "in_wakes")},
                         "prompts": {"human": 0, "peer": 0}, "decisions": decisions[url], "wakes": 0, "nudges": 0,
-                        "would_nudge": 0}
+                        "would_nudge": 0, "acks": acks[url]}
         return out[url]
-    cohort = {"calls": len(calls), "charged": tokens(), "no_pr": tokens()}
+    cohort, nowhere = {"calls": len(calls), "charged": tokens(), "no_pr": tokens()}, {}
     for c in calls.values():
         url = resolve(cands[(c["cwd"], c["branch"])], c["at"], gh)
         add(cohort["charged" if url else "no_pr"], c["usage"])
         if url is None:
+            add(nowhere.setdefault((roots.get(c["cwd"]) or c["cwd"], c["branch"]), tokens()), c["usage"])
             continue
         r = row(url)
         opened = prstate.epoch(r["opened_at"])
@@ -353,6 +408,8 @@ def main(argv):
     for r in rows:
         r["sessions"] = sorted(r["sessions"])
     cohort.update(units=round(cohort["charged"]["units"] + cohort["no_pr"]["units"], 2),
+                  no_pr_top=[{"dir": d, "branch": b, "calls": t["calls"], "units": t["units"]} for (d, b), t in
+                             sorted(nowhere.items(), key=lambda x: (-x[1]["units"], x[0]))[:5]],
                   unreadable_transcripts=unreadable, unsupported_sessions=len(codex))
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
     s = summary(rows, since)
