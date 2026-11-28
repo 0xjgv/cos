@@ -46,7 +46,8 @@ HELP = (
     ("SET UP", (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
-            "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
+            "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, a Claude Code config "
+            "with no reason-network MCP server, an unloaded job, "
             "a Restate admin API or a `cos durable serve` that does not answer, a ledger with open tasks whose "
             "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation",
             "`--alert`, the launchd doctor job's run, checks Restate alone (the admin API, the endpoint, the Ledger "
@@ -813,6 +814,17 @@ def doctor(args):
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
+    # A session gets a Reason address, which every WAKE is sent to, only from the MCP server in its config.
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    try:
+        servers = json.loads(claude.read_text()).get("mcpServers") or {}
+    except (OSError, ValueError, AttributeError):
+        servers = None
+    if servers is not None:
+        on = isinstance(servers, dict) and "reason-network" in servers
+        line(f"claude code {claude}: on Reason Network" if on else
+             f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
+             "run `reason-network setup` from this shell", problem=not on)
 
     on_path("cos", installed, "not the installed cos")
     for sub, name in SCRIPTS.items():
