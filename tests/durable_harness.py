@@ -16,7 +16,9 @@ sys.path.insert(0, str(ROOT))
 from cos.bin import ingress
 from cos.bin.ingress import lit
 
-STUBS = ("gh", "cos-gh")
+# rex and rex-agents too: the endpoint's effects open, read and resume real panes otherwise. On 2026-11-28 a run
+# over a copied ledger resumed a real lead through the unstubbed rex-agents.
+STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # reason-network as one team's Reason and each machine's `cos teammate host`, from files in the stub directory:
 # who-<id>.json the conversation's live session, on the machine of its person; resume-<id> a gone one that resumes;
 # reply-<id> a reply result that wins (none: no reply); who-down every who read failing (deliver: unknown);
