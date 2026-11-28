@@ -472,7 +472,10 @@ class DoctorTests(unittest.TestCase):
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
         self.ps = self.dir / "ps.txt"
         self.ps.write_text("")
-        stub(self.bin, "ps", f'cat "{self.ps}"')
+        # cos teammate host's deliver listener runs, and machine.json names the orchestrator, until a test says not.
+        stub(self.bin, "ps", f'[ -e "{self.dir}/no-listener" ] || '
+                             f'echo "    9 ?? /u/.reason/bin/reason-network listen --as cos-actions --wait 3600"\n'
+                             f'cat "{self.ps}"')
         self.home = self.dir / "home"
         # Logs each call outside the machine; who answers from who.json, send fails while send-fails exists.
         self.logs = Path(tempfile.mkdtemp(prefix="cos doctor logs "))
@@ -483,6 +486,8 @@ class DoctorTests(unittest.TestCase):
         (self.home / ".reason/bin").mkdir(parents=True)
         (self.home / ".reason/bin/reason-network").symlink_to(reason)
         self.state = self.dir / "state"
+        self.state.mkdir()
+        (self.state / "machine.json").write_text('{"reason": "mini", "orchestrator": "mini-person"}')
         for ledger in ("cos-a", "cos-b"):
             (self.state / ledger).mkdir(parents=True)
             (self.state / ledger / "events.jsonl").write_text("")
@@ -758,6 +763,27 @@ class DoctorTests(unittest.TestCase):
         self.sessions()
         self.doctor("--alert")
         self.assertEqual(len(self.pops()), 2)
+
+    def test_no_orchestrator_or_no_cos_actions_listener_is_a_problem_and_pops_up(self):
+        no_boss = ("PROBLEM machine.json names no orchestrator, so this machine's sessions get no WAKE: run `cos machine "
+                   "--write --orchestrator <the orchestrator machine's Reason person>`")
+        no_listener = ("PROBLEM no `reason-network listen --as cos-actions` runs here, so this machine's sessions get "
+                       "no WAKE: cos teammate host runs it; `cos install-launchd` loads its job, and `launchctl "
+                       f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos-teammates` restarts it")
+        for setup in (lambda: (self.state / "machine.json").unlink(),
+                      lambda: (self.state / "machine.json").write_text('{"reason": "mini", "orchestrator": null}')):
+            setup()
+            (self.dir / "no-listener").touch()
+            got = self.doctor()
+            self.assertEqual(got.returncode, 1, got.stdout)
+            self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM")],
+                             [no_boss, no_listener])
+        got = self.doctor("--alert")
+        self.assertEqual((got.returncode, got.stdout), (1, f"{no_boss}\n{no_listener}\n"))
+        self.assertEqual(self.pops(), ["cos doctor: " + p.removeprefix("PROBLEM ") for p in (no_boss, no_listener)])
+        (self.state / "machine.json").write_text('{"reason": "mini", "orchestrator": "mini-person"}')
+        (self.dir / "no-listener").unlink()
+        self.assertEqual(self.doctor("--alert").stdout, "")
 
     def test_bad_options_print_the_usage(self):
         for args in (["--bogus"], ["--alert", "x"]):
@@ -1094,7 +1120,7 @@ class WatchTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
-                        REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",
+                        REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1", REX_BLOCK="block:w-1",
                         COS_RESTATE_INGRESS=f"http://127.0.0.1:{self.server.server_port}")
         for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID"):
             self.env.pop(key, None)
@@ -1111,7 +1137,7 @@ class WatchTests(unittest.TestCase):
 
     def test_watch_subscribes_this_session_and_names_who_gets_the_wakes(self):
         sub = {"conv": "claude-code:conv-1", "address": "me/fix-login", "worktree": os.path.realpath(self.root),
-               "via": "watch"}
+               "via": "watch", "person": "me", "pane": "block:w-1", "cwd": os.path.realpath(self.root)}
         got = self.run_cos("watch", "https://github.com/O/R/pull/7/files", replies={
             "get": [(200, {"subscribers": [self.ME]})], "subscribe": [(200, {"changed": True})]})
         self.assertEqual((got.returncode, got.stdout), (0, f"watching {self.URL}: this session gets its wakes\n"), got.stderr)

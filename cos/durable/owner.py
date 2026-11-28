@@ -7,7 +7,8 @@ import restate
 from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.prstate import pr_key
-from .objects import RETENTION, RUN, EndReport, ask_reviewers, iso, keep, lookup, popup, pr_label, send, wake_text
+from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, iso, keep, lookup, my_person, popup,
+                      pr_label, send, wake_text)
 from .objects import report as pr_report
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -97,17 +98,21 @@ async def session_read(ctx, arg):
 
 @owner.handler()
 async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered}. The Owner looks up the session's Reason
-    address and sends the packet (with its CI round from 2, and the footer naming next), then reports delivered,
-    failed (gone: no address; send failed) or unread (the Reason read failed). delivered: true is a wake the
-    SessionStart hook printed: it is recorded and nothing is sent or reported."""
+    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner asks the
+    cos-actions session of the session's machine (person) to deliver the packet (with its CI round from 2, and the
+    footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
+    or resumed as delivered, failed as failed (deliver failed), unknown or none as unread. Its last reply is kept as
+    delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and nothing is sent or
+    reported."""
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
             or not all(isinstance(v, str) for v in (gen, packet, nxt)) or not (s is None or isinstance(s, dict)) \
-            or not isinstance(arg.get("delivered", False), bool):
-        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered}}")
+            or not isinstance(arg.get("delivered", False), bool) \
+            or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
+        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered, person, "
+                                    "pane, cwd}")
     me, now = ctx.key(), int(await ctx.time())
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = {k: v for k, v in (prs.get(url) or {}).items() if k != "offer"}
@@ -115,20 +120,22 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
-    looked = await ctx.run_typed("addr", lookup, RUN, me)
-    result, why, address = "unread", "", looked["address"]
-    if looked["read"] and not address:
-        result, why = "failed", "gone"
-    elif looked["read"]:
-        ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
-        if await ctx.run_typed("send", send, RUN, address, wake_text(url, with_round(packet, ci), nxt)):
-            result = "delivered"
-            e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
-        else:
-            result, why = "failed", "send failed"
-    ctx.set("prs", {**prs, url: e})
-    ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result, "why": why,
-                                             "address": address},
+    ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
+    # shortcut: an entry an earlier build wrote names no machine. This build's predecessor reached a session only on
+    # this machine, so it is delivered here; drop this once no PR's subscribers lack "person" on the mini.
+    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
+    request = {"id": ctx.request().id, "conv": me, "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
+               "packet": wake_text(url, with_round(packet, ci), nxt), "resume": True}
+    if person:
+        reply = await ctx.run_typed("deliver", deliver, RUN, person, request)
+    else:
+        reply = {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
+    result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")
+    if result == "delivered":
+        e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
+    ctx.set("prs", {**prs, url: dict(e, delivery=dict(reply, to=person, at=now))})
+    ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result,
+                                             "why": "deliver failed" if result == "failed" else "", "address": ""},
                     idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
 
 

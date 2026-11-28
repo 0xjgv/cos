@@ -154,7 +154,25 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def subscribed(conv, status, timeout):
+def where(cwd):
+    """This session's machine (its Reason person: machine.json's, else reason-network who's), its Rex pane (REX_BLOCK)
+    and its real cwd, for its PR entries: the orchestrator delivers each wake through that machine's cos-actions."""
+    try:
+        person = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
+    except (OSError, ValueError, AttributeError):
+        person = None
+    if not (isinstance(person, str) and person):
+        reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+        try:
+            person = json.loads(subprocess.run([reason, "who", "--json"], capture_output=True, text=True, timeout=10,
+                                               stdin=subprocess.DEVNULL).stdout).get("person")
+        except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
+            person = None
+    return {"person": person if isinstance(person, str) else "", "pane": os.environ.get("REX_BLOCK") or "",
+            "cwd": os.path.realpath(cwd)}
+
+
+def subscribed(conv, statuses, timeout):
     found = []
     for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
                              f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
@@ -162,7 +180,7 @@ def subscribed(conv, status, timeout):
             subs = json.loads(row["value_utf8"])
         except (KeyError, TypeError, ValueError):
             continue
-        if isinstance(subs, list) and any(isinstance(s, dict) and (s.get("conv"), s.get("status")) == (conv, status)
+        if isinstance(subs, list) and any(isinstance(s, dict) and s.get("conv") == conv and s.get("status") in statuses
                                           for s in subs):
             found.append(row["service_key"])
     return found
@@ -171,13 +189,14 @@ def subscribed(conv, status, timeout):
 def ended(conv):
     stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
-    for key in subscribed(conv, "active", left()):
+    for key in subscribed(conv, ("active",), left()):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
 
 
-def resumed(conv):
-    for key in subscribed(conv, "offline", 5):
-        got = ingress.call("PR", key, "session", {"conv": conv, "live": True})
+def resumed(conv, cwd):
+    at = where(cwd)
+    for key in subscribed(conv, ("active", "offline"), 5):
+        got = ingress.call("PR", key, "session", {"conv": conv, "live": True, **at})
         if isinstance(got, dict) and isinstance(got.get("packet"), str):
             print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
 
@@ -189,7 +208,7 @@ def main():
     if event in ("SessionStart", "SessionEnd"):
         if conversation(conv) and (event == "SessionEnd" or hook.get("source") == "resume"):
             try:
-                (ended if event == "SessionEnd" else resumed)(conv)
+                ended(conv) if event == "SessionEnd" else resumed(conv, hook.get("cwd") or os.getcwd())
             except ingress.Error as e:
                 log(f"{conv} {event}: {e}")
         return
@@ -198,7 +217,7 @@ def main():
         return
     if not conversation(conv):
         return
-    root = state_root()
+    root, at = state_root(), None
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
         for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
@@ -207,7 +226,8 @@ def main():
             # reflog in a PreToolUse hook if that happens.
             if not first(root, repo, branch, sha, pushed):
                 continue
-            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}}
+            at = at or where(cwd)
+            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}, **at}
             try:
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")

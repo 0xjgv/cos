@@ -1,5 +1,8 @@
+import hashlib
+import json
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import timedelta
@@ -11,6 +14,7 @@ import restate
 from ..bin.identities import conversation
 from ..bin.ingress import subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
+from ..teammate import received
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -22,6 +26,9 @@ KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
+REPLIES = ("delivered", "resumed", "failed", "unknown")
+# Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane and its cwd.
+WHERE = ("person", "pane", "cwd")
 VERDICTS = ("approve", "reject", "note")
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
@@ -65,15 +72,21 @@ def subscriber(sub, since):
     if not isinstance(sub, dict) or not conversation(sub.get("conv")) or not (
             push is None or isinstance(push, dict) and isinstance(push.get("sha"), str) and push["sha"]
             and isinstance(push.get("at"), int)) or not all(
-            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via")):
+            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via", *WHERE)):
         raise restate.TerminalError(f"not a subscriber: {sub!r}")
     return {"owner": sub["conv"], "conv": sub["conv"],
             "address": sub.get("address") or "", "worktree": sub.get("worktree") or "", "via": sub.get("via") or "",
+            **{name: sub.get(name) or "" for name in WHERE},
             "status": "active", "since": since, "push": push and {"sha": push["sha"], "at": push["at"]}, "offline": None}
 
 
 def as_sub(s):
-    return {k: s[k] for k in ("conv", "address", "worktree", "via", "push") if k in s}
+    return {k: s[k] for k in ("conv", "address", "worktree", "via", "push", *WHERE) if k in s}
+
+
+def where(new, old):
+    """The session's machine, pane and cwd: new's when its hook read them (it names a person), else old's."""
+    return {name: (new if new.get("person") else old).get(name) or "" for name in WHERE}
 
 
 async def entries_of(ctx):
@@ -90,7 +103,8 @@ def merge(subs, new, take=False):
             else old.get("push")
         declined = old["status"] == "declined" and not take
         entry = dict(old, conv=new["conv"], address=new["address"] or old["address"],
-                     worktree=new["worktree"] or old["worktree"], push=push, status="declined" if declined else "active",
+                     worktree=new["worktree"] or old["worktree"], **where(new, old), push=push,
+                     status="declined" if declined else "active",
                      via="watch" if new["via"] == "watch" else old["via"], offline=old.get("offline") if declined else None)
     if i is not None and not take:
         merged = subs[:i] + [entry] + subs[i + 1:]
@@ -113,6 +127,10 @@ def watch_key(ctx, key):
     ctx.object_send(poller_add, key=login_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
 
 
+def deliver_s():
+    return int(os.environ.get("COS_DELIVER_S") or 90)
+
+
 def ack_delay():
     try:
         seconds = os.environ.get("COS_ACK_S")
@@ -126,14 +144,55 @@ def lookup(conv: str) -> dict:
     return {"read": address is not effects.READ_FAILED, "address": address if isinstance(address, str) else ""}
 
 
+def deliver(person: str, request: dict) -> dict:
+    """The reply of <person>/cos-actions to the deliver request (cos/bin/deliver.py), {id, result, why}: sent from a
+    Reason session made for this request, which gets the reply. unknown when the send fails, no reply comes within
+    DELIVER_S, or the reply is not one to this request."""
+    to, me = f"{person}/cos-actions", f"cos-wake-{hashlib.sha256(request['id'].encode()).hexdigest()[:12]}"
+    unknown = lambda why: {"id": request["id"], "result": "unknown", "why": why}
+    wait = deliver_s()
+    # As cos teammate ask: the reply session exists once its listen runs, so the send names it as the sender.
+    with subprocess.Popen([effects.REASON, "listen", "--as", me, "--wait", str(wait)], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True) as listener:
+        try:
+            for _ in range(5):
+                ok, _, err = effects.run(effects.REASON, "send", to, "--from", me, json.dumps(request), timeout=60)
+                if ok:
+                    break
+                time.sleep(1)
+            else:
+                return unknown(f"reason-network send to {to} failed: {' '.join(err.split())[-200:]}")
+            out, _ = listener.communicate(timeout=wait + 30)
+        except subprocess.TimeoutExpired:
+            out = ""
+        finally:
+            if listener.poll() is None:
+                listener.kill()
+    got = received(out)
+    try:
+        reply = json.loads(got[2]) if got and got[0] == to else None
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict) or reply.get("id") != request["id"] or reply.get("result") not in REPLIES \
+            or not isinstance(reply.get("why"), str):
+        return unknown(f"no reply from {to} within {wait} s" if not got else f"{got[0]} sent no deliver reply")
+    return {"id": reply["id"], "result": reply["result"], "why": reply["why"]}
+
+
 def send(address: str, text: str) -> bool:
     return effects.run(effects.REASON, "send", address, text, timeout=60)[0]
 
 
-def popup(text: str) -> bool:
+def my_person() -> str:
+    """This machine's Reason person (the human's pop-ups go to it), or "" when Reason cannot be read."""
     who = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
                             effects.REASON, "who", "--json", timeout=60)
     me = who and who.get("person")
+    return me if isinstance(me, str) else ""
+
+
+def popup(text: str) -> bool:
+    me = my_person()
     return bool(me) and effects.run(effects.REASON, "send", "--notify", me, text, timeout=60)[0]
 
 
@@ -204,9 +263,12 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
                         "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})}
     ctx.set("pending", pending)
     last = await ctx.get("last", type_hint=dict) or {}
+    # shortcut: an entry an earlier build wrote has no cwd, so its worktree stands in; goes with Owner.offer's.
+    at = {"person": target.get("person") or "", "pane": target.get("pane") or "",
+          "cwd": target.get("cwd") or target["worktree"]}
     ctx.object_send(owner_offer, key=target["owner"], arg={
         "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),
-        "s": last if last.get("wake_key") == wake["key"] else None},
+        "s": last if last.get("wake_key") == wake["key"] else None, **at},
         idempotency_key=f"offer:{key}:{wake['key']}:{target['owner']}:{gen}")
     return True
 
@@ -416,9 +478,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     """An Owner's answer to an offer, {owner, key, gen, result, why, address}: delivered makes it the owner and arms
-    its ack timer; failed marks it offline with why and offers the wake to the next; unread (its Reason read
-    failed) leaves the wake to the next read, or, in a failover, to a retry timer. Or to an end notice, {owner,
-    end: true, ok}. A report for any other offer than the pending one changes nothing."""
+    its ack timer; failed marks it offline with why and offers the wake to the next; unread (its machine replied
+    unknown, or not at all) leaves the wake to the next read, or, in a failover, to a retry timer. Or to an end
+    notice, {owner, end: true, ok}. A report for any other offer than the pending one changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
     if not isinstance(who, str) or not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
@@ -490,12 +552,16 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     """A session's hook, {conv, live}. live: false (SessionEnd) marks its entry offline and hands a wake it holds to
-    the next candidate at once. live: true marks an offline entry active and, with missed and no owner, gives it the
-    missed wake: the hook prints the packet this returns, which is the delivery."""
+    the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd, records
+    them, marks an offline entry active and, with missed and no owner, gives it the missed wake: the hook prints the
+    packet this returns, which is the delivery."""
     conv = arg.get("conv") if isinstance(arg, dict) else None
     live = arg.get("live") if isinstance(arg, dict) else None
-    if not isinstance(live, bool) or not conversation(conv) or set(arg) != {"conv", "live"}:
-        raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>}}")
+    extra = set(arg) - {"conv", "live"} if isinstance(arg, dict) else set()
+    if not isinstance(live, bool) or not conversation(conv) or extra - set(WHERE if live else ()) \
+            or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
+        raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>}}, "
+                                    "with its person, pane and cwd when live")
     key, now = ctx.key(), iso(await ctx.time())
     subs = await entries_of(ctx)
     owner = await ctx.get("owner", type_hint=str)
@@ -519,12 +585,14 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     status = entry["status"] if entry else None
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
-    if status == "offline":
-        subs = mark(subs, me, status="active", offline=None)
+    at = where(arg, entry)
+    moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
+    if status == "offline" or moved:
+        subs = mark(subs, me, status="active", offline=None, **at)
         ctx.set("subscribers", subs)
     missed = await ctx.get("missed", type_hint=dict)
     if not missed or owner:
-        return {"changed": status == "offline", "packet": None}
+        return {"changed": status == "offline" or moved, "packet": None}
     gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
     ctx.set("wake", missed)
     resumed: Pending = {"key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": []}

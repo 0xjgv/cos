@@ -19,7 +19,8 @@ def conv(n, k):
 
 
 def sub(n, k, **more):
-    return {"conv": conv(n, k), "address": f"a{n}/s{k}", "worktree": f"/w/{n}/{k}", "via": "watch", **more}
+    return {"conv": conv(n, k), "address": f"a{n}/s{k}", "worktree": f"/w/{n}/{k}", "via": "watch", "person": "me",
+            "pane": f"block:{n}-{k}", "cwd": f"/w/{n}/{k}", **more}
 
 
 def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
@@ -30,32 +31,18 @@ def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
     return s
 
 
-STUB = r"""
-echo "$*" >>"{d}/reason-network.log"
-case "$1" in
-who)
-  [ -e "{d}/who-down" ] && exit 1
-  f="{d}/who-$CLAUDE_CODE_SESSION_ID.json"
-  if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "me", "sessions": []}}'; fi ;;
-send)
-  [ -e "{d}/slow-$(echo "$2" | tr / _)" ] && sleep 3
-  [ -e "{d}/fail-$(echo "$2" | tr / _)" ] && exit 1 ;;
-esac
-exit 0
-"""
 
 
 ACK_NEVER_FIRES_S = "600"
 
 
 class Wakes:
-    ACK_S, POLL_S, SETTLE_MIN = ACK_NEVER_FIRES_S, "1", "0"
+    ACK_S, POLL_S, SETTLE_MIN, DELIVER_S = ACK_NEVER_FIRES_S, "1", "0", "10"
 
     @classmethod
     def setUpClass(cls):
         cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_POLL_S": cls.POLL_S,
-                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN})
-        cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
+                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN, "COS_DELIVER_S": cls.DELIVER_S})
 
     @classmethod
     def tearDownClass(cls):
@@ -105,6 +92,14 @@ class Wakes:
             return []
         url = re.escape(URL.format(n)) + r"(?!\d)"
         return [e for e in re.split(r"^(?=(?:send|who) )", log, flags=re.M) if e.startswith("send ") and re.search(url, e)]
+
+    def deliveries(self, n):
+        """Each deliver request a machine's cos-actions got for PR n, with its reply."""
+        try:
+            rows = [json.loads(line) for line in (self.h.stubs / "deliver.jsonl").read_text().splitlines()]
+        except OSError:
+            return []
+        return [r for r in rows if re.search(re.escape(URL.format(n)) + r"(?!\d)", r["request"]["packet"])]
 
     def gh_posts(self, n):
         try:
@@ -162,7 +157,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.flag("fail-a103_s1")
         self.observe(103)
         self.assertEqual([e.split()[1] for e in self.sends(103)], ["a103/s1", "a103/s2"])
-        self.assertEqual(self.statuses(103), [("1", "offline", "send failed"), ("2", "active", None)])
+        self.assertEqual(self.statuses(103), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
@@ -190,11 +185,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
         with self.assertRaises(durable_harness.ingress.Error):
             self.call(124, "observe", {"s": s, "cycle": "c1"})
 
-    def test_a_subscriber_with_no_live_session_is_offline_gone(self):
+    def test_a_subscriber_its_machine_cannot_reach_or_resume_is_offline(self):
         self.subscribe(110, 1)
         self.live(110, 1, live=False)
         self.observe(110)
-        self.assertEqual(self.statuses(110), [("1", "offline", "gone")])
+        self.assertEqual(self.statuses(110), [("1", "offline", "deliver failed")])
         self.assertEqual([e.split()[1] for e in self.sends(110)], ["--notify"])
         self.assertIn("missed", self.state(110))
 
@@ -203,7 +198,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.live(111, 1, live=False)
         self.live(111, 2, live=False)
         s = self.observe(111)
-        self.assertEqual(self.statuses(111), [("1", "offline", "gone"), ("2", "offline", "gone")])
+        self.assertEqual(self.statuses(111), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed")])
         self.assertEqual(len(self.sends(111)), 1)
         pop = self.sends(111)[0]
         self.assertLess(pop.index("c111-1"), pop.index("c111-2"))
@@ -214,7 +209,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertIn("WAKE ci-failed", got[1])
         st = self.state(111)
         self.assertEqual((st["owner"], "missed" in st, st["delivered"][s["wake_key"]]), (conv(111, 2), False, conv(111, 2)))
-        self.assertEqual(self.statuses(111), [("1", "offline", "gone"), ("2", "active", None)])
+        self.assertEqual(self.statuses(111), [("1", "offline", "deliver failed"), ("2", "active", None)])
 
     def test_a_subscriber_seen_live_returns_without_taking_over(self):
         self.subscribe(112, 1, 2)
@@ -222,11 +217,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(112, 3)
         self.live(112, 2, live=False)
         self.observe(112)
-        self.assertEqual(self.statuses(112), [("1", "offline", "gone"), ("2", "offline", "gone"), ("3", "active", None)])
+        self.assertEqual(self.statuses(112), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed"), ("3", "active", None)])
         self.assertEqual(self.state(112)["owner"], conv(112, 3))
         self.live(112, 1)
         self.observe(112, "c2", sha="bbbbbbb2")
-        self.assertEqual(self.statuses(112), [("1", "offline", "gone"), ("2", "offline", "gone"), ("3", "active", None)])
+        self.assertEqual(self.statuses(112), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed"), ("3", "active", None)])
         self.assertEqual([e.split()[1] for e in self.sends(112)], ["a112/s3", "a112/s3"])
         self.assertEqual(self.state(112)["owner"], conv(112, 3))
 
@@ -234,7 +229,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(134, 1, 2)
         self.live(134, 1, live=False)
         self.observe(134)
-        self.assertEqual(self.statuses(134), [("1", "offline", "gone"), ("2", "active", None)])
+        self.assertEqual(self.statuses(134), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.live(134, 1)
         self.call(134, "decline", {"conv": conv(134, 2)})
         self.observe(134, "c2", sha="bbbbbbb2")
@@ -523,6 +518,17 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
+    def test_a_resumed_session_records_its_new_pane_and_its_next_wake_goes_there(self):
+        self.subscribe(216, 1)
+        self.assertEqual(self.call(216, "session", {"conv": conv(216, 1), "live": True, "person": "me",
+                                                    "pane": "block:new", "cwd": "/w/216/new"}),
+                         {"changed": True, "packet": None})
+        entry = self.state(216)["subscribers"][0]
+        self.assertEqual((entry["person"], entry["pane"], entry["cwd"]), ("me", "block:new", "/w/216/new"))
+        self.observe(216)
+        [got] = self.deliveries(216)
+        self.assertEqual((got["request"]["pane"], got["request"]["cwd"]), ("block:new", "/w/216/new"))
+
     def test_a_resume_leaves_a_live_owner_its_pr(self):
         self.subscribe(204, 1, 2)
         self.observe(204)
@@ -561,7 +567,9 @@ class SessionTests(Wakes, unittest.TestCase):
                     {"owner": "cos-x/t", "live": False}, {"owner": "cos-x/t", "live": True, "delivered": True},
                     {"owner": "cos-x/t", "live": True, "key": "a/b/c"},
                     {"owner": "cos-x/t", "conv": conv(207, 1), "live": True},
-                    {"conv": conv(207, 1), "live": True, "delivered": True, "key": "a/b/c"}):
+                    {"conv": conv(207, 1), "live": True, "delivered": True, "key": "a/b/c"},
+                    {"conv": conv(207, 1), "live": False, "pane": "block:x"},
+                    {"conv": conv(207, 1), "live": True, "person": 7}):
             with self.subTest(arg=arg), self.assertRaises(durable_harness.ingress.Error):
                 self.call(207, "session", arg)
         self.assertEqual(self.state(207), {})
@@ -676,6 +684,82 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(215), [("1", "offline", "session ended")])
 
 
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class DeliverTests(Wakes, unittest.TestCase):
+    """Each wake goes to the cos-actions session of its session's machine, which delivers it there and replies."""
+    DELIVER_S = "2"
+
+    def reply(self, n, k, result):
+        path = self.h.stubs / f"reply-c{n}-{k}"
+        path.write_text(result) if result else path.unlink()
+
+    def test_a_live_session_gets_its_wake_from_its_machines_host(self):
+        self.subscribe(401, 1, 2)
+        s = self.observe(401)
+        [got] = self.deliveries(401)
+        req = got["request"]
+        self.assertEqual((got["to"], got["reply"]["result"]), ("me/cos-actions", "delivered"))
+        self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
+                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
+        self.assertTrue(req["packet"].startswith("WAKE ci-failed · PR #401"), req["packet"])
+        self.assertIn("You own this wake. Next if you don't answer: a401/s2.", req["packet"])
+        self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}\n"])
+        st = self.state(401)
+        self.assertEqual((st["owner"], st["pending"]["phase"]), (conv(401, 1), "delivered"))
+        self.assertEqual(self.owner(401, 1)["delivery"]["result"], "delivered")
+        self.assertEqual(self.owner(401, 1)["wake"]["key"], s["wake_key"])
+
+    def test_a_gone_session_is_resumed_with_its_wake_and_owns_it(self):
+        self.subscribe(402, 1, 2)
+        self.live(402, 1, live=False)
+        self.flag("resume-c402-1")
+        self.observe(402)
+        [got] = self.deliveries(402)
+        self.assertEqual((got["request"]["conv"], got["request"]["resume"], got["reply"]["result"]),
+                         (conv(402, 1), True, "resumed"))
+        self.assertEqual(self.sends(402), [], "a resumed session gets the packet as its prompt, not a Reason send")
+        st = self.state(402)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (conv(402, 1),) * 2 + ("delivered",))
+        self.assertEqual(self.statuses(402), [("1", "active", None), ("2", "active", None)])
+        self.assertEqual(self.owner(402, 1)["delivery"]["result"], "resumed")
+
+    def test_a_failed_delivery_goes_to_the_next_candidate(self):
+        self.subscribe(403, 1, 2)
+        self.reply(403, 1, "failed")
+        self.observe(403)
+        self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(403)],
+                         [(conv(403, 1), "failed"), (conv(403, 2), "delivered")])
+        self.assertEqual(self.statuses(403), [("1", "offline", "deliver failed"), ("2", "active", None)])
+        self.assertEqual(self.state(403)["owner"], conv(403, 2))
+
+    def test_an_unknown_or_missing_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
+        for n, result in ((404, "unknown"), (405, "none")):
+            with self.subTest(result=result):
+                self.subscribe(n, 1, 2)
+                self.reply(n, 1, result)
+                self.observe(n)
+                st = self.state(n)
+                self.assertEqual([k for k in ("owner", "pending", "missed") if k in st], [])
+                self.assertEqual(self.statuses(n), [("1", "active", None), ("2", "active", None)])
+                self.assertEqual((self.sends(n), self.owner(n, 1)["delivery"]["result"]), ([], "unknown"))
+                self.reply(n, 1, None)
+                self.observe(n, "c2")
+                first, second = self.deliveries(n)
+                self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
+                self.assertNotEqual(first["request"]["id"], second["request"]["id"])
+                self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
+
+    def test_a_session_on_another_machine_gets_its_wake_from_that_machines_host(self):
+        (self.h.stubs / "who-c406-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(406, "subscribe", {"sub": sub(406, 1, person="far")})
+        self.observe(406)
+        [got] = self.deliveries(406)
+        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
+        self.assertEqual([e.split()[1] for e in self.sends(406)], ["far/s1"])
+        self.assertEqual(self.state(406)["owner"], conv(406, 1))
+
+
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
 THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
 COMMENT = {"kind": "comment", "id": "C1", "author": "rev", "body": "and add a test", "url": "u2", "bot": False}
@@ -768,7 +852,7 @@ class SettleTests(Wakes, unittest.TestCase):
         self.flag("fail-a206_s1")
         self.observe(206, "c1")
         self.observe(206, "c2")
-        self.assertEqual(self.statuses(206), [("1", "offline", "send failed")])
+        self.assertEqual(self.statuses(206), [("1", "offline", "deliver failed")])
         self.flag("fail-a206_s1", False)
         self.observe(206, "c3")
         self.assertEqual([e.split()[1] for e in self.sends(206) if not e.startswith("send --notify")],

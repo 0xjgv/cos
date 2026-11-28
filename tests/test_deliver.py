@@ -204,6 +204,13 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("not in pane", reply["why"])
 
+    def test_a_live_session_with_no_pane_recorded_is_sent_the_packet(self):
+        self.transcript()
+        self.world({"live": [NATIVE]})
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(reply["result"], "delivered", reply)
+        self.assertEqual([c["argv"] for c in self.acts(calls)], [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]])
+
     def test_an_unread_rex_or_reason_is_unknown(self):
         self.transcript()
         for world in ({"rex_down": True, "live": [NATIVE]}, {"panes": {PANE: AGENT}, "who_fails": True},
@@ -284,13 +291,13 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_the_orchestrator_and_a_later_write_keeps_it(self):
-        self.world({"who": {"machine": "laptop"}})
+    def test_cos_machine_records_its_person_and_the_orchestrator_and_a_later_write_keeps_it(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "rex": None, "orchestrator": ME}
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME}
         self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
         self.assertEqual((run("--write").returncode, json.loads((self.state / "machine.json").read_text())), (0, want))
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"]):

@@ -84,13 +84,19 @@ def pane_runs(pane):
     return not (name in SHELLS and not got["program_status"].get("records"))
 
 
+# rex-agents resume's bound: deliveries run one at a time, so a hung resume must not stall the next.
+RESUME_S = 120
+
+
 def where(conv, pane):
     """(live | gone | elsewhere | unknown, the session's Reason address or None), by the table above."""
     runs = pane_runs(pane)
     address = None if runs is None else effects.conversation_address(conv)
     if runs is None or address is effects.READ_FAILED:
         return "unknown", None
-    return ("live" if runs else "elsewhere" if address else "gone"), address
+    # No pane known (an entry written before panes were recorded): Reason's live session is the only evidence, so
+    # it is live; with a pane known, a live Reason session whose pane does not run is another process's.
+    return ("live" if runs or (address and not pane) else "elsewhere" if address else "gone"), address
 
 
 def has_record(native):
@@ -147,7 +153,7 @@ def resume(conv, cwd, packet):
         if not found:
             return "failed", "its rex-agents record names no open ledger task, so its owner is unknown here"
         ledger, t = found
-        if not effects.resume_lead(ledger, t, packet):
+        if not effects.resume_lead(ledger, t, packet, timeout=RESUME_S):
             return "failed", f"rex-agents resume of {t.get('lead') or t['id']} failed"
         return "resumed", f"rex-agents resume of {t.get('lead') or t['id']} in {Path(ledger).name}"
     if kind != "claude-code":
