@@ -53,12 +53,15 @@ HELP = (
             "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, paused "
             "invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
             "once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator <person>]]", "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>]]",), (
+        ("machine", "[--write [--orchestrator <person>] [--notify <person>]]",
+         "print this machine's name and Rex address", "w",
+         ("machine [--write [--orchestrator <person>] [--notify <person>]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
-            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver")),
+            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver",
+            "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
+            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
@@ -700,16 +703,18 @@ def _session_problems(procs):
                                "the daemon"}
 
 
+def _machine():
+    sys.path.append(str(PKG / "bin"))
+    import machine
+    return machine.read() or {}
+
+
 def _machine_problems(procs):
     """What keeps the orchestrator's wakes from this machine's sessions, as {key: text}. Each wake comes through
     `cos teammate host`'s cos-actions Reason session, which serves only machine.json's orchestrator: machine.json
     naming none, and no `reason-network listen --as cos-actions` running."""
     problems = {}
-    try:
-        boss = json.loads((profile_config.state_root() / "machine.json").read_text()).get("orchestrator")
-    except (OSError, ValueError, AttributeError):
-        boss = None
-    if not (isinstance(boss, str) and boss):
+    if not _machine().get("orchestrator"):
         problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
                                "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
     if not any(Path(argv[0]).name == "reason-network" and argv[1:4] == ["listen", "--as", "cos-actions"]
@@ -721,16 +726,18 @@ def _machine_problems(procs):
 
 
 def _alert(problems):
-    """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
-    under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
-    and a failed pop-up is never kept, so the next run sends it again."""
+    """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
+    machine.json names as notify, else to this machine's own. .doctor-alerted.json under the state root keeps the
+    keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
+    so the next run sends it again."""
     record = profile_config.state_root() / ".doctor-alerted.json"
     try:
         alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
     except (OSError, ValueError, TypeError):
         alerted = set()
     try:
-        person = json.loads(_reason("who", "--json")).get("person") if set(problems) - alerted else None
+        person = (_machine().get("notify") or json.loads(_reason("who", "--json")).get("person")) \
+            if set(problems) - alerted else None
     except (TypeError, ValueError, AttributeError):
         person = None
     kept = alerted & set(problems)

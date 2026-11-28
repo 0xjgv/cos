@@ -121,7 +121,7 @@ class Deliver(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{}\n")
 
-    def deliver(self, sender=f"{ME}/cos-orchestrator", **fields):
+    def deliver(self, sender=f"{ME}/cos-wake-0123456789ab", **fields):
         """One message to cos-actions; (the reply sent back or None, the calls other than that reply, stderr)."""
         (self.box / "calls.jsonl").unlink(missing_ok=True)
         body = {"id": "d-1", "conv": CONV, "pane": PANE, "cwd": str(self.cwd), "packet": "WAKE ci-failed · PR #7",
@@ -291,16 +291,23 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_its_person_and_the_orchestrator_and_a_later_write_keeps_it(self):
+    def test_cos_machine_records_its_person_the_orchestrator_and_notify_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME}
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None}
         self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
         self.assertEqual((run("--write").returncode, json.loads((self.state / "machine.json").read_text())), (0, want))
-        for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"]):
+        self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
+        want["notify"] = "phone"
+        self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
+        self.assertEqual(run("--write", "--orchestrator", "boss").returncode, 0)
+        self.assertEqual(json.loads((self.state / "machine.json").read_text()), dict(want, orchestrator="boss"))
+        for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
+                     ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
+                     ["--write", "--bogus", "x"]):
             self.assertEqual(run(*args).returncode, 2, args)
 
 

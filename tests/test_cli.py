@@ -681,6 +681,14 @@ class DoctorTests(unittest.TestCase):
         calls = (self.logs / "reason.log").read_text().splitlines()
         self.assertEqual([call.split()[0] for call in calls], ["who", "send", "who", "who", "send"])
 
+    def test_alert_pops_up_to_the_person_machine_json_names_as_notify(self):
+        (self.state / "machine.json").write_text('{"reason": "mini", "person": "mini-person", '
+                                                 '"orchestrator": "mini-person", "notify": "the-phone"}')
+        self.env["COS_RESTATE_ADMIN"] = closed_port()
+        self.assertEqual(self.doctor("--alert").returncode, 1)
+        calls = (self.logs / "reason.log").read_text().splitlines()
+        self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone"]])
+
     def test_alert_writes_only_its_record_and_calls_no_gh_or_launchctl(self):
         stub(self.bin, "gh", f'echo "$*" >>"{self.logs}/gh.log"')
         stub(self.bin, "launchctl", f'echo "$*" >>"{self.logs}/launchctl.log"')
