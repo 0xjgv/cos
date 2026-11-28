@@ -310,6 +310,72 @@ print(json.dumps({{"data": data}}))
         self.assertEqual(by[URL.format(6)], {"before_open": tokens(1, input=2, units=2),
                                             "after_open": tokens(1, input=4, units=4), "in_wakes": tokens()})
 
+    def test_a_ledger_task_worktree_holds_calls_on_its_branch_or_none_of_its_own(self):
+        R = self.tmp / "repo" / ".worktrees"
+        A, N = str(R / "a"), str(R / "n")
+        self.ledger("cos-x", [("a", 900, {"state": "done", "worktree": A, "branch": "a", "pr": URL.format(1)}),
+                              ("n", 4, {"state": "active", "worktree": N, "branch": "n", "pr": URL.format(6)})])
+        self.admin.rows = rows("PR", URL.format(5), last={"branch": "x", "state": "OPEN", "sha": "5" * 40},
+                               subscribers=[{"conv": "claude-code:s", "worktree": A, "status": "active", "via": "push"}])
+        (self.tmp / "prs.json").write_text(json.dumps({"1": pr_node("MERGED", 900, 800), "5": pr_node("OPEN", 2),
+                                                       "6": pr_node("OPEN", 2)}))
+        self.transcript("claude", "s", [call("x1", A, "x", 1, inp=1), call("a1", A, "a", 1, inp=2),
+                                        call("n1", N, "main", 3, inp=4), call("n2", N, "", 2.5, inp=8),
+                                        call("n3", N, "n", 1, inp=16), call("n4", N, "other", 1, inp=32)])
+        got = self.cos("cost", "--json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        out = json.loads(got.stdout)
+        self.assertEqual({r["pr"]: r["tokens"] for r in out["rows"]}, {
+            URL.format(5): {"before_open": tokens(), "after_open": tokens(1, input=1, units=1), "in_wakes": tokens()},
+            URL.format(6): {"before_open": tokens(2, input=12, units=12), "after_open": tokens(1, input=16, units=16),
+                            "in_wakes": tokens()}},
+            "another branch in an old task's worktree is not its PR; a lead's default branch or none is its task's")
+        self.assertEqual(out["cohort"]["no_pr"], tokens(2, input=34, units=34),
+                         "a1, 799 hours after its PR merged, and n4 on a branch of its own")
+
+    def test_a_call_long_after_each_pr_of_its_branch_ended_is_on_no_prs_branch(self):
+        G = self.tmp / "g"
+        G.mkdir()
+        for args in (["init", "-q"], ["remote", "add", "origin", "git@github.com:O/G.git"]):
+            subprocess.run(["git", "-C", str(G), *args], check=True)
+        (self.tmp / "prs.json").write_text("{}")
+
+        def node(n, *args):
+            return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": "O/G"})
+        (self.tmp / "branches.json").write_text(json.dumps({
+            "o/g/fix": [node(3, "MERGED", 40, 30)], "o/g/two": [node(11, "MERGED", 200, 100), node(12, "MERGED", 90, 50)]}))
+        self.transcript("claude", "s", [call("f1", str(G), "fix", 35, inp=1), call("f2", str(G), "fix", 7, inp=2),
+                                        call("f3", str(G), "fix", 2, inp=4), call("t1", str(G), "two", 99, inp=8),
+                                        call("t2", str(G), "two", 49, inp=16), call("t3", str(G), "two", 2, inp=32)])
+        got = self.cos("cost", "--json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        out = json.loads(got.stdout)
+        self.assertEqual({r["pr"]: r["tokens"] for r in out["rows"]}, {
+            "https://github.com/o/g/pull/3": {"before_open": tokens(), "after_open": tokens(2, input=3, units=3),
+                                              "in_wakes": tokens()},
+            "https://github.com/o/g/pull/12": {"before_open": tokens(1, input=8, units=8),
+                                               "after_open": tokens(1, input=16, units=16), "in_wakes": tokens()}},
+            "a call within a day after its PR ended is that PR's; t1, after 11 merged, is 12's before it opened")
+        self.assertEqual(out["cohort"]["no_pr"], tokens(2, input=36, units=36), "f3 and t3, a day or more after")
+        self.assertEqual(out["cohort"]["no_pr_top"], [{"dir": str(G), "branch": "two", "calls": 1, "units": 32},
+                                                     {"dir": str(G), "branch": "fix", "calls": 1, "units": 4}])
+
+    def test_a_forked_transcript_counts_its_copied_prompts_and_wakes_once(self):
+        A = str(self.tmp / "repo" / ".worktrees" / "a")
+        self.ledger("cos-x", [("a", 12, {"state": "active", "worktree": A, "branch": "a", "pr": URL.format(1)})])
+        (self.tmp / "prs.json").write_text(json.dumps({"1": pr_node("OPEN", 10)}))
+        wake = dict(user(reason("me/cos-actions", "w1", WAKE1), A, "a", 5, kind="peer", isMeta=True), uuid="u-2")
+        history = [dict(user("work on a", A, "a", 6), uuid="u-1"), call("m1", A, "a", 5.5, inp=1), wake,
+                   call("m2", A, "a", 4.9, inp=2)]
+        self.transcript("claude", "orig", history)
+        self.transcript("claude", "fork", history + [call("m3", A, "a", 1, inp=4)])
+        got = self.cos("cost", "--json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        (one,) = json.loads(got.stdout)["rows"]
+        self.assertEqual((one["prompts"], one["wakes"], one["tokens"]["after_open"], one["tokens"]["in_wakes"]),
+                         ({"human": 1, "peer": 0}, 1, tokens(3, input=7, units=7), tokens(2, input=6, units=6)),
+                         "the copied prompt and receipt once; the fork's own call still in the copied wake window")
+
     def test_a_failed_gh_and_an_unreachable_admin_api_cost_one_line_each(self):
         self.world()
         (self.tmp / "gh-fails").write_text("")

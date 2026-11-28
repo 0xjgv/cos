@@ -6,22 +6,25 @@
 It reads, whole, each transcript changed since the date (default: 7 days ago): <home>/projects/*/<session>.jsonl
 and its <session>/subagents/*.jsonl, for each config home cos knows (CLAUDE_CONFIG_DIR or ~/.claude, and
 COS_LEAD_CONFIG). Each API call, one per message id, is charged to the PR of the worktree and branch it ran in, from
-its own record's cwd and gitBranch: a cwd inside a ledger task's worktree goes to that task's PR; any other needs a
-cwd inside a known worktree on that PR's branch. The worktrees come from every ledger under the state root, done
-tasks too, and from the PR objects in Restate (each subscriber's worktree, the branch of the PR's last read; one
-admin SQL query). A call they do not place, on a branch that is not its repository's default (origin/HEAD, else main
-and master) or a detached HEAD, goes to a PR GitHub names for that branch in that repository: the nearest ancestor of
-its cwd that holds .git (of the path before /.worktrees/ for a worktree since removed), and its origin remote's GitHub
-repo; a fork's PR from a branch of the same name is not one. When two PRs share a worktree and branch, a call goes to
-the first opened that had not ended when it ran. A call that matches no PR is counted in the cohort line, never
-guessed: a directory gone, a repository with no GitHub origin, a branch with no PR or not read.
+its own record's cwd and gitBranch: a cwd inside a ledger task's worktree goes to that task's PR when the call ran on
+the task's branch or on none of its own (its repository's default, origin/HEAD, else main and master; a detached
+HEAD; none), as a lead's first calls do before its branch exists; any other needs a cwd inside a known worktree on
+that PR's branch. The repository is the nearest ancestor of the cwd that holds .git (of the path before /.worktrees/
+for a worktree since removed). The worktrees come from every ledger under the state root, done tasks too, and from
+the PR objects in Restate (each subscriber's worktree, the branch of the PR's last read; one admin SQL query). A call
+they do not place, on a branch of its own, goes to a PR GitHub names for that branch in its repository's origin
+remote's GitHub repo; a fork's PR from a branch of the same name is not one. Of the PRs that place a call, it goes to
+the first opened that had not ended when it ran (work before a PR opens is its own), else to the last that ended
+within AFTER_END (a day) before it. A call that matches no PR is counted in the cohort line, never guessed: a
+directory gone, a repository with no GitHub origin, a branch with no PR or not read, or a PR that ended longer ago.
 
 Per PR: its state, createdAt and merge or close from GitHub (one GraphQL call per owner and CHUNK PRs and branches, the
 branches' PRs read in the same answer); its tokens before and after
 createdAt (all after when GitHub was not read) and inside wake windows (a WAKE receipt to the next human or peer
 prompt, as cos distill's actions count them), in units (input 1, cache write 1.25, cache read 0.1, output 5); the
 human and peer prompts charged the same way, WAKE packets, cos notices and task notifications left out; your
-decisions (ledger decision events on its task, its PR object's); its WAKE receipts; and its rows in
+decisions (ledger decision events on its task, its PR object's); its WAKE receipts (a prompt or receipt counted once
+by its record's uuid, since a forked transcript copies its parent's); and its rows in
 <state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge); and its PR object's acks. Then, over the PRs
 merged since the date:
 median and p90 units, human prompts and decisions per PR, and the in-wakes share of their units; the units on PRs
@@ -59,6 +62,9 @@ WEIGHTS = {"input": 1, "cache_read": 0.1, "cache_write": 1.25, "output": 5}
 # shortcut: 50 PRs or branches per GraphQL query and 10 PRs per branch; raise them if one owner's outgrow a few
 # queries or a branch is reused more often.
 CHUNK = 50
+# shortcut: a session's calls up to a day after its PR ended are that PR's (the merge notice, cos close); a branch
+# reused within that day with no PR of its own yet goes to the old one. Shorten it if that shows up in the report.
+AFTER_END = 86400
 
 
 def tokens():
@@ -120,11 +126,12 @@ def table(dirs, objects, since):
     return rows, decisions, acks, codex, problems
 
 
-def lookup(rows, cwd, branch):
-    """The PRs a record in cwd on branch ran for: the deepest ledger task worktree holding cwd, else the deepest
-    known worktree holding cwd on this branch."""
+def lookup(rows, cwd, branch, bare):
+    """The PRs a record in cwd on branch ran for: the deepest ledger task worktree holding cwd on this branch, or on
+    any when the record's is bare (its repository's default, a detached HEAD or none, as a lead's first calls before
+    its branch exists), else the deepest known worktree holding cwd on this branch."""
     inside = [r for r in rows if cwd == r[0] or cwd.startswith(r[0] + "/")]
-    for hits in ([r for r in inside if r[3]], [r for r in inside if r[1] == branch]):
+    for hits in ([r for r in inside if r[3] and (bare or r[1] == branch)], [r for r in inside if r[1] == branch]):
         if hits:
             deep = max(len(r[0]) for r in hits)
             return sorted({r[2] for r in hits if len(r[0]) == deep})
@@ -145,12 +152,13 @@ def checkout(cwd):
 
 
 def resolve(prs, at, gh):
-    """The PR of prs a record at `at` ran for: with several, the first opened that had not ended by then."""
-    if len(prs) < 2:
-        return prs[0] if prs else None
+    """The PR of prs a record at `at` ran for: the first opened that had not ended by then (work before a PR opens
+    is its own), else the last to end within AFTER_END before it; None for a record later than that."""
+    ended = {u: prstate.epoch(gh.get(u, {}).get("ended_at")) for u in prs}
     order = sorted(prs, key=lambda u: gh.get(u, {}).get("opened_at") or "")
-    return next((u for u in order if at is None or (prstate.epoch(gh.get(u, {}).get("ended_at")) or math.inf) >= at),
-                order[-1])
+    live = [u for u in order if at is None or ended[u] is None or ended[u] >= at]
+    late = [u for u in prs if not live and ended[u] < at <= ended[u] + AFTER_END]
+    return live[0] if live else max(late, key=ended.get, default=None)
 
 
 def transcripts(since):
@@ -168,8 +176,9 @@ def transcripts(since):
 
 def read(paths):
     """Each call by message id ({conv, cwd, branch, at, wake, usage}); the prompts that end a wake window and the
-    WAKE receipts, each (cwd, branch, at, origin kind or PR number); and how many transcripts raised on read."""
-    calls, prompts, receipts, unreadable = {}, [], [], 0
+    WAKE receipts, each (cwd, branch, at, origin kind or PR number) and once by its record's uuid, since a forked
+    transcript copies its parent's; and how many transcripts raised on read."""
+    calls, prompts, receipts, unreadable, uuids = {}, [], [], 0, set()
     for path in paths:
         conv, base = "claude-code:" + os.path.basename(path)[:-6], path[:-6]
         windows, waking, start, ids = [], False, None, set()
@@ -189,12 +198,17 @@ def read(paths):
                     p = actions.prompt(r) if r.get("isSidechain") is not True else None
                     hdr = actions.WAKE.search(p[0]) if p else None
                     msg = actions.MESSAGE_ID.search(p[0]) if hdr else None
+                    uuid = r.get("uuid") if isinstance(r.get("uuid"), str) else None
+                    new = uuid is None or uuid not in uuids
+                    uuids.add(uuid)
                     if hdr and (msg is None or msg[1] not in ids):  # one delivery shown twice is one receipt
                         ids.add(msg and msg[1])
-                        receipts.append((cwd, branch, at, int(hdr[2])))
+                        if new:
+                            receipts.append((cwd, branch, at, int(hdr[2])))
                         waking, start = True, start if waking else at
                     elif p and not hdr and actions.classify(p[0], p[1], None) == "end":
-                        prompts.append((cwd, branch, at, p[1]))
+                        if new:
+                            prompts.append((cwd, branch, at, p[1]))
                         if waking:
                             windows.append((start, at))
                         waking = False
@@ -350,13 +364,14 @@ def main(argv):
     problems += bad
     calls, prompts, receipts, unreadable = read(transcripts(since))
     places = {(c["cwd"], c["branch"]) for c in calls.values()} | {x[:2] for x in prompts + receipts}
-    cands = {p: lookup(rows, *p) for p in places}
-    roots = {cwd: checkout(cwd) for cwd in {p[0] for p, us in cands.items() if not us}}
+    roots = {cwd: checkout(cwd) for cwd, _ in places}
     origins = {r: (claim.github_repo(r, "origin"), claim.defaults(r, "origin")) for r in set(roots.values()) if r}
-    trees = {}
-    for (cwd, branch), us in cands.items():
-        repo, default = origins.get(roots.get(cwd), ("", []))
-        if not us and repo and branch not in ("", "HEAD", *default):
+    cands, trees = {}, {}
+    for cwd, branch in places:
+        repo, default = origins.get(roots[cwd], ("", ["main", "master"]))
+        bare = branch in ("", "HEAD", *default)
+        cands[(cwd, branch)] = lookup(rows, cwd, branch, bare)
+        if not cands[(cwd, branch)] and repo and not bare:
             trees[(cwd, branch)] = f"https://github.com/{repo}/tree/{branch}"
     wanted = {u for us in cands.values() for u in us}
     gh, heads = github(wanted | set(trees.values()))
