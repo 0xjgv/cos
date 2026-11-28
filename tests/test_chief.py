@@ -1,10 +1,11 @@
+import http.server
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
@@ -20,47 +21,28 @@ class ChiefTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix="cos chief ")
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.addCleanup(self.kill_heartbeats)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
-                        COS_HEARTBEAT_INTERVAL="300")
+                        COS_RESTATE_INGRESS="http://127.0.0.1:9")
         for key in ("COS_CHIEF_TOKEN", "LEDGER_AS"):
             self.env.pop(key, None)
-        self.script("ledger", """#!/bin/sh
-ps -o pgid= -p "$$" >"$LEDGER_DIR/beat-pgid"
-mv "$LEDGER_DIR/beat-pgid" "$LEDGER_DIR/beat-entered"
-printf '{}\\n'
-""")
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
 from pathlib import Path
-import subprocess
 import sys
 if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE")]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
-if "--watch" in sys.argv:
-    subprocess.Popen([sys.executable, "-m", "cos.cli", "heartbeat"],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
 (Path(os.environ["LEDGER_DIR"]) / "ready").touch()
 print("ready", flush=True)
 sys.stdin.readline()
 """)
-
-    def kill_heartbeats(self):
-        """Every heartbeat left running under the temp dir: they outlive their chiefs."""
-        for lock in self.root.rglob("heartbeat.lock"):
-            try:
-                os.kill(json.loads(lock.read_text())["pid"], signal.SIGTERM)
-            except (ValueError, KeyError, TypeError, ProcessLookupError, PermissionError):
-                pass
 
     def script(self, name, source):
         path = self.bin / name
@@ -91,30 +73,36 @@ sys.stdin.readline()
         self.addCleanup(self.stop, proc)
         return proc
 
-    def heartbeat_owner(self, env=None):
-        result = self.cli("heartbeat", "--owner", env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
-
-    def heartbeat_started(self, env=None):
-        ready = Path((env or self.env)["LEDGER_DIR"]) / "beat-entered"
-        self.wait_for(ready.is_file)
-        owner = self.heartbeat_owner(env)
-        self.assertTrue(owner["running"])
-        self.addCleanup(self.stop_heartbeat_group, int(ready.read_text()), owner["pid"], env)
-        ready.unlink()
-
-    def stop_heartbeat_group(self, group, supervisor, env):
-        owner = self.heartbeat_owner(env)
-        if not owner["running"] or owner.get("pid") != supervisor:
-            return
-        try:
-            os.killpg(group, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-
     def chief_ready(self):
         return (self.root / "ledger" / "ready").is_file()
+
+    def test_chief_starts_its_ledgers_durable_tick(self):
+        got = []
+
+        class Ingress(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("content-length") or 0))
+                got.append((self.path, self.headers.get("idempotency-key"), json.loads(body)))
+                self.send_response(202)
+                self.end_headers()
+                self.wfile.write(b'{"status": "Accepted"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        result = self.cli("chief", "--report", env=dict(self.env, COS_RESTATE_INGRESS=f"http://127.0.0.1:{server.server_port}"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([(path, body) for path, _, body in got],
+                         [("/restate/send/Ledger/ledger/start", {"dir": os.path.realpath(self.env["LEDGER_DIR"])})])
+        self.assertRegex(got[0][1], r"^start:ledger:[0-9a-f]{32}$")
+        down = self.cli("chief", "--report")
+        self.assertEqual(down.returncode, 0, down.stderr)
+        self.assertEqual(len(down.stdout.splitlines()), 1)
+        self.assertEqual([line.split(": ")[:2] for line in down.stderr.splitlines()], [["cos chief", "Ledger.start"]])
 
     def test_default_name_ledger_and_claude_args(self):
         repo = self.root / ".my repo"
@@ -148,33 +136,11 @@ sys.stdin.readline()
         restart = self.cli("chief")
         self.assertEqual(restart.returncode, 0, restart.stderr)
 
-    def test_a_heartbeat_outlives_its_chief_and_never_blocks_one(self):
-        for crash in (False, True):
-            with self.subTest(crash=crash):
-                first = self.start("chief", "--hold", "--watch")
-                self.heartbeat_started()
-                beat = self.heartbeat_owner()["pid"]
-                if crash:
-                    first.kill()
-                    first.communicate(timeout=5)
-                else:
-                    first.communicate("\n", timeout=5)
-                    self.assertEqual(first.returncode, 0)
-                (self.root / "ledger" / "ready").unlink()
-                time.sleep(0.5)
-                self.assertEqual(self.heartbeat_owner()["pid"], beat)
-                restarted = self.cli("chief")
-                self.assertEqual(restarted.returncode, 0, restarted.stderr)
-                self.assertEqual(self.heartbeat_owner()["pid"], beat)
-                os.kill(beat, signal.SIGTERM)  # its supervisor forwards it to the worker's group
-                self.wait_for(lambda: not self.heartbeat_owner()["running"])
-
 
 class ChiefAddressTests(unittest.TestCase):
     """The chief's SessionStart hook records its session; cos chief-address resolves it live."""
 
     script, cli, start, stop = ChiefTests.script, ChiefTests.cli, ChiefTests.start, ChiefTests.stop
-    kill_heartbeats = ChiefTests.kill_heartbeats
 
     def setUp(self):
         ChiefTests.setUp(self)

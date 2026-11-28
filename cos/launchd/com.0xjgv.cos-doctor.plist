@@ -1,24 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- `cos install-launchd` fills in the home directory, the installed cos command, and the
-     installing shell's PATH and REX_SERVER: launchd's own PATH finds neither rex, rex-agents,
-     ledger, gh nor reason-network where that shell does. -->
+     installing shell's PATH and REX_SERVER, as it does for the durable job. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.0xjgv.cos-heartbeat</string>
+  <string>com.0xjgv.cos-doctor</string>
   <key>ProgramArguments</key>
   <array>
     <string>__COS__</string>
-    <string>heartbeat</string>
-    <string>--once</string>
-    <string>--all</string>
+    <string>doctor</string>
+    <string>--alert</string>
   </array>
-  <!-- One cycle over every ledger with open work, at login and every 330 seconds (5½ minutes). -->
+  <!-- The Restate checks at login and every 900 seconds (15 minutes): one pop-up per problem. -->
   <key>RunAtLoad</key>
   <true/>
   <key>StartInterval</key>
-  <integer>330</integer>
+  <integer>900</integer>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
@@ -27,8 +25,8 @@
     <string>__REX_SERVER__</string>
   </dict>
   <key>StandardOutPath</key>
-  <string>__HOME__/.local/state/cos/heartbeat-launchd.log</string>
+  <string>__HOME__/.local/state/cos/doctor-launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/.local/state/cos/heartbeat-launchd.log</string>
+  <string>__HOME__/.local/state/cos/doctor-launchd.log</string>
 </dict>
 </plist>

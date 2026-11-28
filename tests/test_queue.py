@@ -50,6 +50,10 @@ class Restate(BaseHTTPRequestHandler):
         pass
 
 
+def state_rows(kind, key, **values):
+    return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
+
+
 def watched(n, ready=True, subs=("active",), decisions=(), via="watch"):
     url = f"https://github.com/o/r/pull/{n}"
     state = {"owner": "claude-code:w", "decisions": list(decisions),
@@ -122,28 +126,40 @@ class Queue(unittest.TestCase):
         ev("ask", 3600, actor="heartbeat", task=None, to="driver", text="pr-ready:r: telling the human failed",
            options=[], key="alert:pr-ready:r#1")
         ev("ask", 3600, task="r", to="driver", text="QUESTION: for the chief", options=[])
+        # z's PR merged an hour ago and its task is done.
+        ev("new", 9000, task="z", title="Task z", lead="z")
+        ev("set", 3600, task="z", fields={"state": "done", "owner": ME, "pr": "https://github.com/o/r/pull/5"})
         (self.ledger / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         prs = {"r": pr(1, True, 3600, 4 * 3600), "g": pr(2, True, 3600, 5 * 3600), "s": pr(3, False, 3 * 3600, 3 * 3600),
                "h": pr(4, True, 3600, 6 * 3600)}
         prs["g"]["diff"] = {"additions": 30, "deletions": 4, "files": 3,
                             "top": [{"path": "a.py", "additions": 20, "deletions": 1}]}
         prs["z"] = dict(pr(5, False, 3600, 3600), state="MERGED", checked_at=iso(60))
-        for task, s in prs.items():
-            s.update(task=task, cycle="1")
-        (self.ledger / "pr-state.json").write_text(json.dumps({"schema": 1, "cycle": "1", "prs": prs}))
+        self.prs, self.ev, self.watching = prs, {}, []
         self.evidence(r=True, g=True, h=True)
         (t / "state/cos-y").mkdir()
         (t / "state/cos-y/events.jsonl").write_text("")
 
+    def sync(self):
+        rows = []
+        for s in self.prs.values():
+            rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
+        for task, (url, ev) in self.ev.items():
+            rows += state_rows("Owner", f"cos-x/{task}", prs={url: {"evidence": ev}})
+        self.restate.rows = rows + self.watching
+
+    def watch(self, *rows):
+        self.watching = [r for group in rows for r in group]
+        self.sync()
+
     def evidence(self, **ok):
         n = {"r": 1, "g": 2, "s": 3, "h": 4}
-        (self.ledger / "heartbeat-sent.json").write_text(json.dumps({
-            f"https://github.com/o/r/pull/{n[t]}:evidence": json.dumps({
-                "pr": f"https://github.com/o/r/pull/{n[t]}", "key": "k", "ok": v is not False,
-                "sha": v if isinstance(v, str) else f"{n[t]}" * 40,
-                "lines": [] if v is not False else ["criterion 1 fails"],
-                **({"review": ["a.py:3: the cursor math"], "unproven": ["prod data"]} if t == "g" else {})})
-            for t, v in ok.items()}))
+        self.ev = {t: (f"https://github.com/o/r/pull/{n[t]}", {
+            "key": "k", "ok": v is not False, "sha": v if isinstance(v, str) else f"{n[t]}" * 40,
+            "lines": [] if v is not False else ["criterion 1 fails"], "told": None,
+            **({"review": ["a.py:3: the cursor math"], "unproven": ["prod data"]} if t == "g" else {})})
+            for t, v in ok.items()}
+        self.sync()
 
     def cos(self, *args):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
@@ -186,11 +202,10 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_a_cos_watch_pr_is_ready_while_restate_reads_it_ready_and_undecided(self):
-        self.restate.rows = (watched(7) + watched(8, ready=False) + watched(9, subs=("declined",))
-                             + watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"},
-                                                      {"sha": "10" * 40, "verdict": "note"}])
-                             + watched(11, decisions=[{"sha": "11" * 40, "verdict": "reject"}])
-                             + watched(12, subs=("declined", "offline")) + watched(13, via="push"))
+        self.watch(watched(7), watched(8, ready=False), watched(9, subs=("declined",)),
+                   watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"}, {"sha": "10" * 40, "verdict": "note"}]),
+                   watched(11, decisions=[{"sha": "11" * 40, "verdict": "reject"}]),
+                   watched(12, subs=("declined", "offline")), watched(13, via="push"))
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         ready = [i for i in json.loads(r.stdout) if i["kind"] == "ready"]
@@ -204,12 +219,13 @@ class Queue(unittest.TestCase):
         self.assertIn(" watch:ready:o/r#7  4h  -  https://github.com/o/r/pull/7  merge #7 PR 7", self.cos("queue").stdout)
         self.assertEqual({path for path, _, _ in self.restate.seen}, {"/query"})
 
-    def test_an_unreachable_restate_lists_the_ledgers_and_says_so(self):
+    def test_an_unreachable_restate_lists_the_prompts_and_asks_and_says_so(self):
         self.env["COS_RESTATE_ADMIN"] = "http://127.0.0.1:9"
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("cos-x:ready:r", r.stdout)
-        self.assertIn("cos queue: restate unreachable: cos watch PRs are not listed", r.stderr)
+        self.assertEqual([i["id"] for i in json.loads(r.stdout)],
+                         ["cos-x:prompt:p", "cos-x:ask:#13", "cos-x:alert:#14", "cos-x:ask:#15", "cos-x:alert:#16"])
+        self.assertIn("cos queue: restate unreachable: ready, stalled and cos watch PRs are not listed", r.stderr)
 
     def test_a_ledger_named_watch_decides_in_its_ledger(self):
         (self.tmp / "state/watch").mkdir()
@@ -220,7 +236,7 @@ class Queue(unittest.TestCase):
         self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
 
     def test_decide_on_a_cos_watch_pr_goes_to_its_pr_object_once_per_head(self):
-        self.restate.rows = watched(7)
+        self.watch(watched(7))
         before = len(self.log())
         out = self.decide("watch:ready:o/r#7", "approve")
         self.assertEqual(out, "recorded in https://github.com/o/r/pull/7's PR object: approve watch:ready:o/r#7\n"
@@ -245,10 +261,11 @@ class Queue(unittest.TestCase):
         self.restate.answer = {"recorded": False, "decided": {"sha": "7" * 40, "verdict": "reject"}}
         self.assertIn("watch:ready:o/r#7 was decided at 7777777 already; nothing recorded",
                       self.decide("watch:ready:o/r#7", "reject", "--reason", "again", code=1))
-        self.restate.rows = watched(7, decisions=[{"sha": "7" * 40, "verdict": "approve"}])
+        self.watch(watched(7, decisions=[{"sha": "7" * 40, "verdict": "approve"}]))
         self.assertIn("is not in the queue", self.decide("watch:ready:o/r#7", "approve", code=1))
         (self.tmp / "merge-fails").write_text("")
-        self.restate.rows, self.restate.seen = watched(7), []
+        self.watch(watched(7))
+        self.restate.seen.clear()
         self.assertIn("was not merged, nothing recorded", self.decide("watch:ready:o/r#7", "approve", code=1))
         self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
 
@@ -259,9 +276,12 @@ class Queue(unittest.TestCase):
         self.evidence(r=True)
         self.assertEqual(ids(), ["cos-x:ready:r"])
         self.evidence(r=True, g=True)
-        prs = json.loads((self.ledger / "pr-state.json").read_text())
-        prs["prs"]["g"]["sha"] = "9" * 40
-        (self.ledger / "pr-state.json").write_text(json.dumps(prs))
+        self.prs["g"]["sha"] = "9" * 40
+        self.sync()
+        self.assertEqual(ids(), ["cos-x:ready:r"])
+        self.prs["g"]["sha"] = "2" * 40
+        self.ev["g"] = ("https://github.com/o/r/pull/9", self.ev["g"][1])
+        self.sync()
         self.assertEqual(ids(), ["cos-x:ready:r"])
 
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
@@ -341,9 +361,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
         self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
-        prs = json.loads((self.ledger / "pr-state.json").read_text())
-        prs["prs"]["r"]["sha"] = "9" * 40
-        (self.ledger / "pr-state.json").write_text(json.dumps(prs))
+        self.prs["r"]["sha"] = "9" * 40
         self.evidence(r="9" * 40, g=True, h=True)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
 
@@ -356,8 +374,8 @@ class Queue(unittest.TestCase):
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
-        self.assertIn("recorded #18", out)
-        self.assertIn("s was not reached (left as inbox item #19, which it reads only when told); "
+        self.assertIn("recorded #20", out)
+        self.assertIn("s was not reached (left as inbox item #21, which it reads only when told); "
                       "tell it yourself: ping the reviewer", out)
         item = self.log()[-1]
         self.assertEqual((item["kind"], item["to"], item["task"]), ("ask", "s", "s"))
@@ -469,7 +487,7 @@ class Queue(unittest.TestCase):
         call, *_, good = self.serve()
         before = len(self.log())
         moved = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "9" * 40})
-        status, reply = call("POST", "/decide", good, moved)  # the heartbeat saw a new head after the page loaded
+        status, reply = call("POST", "/decide", good, moved)  # Restate read a new head after the page loaded
         self.assertEqual(status, 409)
         self.assertIn("head is 1111111 now, not 9999999 as shown; nothing recorded", json.loads(reply)["message"])
         self.assertEqual(len(self.log()), before)

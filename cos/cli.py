@@ -17,43 +17,51 @@ from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
-from .bin import chiefaddr, ingress, pace, prstate
+from .bin import chiefaddr, ingress, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
+from .ledger import model
 from .ledger.cli import main as ledger_main
+from .ledger.store import Corrupt, Store
 
 PKG = Path(__file__).resolve().parent
-SCRIPTS = {"heartbeat": "cos-heartbeat", "close": "cos-close", "start": "cos-start",
+SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "claim-hook": "claim.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
-HEARTBEAT_LABEL = "com.0xjgv.cos-heartbeat"
 RESTATE_LABEL = "com.0xjgv.restate-server"
 DURABLE_LABEL = "com.0xjgv.cos-durable"
+DOCTOR_LABEL = "com.0xjgv.cos-doctor"
 TEAMMATES_LABEL = "com.0xjgv.cos-teammates"
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
+# Launchd jobs cos no longer ships: `cos doctor` reports one still loaded, and `cos install-launchd`
+# removes any job that runs this cos and is not in its list.
+RETIRED_LABELS = ("com.0xjgv.cos-heartbeat",)
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
 HELP = (
     ("SET UP", (
-        ("doctor", "", "check this machine's cos setup", "r", ("doctor",), (
+        ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
-            "a Restate admin API that does not answer, a paused or backing-off Restate invocation")),
-        ("install-launchd", "[--refresh|--boot]", "install the launchd jobs: heartbeat, distill, restate-server, durable",
+            "a Restate admin API or a `cos durable serve` that does not answer, a ledger with open tasks whose "
+            "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation",
+            "`--alert`, the launchd doctor job's run, checks Restate alone (the admin API, the endpoint, the Ledger "
+            "ticks, paused invocations) and pops you up once per problem, again only once it has cleared and come back")),
+        ("install-launchd", "[--refresh|--boot]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]", "install-launchd --boot"), (
-            "macOS only: the heartbeat at login and every 5½ minutes, distill on Saturday and Sunday at 10:00, "
-            "restate-server and `cos durable serve` kept running",
-            "run it again when PATH or REX_SERVER changes: the heartbeat job keeps this shell's values",
-            "first stops this install's heartbeat loops and retired commands and removes its retired jobs; "
-            "a job already loaded with the same file is left running",
+            "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
+            "running, `cos doctor --alert` at login and every 15 minutes",
+            "run it again when PATH or REX_SERVER changes: the durable and doctor jobs keep this shell's values",
+            "first stops this install's heartbeat loops and retired commands and removes its retired jobs, "
+            "the heartbeat's among them; a job already loaded with the same file is left running",
             "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
             "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code",
             "`--boot`, for a machine where this user never logs in at the screen: stages the same jobs as system "
@@ -125,9 +133,11 @@ HELP = (
             "without `--chief` it prints the prompt as packaged")),
     )),
     ("OBSERVE", (
-        ("board", "[--live] [--all]", "print the board from the heartbeat's snapshot", "rL",
-         ("board [--live]", "board --all [--live]"), (
-            "no GitHub call; `--live` reads GitHub and refreshes the snapshot first",
+        ("board", "[--live] [--all]", "print the board from Restate's last reads", "rL",
+         ("board [--live] [--all]",), (
+            "no GitHub or Rex call: each PR and lead pane as Restate last read it; exits 1 when Restate does not "
+            "answer",
+            "`--live` reads GitHub and Rex now instead, and writes nothing",
             "`--all` prints every chief's board, one section per ledger, and needs no LEDGER_DIR")),
         ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",
          ("queue [--json]", "queue --serve [--port N]"), (
@@ -136,14 +146,14 @@ HELP = (
             "each line carries the id `cos decide` takes",
             "`--serve` opens the same queue as a page on 127.0.0.1 (token in its URL); "
             "its decisions are recorded like `cos decide`")),
-        ("watches", "[--json] [--serve]", "every PR the heartbeat watches, its owner and its wakes", "r",
+        ("watches", "[--json] [--serve]", "every PR cos watches, its owner and its wakes", "r",
          ("watches [--json]", "watches --serve [--port N]"), (
             "one row per PR: watched by a ledger task or a Restate subscriber (`cos watch` or a push); "
             "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
-            "heartbeat interval")),
+            "ledger tick")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "checks, review, open threads, flags and the last wake, from one GraphQL call",
+            "checks, review, open threads and flags from one GraphQL call; the last wake from its Owner in Restate",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -158,10 +168,6 @@ HELP = (
          ("decide <id> approve|reject|note [--reason <text>]",), (
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`',
             "an ask is answered, a ready PR's approve merges it at the head you saw, and a rejected PR's lead is told")),
-        ("pace", "<6m..60m> | off", "slow this ledger's heartbeat; never stops it", "wL",
-         ("pace <every: 6m..60m> [--for <duration: up to 12h, default 8h>] | cos pace off",), (
-            "`cos pace 30m --for 4h` runs a full cycle at most every 30 minutes for 4 hours",
-            "`cos pace off` restores the normal pace; run it from the chief's shell")),
         ("watch", "<PR url> [--take]", "have Restate wake this session for its PR", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
@@ -176,11 +182,6 @@ HELP = (
             "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
             "as a SessionStart resume hook it puts it back and prints a wake it missed",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
-        ("heartbeat", "[--once] [--all]", "watch the ledger board and wake the chief", "wL",
-         ("heartbeat [--once] [<handled-line>]", "heartbeat --once --all"), (
-            "launchd runs `cos heartbeat --once --all`: one cycle over every ledger with open work",
-            "`cos heartbeat --once` runs one cycle on this ledger; a second heartbeat on a ledger is refused",
-            "`<handled-line>` names alerts already handled, so they are not raised again")),
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
@@ -214,7 +215,7 @@ COMMANDS = {entry[0]: entry for _, group in HELP for entry in group}
 ENV = """the environment cos reads
   LEDGER_DIR              the ledger a [LEDGER_DIR] command acts on. `cos chief` sets it for its session
                           (default ${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>). Unset: ledger uses the
-                          git repo's own ledger; `cos start`, `cos pace` and `cos chief-address` refuse
+                          git repo's own ledger; `cos start` and `cos chief-address` refuse
   LEDGER_AS               who you are in the ledger: `driver` for the chief, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
@@ -227,17 +228,17 @@ ENV = """the environment cos reads
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
-  REX_SERVER              `cos install-launchd` copies it, with PATH, into the heartbeat job
+  REX_SERVER              `cos install-launchd` copies it, with PATH, into the durable and doctor jobs
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080)
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
-  COS_HEARTBEAT_INTERVAL  seconds between `cos heartbeat` cycles (330)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
+  COS_LEDGER_S            seconds between `cos durable serve`'s ledger ticks, which supervise each lead (330)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
-                          the heartbeat's thresholds in minutes: see Heartbeat in the README"""
+                          the Owner's thresholds in minutes: see Leads in the README"""
 
 
 def tags(marks):
@@ -458,9 +459,18 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    sent = prstate.load(Path(ledger_dir) / "heartbeat-sent.json") if ledger_dir else {}
+    sent, status = {}, 0
+    if task:
+        try:
+            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
+        except ingress.Error as e:
+            print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
+            lead, status = {}, 1
+        w = prstate.owner_marks(lead, url).get("wake")
+        if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
+            sent = {f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])}
     print(prstate.show(s, task, sent, url))
-    return 0
+    return status
 
 
 def _conv():
@@ -498,15 +508,15 @@ def watch(args):
         print(f"cos watch: {e}", file=sys.stderr)
         return 1
     subs = ingress.subscribers(state)
-    if any(s["conv"] == conv and s.get("status") == "declined" for s in subs):
+    if any(s["owner"] == conv and s.get("status") == "declined" for s in subs):
         print(f"cos watch: this session declined {url} with cos unwatch; cos watch {url} --take watches it again",
               file=sys.stderr)
         return 1
-    first = next((s for s in sorted(subs, key=lambda s: s["conv"] != state.get("owner")) if s.get("status") == "active"),
-                 {"conv": conv})
-    print(f"watching {url}: " + ("this session gets its wakes" if first["conv"] == conv else
-                                f"{first.get('address') or first['conv']} gets its wakes first, this session when "
-                                "it does not answer; --take puts this session first"))
+    first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
+    print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
+                                f"{first.get('address') or first['owner']} gets its wakes first, this session when "
+                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
+                                                        "; --take puts this session first")))
     return 0
 
 
@@ -523,7 +533,8 @@ def unwatch(args):
         return 1
     branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
     try:
-        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get"))] if branch else []
+        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get")) if x.get("conv")] \
+            if branch else []
         changed = [ingress.call("PR", url, "decline", {"conv": c}, idem=f"decline:{url}:{c or '*'}:{run}")["changed"]
                    for c in [*pending, conv]]
     except ingress.Error as e:
@@ -614,10 +625,133 @@ def _processes():
     return procs
 
 
+def _open_ledgers():
+    """The name of each ledger directory under the state root (a named folder holding events.jsonl, as
+    `cos durable serve` starts a Ledger for) with a task not done or dropped. A log that cannot be read counts as
+    open, so its tick is checked all the same."""
+    root = profile_config.state_root()
+    names = []
+    for folder in sorted(root.iterdir()) if root.is_dir() else []:
+        if not (folder.is_dir() and re.fullmatch(r"[\w.-]+", folder.name, re.ASCII)
+                and not folder.name.startswith(".") and (folder / "events.jsonl").exists()):
+            continue
+        try:
+            states = [t["state"] for t in model.fold(Store(folder).read()[0]).tasks.values()]
+        except (Corrupt, OSError, ValueError, TypeError, AttributeError, KeyError):
+            states = [None]
+        if any(state not in model.ENDED for state in states):
+            names.append(folder.name)
+    return names
+
+
+def _restate_problems(alert=False):
+    """The Restate checks `cos doctor` and `cos doctor --alert` share, as {key: text}; --alert pops up each key once.
+    They are the admin API not answering, no registered `cos durable serve` answering its /health, a ledger with
+    open tasks whose Ledger tick is missing or was due more than 3 ticks ago, each paused invocation (it holds its
+    object's key), and, but for --alert, each backing-off one, which retries by itself."""
+    tick = max(1, int(os.environ.get("COS_LEDGER_S") or 330))
+    try:
+        ingress.health()
+        served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
+        stuck = ingress.query("SELECT id, target, status, retry_count, last_failure FROM sys_invocation "
+                              "WHERE status IN ('paused', 'backing-off')")
+        due = {row.get("service_key"): row.get("value_utf8") for row in ingress.query(
+            "SELECT service_key, value_utf8 FROM state WHERE service_name = 'Ledger' AND key = 'due'")}
+    except ingress.Error as e:
+        return {"admin": f"restate admin: {e}"}
+    problems = {}
+    # --alert calls no launchctl, so the hint names both domains: a LaunchAgent, or an admin's LaunchDaemon.
+    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}` "
+            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{DURABLE_LABEL}`)")
+    # restate-server calls the endpoint it registered; while that is down, no handler runs.
+    for d in served:
+        uri = str(d.get("uri") or "").rstrip("/")
+        try:
+            ingress.request(f"{uri}/health", method="GET", timeout=5)
+        except ingress.Error as e:
+            problems["endpoint"] = f"cos durable serve does not answer ({e}): no Restate handler runs: {kick}"
+    if not served:
+        problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
+    for name in _open_ledgers():
+        try:
+            late = time.time() - float(json.loads(due.get(name)))
+        except (TypeError, ValueError):
+            problems[f"ledger:{name}"] = (f"ledger {name}: open tasks and no Ledger tick in Restate; "
+                                          f"restart `cos durable serve` to start it: {kick}")
+            continue
+        if late > 3 * tick:
+            problems[f"ledger:{name}"] = (f"ledger {name}: its Ledger tick was due {late / 60:.0f} minutes ago, more "
+                                          f"than 3 ticks late; a paused invocation holds it, or `cos durable serve` "
+                                          f"is down: {kick}")
+    inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
+    for inv in stuck:
+        if alert and inv.get("status") != "paused":
+            continue
+        problems[f"invocation:{inv.get('id')}"] = (
+            f"restate invocation {inv.get('id')} {inv.get('target')} {inv.get('status')} after "
+            f"{inv.get('retry_count')} attempts ({inv.get('last_failure') or 'no failure recorded'}): later calls "
+            f"to its object wait behind it; fix the cause, then `{inv_cli} resume {inv.get('id')}`, "
+            f"or drop it with `{inv_cli} kill {inv.get('id')}`")
+    return problems
+
+
+def _alert(problems):
+    """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
+    under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
+    and a failed pop-up is never kept, so the next run sends it again."""
+    record = profile_config.state_root() / ".doctor-alerted.json"
+    try:
+        alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
+    except (OSError, ValueError, TypeError):
+        alerted = set()
+    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+
+    def run(*command):
+        try:
+            done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    try:
+        person = json.loads(run("who", "--json")).get("person") if set(problems) - alerted else None
+    except (TypeError, ValueError, AttributeError):
+        person = None
+    kept = alerted & set(problems)
+    for key, text in problems.items():
+        print(f"PROBLEM {text}")
+        if key in alerted:
+            continue
+        if isinstance(person, str) and person and run("send", "--notify", person, f"cos doctor: {text}") is not None:
+            kept.add(key)
+        else:
+            print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
+    if kept != alerted:
+        tmp = record.with_name(record.name + ".tmp")
+        try:
+            record.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(sorted(kept)) + "\n")
+            os.replace(tmp, record)
+        except OSError as e:
+            print(f"cos doctor --alert: {e}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def _launchd_domain(label):
+    """Where launchd has label loaded: gui (a LaunchAgent `cos install-launchd` wrote), system (a LaunchDaemon an
+    admin installed, as on a machine that runs cos with no screen login), or None."""
+    for domain in (f"gui/{os.getuid()}", "system"):
+        if _output("launchctl", "print", f"{domain}/{label}") is not None:
+            return domain.split("/")[0]
+    return None
+
+
 def doctor(args):
-    if args:
+    if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
         return 2
+    if args:
+        return _alert(_restate_problems(alert=True))
     problems = []
 
     def line(text, problem=False):
@@ -639,68 +773,50 @@ def doctor(args):
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
     ledgers = {p.resolve() for p in profile_config.state_root().glob("*")
-               if any((p / name).exists() for name in ("events.jsonl", "heartbeat.lock", "chief.lock"))}
+               if any((p / name).exists() for name in ("events.jsonl", "chief.lock"))}
     if selected := os.environ.get("LEDGER_DIR"):
         ledgers.add(Path(selected).resolve())
     for ledger_dir in sorted(ledgers):
         try:
             managed, chief = lease_status(ledger_dir / "chief.lock")
-            running, owner = lease_status(ledger_dir / "heartbeat.lock")
         except OSError as exc:
             line(f"{ledger_dir}: {exc}", problem=True)
             continue
         if managed:
             line(f"chief {ledger_dir.name}: pid {chief.get('pid')} "
                  f"({chief.get('session')}, {chief.get('block')})")
-        invoked = owner.get("invoked_as", "cos-heartbeat")
-        detail = f" (pid {owner.get('pid')}, started as {invoked})" if running else ""
-        line(f"heartbeat {ledger_dir.name}: {int(running)}{detail}")
-        if running and invoked not in ("cos heartbeat", "cos heartbeat --once --all"):
-            print(f"warning: heartbeat {ledger_dir.name} was started as {invoked}; re-arm it as `cos heartbeat`")
 
-    procs = _processes()
-    beats = {pid: argv for pid, _, argv in procs
-             if len(argv) > 1 and Path(argv[0]).name in ("bash", "sh") and Path(argv[1]).name == "cos-heartbeat"
-             and "--board" not in argv and "--owner" not in argv
-             and not {"--once", "--all"} <= set(argv)}
-    parents = {pid: ppid for pid, ppid, _ in procs}
-    for pid, argv in beats.items():
-        # A heartbeat's subshells show the same command; count only the top one.
-        if parents.get(pid) not in beats and "--owned" not in argv:
-            line(f"heartbeat pid {pid} holds no ledger lease, so it may duplicate another: {' '.join(argv)}",
-                 problem=True)
-    names = set(SCRIPTS.values()) | {"cos-heartbeat-owner.py", "distill"}
-    for pid, ppid, argv in procs:
+    names = set(SCRIPTS.values()) | {"distill"}
+    for pid, ppid, argv in _processes():
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
-        if script and ppid not in beats and not os.path.realpath(script).startswith(str(PKG) + os.sep):
+        if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
 
     gh = _output("gh", "auth", "status") or ""
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
-        for label in (HEARTBEAT_LABEL, RESTATE_LABEL, DURABLE_LABEL):
-            loaded = any(_output("launchctl", "print", f"{domain}/{label}") is not None
-                         for domain in (f"gui/{os.getuid()}", "system"))
-            line(f"launchd {label}: loaded" if loaded else
-                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not loaded)
+        for label in (RESTATE_LABEL, DURABLE_LABEL, DOCTOR_LABEL):
+            domain = _launchd_domain(label)
+            line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
+                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
+        for label in RETIRED_LABELS:
+            domain = _launchd_domain(label)
+            if domain == "gui":
+                line(f"launchd {label}: loaded, but cos no longer ships it; run `cos install-launchd --refresh`",
+                     problem=True)
+            elif domain == "system":
+                line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
+                     f"`sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist",
+                     problem=True)
         restate = shutil.which("restate-server")
         line(f"restate-server: {restate}" if restate else
              "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
-        try:
-            ingress.health()
+        found = _restate_problems()
+        if "admin" not in found:
             line(f"restate admin {ingress.admin_url()}: up")
-            stuck = ingress.query("SELECT id, target, status, retry_count, last_failure FROM sys_invocation "
-                                  "WHERE status IN ('paused', 'backing-off')")
-        except ingress.Error as e:
-            line(f"restate admin: {e}", problem=True)
-            stuck = []
-        inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
-        for inv in stuck:
-            line(f"restate invocation {inv.get('id')} {inv.get('target')} {inv.get('status')} after "
-                 f"{inv.get('retry_count')} attempts ({inv.get('last_failure') or 'no failure recorded'}): later calls "
-                 f"to its object wait behind it; fix the cause, then `{inv_cli} resume {inv.get('id')}`, "
-                 f"or drop it with `{inv_cli} kill {inv.get('id')}`", problem=True)
+        for text in found.values():
+            line(text, problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -715,8 +831,8 @@ def doctor(args):
 
 
 def _stale_processes():
-    """This install's processes that must not outlive an install: a retired command, or a heartbeat
-    loop (launchd's `--once --all` is the one heartbeat). Another install's or checkout's are left alone."""
+    """This install's processes that must not outlive an install: a retired command, or a loop of the
+    retired heartbeat (a `--once` run ends by itself). Another install's or checkout's are left alone."""
     python, pkg = os.path.abspath(sys.executable), str(PKG) + os.sep
     stale = []
     for pid, _, argv in _processes():
@@ -736,7 +852,7 @@ def _stale_processes():
 
 
 def _stop(procs, wait=5.0):
-    """SIGTERM each process and wait for it; return the ones still alive. No SIGKILL: a heartbeat
+    """SIGTERM each process and wait for it; return the ones still alive. No SIGKILL: a process
     cut mid-write is worse than one left running and reported."""
     for pid, _ in procs:
         try:
@@ -811,9 +927,9 @@ def install_launchd(args):
     domain = "system" if boot else f"gui/{os.getuid()}"
     agents = home / "Library/LaunchAgents"
     jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
-            (HEARTBEAT_LABEL, "cos heartbeat --once --all: at login and every 5½ minutes"),
             (RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
             (DURABLE_LABEL, "cos durable serve: kept running on 127.0.0.1:19080"),
+            (DOCTOR_LABEL, "cos doctor --alert: at login and every 15 minutes"),
             (TEAMMATES_LABEL, "cos teammate host: answers this machine's teammates over Reason Network"))
     labels = {label for label, _ in jobs}
     for agent in sorted(agents.glob("*.plist")):
@@ -821,14 +937,14 @@ def install_launchd(args):
             subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
-    # The heartbeat job gets this shell's PATH and REX_SERVER: launchd's own PATH finds
+    # The durable and doctor jobs get this shell's PATH and REX_SERVER: launchd's own PATH finds
     # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
-    # A refresh runs from an installer whose shell may not be that one, so it keeps the job's own.
+    # A refresh runs from an installer whose shell may not be that one, so it keeps the jobs' own.
     env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
     state = profile_config.state_root()
     if refresh:
-        beat = _cos_job(agents / f"{HEARTBEAT_LABEL}.plist", cos) or {}
-        env.update(beat.get("EnvironmentVariables", {}))
+        for label in (DOCTOR_LABEL, DURABLE_LABEL):
+            env.update((_cos_job(agents / f"{label}.plist", cos) or {}).get("EnvironmentVariables", {}))
         try:
             server = plistlib.loads((agents / f"{RESTATE_LABEL}.plist").read_bytes())
             state = Path(server["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
@@ -905,7 +1021,7 @@ def install_launchd(args):
 
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
-            "pace": pace.main, "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
+            "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "durable": durable, "ledger": ledger_main, "update": update}
 
@@ -916,7 +1032,7 @@ def main(argv=None):
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":
-        run("cos-heartbeat", ["--board", *rest], "cos board")
+        run("board.py", rest, "cos board")
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
     if command == "watches":

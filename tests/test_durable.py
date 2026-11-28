@@ -82,7 +82,9 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(ingress.objects("PR", "Branch"), {("PR", "k"): {"owner": "claude-code:a"},
                                                          ("Branch", "o/r b"): {"subscribers": []}})
         self.assertIn("service_name IN ('PR', 'Branch') AND key IN ('subscribers', ", json.loads(self.server.seen[0][3])["query"])
-        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5]}), [{"conv": "c"}])
+        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5, {"owner": "l/t", "conv": None},
+                                                              {"owner": None, "conv": "c"}]}),
+                         [{"conv": "c", "owner": "c"}, {"owner": "l/t", "conv": None}])
         self.assertEqual((ingress.subscribers({"subscribers": 5}), ingress.subscribers({})), ([], []))
         self.assertEqual(ingress.timeline("Branch", "o/r b"), f"{ingress.admin_url()}/ui/virtual-objects/Branch/o%2Fr%20b")
 
@@ -239,6 +241,30 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
         self.h.restart_endpoint()
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
+
+    def test_a_forced_register_drops_a_service_the_endpoint_no_longer_serves(self):
+        # The endpoint an install replaces served a Lead object at the same URI; restate-server 1.8.1 takes the
+        # forced update and drops the service.
+        self.h.endpoint.terminate()
+        self.h.endpoint.wait(10)
+        app = ("import asyncio, restate, sys\nlead = restate.VirtualObject('Lead')\n"
+               "@lead.handler()\nasync def check(ctx: restate.ObjectContext) -> None:\n    return None\n"
+               "asyncio.run(restate.serve(restate.app([lead]), host='127.0.0.1', port=int(sys.argv[1])))\n")
+        old = self.h.spawn("old", [*durable_harness.python_argv(), "-c", app, str(self.h.port)], self.h.env)
+        uri = ingress.endpoint(self.h.port)
+        wait_until(lambda: ingress.register(uri), timeout=60)
+        self.assertIn("Lead", self.services())
+        old.terminate()
+        old.wait(10)
+        self.h.restart_endpoint()
+        self.assertEqual(len(ingress.deployments()), 1)
+        self.assertIn("Owner", self.services())
+        self.assertNotIn("Lead", self.services())
+        with self.assertRaisesRegex(ingress.Error, "HTTP 404: .*service 'Lead' not found"):
+            self.h.send("Lead", "cos-x/t", "check")
+
+    def services(self):
+        return {s["name"] for s in ingress.request(ingress.admin_url() + "/services", method="GET")["services"]}
 
     def cos(self, *args, **env):
         return subprocess.run([*durable_harness.python_argv(), "-m", "cos.cli", *args], cwd=durable_harness.ROOT,

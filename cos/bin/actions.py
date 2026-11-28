@@ -18,7 +18,7 @@ UNCOUNTED = {"bookkeeping", "git:push", "git:commit", "other"}
 ATTRIBUTED = ("labelled", "empty")
 EXCLUDED = ("no-conv", "excluded-via", "two-prs")
 WAKE = re.compile(r"WAKE ([a-z+-]+) · PR #(\d+) @ ([0-9a-f]{7})")
-NOTICE = re.compile(r"(?:^|<reason-message[^>]*>\s*)(?:cos-heartbeat:|Your pane ended and cos-heartbeat reopened)")
+NOTICE = re.compile(r"(?:^|<reason-message[^>]*>\s*)(?:cos(?:-heartbeat)?:|Your pane ended and cos(?:-heartbeat)? reopened)")
 MESSAGE_ID = re.compile(r'<reason-message [^>]*\bid="([^"]+)"')
 CONV = re.compile(r"claude-code:([0-9A-Za-z-]+)")
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\3")

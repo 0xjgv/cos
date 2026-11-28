@@ -5,11 +5,13 @@ import time
 import restate
 
 from ..bin import ingress
+from .owner import owner
+from .ledger import ledger, ledger_dirs
 from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
-app = restate.app([pr, branch, poller])
+app = restate.app([pr, branch, poller, ledger, owner])
 
 
 def serve(port):
@@ -44,5 +46,10 @@ async def _serve(port):
             await asyncio.to_thread(ingress.send, "Poller", row["service_key"], "start")
         except ingress.Error as e:
             print(f"cos durable serve: Poller.start: {e}", file=sys.stderr, flush=True)
+    for folder in ledger_dirs():
+        try:
+            await asyncio.to_thread(ingress.start_ledger, folder)
+        except ingress.Error as e:
+            print(f"cos durable serve: Ledger.start: {e}", file=sys.stderr, flush=True)
     await server
     return 0
