@@ -53,6 +53,16 @@ def pr_node(state, opened_h, ended_h=None):
             "closedAt": ended}
 
 
+def node(n, *args, head="O/G"):
+    return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": head})
+
+
+def repo(d, origin):
+    d.mkdir(parents=True, exist_ok=True)
+    for args in (["init", "-q"], ["remote", "add", "origin", origin]):
+        subprocess.run(["git", "-C", str(d), *args], check=True)
+
+
 def rows(kind, key, **values):
     return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)}
             for k, v in values.items()]
@@ -342,13 +352,8 @@ sys.exit(1 if errors else 0)
 
     def test_a_call_long_after_each_pr_of_its_branch_ended_is_on_no_prs_branch(self):
         G = self.tmp / "g"
-        G.mkdir()
-        for args in (["init", "-q"], ["remote", "add", "origin", "git@github.com:O/G.git"]):
-            subprocess.run(["git", "-C", str(G), *args], check=True)
+        repo(G, "git@github.com:O/G.git")
         (self.tmp / "prs.json").write_text("{}")
-
-        def node(n, *args):
-            return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": "O/G"})
         (self.tmp / "branches.json").write_text(json.dumps({
             "o/g/fix": [node(3, "MERGED", 40, 30)], "o/g/two": [node(11, "MERGED", 200, 100), node(12, "MERGED", 90, 50)]}))
         self.transcript("claude", "s", [call("f1", str(G), "fix", 35, inp=1), call("f2", str(G), "fix", 7, inp=2),
@@ -430,16 +435,12 @@ sys.exit(1 if errors else 0)
         G, P = t / "g", t / "p"
         for d, origin in ((G, "git@github.com:O/G.git"), (P, "https://gitlab.com/o/p.git")):
             (d / "sub").mkdir(parents=True)
-            for args in (["init", "-q"], ["remote", "add", "origin", origin]):
-                subprocess.run(["git", "-C", str(d), *args], check=True)
+            repo(d, origin)
         subprocess.run(["git", "-C", str(G), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"],
                        check=True)
         self.ledger("cos-x", [("l", 12, {"worktree": f"{G}/.worktrees/led", "branch": "feat", "pr": URL.format(10)})])
         (t / "prs.json").write_text(json.dumps({"10": pr_node("OPEN", 11)}))
-
-        def node(n, head, *args):
-            return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": head})
-        self.feat = [node(7, "O/G", "MERGED", 10, 5), node(8, "o/g", "OPEN", 3), node(9, "fork/G", "OPEN", 12)]
+        self.feat = [node(7, "MERGED", 10, 5), node(8, "OPEN", 3, head="o/g"), node(9, "OPEN", 12, head="fork/G")]
         (t / "branches.json").write_text(json.dumps({"o/g/feat": self.feat, "o/g/nopr": []}))
         gone = str(t / "gone" / "y")
         self.transcript("claude", "git", [
@@ -498,9 +499,7 @@ sys.exit(1 if errors else 0)
     def test_a_repository_github_does_not_have_is_an_answer_with_no_pr(self):
         self.gitworld()
         M = self.tmp / "missing"
-        M.mkdir()
-        for args in (["init", "-q"], ["remote", "add", "origin", "git@github.com:O/missing.git"]):
-            subprocess.run(["git", "-C", str(M), *args], check=True)
+        repo(M, "git@github.com:O/missing.git")
         self.transcript("claude", "lost", [call("l1", str(M), "fix-greeting", 2, inp=128)])
         (self.tmp / "errors.json").write_text(json.dumps({"o/missing": "NOT_FOUND"}))
         got = self.cos("cost", "--json")
@@ -530,9 +529,6 @@ sys.exit(1 if errors else 0)
                         "--allow-empty", "-m", "x"], check=True)
         subprocess.run(["git", "-C", str(G), "worktree", "add", "-q", "-b", "feat/live", live], check=True)
         Path(live, "sub").mkdir()
-
-        def node(n, *args):
-            return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": "O/G"})
         heads = json.loads((t / "branches.json").read_text())
         heads.update({"o/g/feat/live": [node(20, "OPEN", 3)], "o/g/feat/agent-review": [node(21, "MERGED", 10, 1)]})
         (t / "branches.json").write_text(json.dumps(heads))
