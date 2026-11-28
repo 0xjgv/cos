@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -35,51 +34,6 @@ class Classify(unittest.TestCase):
         self.assertEqual(effects.classify(records("working", later), AT + effects.HUNG_S), "working")
 
 
-class RootLock(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
-
-    def git(self, *args, cwd=None):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd or self.tmp,
-                       check=True, capture_output=True)
-
-    def commit(self, seed, name):
-        (seed / name).write_text(name)
-        self.git("add", name, cwd=seed)
-        self.git("commit", "-qm", name, cwd=seed)
-        self.git("push", "-q", "origin", "main", cwd=seed)
-
-    def test_two_fast_forwards_at_once_take_turns(self):
-        self.git("init", "-q", "--bare", "--initial-branch=main", "origin.git")
-        self.git("clone", "-q", "origin.git", "seed")
-        seed = self.tmp / "seed"
-        self.git("checkout", "-qb", "main", cwd=seed)
-        self.commit(seed, "a")
-        self.git("clone", "-q", "origin.git", "root")
-        self.commit(seed, "b")
-        # A git that holds each fetch for half a second and logs its start and end.
-        log, bin_dir = self.tmp / "fetches.log", self.tmp / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "git").write_text(
-            f'#!/bin/sh\ncase " $* " in *" fetch "*) echo start >> {log}; sleep 0.5; "{shutil.which("git")}" "$@"; '
-            f'rc=$?; echo end >> {log}; exit $rc;; esac\nexec "{shutil.which("git")}" "$@"\n')
-        (bin_dir / "git").chmod(0o755)
-        got = []
-        with mock.patch.dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}"):
-            runs = [threading.Thread(target=lambda: got.append(effects.fast_forward(str(self.tmp / "root"))))
-                    for _ in range(2)]
-            for t in runs:
-                t.start()
-            for t in runs:
-                t.join()
-        self.assertEqual(got, ["", ""])
-        self.assertEqual(log.read_text().split(), ["start", "end", "start", "end"])
-        heads = [subprocess.run(["git", "-C", str(self.tmp / where), "rev-parse", "main"], capture_output=True,
-                                text=True).stdout for where in ("root", "origin.git")]
-        self.assertEqual(heads[0], heads[1])
-
-
 # As wt-impl reruns: fast-forward the worktree to origin/<branch>, then copy the root's untracked files
 # .worktreeinclude matches when missing or older. $STUB/wt-calls logs each run; $STUB/wt-down fails it.
 WT_IMPL = """#!/bin/sh
@@ -97,7 +51,7 @@ echo "$wt"
 
 class RootHub(unittest.TestCase):
     """A repo's root on main tracking a bare origin, teammate t served from it, an untracked notes.md, and lead b's
-    worktree on feat-b; effects.fast_forward (a tracked PR's merge) and effects.refresh_includes (wt-impl rerun)."""
+    worktree on feat-b; effects.refresh_includes (wt-impl rerun)."""
 
     def setUp(self):
         self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
@@ -137,69 +91,6 @@ class RootHub(unittest.TestCase):
         return subprocess.run(["git", *args], cwd=cwd or self.root, check=True, capture_output=True,
                               text=True).stdout
 
-    def merged_upstream(self):
-        """Another PR merged on origin: teammate t's new role."""
-        (self.other / "teammates/t/PROFILE.md").write_text("role-2\n")
-        self.git("commit", "-qam", "two", cwd=self.other)
-        self.git("push", "-q", "origin", "main", cwd=self.other)
-
-    def snap(self):
-        """The root's bytes: every file outside .git, its HEAD, its branch and its branch refs."""
-        files = {str(f.relative_to(self.root)): f.read_bytes() for f in sorted(self.root.rglob("*"))
-                 if f.is_file() and ".git" not in f.relative_to(self.root).parts}
-        refs = subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout
-        return files, refs, self.git("rev-parse", "HEAD"), self.git("for-each-ref", "refs/heads")
-
-    def left(self, why):
-        """fast_forward refuses with why and leaves every byte of the root as it was."""
-        before = self.snap()
-        got = effects.fast_forward(str(self.root))
-        self.assertEqual(self.snap(), before)
-        return self.assertRegex(got, f"^root {self.root} left alone: {why}")
-
-    def test_a_merge_fast_forwards_a_clean_root_on_its_default_branch(self):
-        self.merged_upstream()
-        self.assertEqual(effects.fast_forward(str(self.root)), "")
-        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "main", cwd=self.tmp / "origin.git"))
-        self.assertEqual((self.root / "teammates/t/PROFILE.md").read_text(), "role-2\n")
-        self.assertEqual((self.root / "notes.md").read_text(), "notes\n")
-        self.assertEqual(effects.fast_forward(str(self.wt)), "", "a worktree's repo is its main checkout")
-
-    def test_a_root_that_is_not_clean_on_its_default_branch_at_origin_is_left_byte_for_byte(self):
-        self.merged_upstream()
-        with open(self.root / "teammates/t/PROFILE.md", "a") as f:
-            f.write("dirty\n")
-        self.left("it has tracked changes$")
-        self.git("checkout", "-q", "--", "teammates")
-        self.git("switch", "-q", "-c", "side")
-        self.left("on side, not main$")
-        self.git("switch", "-q", "main")
-        (self.root / "local.txt").write_text("local\n")
-        self.git("add", "local.txt")
-        self.git("commit", "-qm", "local")
-        self.git("fetch", "-q", "origin")
-        self.left("main has diverged from origin/main$")
-
-    def test_a_failed_fetch_a_locked_index_or_a_tracked_ignored_file_leaves_the_root(self):
-        self.merged_upstream()
-        self.git("remote", "set-url", "origin", str(self.tmp / "gone.git"))
-        self.left("git fetch origin main failed: ")
-        self.git("remote", "set-url", "origin", str(self.tmp / "origin.git"))
-        (self.root / ".git/index.lock").touch()  # another git process in the root
-        self.left("git merge --ff-only failed: ")
-        (self.root / ".git/index.lock").unlink()
-        # origin starts tracking .env, which the root keeps as an ignored local file: the merge must not overwrite it.
-        (self.root / ".env").write_text("local-secret\n")
-        (self.other / ".env").write_text("upstream\n")
-        self.git("add", "-f", ".env", cwd=self.other)
-        self.git("commit", "-qm", "env", cwd=self.other)
-        self.git("push", "-q", "origin", "main", cwd=self.other)
-        self.left("git merge --ff-only failed: ")
-        self.assertEqual((self.root / ".env").read_text(), "local-secret\n")
-
-    def test_a_path_that_is_no_checkout_is_named(self):
-        self.assertEqual(effects.fast_forward(str(self.tmp / "stub")), f"root {self.tmp / 'stub'} left alone: not a git checkout")
-
     def includes(self):
         """stale: the root's .env newer than the worktree's; newer: the worktree's .secret edited after the root's."""
         (self.root / ".env").write_text("root-new\n")
@@ -209,61 +100,37 @@ class RootHub(unittest.TestCase):
         os.utime(self.root / ".secret", (AT, AT))
         (self.wt / ".secret").write_text("wt-new\n")
 
-    def refresh(self, live):
+    def refresh(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            effects.refresh_includes({"id": "b", "fields": {"worktree": str(self.wt), "branch": "feat-b"}}, live)
+            effects.refresh_includes({"id": "b", "fields": {"worktree": str(self.wt), "branch": "feat-b"}})
         calls = self.stub / "wt-calls"
         ran = calls.read_text().splitlines() if calls.exists() else []
         if calls.exists():
             calls.unlink()
         return ran, err.getvalue()
 
-    def refreshed(self, live):
-        self.assertEqual(self.refresh(live), ([f"{self.root} feat-b"], ""))
+    def refreshed(self):
+        self.assertEqual(self.refresh(), ([f"{self.root} feat-b"], ""))
         self.assertEqual((self.wt / ".env").read_text(), "root-new\n", "the stale copy is replaced")
         self.assertEqual((self.wt / ".secret").read_text(), "wt-new\n", "the newer copy is kept")
-
-    def untouched(self):
-        self.assertEqual(self.refresh(True), ([], ""))
-        self.assertEqual((self.wt / ".env").read_text(), "wt-old\n")
 
     def test_a_resume_reruns_wt_impl_from_the_root_keeping_the_leads_edits(self):
         self.includes()
         with open(self.wt / "a.txt", "a") as f:
             f.write("edit\n")
         (self.wt / "b.txt").write_text("new\n")
-        self.refreshed(live=False)
+        self.refreshed()
         self.assertEqual(((self.wt / "a.txt").read_text(), (self.wt / "b.txt").read_text()), ("work\nedit\n", "new\n"))
 
     def test_a_failed_or_rootless_run_costs_one_stderr_line_and_raises_nothing(self):
         (self.stub / "wt-down").touch()
-        ran, err = self.refresh(False)
+        ran, err = self.refresh()
         self.assertEqual(ran, [f"{self.root} feat-b"])
         self.assertEqual(err, f"cos: b: wt-impl feat-b failed in {self.root}: wt: fetch failed\n")
         (self.stub / "wt-down").unlink()
         shutil.rmtree(self.root)
-        self.assertEqual(self.refresh(False), ([], ""))
-
-    def test_a_live_lead_is_refreshed_only_when_clean_at_origin(self):
-        self.includes()
-        self.refreshed(live=True)
-        self.includes()
-        with open(self.wt / "a.txt", "a") as f:
-            f.write("edit\n")
-        self.untouched()
-        self.git("commit", "-qam", "unpushed", cwd=self.wt)
-        self.untouched()
-        self.git("push", "-q", "origin", "feat-b", cwd=self.wt)
-        self.git("fetch", "-q", "origin", cwd=self.other)
-        self.git("switch", "-q", "feat-b", cwd=self.other)
-        (self.other / "up.txt").write_text("up\n")
-        self.git("add", "up.txt", cwd=self.other)
-        self.git("commit", "-qm", "up", cwd=self.other)
-        self.git("push", "-q", "origin", "feat-b", cwd=self.other)
-        self.git("fetch", "-q", "origin", cwd=self.wt)
-        self.untouched()
-        self.assertFalse((self.wt / "up.txt").exists(), "origin ahead: the worktree did not move")
+        self.assertEqual(self.refresh(), ([], ""))
 
 
 def task(name, state="active", owner="claude-code:c1", **more):
@@ -276,42 +143,11 @@ def pane(name, owner="claude-code:c1"):
 
 
 class LeadRules(unittest.TestCase):
-    def test_gone_together_needs_more_than_half_of_the_resumable_leads_and_two(self):
-        rows = [[task(n), "-", "-", "none"] for n in ("a", "b", "c")]
-        self.assertEqual(effects.gone_together(rows, [], lambda t: False), {"a", "b", "c"})
-        self.assertEqual(effects.gone_together(rows, [pane("c")], lambda t: False), {"a", "b"})
-        self.assertEqual(effects.gone_together(rows, [pane("b"), pane("c")], lambda t: False), set())
-        self.assertEqual(effects.gone_together(rows[:1], [], lambda t: False), set())
-        # A task already resumed, waiting, with no owner, not active, or on another conversation's pane is not counted.
-        self.assertEqual(effects.gone_together(rows, [pane("c")], lambda t: t["id"] == "a"), set())
-        held = [[task("a"), "-", "b", "waiting"], [task("b", owner=None), "-", "-", "none"],
-                [task("c", state="todo"), "-", "-", "none"], [task("d"), "-", "-", "none"], [task("e"), "-", "-", "none"]]
-        self.assertEqual(effects.gone_together(held, [pane("d", "claude-code:other")], lambda t: False), set())
-        self.assertEqual(effects.gone_together(held, [], lambda t: False), {"d", "e"})
-
     def test_lead_panes_match_the_lead_name_then_the_owner(self):
         t = task("a")
         self.assertEqual(effects.lead_panes(t, [pane("a"), pane("a", "claude-code:x"), pane("b")]),
                          ([pane("a"), pane("a", "claude-code:x")], [pane("a")]))
         self.assertEqual(effects.lead_panes(task("a", owner=None), [pane("a")]), ([pane("a")], []))
-
-    def test_due_reminders_skip_the_sent_and_the_future(self):
-        t = task("a", reminders=[{"n": 1, "due": "2026-01-01T00:00:00Z", "text": "now"},
-                                 {"n": 2, "due": "2026-01-01T01:00:00Z", "text": "later"},
-                                 {"n": 3, "due": "2025-12-31T00:00:00Z", "text": "sent"}])
-        self.assertEqual(effects.due_reminders(t, AT, lambda n: n == 3), [(1, "now")])
-        with self.assertRaises(ValueError):
-            effects.due_reminders(task("a", reminders=[{"n": 1, "due": "junk", "text": "x"}]), AT, lambda n: False)
-
-    def test_row_problem_names_what_the_tick_cannot_read(self):
-        self.assertIsNone(effects.row_problem(task("a")))
-        self.assertIsNone(effects.row_problem(task("a", state="todo", updated="junk")))
-        self.assertEqual(effects.row_problem(task("a", updated="garbage")), "updated 'garbage' is not a time")
-        self.assertEqual(effects.row_problem(dict(task("a"), fields=["x"])), "fields is not an object")
-        self.assertEqual(effects.row_problem(dict(task("a"), fields={"owner": 1})), "a field is not text")
-        for bad in ([{"n": 1, "due": "junk", "text": "x"}], [{"due": "2026-01-01T00:00:00Z", "text": "x"}], "x"):
-            with self.subTest(reminders=bad):
-                self.assertEqual(effects.row_problem(task("a", reminders=bad)), "a reminder is not {n, due, text}")
 
     def test_open_rows_give_each_open_tasks_after_and_wait(self):
         def waits(*tasks):
@@ -348,11 +184,6 @@ class LeadRules(unittest.TestCase):
         vague = effects.ci_round(None, "pr", "o", red("s1", "checks failed"))
         self.assertEqual(effects.ci_round(vague, "pr", "o", red("s2", "checks failed"))["round"], 1)
         self.assertIsNone(effects.ci_round(first, "pr", "o", red("s2", flags=("conflict",))), "a conflict wake")
-
-    def test_alert_line_puts_decisions_first(self):
-        self.assertEqual(effects.alert_line({"owner:a", "waiting:b", "evidence:c", "silent:a"}),
-                         "decision: evidence:c waiting:b ops: owner:a silent:a")
-        self.assertEqual(effects.alert_line({"owner:a"}), "ops: owner:a")
 
 
 def node(**more):

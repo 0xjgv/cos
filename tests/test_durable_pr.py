@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
-from durable_harness import ingress, lit, wait_until
+from durable_harness import ingress, wait_until
 
 from cos.bin import prstate
 
@@ -19,7 +19,8 @@ def conv(n, k):
 
 
 def sub(n, k, **more):
-    return {"conv": conv(n, k), "address": f"a{n}/s{k}", "worktree": f"/w/{n}/{k}", "via": "watch", **more}
+    return {"conv": conv(n, k), "address": f"a{n}/s{k}", "worktree": f"/w/{n}/{k}", "via": "watch", "person": "me",
+            "pane": f"block:{n}-{k}", "cwd": f"/w/{n}/{k}", **more}
 
 
 def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
@@ -30,32 +31,18 @@ def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
     return s
 
 
-STUB = r"""
-echo "$*" >>"{d}/reason-network.log"
-case "$1" in
-who)
-  [ -e "{d}/who-down" ] && exit 1
-  f="{d}/who-$CLAUDE_CODE_SESSION_ID.json"
-  if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "me", "sessions": []}}'; fi ;;
-send)
-  [ -e "{d}/slow-$(echo "$2" | tr / _)" ] && sleep 3
-  [ -e "{d}/fail-$(echo "$2" | tr / _)" ] && exit 1 ;;
-esac
-exit 0
-"""
 
 
 ACK_NEVER_FIRES_S = "600"
 
 
 class Wakes:
-    ACK_S, POLL_S, SETTLE_MIN = ACK_NEVER_FIRES_S, "1", "0"
+    ACK_S, POLL_S, SETTLE_MIN, DELIVER_S = ACK_NEVER_FIRES_S, "1", "0", "10"
 
     @classmethod
     def setUpClass(cls):
         cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_POLL_S": cls.POLL_S,
-                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN})
-        cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
+                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN, "COS_DELIVER_S": cls.DELIVER_S})
 
     @classmethod
     def tearDownClass(cls):
@@ -105,6 +92,14 @@ class Wakes:
             return []
         url = re.escape(URL.format(n)) + r"(?!\d)"
         return [e for e in re.split(r"^(?=(?:send|who) )", log, flags=re.M) if e.startswith("send ") and re.search(url, e)]
+
+    def deliveries(self, n):
+        """Each deliver request a machine's cos-actions got for PR n, with its reply."""
+        try:
+            rows = [json.loads(line) for line in (self.h.stubs / "deliver.jsonl").read_text().splitlines()]
+        except OSError:
+            return []
+        return [r for r in rows if re.search(re.escape(URL.format(n)) + r"(?!\d)", r["request"]["packet"])]
 
     def gh_posts(self, n):
         try:
@@ -162,7 +157,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.flag("fail-a103_s1")
         self.observe(103)
         self.assertEqual([e.split()[1] for e in self.sends(103)], ["a103/s1", "a103/s2"])
-        self.assertEqual(self.statuses(103), [("1", "offline", "send failed"), ("2", "active", None)])
+        self.assertEqual(self.statuses(103), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
@@ -190,11 +185,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
         with self.assertRaises(durable_harness.ingress.Error):
             self.call(124, "observe", {"s": s, "cycle": "c1"})
 
-    def test_a_subscriber_with_no_live_session_is_offline_gone(self):
+    def test_a_subscriber_its_machine_cannot_reach_or_resume_is_offline(self):
         self.subscribe(110, 1)
         self.live(110, 1, live=False)
         self.observe(110)
-        self.assertEqual(self.statuses(110), [("1", "offline", "gone")])
+        self.assertEqual(self.statuses(110), [("1", "offline", "deliver failed")])
         self.assertEqual([e.split()[1] for e in self.sends(110)], ["--notify"])
         self.assertIn("missed", self.state(110))
 
@@ -203,7 +198,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.live(111, 1, live=False)
         self.live(111, 2, live=False)
         s = self.observe(111)
-        self.assertEqual(self.statuses(111), [("1", "offline", "gone"), ("2", "offline", "gone")])
+        self.assertEqual(self.statuses(111), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed")])
         self.assertEqual(len(self.sends(111)), 1)
         pop = self.sends(111)[0]
         self.assertLess(pop.index("c111-1"), pop.index("c111-2"))
@@ -214,7 +209,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertIn("WAKE ci-failed", got[1])
         st = self.state(111)
         self.assertEqual((st["owner"], "missed" in st, st["delivered"][s["wake_key"]]), (conv(111, 2), False, conv(111, 2)))
-        self.assertEqual(self.statuses(111), [("1", "offline", "gone"), ("2", "active", None)])
+        self.assertEqual(self.statuses(111), [("1", "offline", "deliver failed"), ("2", "active", None)])
 
     def test_a_subscriber_seen_live_returns_without_taking_over(self):
         self.subscribe(112, 1, 2)
@@ -222,11 +217,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(112, 3)
         self.live(112, 2, live=False)
         self.observe(112)
-        self.assertEqual(self.statuses(112), [("1", "offline", "gone"), ("2", "offline", "gone"), ("3", "active", None)])
+        self.assertEqual(self.statuses(112), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed"), ("3", "active", None)])
         self.assertEqual(self.state(112)["owner"], conv(112, 3))
         self.live(112, 1)
         self.observe(112, "c2", sha="bbbbbbb2")
-        self.assertEqual(self.statuses(112), [("1", "offline", "gone"), ("2", "offline", "gone"), ("3", "active", None)])
+        self.assertEqual(self.statuses(112), [("1", "offline", "deliver failed"), ("2", "offline", "deliver failed"), ("3", "active", None)])
         self.assertEqual([e.split()[1] for e in self.sends(112)], ["a112/s3", "a112/s3"])
         self.assertEqual(self.state(112)["owner"], conv(112, 3))
 
@@ -234,7 +229,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(134, 1, 2)
         self.live(134, 1, live=False)
         self.observe(134)
-        self.assertEqual(self.statuses(134), [("1", "offline", "gone"), ("2", "active", None)])
+        self.assertEqual(self.statuses(134), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.live(134, 1)
         self.call(134, "decline", {"conv": conv(134, 2)})
         self.observe(134, "c2", sha="bbbbbbb2")
@@ -273,52 +268,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual((sorted(got[:2]), got[2:]), (["a114/s1", "a114/s2"], ["a114/s2"]))
         self.assertIn("ended", self.state(114))
 
-    def test_a_pinned_lead_takes_the_wake_and_the_duty_and_the_session_behind_hears_only_the_end(self):
-        self.subscribe(115, 1)
-        self.assertEqual(self.call(115, "bind", {"lead": "cos-x/t"}), {"changed": True})
-        st = self.state(115)
-        self.assertEqual([(s["owner"], s["conv"], s["via"], s["status"]) for s in st["subscribers"]],
-                         [("cos-x/t", None, "ledger", "active"), (conv(115, 1), conv(115, 1), "watch", "active")])
-        self.assertNotIn("leads", st)
-        s = self.observe(115)
-        st = self.state(115)
-        self.assertEqual((st["pending"]["to"], st["pending"]["phase"], "owner" in st), ("cos-x/t", "offered", False))
-        self.assertEqual(self.h.state("Owner", "cos-x/t")["prs"][URL.format(115)]["offer"]["key"], s["wake_key"])
-        self.observe(115, "c2", flags=(), ready=True, rerequest=["alice"])
-        self.observe(115, "c3", state="MERGED", flags=())
-        self.assertEqual([e.split("\n")[0] for e in self.sends(115)],
-                         [f"send a115/s1 cos: o/r#115 {URL.format(115)} merged; nothing more comes for it. "
-                          "Carry on with what waited on it, if anything."])
-        self.assertEqual(self.gh_posts(115), [])
-        st = self.state(115)
-        self.assertEqual([k for k in ("owner", "delivered", "pending", "ready", "popped", "leads") if k in st], [])
-        self.assertEqual(set(st["told"]), {"cos-x/t", conv(115, 1)})
-        self.assertEqual((st["last"]["state"], st["last"]["sha"], "read_at" in st["last"]), ("MERGED", "aaaaaaa1", True))
-        oobserve = sorted(r["idempotency_key"] for r in ingress.query(
-            f"SELECT idempotency_key FROM sys_invocation WHERE target = {lit('Owner/cos-x/t/observe')}"))
-        self.assertEqual(oobserve, [f"oobserve:cos-x/t:{c}:{URL.format(115)}" for c in ("c1", "c2", "c3")])
-        session = [r["idempotency_key"] for r in ingress.query(
-            f"SELECT idempotency_key FROM sys_invocation WHERE target = {lit(f'Owner/{conv(115, 1)}/observe')}")]
-        self.assertEqual(session, [f"oobserve:{conv(115, 1)}:c3:{URL.format(115)}"])
-        self.assertEqual(self.call(115, "unbind", {"lead": "cos-x/t"}), {"changed": True})
-        self.assertEqual([x["owner"] for x in self.state(115)["subscribers"]], [conv(115, 1)])
-        self.h.wait_completed(self.h.send("PR", URL.format(115), "observe",
-                                          {"s": pr_state(115), "cycle": "c4", "tracked": True}))
-        self.wait_undelayed(115)
-        self.assertEqual([e.split()[1] for e in self.sends(115)], ["a115/s1", "a115/s1"])
-
-    def test_a_pr_that_ends_while_bound_tells_its_session_once_and_the_unbind_after_sends_nothing(self):
-        self.subscribe(132, 1)
-        self.call(132, "bind", {"lead": "cos-x/t132"})
-        self.observe(132, state="MERGED", flags=())
-        self.assertEqual(len(self.sends(132)), 1)
-        at = self.state(132)["ended"]["at"]
-        self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(132)}/prune")], ["scheduled"])
-        self.call(132, "unbind", {"lead": "cos-x/t132"})
-        self.observe(132, "c2", state="MERGED", flags=())
-        self.assertEqual(len(self.sends(132)), 1)
-        self.assertEqual(self.state(132)["ended"], {"at": at})
-
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)
         self.flag("slow-a293_s1")
@@ -330,23 +279,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([k for k in ("ended", "told", "telling") if k in st], [])
         self.assertEqual(self.h.invocations(f"PR/{url}/prune"), [])
         self.assertEqual(st["owner"], conv(293, 1), "the reopened PR wakes its subscriber")
-
-    def test_a_prune_keeps_a_bound_pr_until_its_last_lead_unbinds(self):
-        self.subscribe(133, 1)
-        self.observe(133, state="MERGED", flags=())
-        at = self.state(133)["ended"]["at"]
-        self.call(133, "bind", {"lead": "cos-x/t133"})
-        self.h.wait_completed(self.h.send("PR", URL.format(133), "prune", {"at": at}))
-        self.wait_undelayed(133)
-        self.assertEqual([x["owner"] for x in self.state(133)["subscribers"]], ["cos-x/t133", conv(133, 1)],
-                         "a lead bound after the session is pinned ahead of it")
-        wait_until(lambda: URL.format(133) in self.h.state("Poller", "o").get("keys", []))
-        time.sleep(0.5)
-        self.assertIn(URL.format(133), self.h.state("Poller", "o")["keys"])
-        self.call(133, "unbind", {"lead": "cos-x/t133"})
-        sql = (f"SELECT status FROM sys_invocation WHERE target = {lit(f'PR/{URL.format(133)}/prune')} "
-               f"AND idempotency_key LIKE {lit(f'prune:{URL.format(133)}:{at}:%')}")
-        wait_until(lambda: [r["status"] for r in ingress.query(sql)] == ["scheduled"])
 
     def test_a_reviewer_past_the_head_is_re_requested_once_per_head(self):
         self.subscribe(130, 1)
@@ -586,6 +518,17 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
+    def test_a_resumed_session_records_its_new_pane_and_its_next_wake_goes_there(self):
+        self.subscribe(216, 1)
+        self.assertEqual(self.call(216, "session", {"conv": conv(216, 1), "live": True, "person": "me",
+                                                    "pane": "block:new", "cwd": "/w/216/new"}),
+                         {"changed": True, "packet": None})
+        entry = self.state(216)["subscribers"][0]
+        self.assertEqual((entry["person"], entry["pane"], entry["cwd"]), ("me", "block:new", "/w/216/new"))
+        self.observe(216)
+        [got] = self.deliveries(216)
+        self.assertEqual((got["request"]["pane"], got["request"]["cwd"]), ("block:new", "/w/216/new"))
+
     def test_a_resume_leaves_a_live_owner_its_pr(self):
         self.subscribe(204, 1, 2)
         self.observe(204)
@@ -624,30 +567,12 @@ class SessionTests(Wakes, unittest.TestCase):
                     {"owner": "cos-x/t", "live": False}, {"owner": "cos-x/t", "live": True, "delivered": True},
                     {"owner": "cos-x/t", "live": True, "key": "a/b/c"},
                     {"owner": "cos-x/t", "conv": conv(207, 1), "live": True},
-                    {"conv": conv(207, 1), "live": True, "delivered": True, "key": "a/b/c"}):
+                    {"conv": conv(207, 1), "live": True, "delivered": True, "key": "a/b/c"},
+                    {"conv": conv(207, 1), "live": False, "pane": "block:x"},
+                    {"conv": conv(207, 1), "live": True, "person": 7}):
             with self.subTest(arg=arg), self.assertRaises(durable_harness.ingress.Error):
                 self.call(207, "session", arg)
         self.assertEqual(self.state(207), {})
-
-    def test_a_pinned_leads_session_end_hands_its_pending_wake_to_the_session_behind_at_once(self):
-        lead = {"conv": "claude-code:lead-291", "worktree": "/w/l", "via": "push", "push": {"sha": "s1", "at": 5},
-                "lead": {"ledger": "cos-x", "task": "t291"}}
-        self.call(291, "subscribe", {"sub": lead})
-        self.subscribe(291, 1)
-        self.assertEqual([(x["owner"], x["conv"], x["via"]) for x in self.state(291)["subscribers"]],
-                         [("cos-x/t291", "claude-code:lead-291", "push"), (conv(291, 1), conv(291, 1), "watch")],
-                         "one entry per agent: the lead's push makes no session entry")
-        self.observe(291)
-        self.assertEqual((self.state(291)["pending"]["to"], self.sends(291)), ("cos-x/t291", []))
-        self.assertEqual(self.call(291, "session", {"conv": "claude-code:lead-291", "live": False}),
-                         {"changed": True, "packet": None})
-        [got] = self.sends(291)
-        self.assertTrue(got.startswith("send a291/s1 WAKE ci-failed"), got)
-        self.assertIn("You own this wake. Next if you don't answer: none.", got)
-        st = self.state(291)
-        self.assertEqual([(x["status"], (x["offline"] or {}).get("why")) for x in st["subscribers"]],
-                         [("offline", "session ended"), ("active", None)])
-        self.assertEqual((st["owner"], st["pending"]["to"]), (conv(291, 1), conv(291, 1)))
 
     def test_a_take_supersedes_an_offer_still_waiting_on_its_report(self):
         self.subscribe(292, 1, 2)
@@ -734,6 +659,105 @@ class SessionTests(Wakes, unittest.TestCase):
                          [(conv(214, 1), "offline", "no ack"), (conv(214, 2), "active", None)])
         self.assertEqual((st["owner"], st["pending"]["phase"], [e.split()[1] for e in self.sends(214)]),
                          (conv(214, 2), "delivered", ["a214/s2"]))
+
+    def test_an_old_lead_entry_keeps_delivering_to_its_conversation(self):
+        url, s = URL.format(215), pr_state(215)
+        # An earlier build's state: the lead's push-made entry, its ledger's binding with no conversation, and an
+        # offer its lead Owner held and never answered.
+        pushed = {"owner": "cos-x/t", "conv": conv(215, 1), "address": "a215/s1", "worktree": "/w/215/1", "via": "push",
+                  "status": "active", "since": "2026-11-01T00:00:00Z", "push": {"sha": "s0", "at": 5}, "offline": None}
+        bound = dict(pushed, owner="cos-x/u", conv=None, address="", worktree="", via="ledger", push=None)
+        state = {"subscribers": [pushed, bound], "owner": "cos-x/t", "wake": {"key": s["wake_key"], "packet": "WAKE old"},
+                 "pending": {"key": s["wake_key"], "to": "cos-x/t", "at": "2026-11-01T00:00:00Z", "gen": "inv_old",
+                             "phase": "offered", "tried": []}}
+        ingress.request(ingress.admin_url() + "/services/PR/state", {"object_key": url, "new_state": {
+            k: list(json.dumps(v).encode()) for k, v in state.items()}}, method="POST", timeout=10)
+        self.live(215, 1)
+        self.observe(215)
+        [got] = self.sends(215)
+        self.assertTrue(got.startswith("send a215/s1 WAKE old\nYou own this wake."), got)
+        st = self.state(215)
+        self.assertEqual([(x["owner"], x["conv"], x["via"]) for x in st["subscribers"]],
+                         [(conv(215, 1), conv(215, 1), "push")], "read as its conversation's, the binding dropped")
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (conv(215, 1), conv(215, 1), "delivered"))
+        self.assertEqual(self.call(215, "session", {"conv": conv(215, 1), "live": False}), {"changed": True, "packet": None})
+        self.assertEqual(self.statuses(215), [("1", "offline", "session ended")])
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class DeliverTests(Wakes, unittest.TestCase):
+    """Each wake goes to the cos-actions session of its session's machine, which delivers it there and replies."""
+    DELIVER_S = "2"
+
+    def reply(self, n, k, result):
+        path = self.h.stubs / f"reply-c{n}-{k}"
+        path.write_text(result) if result else path.unlink()
+
+    def test_a_live_session_gets_its_wake_from_its_machines_host(self):
+        self.subscribe(401, 1, 2)
+        s = self.observe(401)
+        [got] = self.deliveries(401)
+        req = got["request"]
+        self.assertEqual((got["to"], got["reply"]["result"]), ("me/cos-actions", "delivered"))
+        self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
+                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
+        self.assertTrue(req["packet"].startswith("WAKE ci-failed · PR #401"), req["packet"])
+        self.assertIn("You own this wake. Next if you don't answer: a401/s2.", req["packet"])
+        self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}\n"])
+        st = self.state(401)
+        self.assertEqual((st["owner"], st["pending"]["phase"]), (conv(401, 1), "delivered"))
+        self.assertEqual(self.owner(401, 1)["delivery"]["result"], "delivered")
+        self.assertEqual(self.owner(401, 1)["wake"]["key"], s["wake_key"])
+
+    def test_a_gone_session_is_resumed_with_its_wake_and_owns_it(self):
+        self.subscribe(402, 1, 2)
+        self.live(402, 1, live=False)
+        self.flag("resume-c402-1")
+        self.observe(402)
+        [got] = self.deliveries(402)
+        self.assertEqual((got["request"]["conv"], got["request"]["resume"], got["reply"]["result"]),
+                         (conv(402, 1), True, "resumed"))
+        self.assertEqual(self.sends(402), [], "a resumed session gets the packet as its prompt, not a Reason send")
+        st = self.state(402)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (conv(402, 1),) * 2 + ("delivered",))
+        self.assertEqual(self.statuses(402), [("1", "active", None), ("2", "active", None)])
+        self.assertEqual(self.owner(402, 1)["delivery"]["result"], "resumed")
+
+    def test_a_failed_delivery_goes_to_the_next_candidate(self):
+        self.subscribe(403, 1, 2)
+        self.reply(403, 1, "failed")
+        self.observe(403)
+        self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(403)],
+                         [(conv(403, 1), "failed"), (conv(403, 2), "delivered")])
+        self.assertEqual(self.statuses(403), [("1", "offline", "deliver failed"), ("2", "active", None)])
+        self.assertEqual(self.state(403)["owner"], conv(403, 2))
+
+    def test_an_unknown_or_missing_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
+        for n, result in ((404, "unknown"), (405, "none")):
+            with self.subTest(result=result):
+                self.subscribe(n, 1, 2)
+                self.reply(n, 1, result)
+                self.observe(n)
+                st = self.state(n)
+                self.assertEqual([k for k in ("owner", "pending", "missed") if k in st], [])
+                self.assertEqual(self.statuses(n), [("1", "active", None), ("2", "active", None)])
+                self.assertEqual((self.sends(n), self.owner(n, 1)["delivery"]["result"]), ([], "unknown"))
+                self.reply(n, 1, None)
+                self.observe(n, "c2")
+                first, second = self.deliveries(n)
+                self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
+                self.assertNotEqual(first["request"]["id"], second["request"]["id"])
+                self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
+
+    def test_a_session_on_another_machine_gets_its_wake_from_that_machines_host(self):
+        (self.h.stubs / "who-c406-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(406, "subscribe", {"sub": sub(406, 1, person="far")})
+        self.observe(406)
+        [got] = self.deliveries(406)
+        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
+        self.assertEqual([e.split()[1] for e in self.sends(406)], ["far/s1"])
+        self.assertEqual(self.state(406)["owner"], conv(406, 1))
 
 
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
@@ -828,30 +852,12 @@ class SettleTests(Wakes, unittest.TestCase):
         self.flag("fail-a206_s1")
         self.observe(206, "c1")
         self.observe(206, "c2")
-        self.assertEqual(self.statuses(206), [("1", "offline", "send failed")])
+        self.assertEqual(self.statuses(206), [("1", "offline", "deliver failed")])
         self.flag("fail-a206_s1", False)
         self.observe(206, "c3")
         self.assertEqual([e.split()[1] for e in self.sends(206) if not e.startswith("send --notify")],
                          ["a206/s1", "a206/s1"])
         self.assertEqual(self.state(206)["owner"], conv(206, 1))
-
-    def test_a_led_prs_new_key_waits_for_one_confirming_read(self):
-        url, lead = URL.format(207), "cos-x/t207"
-        self.h.call("PR", url, "bind", {"lead": lead})
-
-        def read(cycle, **kw):
-            self.observe(207, cycle, **kw)
-            sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{lead}:{cycle}:{url}')}"
-            wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
-            return self.h.state("Owner", lead)["prs"][url]
-        key = pr_state(207)["wake_key"]
-        self.assertNotIn("offer", read("c1"))
-        self.assertEqual((self.state(207)["settle"]["key"], "pending" in self.state(207)), (key, False))
-        offered = read("c2")["offer"]
-        self.assertEqual((offered["key"], self.state(207)["pending"]["gen"]), (key, offered["gen"]))
-        self.assertEqual(read("c3")["offer"], offered, "the lead's held offer is not offered again")
-        self.assertNotIn("offer", read("c4", flags=()))
-        self.assertNotIn("settle", self.state(207))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())

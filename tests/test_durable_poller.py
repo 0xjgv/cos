@@ -8,7 +8,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ingress, lit, wait_until
 from cos.bin import prstate
-from test_durable_pr import STUB
 
 GH = r'''
 import json, os, sys
@@ -185,33 +184,6 @@ class PollerTests(unittest.TestCase):
         self.assertEqual(self.h.state("Branch", "mg/r other")["subscribers"][0]["push"]["sha"], "z")
         self.assertNotIn("subscribers", self.h.state("PR", url("mg", 6)))
 
-    def test_a_lifecycle_key_reads_its_state_until_it_merges(self):
-        for n, state in ((1, "CLOSED"), (2, "OPEN"), (3, "OPEN")):
-            self.fixture(f"pr-life-r-{n}", node("life", n, state=state))
-        self.watch("life", url("life", 3))
-        for n in (1, 2, 3):
-            self.send("Poller", "life", "add", {"key": url("life", n), "full": False})
-        self.assertEqual(self.h.state("Poller", "life")["keys"], [url("life", 3)])
-        wait_until(lambda: all(len(self.inputs(f"PR/{url('life', n)}/observe")) >= 2 for n in (1, 2)))
-        self.assertEqual(self.h.state("Poller", "life")["lifecycle"],
-                         {url("life", 1): "CLOSED", url("life", 2): "OPEN", url("life", 3): "OPEN"})
-        for n, state in ((1, "CLOSED"), (2, "OPEN")):
-            for _, arg in self.inputs(f"PR/{url('life', n)}/observe"):
-                self.assertEqual(arg, {"s": {"url": url("life", n), "state": state}, "cycle": arg["cycle"], "full": False})
-            last = self.h.state("PR", url("life", n))["last"]
-            self.assertEqual(last, {"url": url("life", n), "state": state, "read_at": last["read_at"], "full": False})
-        self.assertTrue(all("full" not in arg and "checks" in arg["s"] for _, arg in self.inputs(f"PR/{url('life', 3)}/observe")))
-        self.assertIn("checks", self.h.state("PR", url("life", 3))["last"])
-        self.fixture("pr-life-r-2", node("life", 2, state="MERGED"))
-        wait_until(lambda: self.h.state("Poller", "life")["lifecycle"][url("life", 2)] == "MERGED")
-        # PR.observe is a one-way send from the tick, so the PR's last read can land after the Poller's state.
-        wait_until(lambda: self.h.state("PR", url("life", 2))["last"]["state"] == "MERGED")
-        merged = len(self.h.log("stub/gh").splitlines())
-        wait_until(lambda: len([l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]) >= 2)
-        later = [l for l in self.h.log("stub/gh").splitlines()[merged:] if "o0=life" in l]
-        self.assertEqual([sorted(v for k, v in (kv.split("=") for kv in l.split()) if k[0] == "n") for l in later],
-                         [["1", "3"]] * len(later))
-
     def test_prune_clears_a_branch_a_week_after_its_last_push(self):
         self.send("Branch", "pr/r old", "subscribe", {"sub": sub(1, "a", 100)})
         self.send("Branch", "pr/r live", "subscribe", {"sub": sub(1, "b", int(time.time()))})
@@ -246,7 +218,6 @@ class CadenceTests(unittest.TestCase):
         (cls.h.dir / "gh.py").write_text(GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
-        cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
 
     @classmethod
     def tearDownClass(cls):
@@ -263,14 +234,12 @@ class CadenceTests(unittest.TestCase):
         self.watch("new", url("new", 1))
         wait_until(lambda: self.ticked("run", 3) and self.ticked("new", 3), timeout=10)
 
-    def test_an_idle_pr_or_only_lifecycle_keys_read_at_the_cold_delay(self):
+    def test_an_idle_pr_reads_at_the_cold_delay(self):
         self.fixture("pr-idle-r-1", node("idle", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
-        self.fixture("pr-hist-r-1", node("hist", 1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
         self.watch("idle", url("idle", 1))
-        self.send("Poller", "hist", "add", {"key": url("hist", 1), "full": False})
-        wait_until(lambda: self.ticked("idle", 1) and self.ticked("hist", 1))
+        wait_until(lambda: self.ticked("idle", 1))
         time.sleep(4)
-        self.assertEqual((self.ticks("idle"), self.ticks("hist")), (1, 1))
+        self.assertEqual(self.ticks("idle"), 1)
 
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
         (self.h.stubs / "who-c1-1.json").write_text(json.dumps({"person": "me", "sessions": [

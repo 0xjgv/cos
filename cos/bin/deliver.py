@@ -1,0 +1,254 @@
+"""`cos teammate host`'s one action, deliver: a packet for a session on this machine, which the orchestrator sends
+to this machine's cos-actions Reason session.
+
+Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
+          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>}
+Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}
+
+Where the session is, read here: Reason resolves a conversation's address only on the session's own machine.
+
+| Rex: the pane                       | Reason: the conversation | where     | deliver                       |
+| runs a program other than a shell   | any                      | live      | send the packet to it         |
+| none, not in Rex, or a bare shell   | no live session          | gone      | resume it with the packet     |
+| none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
+| cannot be read                      | cannot be read           | unknown   | unknown                       |
+
+Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
+rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
+a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
+
+Only the person machine.json names as orchestrator is served. A repeated id acts once: its reply is kept for a
+week in <state root>/deliveries.json and sent again, and an id whose first attempt was cut short replies unknown.
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import effects
+import identities
+import leadpane
+import machine
+from claim import state_root
+from revive import SHELLS
+
+SESSION = "cos-actions"
+SESSIONS = "cos-sessions"
+KEEP_S = 7 * 86400
+
+
+def parse(r):
+    """r when it is a deliver request, else a ValueError naming what is wrong."""
+    pane = r.get("pane")
+    checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
+              ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
+              ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
+              ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
+              ("resume", isinstance(r.get("resume"), bool), "true or false"))
+    for key, ok, want in checks:
+        if not ok:
+            raise ValueError(f"{key} must be {want}")
+    return r
+
+
+def pane_runs(pane):
+    """Whether Rex runs a program other than a bare shell in pane: False for no pane, one Rex does not have, or a
+    shell with no agent status records; None when Rex cannot be read."""
+    if not pane:
+        return False
+    # `rex block call` finds a block only in the session it is scoped to; `session inspect` finds it anywhere.
+    try:
+        found = leadpane.view(pane)
+    except leadpane.Error:
+        return None
+    if found is None:
+        return False
+    if not isinstance(found.get("session_id"), str):
+        return None
+    got = {}
+    for method in ("process", "program_status"):
+        ok, out, _ = effects.run("rex", "--autostart=false", "block", "call", "-s", found["session_id"], "-b", pane,
+                                 method, timeout=effects.PANE_READ_S)
+        if not ok:
+            return None
+        try:
+            got[method] = json.loads(out)
+        except ValueError:
+            return None
+        if not isinstance(got[method], dict):
+            return None
+    name = str((got["process"].get("foreground") or {}).get("name") or "").lstrip("-")
+    return not (name in SHELLS and not got["program_status"].get("records"))
+
+
+# rex-agents resume's bound: deliveries run one at a time, so a hung resume must not stall the next.
+RESUME_S = 120
+
+
+def where(conv, pane):
+    """(live | gone | elsewhere | unknown, the session's Reason address or None), by the table above."""
+    runs = pane_runs(pane)
+    address = None if runs is None else effects.conversation_address(conv)
+    if runs is None or address is effects.READ_FAILED:
+        return "unknown", None
+    # No pane known (an entry written before panes were recorded): Reason's live session is the only evidence, so
+    # it is live; with a pane known, a live Reason session whose pane does not run is another process's.
+    return ("live" if runs or (address and not pane) else "elsewhere" if address else "gone"), address
+
+
+def has_record(native):
+    """Whether a rex-agents worker record holds the conversation native."""
+    workers = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "rex-agents" / "workers"
+    for record in workers.glob("*/*.json"):
+        try:
+            if json.loads(record.read_text()).get("id") == native:
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def lead_of(conv):
+    """(ledger, task) of the open task whose lead's rex-agents record holds conv; None when no task's does;
+    effects.READ_FAILED when a ledger's board cannot be read."""
+    for ledger in effects.ledgers()[1]:
+        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        if board is None:
+            return effects.READ_FAILED
+        for t in board["tasks"]:
+            owner = (t.get("fields") or {}).get("owner") or ""
+            if t.get("state") in ("active", "review", "blocked") \
+                    and identities.worker_conversation(owner, t.get("lead") or t.get("id") or "") == conv:
+                return ledger, t
+    return None
+
+
+def transcript_home(native):
+    """The Claude config directory holding the transcript of native, or None."""
+    homes = dict.fromkeys(h for h in (str(Path.home() / ".claude"), os.environ.get("CLAUDE_CONFIG_DIR"),
+                                      os.environ.get("COS_LEAD_CONFIG")) if h)
+    return next((h for h in homes if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
+
+
+def open_tab(conv, cwd, argv):
+    """argv in a new tab of the Rex session cos-sessions, made when there is none, labeled conv."""
+    sessions = leadpane.rex("ls", "--json")["sessions"]
+    found = next((s["session_id"] for s in sessions if s.get("label") == SESSIONS), None)
+    if found:
+        leadpane.rex("run", "-s", found, "-c", cwd, "--focus=false", "--label", conv, "--json", "--", *argv)
+    else:
+        leadpane.rex("new", SESSIONS, "-c", cwd, "--window", conv, "--json", "--", *argv)
+
+
+def resume(conv, cwd, packet):
+    """(result, why) of reopening the gone session conv with packet as its next prompt."""
+    kind, native = identities.OWNER.fullmatch(conv).groups()
+    if has_record(native):
+        found = lead_of(conv)
+        if found is effects.READ_FAILED:
+            return "unknown", "a ledger board could not be read, so its rex-agents owner is unknown"
+        if not found:
+            return "failed", "its rex-agents record names no open ledger task, so its owner is unknown here"
+        ledger, t = found
+        if not effects.resume_lead(ledger, t, packet, timeout=RESUME_S):
+            return "failed", f"rex-agents resume of {t.get('lead') or t['id']} failed"
+        return "resumed", f"rex-agents resume of {t.get('lead') or t['id']} in {Path(ledger).name}"
+    if kind != "claude-code":
+        return "failed", f"no resume here for a {kind} session with no rex-agents record"
+    home = transcript_home(native)
+    if not home:
+        return "failed", f"no transcript of {conv} on this machine"
+    if not os.path.isdir(cwd):
+        return "failed", f"{cwd} is not a directory on this machine"
+    # A Rex tab runs the login shell's environment: CLAUDE_CONFIG_DIR is set only for a transcript outside ~/.claude.
+    config = [] if home == str(Path.home() / ".claude") else ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={home}"]
+    try:
+        open_tab(conv, cwd, [*config, shutil.which("claude") or "claude", "--resume", native, "--", packet])
+    except (leadpane.Error, LookupError, TypeError) as exc:
+        return "failed", f"Rex did not open its tab: {exc}"
+    return "resumed", f"claude --resume in a new tab of the Rex session {SESSIONS}"
+
+
+def act(r):
+    """(result, why) of delivering the request r."""
+    conv, pane = r["conv"], r.get("pane")
+    at, address = where(conv, pane)
+    if at == "unknown":
+        return "unknown", "Rex or Reason could not be read here"
+    if at == "elsewhere":
+        return "failed", f"{conv} has a live Reason session, but not in pane {pane or '(none given)'} here"
+    if at == "live":
+        if not address:
+            return "failed", f"pane {pane} runs a program, but Reason has no live session for {conv}"
+        ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
+        return ("delivered", f"sent to {address}") if ok else \
+            ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
+    if not r["resume"]:
+        return "failed", f"{conv} is gone here and the request does not resume it"
+    return resume(conv, r["cwd"], r["packet"])
+
+
+def log_path():
+    return Path(state_root()) / "deliveries.json"
+
+
+def replies():
+    try:
+        seen = json.loads(log_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return seen if isinstance(seen, dict) else {}
+
+
+def keep(seen, key, reply, now):
+    """seen with key's reply (None while it acts), less what is older than KEEP_S, written atomically."""
+    seen = {k: v for k, v in seen.items() if isinstance(v, dict) and now - (v.get("at") or 0) < KEEP_S}
+    seen[key] = {"at": now, "reply": reply}
+    target = log_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".deliveries.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(seen, f)
+    os.replace(tmp, target)
+
+
+def say(text):
+    print(f"cos deliver: {text}", file=sys.stderr, flush=True)
+
+
+def serve(sender, body):
+    """The reply to one message sent to cos-actions, or None for a sender that is not the orchestrator's."""
+    boss = (machine.read() or {}).get("orchestrator")
+    if not boss or sender.split("/", 1)[0] != boss:
+        say(f"refused a message from {sender}: " + (f"only {boss} delivers here" if boss else
+                                                    "machine.json names no orchestrator (cos machine --write "
+                                                    "--orchestrator <person>)"))
+        return None
+    try:
+        r = json.loads(body)
+    except ValueError:
+        r = None
+    if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"]:
+        say(f"{sender}: not a deliver request")
+        return {"id": None, "result": "failed", "why": "not a deliver request: it needs an id"}
+    key = r["id"]
+    seen = replies()
+    if key in seen and isinstance(seen[key], dict):
+        reply = seen[key].get("reply") or {"id": key, "result": "unknown",
+                                          "why": "an earlier attempt at this id was cut short"}
+        say(f"{key}: repeated, {reply['result']} again")
+        return reply
+    try:
+        parse(r)
+    except ValueError as e:
+        reply = {"id": key, "result": "failed", "why": f"bad request: {e}"}
+    else:
+        keep(seen, key, None, time.time())
+        result, why = act(r)
+        reply = {"id": key, "result": result, "why": why}
+    keep(replies(), key, reply, time.time())
+    say(f"{key} {r.get('conv')}: {reply['result']}: {reply['why']}")
+    return reply

@@ -16,14 +16,6 @@ from cos.bin import prstate
 sys.path.append(str(ROOT / "cos" / "bin"))
 import effects
 
-REASON = r"""
-echo "$*" >>"{d}/reason-network.log"
-if [ "$1" = who ]; then
-  f="{d}/who-$CLAUDE_CODE_SESSION_ID.json"
-  if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "me", "sessions": []}}'; fi
-fi
-exit 0
-"""
 GIT = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
@@ -49,7 +41,6 @@ class CutoverTests(unittest.TestCase):
         cls.h = durable_harness.Harness({"COS_ACK_S": "600"})
         (cls.h.dir / "gh.py").write_text(GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
-        cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
         cls.h.stub("ledger", f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c '
                              '"import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"')
         cls.env = {k: v for k, v in cls.h.env.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID")}
@@ -108,7 +99,7 @@ class CutoverTests(unittest.TestCase):
     def hook(self, wt, sid):
         payload = json.dumps({"session_id": sid, "cwd": str(wt), "tool_input": {"command": "git push origin feat"}})
         got = subprocess.run(["python3", str(ROOT / "cos" / "bin" / "claim.py")], input=payload, text=True,
-                             capture_output=True, env=dict(self.env, **GIT), timeout=60)
+                             capture_output=True, env=dict(self.env, **GIT, REX_BLOCK=f"block:{sid}"), timeout=60)
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "", ""))
 
     def test_a_push_hook_subscribes_its_branch_and_the_pr_wakes_the_pusher_whose_next_push_acks(self):
@@ -126,6 +117,12 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual([(s["conv"], s["owner"], s["via"], s["worktree"], s["push"], s["status"])
                           for s in st["subscribers"]],
                          [("claude-code:s-1", "claude-code:s-1", "push", str(wt), {"sha": sha, "at": at}, "active")])
+        self.assertEqual([(s["person"], s["pane"], s["cwd"]) for s in st["subscribers"]], [("me", "block:s-1", str(wt))],
+                         "the hook records the session's machine, pane and real cwd")
+        [delivery] = [json.loads(line) for line in (self.h.stubs / "deliver.jsonl").read_text().splitlines()
+                      if key in line]
+        self.assertEqual((delivery["to"], delivery["request"]["pane"], delivery["request"]["cwd"]),
+                         ("me/cos-actions", "block:s-1", str(wt)))
         self.assertEqual((st["owner"], st["pending"]["to"]), ("claude-code:s-1", "claude-code:s-1"))
         self.assertEqual(self.h.state("Owner", "claude-code:s-1")["prs"][key]["wake"]["key"],
                          prstate.derive(pr)["wake_key"])
@@ -175,22 +172,6 @@ class CutoverTests(unittest.TestCase):
                                                           f"watches stay declined until cos watch {key} --take\n")
         self.assertEqual({s["status"] for s in self.subs("PR", key)}, {"declined"})
         self.assertEqual(self.cos("unwatch", key).stdout, f"cos unwatch: {key} has no active subscriber to decline\n")
-        self.assertEqual(self.sends(key), [])
-
-    def test_a_pinned_lead_stays_first_through_a_take_and_an_unwatch_outside_a_session(self):
-        key = url("lw", 1)
-        self.fixture("pr-lw-r-1", node("lw", 1))
-        self.live("l-1", "me/l1")
-        self.h.call("PR", key, "bind", {"lead": "cos-x/lw"})
-        self.assertEqual(self.cos("watch", key, "--take", sid="l-1").stdout,
-                         f"watching {key}: cos-x/lw gets its wakes first, this session when it does not answer; "
-                         "a lead's entry stays first\n")
-        self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "active")])
-        self.assertEqual(self.cos("unwatch", key).stdout, f"declined {key} for every subscriber: later pushes and "
-                                                          f"watches stay declined until cos watch {key} --take\n")
-        self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "declined")], "a lead entry is never declined")
         self.assertEqual(self.sends(key), [])
 
     def test_unwatch_outside_a_session_declines_a_branch_subscriber_before_its_promotion(self):

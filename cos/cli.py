@@ -19,14 +19,12 @@ from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
-from .ledger import model
 from .ledger.cli import main as ledger_main
-from .ledger.store import Corrupt, Store
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py"}
+           "claim-hook": "claim.py", "machine": "machine.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 RESTATE_LABEL = "com.0xjgv.restate-server"
@@ -47,10 +45,20 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
-            "a Restate admin API or a `cos durable serve` that does not answer, a ledger with open tasks whose "
-            "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation",
-            "`--alert`, the launchd doctor job's run, checks Restate alone (the admin API, the endpoint, the Ledger "
-            "ticks, paused invocations) and pops you up once per problem, again only once it has cleared and come back")),
+            "a Restate admin API or a `cos durable serve` that does not answer, a paused or backing-off Restate "
+            "invocation, more Claude Code or Codex sessions running here than `reason-network who` lists on this "
+            "machine",
+            "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
+            "restart it; `reason-network doctor` checks the daemon",
+            "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, paused "
+            "invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
+            "once it has cleared and come back")),
+        ("machine", "[--write [--orchestrator <person>]]", "print this machine's name and Rex address", "w",
+         ("machine [--write [--orchestrator <person>]]",), (
+            "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
+            "which the hooks and `cos teammate host` read with no network call",
+            "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
+            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
@@ -144,9 +152,9 @@ HELP = (
             "one row per PR: watched by a ledger task or a Restate subscriber (`cos watch` or a push); "
             "the owner session live, gone or unknown; the last WAKE and its outcome; no gh call",
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
-            "ledger tick")),
+            "poll")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "checks, review, open threads and flags from one GraphQL call; the last wake from its Owner in Restate",
+            "checks, review, open threads and flags from one GraphQL call",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -227,11 +235,10 @@ ENV = """the environment cos reads
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
-  COS_LEDGER_S            seconds between `cos durable serve`'s ledger ticks, which supervise each lead (330)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
-  COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
-                          the Owner's thresholds in minutes: see Leads in the README"""
+  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
+  COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
 
 def tags(marks):
@@ -452,18 +459,8 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    sent, status = {}, 0
-    if task:
-        try:
-            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
-        except ingress.Error as e:
-            print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
-            lead, status = {}, 1
-        w = prstate.owner_marks(lead, url).get("wake")
-        if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
-            sent = {f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])}
-    print(prstate.show(s, task, sent, url))
-    return status
+    print(prstate.show(s, task))
+    return 0
 
 
 def _conv():
@@ -492,7 +489,9 @@ def watch(args):
         print("cos watch: no Reason session or conversation id for this shell; "
               "run it from the agent session that owns the PR", file=sys.stderr)
         return 1
-    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch"}
+    # Where the session runs: cos-actions on its machine (person, its address's first part) delivers each wake to it.
+    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch", "person": address.split("/")[0],
+           "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(os.getcwd())}
     try:
         ingress.call("PR", url, "subscribe", {"sub": sub, "take": take},
                      idem=f"watch:{url}:{conv}:{str(take).lower()}:{uuid.uuid4().hex[:12]}", timeout=300)
@@ -508,8 +507,7 @@ def watch(args):
     first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
     print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
                                 f"{first.get('address') or first['owner']} gets its wakes first, this session when "
-                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
-                                                        "; --take puts this session first")))
+                                "it does not answer; --take puts this session first"))
     return 0
 
 
@@ -609,47 +607,25 @@ def _output(*command):
 
 
 def _processes():
-    out = _output("ps", "-axww", "-o", "pid=,ppid=,command=") or ""
+    """(pid, tty, argv) per process; tty is `??` (Linux `?`) for none."""
+    out = _output("ps", "-axww", "-o", "pid=,tty=,command=") or ""
     procs = []
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            procs.append((int(parts[0]), int(parts[1]), parts[2:]))
+        if len(parts) >= 3 and parts[0].isdigit():
+            procs.append((int(parts[0]), parts[1], parts[2:]))
     return procs
-
-
-def _open_ledgers():
-    """The name of each ledger directory under the state root (a named folder holding events.jsonl, as
-    `cos durable serve` starts a Ledger for) with a task not done or dropped. A log that cannot be read counts as
-    open, so its tick is checked all the same."""
-    root = profile_config.state_root()
-    names = []
-    for folder in sorted(root.iterdir()) if root.is_dir() else []:
-        if not (folder.is_dir() and re.fullmatch(r"[\w.-]+", folder.name, re.ASCII)
-                and not folder.name.startswith(".") and (folder / "events.jsonl").exists()):
-            continue
-        try:
-            states = [t["state"] for t in model.fold(Store(folder).read()[0]).tasks.values()]
-        except (Corrupt, OSError, ValueError, TypeError, AttributeError, KeyError):
-            states = [None]
-        if any(state not in model.ENDED for state in states):
-            names.append(folder.name)
-    return names
 
 
 def _restate_problems(alert=False):
     """The Restate checks `cos doctor` and `cos doctor --alert` share, as {key: text}; --alert pops up each key once.
-    They are the admin API not answering, no registered `cos durable serve` answering its /health, a ledger with
-    open tasks whose Ledger tick is missing or was due more than 3 ticks ago, each paused invocation (it holds its
-    object's key), and, but for --alert, each backing-off one, which retries by itself."""
-    tick = max(1, int(os.environ.get("COS_LEDGER_S") or 330))
+    They are the admin API not answering, no registered `cos durable serve` answering its /health, each paused
+    invocation (it holds its object's key), and, but for --alert, each backing-off one, which retries by itself."""
     try:
         ingress.health()
         served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
         stuck = ingress.query("SELECT id, target, status, retry_count, last_failure FROM sys_invocation "
                               "WHERE status IN ('paused', 'backing-off')")
-        due = {row.get("service_key"): row.get("value_utf8") for row in ingress.query(
-            "SELECT service_key, value_utf8 FROM state WHERE service_name = 'Ledger' AND key = 'due'")}
     except ingress.Error as e:
         return {"admin": f"restate admin: {e}"}
     problems = {}
@@ -665,17 +641,6 @@ def _restate_problems(alert=False):
             problems["endpoint"] = f"cos durable serve does not answer ({e}): no Restate handler runs: {kick}"
     if not served:
         problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
-    for name in _open_ledgers():
-        try:
-            late = time.time() - float(json.loads(due.get(name)))
-        except (TypeError, ValueError):
-            problems[f"ledger:{name}"] = (f"ledger {name}: open tasks and no Ledger tick in Restate; "
-                                          f"restart `cos durable serve` to start it: {kick}")
-            continue
-        if late > 3 * tick:
-            problems[f"ledger:{name}"] = (f"ledger {name}: its Ledger tick was due {late / 60:.0f} minutes ago, more "
-                                          f"than 3 ticks late; a paused invocation holds it, or `cos durable serve` "
-                                          f"is down: {kick}")
     inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
     for inv in stuck:
         if alert and inv.get("status") != "paused":
@@ -688,6 +653,73 @@ def _restate_problems(alert=False):
     return problems
 
 
+def _reason(*command):
+    """reason-network's stdout, or None when it fails."""
+    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+    try:
+        done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+# Each agent command's Reason kind, its subcommands that start no session, and its flags that start none: Claude's
+# `-p`/`--print` (cos's teammate asks and distill among them); Codex's `-p` is `--profile`, an interactive session.
+# A process with no terminal is a daemon (`codex app-server`).
+AGENTS = {"claude": ("claude-code", {"mcp"}, {"-p", "--print"}),
+          "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"}, set())}
+
+
+def _session_problems(procs):
+    """Interactive Claude Code and Codex sessions on this machine beyond those Reason Network lists here, as
+    {key: text}: cos sends every WAKE over Reason, so a session it does not list cannot be woken."""
+    running = {"claude-code": 0, "codex": 0}
+    for _, tty, argv in procs:
+        kind, subcommands, batch = AGENTS.get(Path(argv[0]).name, (None, set(), set()))
+        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not batch & set(argv):
+            running[kind] += 1
+    if not any(running.values()):
+        return {}
+    try:
+        who = json.loads(_reason("who", "--json"))
+        sessions = [s for s in who["sessions"] if isinstance(s, dict)]
+        here = next((s.get("machine") for s in sessions if s.get("is_me") is True), who.get("machine"))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {"reason-who": "reason-network who --json failed, so no agent session here is known to be on "
+                              "Reason Network; `reason-network doctor` checks the daemon"}
+    short = []
+    for kind, count in running.items():
+        listed = sum(s.get("machine") == here and s.get("agent") == kind for s in sessions)
+        if count > listed:
+            short.append(f"{count} {kind} running, {listed} on Reason")
+    if not short:
+        return {}
+    return {"reason-sessions": f"agent sessions here missing from Reason Network ({'; '.join(short)}): cos sends "
+                               "every WAKE over Reason, so they cannot be woken; in each session run `/mcp` and "
+                               "reconnect reason-network, or restart the session; `reason-network doctor` checks "
+                               "the daemon"}
+
+
+def _machine_problems(procs):
+    """What keeps the orchestrator's wakes from this machine's sessions, as {key: text}. Each wake comes through
+    `cos teammate host`'s cos-actions Reason session, which serves only machine.json's orchestrator: machine.json
+    naming none, and no `reason-network listen --as cos-actions` running."""
+    problems = {}
+    try:
+        boss = json.loads((profile_config.state_root() / "machine.json").read_text()).get("orchestrator")
+    except (OSError, ValueError, AttributeError):
+        boss = None
+    if not (isinstance(boss, str) and boss):
+        problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
+                               "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
+    if not any(Path(argv[0]).name == "reason-network" and argv[1:4] == ["listen", "--as", "cos-actions"]
+               for _, _, argv in procs):
+        problems["cos-actions"] = ("no `reason-network listen --as cos-actions` runs here, so this machine's sessions "
+                                   "get no WAKE: cos teammate host runs it; `cos install-launchd` loads its job, and "
+                                   f"`launchctl kickstart -k gui/{os.getuid()}/{TEAMMATES_LABEL}` restarts it")
+    return problems
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
     under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
@@ -697,17 +729,8 @@ def _alert(problems):
         alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
     except (OSError, ValueError, TypeError):
         alerted = set()
-    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
-
-    def run(*command):
-        try:
-            done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        return done.stdout if done.returncode == 0 else None
-
     try:
-        person = json.loads(run("who", "--json")).get("person") if set(problems) - alerted else None
+        person = json.loads(_reason("who", "--json")).get("person") if set(problems) - alerted else None
     except (TypeError, ValueError, AttributeError):
         person = None
     kept = alerted & set(problems)
@@ -715,7 +738,8 @@ def _alert(problems):
         print(f"PROBLEM {text}")
         if key in alerted:
             continue
-        if isinstance(person, str) and person and run("send", "--notify", person, f"cos doctor: {text}") is not None:
+        if isinstance(person, str) and person \
+                and _reason("send", "--notify", person, f"cos doctor: {text}") is not None:
             kept.add(key)
         else:
             print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
@@ -744,7 +768,8 @@ def doctor(args):
         print(usage("doctor"), file=sys.stderr)
         return 2
     if args:
-        return _alert(_restate_problems(alert=True))
+        procs = _processes()
+        return _alert({**_restate_problems(alert=True), **_session_problems(procs), **_machine_problems(procs)})
     problems = []
 
     def line(text, problem=False):
@@ -780,7 +805,8 @@ def doctor(args):
                  f"({chief.get('session')}, {chief.get('block')})")
 
     names = set(SCRIPTS.values()) | {"distill"}
-    for pid, ppid, argv in _processes():
+    procs = _processes()
+    for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
         if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
@@ -815,6 +841,8 @@ def doctor(args):
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
+    for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
+        line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")
     for sub, name in SCRIPTS.items():

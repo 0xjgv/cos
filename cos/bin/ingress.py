@@ -1,12 +1,9 @@
 import http.client
 import json
 import os
-import re
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 
 INGRESS = "http://127.0.0.1:18080"
 ADMIN = "http://127.0.0.1:19070"
@@ -75,8 +72,7 @@ def lit(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "leads", "seen", "prs",
-        "alerts")
+KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs")
 
 
 def objects(*names):
@@ -92,37 +88,31 @@ def objects(*names):
     return out
 
 
-LEAD_KEY = re.compile(r"([\w.-]+)/([\w.-]+)", re.ASCII)
-OFFLINE = ("gone", "send failed", "session ended", "resume failed", "no ack")
+OFFLINE = ("deliver failed", "gone", "send failed", "session ended", "resume failed", "no ack")
 BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
 REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
 
 
 def subscribers(state):
-    subs = state.get("subscribers")
-    # shortcut: an entry an earlier build wrote with no owner is read as a session's, owner = conv, and the PR marks
-    # owner.session_read merges in go with it; delete both once this returns 0 on the mini: SELECT COUNT(*) FROM state
-    # WHERE service_name = 'PR' AND key = 'subscribers' AND strpos(value_utf8, '"owner"') = 0
-    return [s if "owner" in s else dict(s, owner=s["conv"]) for s in subs if isinstance(s, dict) and (
-        isinstance(s.get("owner"), str) and s["owner"] or "owner" not in s and isinstance(s.get("conv"), str)
-        and s["conv"])] if isinstance(subs, list) else []
-
-
-def is_lead(s):
-    return bool(LEAD_KEY.fullmatch(s["owner"]))
+    """Each entry, its owner its conversation, the first entry of a conversation alone.
+    shortcut: an entry an earlier build wrote with no owner, or with a lead's <ledger>/<task> owner, is read as its
+    conversation's, and one with no conversation (a ledger's binding) is dropped; the PR marks owner.session_read
+    merges in go with it. Delete them once this returns 0 on the mini: SELECT COUNT(*) FROM state WHERE service_name
+    = 'PR' AND key = 'subscribers' AND (strpos(value_utf8, '"owner"') = 0 OR strpos(value_utf8, '"via": "ledger"') > 0
+    OR value_utf8 ~ '"owner": "[^":]*/')"""
+    subs, seen, out = state.get("subscribers"), set(), []
+    for s in subs if isinstance(subs, list) else []:
+        conv = s.get("conv") if isinstance(s, dict) else None
+        if isinstance(conv, str) and conv and conv not in seen:
+            seen.add(conv)
+            out.append(dict(s, owner=conv))
+    return out
 
 
 def walk(subs, owner, tried=(), first=None):
     found = [s for s in subs if s["owner"] not in tried and (s["status"] == "active" or s["status"] == "offline"
                                                             and (s.get("offline") or {}).get("why") in REVIVABLE)]
-
-    def rank(s):
-        if is_lead(s):
-            return (0,)
-        came_back, holds_it = s["owner"] == first, s["owner"] == owner and s["status"] == "active"
-        return (1, not came_back, not holds_it)
-
-    return sorted(found, key=rank)
+    return sorted(found, key=lambda s: (s["owner"] != first, not (s["owner"] == owner and s["status"] == "active")))
 
 
 def watched(subs):
@@ -146,23 +136,3 @@ def deployments():
 
 def health(timeout=2):
     request(admin_url() + "/health", method="GET", timeout=timeout)
-
-
-def start_ledger(folder, timeout=5):
-    """Send Ledger.start for the ledger directory folder, so its durable tick runs."""
-    folder = os.path.realpath(folder)
-    name = os.path.basename(folder)
-    if not re.fullmatch(r"[\w.-]+", name, re.ASCII):
-        raise Error(f"{name!r} is not a ledger name")
-    return send("Ledger", name, "start", {"dir": folder}, idem=f"start:{name}:{uuid.uuid4().hex}", timeout=timeout)
-
-
-if __name__ == "__main__":
-    # cos start runs it as: python3 ingress.py ledger-start <dir>; a failed send is one line, and exit 0.
-    if sys.argv[1:2] != ["ledger-start"] or len(sys.argv) != 3:
-        print("usage: ingress.py ledger-start <ledger dir>", file=sys.stderr)
-        sys.exit(2)
-    try:
-        start_ledger(sys.argv[2], timeout=2)
-    except Error as e:
-        print(f"cos: Ledger.start: {e}", file=sys.stderr)

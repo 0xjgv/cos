@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, wait_until
-from test_durable_cutover import REASON
 from test_durable_poller import GH, node
 
 MERGE = r'''
@@ -41,7 +40,6 @@ class DecideTests(unittest.TestCase):
         cls.h = durable_harness.Harness({"COS_ACK_S": "600", "COS_NO_CHECKS_S": "2"})
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
-        cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
 
@@ -148,8 +146,9 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self.h.state("PR", key)["no_checks"], since)
         self.assertEqual(self.queue(key), [("watch:ready:dc/r#4", "g1")])
         self.fixture(4, node("dc", 4, sha="g2", reviewDecision="APPROVED"))
-        wait_until(lambda: self.h.state("PR", key)["no_checks"]["sha"] == "g2")
-        self.assertNotIn("ready", self.h.state("PR", key))
+        # A state read can land mid-invocation, after no_checks is written for g2 and before ready is cleared.
+        got = wait_until(lambda: (st := self.h.state("PR", key))["no_checks"]["sha"] == "g2" and "ready" not in st and st)
+        self.assertEqual(got["last"]["sha"], "g2")
         wait_until(lambda: len(self.popups(key)) == 2)
         time.sleep(2)
         self.assertEqual(len(self.popups(key)), 2)

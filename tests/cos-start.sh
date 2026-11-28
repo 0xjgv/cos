@@ -11,8 +11,8 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null; rm
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# A stub restate-server: cos start sends Ledger.start to its ingress after each launch, and cos queue reads
-# its admin /query (the rows in query.json, else none).
+# A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
+# else sent is logged, so a start that sends to Restate fails.
 python3 -c 'import http.server, json, os, sys
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -350,9 +350,7 @@ cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: cha
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
 [[ ! -s $tmp/ingress.log ]] || fail "dry run: sent $(cat "$tmp/ingress.log")"
 out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b) || fail "start b: exited $?"
-jq -se --arg dir "$LEDGER_DIR" 'length == 1 and .[0].path == "/restate/send/Ledger/cos-chief/start" and .[0].body == {dir: $dir}
-  and (.[0].idem | test("^start:cos-chief:[0-9a-f]{32}$"))' "$tmp/ingress.log" >/dev/null ||
-  fail "start b: Ledger.start not sent once: $(cat "$tmp/ingress.log" 2>/dev/null)"
+[[ ! -s $tmp/ingress.log ]] || fail "start b: sent $(cat "$tmp/ingress.log")"
 [[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
   fail "start b: chief session and lease token not recorded"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed

@@ -20,6 +20,8 @@
   <dict>
     <key>PATH</key>
     <string>__PATH__</string>
+    <key>REX_SERVER</key>
+    <string>__REX_SERVER__</string>
   </dict>
   <key>StandardOutPath</key>
   <string>__HOME__/.local/state/cos/teammates-launchd.log</string>
