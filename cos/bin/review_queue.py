@@ -9,16 +9,15 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
 from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
-last read it (PR.last), its Owner's last cos evidence run, and the cos watch PRs' PR objects. When
+last read it (PR.last), and the cos watch PRs' PR objects. When
 Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
 No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
-  2. ask      an inbox item open for the human, and alert: a cos durable alert that needs a
-              decision (pr-ready, human-wait, waiting) and no other item covers; oldest first
+  2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one held (by its after field, or
-              until cos evidence passes at its head) is not listed; a cos watch PR is listed while its PR
-              object reads it ready and a cos watch subscriber has not declined it, as watch:ready:<o/r#n>
+              nothing open), oldest head first; one held by its after field is not listed; a cos watch
+              PR is listed while its PR object reads it ready and a cos watch subscriber has not
+              declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
@@ -26,12 +25,11 @@ An ask carries its options and its whole text; on the page each option is a butt
 key) that approves the ask with that option's id as the reason.
 An item whose task has a PR carries its last read's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
-checks failed), merged or closed. A ready item also carries what the lead's evidence names to review
-first and what it left unproven (the review and unproven lines cos evidence prints), one line each.
+checks failed), merged or closed.
 
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
-  ask, alert       approve or reject answers its inbox item with the verdict and reason
+  ask              approve or reject answers its inbox item with the verdict and reason
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails; a page decision whose head moved since
@@ -41,7 +39,7 @@ verdict, reason, the PR head sha, time), then acts:
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached: exit 1)
   ready, stalled   reject sends the
-                   reason to the task's lead as its Owner delivers (its live session, else
+                   reason to the task's lead (its live session, else
                    reopened with it; a lead it cannot reach gets an inbox item and cos decide
                    exits 1, so you tell it). One approve or reject per item and head: either
                    leaves the queue until the PR's head moves
@@ -82,8 +80,7 @@ import prstate
 from effects import read_json, run
 from identities import owner_hash, worker_conversation
 
-RANK = {"prompt": 1, "ask": 2, "alert": 2, "ready": 3, "stalled": 4}
-COVERS = {"pr-ready": "ready", "waiting": "prompt", "human-wait": "ask"}
+RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAUDECODE", "a Claude Code session"),
@@ -130,8 +127,6 @@ def ledger_items(ledger, live, reads, objects):
     name, items = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
     tasks = {t.get("id"): t for t in found["tasks"]}
-    leads = board.leads(objects or {}, Path(ledger).resolve().name)
-    covered = set()
 
     def add(kind, ref, t, at, ask, **extra):
         t = t or {}
@@ -157,19 +152,16 @@ def ledger_items(ledger, live, reads, objects):
                 continue
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             if decided(t["id"], s["sha"], env):
-                covered.update((f"{name}:ready:{t['id']}", f"{name}:stalled:{t['id']}"))
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
-                ev = prstate.owner_marks(leads.get(t["id"]), url).get("evidence")
-                if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
+                if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])
+                        sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {name} {t.get('id')}: skipped, bad data: {exc!r}", file=sys.stderr)
-    listed = covered | {i["id"] for i in items}
     for i in inbox:
         if not isinstance(i, dict) or i.get("status") != "open":
             continue
@@ -177,11 +169,6 @@ def ledger_items(ledger, live, reads, objects):
             options = [prstate.one_line(o) for o in i.get("options") or [] if isinstance(o, str)]
             add("ask", f"#{i.get('n')}", tasks.get(i.get("task")), i.get("at"), i.get("text"), n=i.get("n"),
                 options=[o for o in options if o], text=full(i.get("text")))
-        elif i.get("from") == "heartbeat" and i.get("to") == "driver" and (i.get("key") or "").startswith("alert:"):
-            alert = i["key"][6:].rpartition("#")[0]
-            kind, _, ref = alert.partition(":")
-            if kind in COVERS and f"{name}:{COVERS[kind]}:{ref}" not in listed:
-                add("alert", f"#{i.get('n')}", tasks.get(ref), i.get("at"), i.get("text"), n=i.get("n"))
     return items
 
 
@@ -201,7 +188,7 @@ def watch_items(objects):
                           "task": None, "lead": st.get("owner") or "", "at": r.get("at") or "", "pr": url,
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
-                          "sha": r["sha"], "diff": r.get("diff"), "review": [], "unproven": [], "t": {},
+                          "sha": r["sha"], "diff": r.get("diff"), "t": {},
                           "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
                                                "state": "OPEN"})})
         except (KeyError, TypeError, AttributeError) as exc:
@@ -339,8 +326,7 @@ def stat(d):
 
 def show(items):
     lines = [f"{i['rank']:>2}. {i['id']}  {i['age']}  {i['task'] or '-'}  {i['pr'] or '-'}  {i['ask']}"
-             + (f"  ({stat(i['diff'])})" if i["diff"] else "")
-             + "".join(f"\n      {k} {x}" for k in ("review", "unproven") for x in i.get(k) or []) for i in items]
+             + (f"  ({stat(i['diff'])})" if i["diff"] else "") for i in items]
     return "\n".join(lines) or "queue empty: nothing needs you"
 
 
@@ -404,7 +390,7 @@ def act(item, qid, verdict, reason, live):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    answer = kind in ("ask", "alert") and verdict != "note"
+    answer = kind == "ask" and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
     args += ["--sha", item["sha"]] if item["sha"] else []
@@ -491,7 +477,6 @@ button:focus-visible,textarea:focus-visible,li:focus-visible{outline:2px solid v
 #status{flex:1 1 100%;font-size:.9em;min-height:1.3em}
 kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;font-size:.85em}
 .diff{font-size:.85em;margin:.2rem 0}
-.focus{font-size:.85em;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
 .diff summary{cursor:pointer;color:var(--muted)}
 .diff ul{list-style:none;margin:.2rem 0 0;padding:0 0 0 1rem;font-family:ui-monospace,monospace}
 .diff li{padding:0;border:0;cursor:auto}
@@ -619,11 +604,6 @@ function itemEl(it, i) {
     });
     li.append(opts);
   }
-  [["review", it.review], ["unproven", it.unproven]].forEach(([label, xs]) => (xs || []).forEach(x => {
-    const p = document.createElement("div");
-    p.className = "focus"; p.textContent = label + " " + x;
-    li.append(p);
-  }));
   if (it.diff) li.append(diffView(it.diff, it.pr));
   li.append(meta);
   li.onclick = () => { sel = i; render(); };

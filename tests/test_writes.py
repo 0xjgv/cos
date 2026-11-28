@@ -7,7 +7,6 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import actions  # noqa: E402
-import effects  # noqa: E402
 
 real_replace = os.replace
 
@@ -32,10 +31,6 @@ class StopDuringWrite(unittest.TestCase):
             log.parent.mkdir()
             log.write_text('{"at": "2020-01-01T00:00:00Z"}\n{"at": "2026-01-01T00:00:00Z"}\n')
             self.check(lambda: actions.prune(str(log), 1767225600), log)
-            wakes = root / "k" / "wakes.jsonl"
-            wakes.parent.mkdir()
-            wakes.write_text('{"at": "2020-01-01T00:00:00Z"}\n{"at": "2099-01-01T00:00:00Z"}\n')
-            self.check(lambda: effects.prune_log(wakes, 1767225600), wakes)
 
 
 if __name__ == "__main__":

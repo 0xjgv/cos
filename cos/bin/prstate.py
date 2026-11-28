@@ -33,7 +33,6 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # person's comment older than all of them is not seen. Raise the counts if that bites.
 # shortcut: diff.top ranks only the first 100 changed files; the totals cover them all.
 DIFF_TOP = 5
-CI_ROUNDS_ALERT = 3
 LOG_LINES = 15
 MAX_THREADS = 10
 SINCE_S = 24 * 3600
@@ -180,9 +179,8 @@ def first_line(text):
     return (text or "").strip().split("\n")[0][:200]
 
 
-def states(urls, lifecycle=()):
-    full = dict.fromkeys(urls)
-    found = dict.fromkeys([*full, *lifecycle])
+def states(urls):
+    found = dict.fromkeys(urls)
     owners = {}
     for url in found:
         m = URL.search(url) or TREE.search(url)
@@ -202,18 +200,14 @@ def states(urls, lifecycle=()):
                 else:
                     args += ["-F", f"n{i}={m[3]}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
-                    fields = "...pr" if url in full else "state url"
-                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{{fields}}}}}")
-            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
-            if any(url in full for url, _ in batch):
-                query += "\n" + FRAGMENT
+                    aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
+            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}\n{FRAGMENT}"
             out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
             try:
                 data = json.loads(out)["data"]
             except (TypeError, ValueError, KeyError):
                 if len(batch) > 1:
-                    for url, _ in batch:
-                        found.update(states([url]) if url in full else states([], [url]))
+                    found.update((url, state(url)) for url, _ in batch)
                 continue
             viewer = ((data or {}).get("v") or {}).get("login") or ""
             for i, (url, m) in enumerate(batch):
@@ -226,11 +220,6 @@ def states(urls, lifecycle=()):
                     else:
                         pr = repo["pullRequest"]
                 except (TypeError, KeyError):
-                    continue
-                if url not in full:
-                    if (isinstance(pr, dict) and pr.get("state") in PR_STATES
-                            and pr_key(pr.get("url")) == pr_key(url)):
-                        found[url] = {"url": pr["url"], "state": pr["state"]}
                     continue
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
                     continue
@@ -344,43 +333,8 @@ def packet(s, ci_round=0):
     return "\n".join(lines)
 
 
-def round_line(k, chief=True):
-    return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
-            "the next push" + ("; the chief has been told" if chief and k >= CI_ROUNDS_ALERT else ""))
-
-
-def ci_rounds(sent, task, url):
-    try:
-        m = json.loads(sent.get(f"ci-rounds:{task}") or "null")
-    except ValueError:
-        return None
-    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("round"), int) \
-        and isinstance(m.get("sha"), str) and isinstance(m.get("failed"), list)
-    return m if ok else None
-
-
-def evidence(sent, url):
-    try:
-        m = json.loads(sent.get(f"{url}:evidence") or "null")
-    except ValueError:
-        return None
-    ok = isinstance(m, dict) and m.get("pr") == url and isinstance(m.get("key"), str) \
-        and isinstance(m.get("sha"), str) and isinstance(m.get("ok"), bool) and isinstance(m.get("lines"), list)
-    return m if ok else None
-
-
-def focus(ev):
-    ev = ev or {}
-    return "".join(f"; review {x}" for x in ev.get("review") or []) + \
-        "".join(f"; unproven: {x}" for x in ev.get("unproven") or [])
-
-
-def escalated(s, sent, task, url):
-    m, sha = ci_rounds(sent, task, url), s["sha"][:7]
-    told = [kind for kind in ("unresolved", "ci-rounds")
-            if any(k.startswith(f"alert:{kind}:{task}@") and str(v).isdigit() for k, v in sent.items())]
-    return (f", ci round {m['round']}" if m and m["round"] >= 2 and m["sha"][:7] == sha else "") + \
-        (f", chief told: {' '.join(told)}" if told else "")
+def round_line(k):
+    return f"round {k}: the same checks failed on your last head too; reproduce the failure locally before the next push"
 
 
 def pending(s):
@@ -406,14 +360,6 @@ def wake_key(s):
     return key + "".join(f"/{c['kind'][0]}:{c['id']}" for c in s["comments"])
 
 
-def woken(s, sent, url):
-    key, at = sent.get(f"{url}:wake") or "", sent.get(f"{url}:woken-at") or ""
-    if not key or not at.isdigit():
-        return ""
-    since = "no push since" if key.split("/")[0] == s["sha"] else "pushed since"
-    return f"lead woken {ago(time.time() - int(at))} ago, {since}"
-
-
 def pr_link(s):
     return f"[#{s['number']} {s['title']}]({s['url']})"
 
@@ -428,9 +374,9 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
-def board(prs, sent, live, rows, inbox=None, activity=None):
-    """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), sent holds the
-    marks board.py builds from Restate, live names the tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
+def board(prs, live, rows, inbox=None, activity=None):
+    """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
+    tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
     live = f" {live} "
     out = [inbox_line(inbox)]
     groups = {"needs the human": [], "leads working": [], "quiet": []}
@@ -468,12 +414,8 @@ def board(prs, sent, live, rows, inbox=None, activity=None):
                 group = "leads working" if nxt in ("lead fixing", "CI running") else "needs the human"
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
-                    w = woken(s, sent, url)
-                    nxt += (f", {w}" if w else "") + escalated(s, sent, t["id"], url)
                 elif nxt == "human merges" and after != "-":
                     nxt += f" after {after}"
-                elif nxt == "human merges" and (ev := evidence(sent, url)) and ev["sha"] == s["sha"] and not ev["ok"]:
-                    nxt += ", evidence ✗"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
@@ -487,17 +429,6 @@ def board(prs, sent, live, rows, inbox=None, activity=None):
     recent = [f"  {s.get('lead') or tid} {pr_link(s)} {s['state'].lower()}" for tid, s in sorted(prs.items())
               if tid not in open_ids and s.get("state") in ("MERGED", "CLOSED")
               and time.time() - (epoch(s.get("checked_at") or "") or 0) < SINCE_S]
-    by_url = {(r[0].get("fields") or {}).get("pr"): r[0].get("lead") or r[0]["id"] for r in rows}
-    by_url.update({s.get("url"): s.get("lead") or tid for tid, s in prs.items() if s.get("url")})
-    links = {s.get("url"): pr_link(s) for s in prs.values() if s.get("sha")}
-    asked = {}
-    for key, value in sent.items():
-        url, _, who = key.partition(":rerequested:")
-        at = (value or "").split(" ")[-1]
-        if who and at.isdigit() and time.time() - int(at) < SINCE_S:
-            asked.setdefault(url, []).append(who)
-    recent += [f"  {by_url.get(url, '-')} {links.get(url, url)} re-requested review from {', '.join(sorted(who))}"
-               for url, who in sorted(asked.items())]
     for name, lines in groups.items():
         if lines:
             out += [f"{name}:"] + ["  " + line for line in lines]
@@ -506,7 +437,7 @@ def board(prs, sent, live, rows, inbox=None, activity=None):
     return "\n".join(out)
 
 
-def show(s, task, sent, url):
+def show(s, task):
     c = s["checks"]
     mergeable = f"mergeable: {s['mergeable']}"
     if s["mergeable"] == "CONFLICTING":
@@ -532,6 +463,5 @@ def show(s, task, sent, url):
         if f.get("after"):
             ledger += f" · after={f['after']}"
         lines.append(ledger)
-    w = woken(s, sent, url) if s["flags"] else ""
-    lines.append(f"state: {'+'.join(s['flags']) or s['next']}" + (f" → {w}" if w else ""))
+    lines.append(f"state: {'+'.join(s['flags']) or s['next']}")
     return "\n".join(lines)

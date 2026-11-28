@@ -76,7 +76,7 @@ sys.stdin.readline()
     def chief_ready(self):
         return (self.root / "ledger" / "ready").is_file()
 
-    def test_chief_starts_its_ledgers_durable_tick(self):
+    def test_chief_sends_nothing_to_restate(self):
         got = []
 
         class Ingress(http.server.BaseHTTPRequestHandler):
@@ -95,14 +95,7 @@ sys.stdin.readline()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         result = self.cli("chief", "--report", env=dict(self.env, COS_RESTATE_INGRESS=f"http://127.0.0.1:{server.server_port}"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([(path, body) for path, _, body in got],
-                         [("/restate/send/Ledger/ledger/start", {"dir": os.path.realpath(self.env["LEDGER_DIR"])})])
-        self.assertRegex(got[0][1], r"^start:ledger:[0-9a-f]{32}$")
-        down = self.cli("chief", "--report")
-        self.assertEqual(down.returncode, 0, down.stderr)
-        self.assertEqual(len(down.stdout.splitlines()), 1)
-        self.assertEqual([line.split(": ")[:2] for line in down.stderr.splitlines()], [["cos chief", "Ledger.start"]])
+        self.assertEqual((result.returncode, result.stderr, got), (0, "", []))
 
     def test_default_name_ledger_and_claude_args(self):
         repo = self.root / ".my repo"
