@@ -1,7 +1,7 @@
 """Covers `cos cost` (cos/bin/cost.py) on hand-written transcripts in temp config homes, a temp state root with
 ledgers and stops.jsonl, a stub admin /query and a stub gh: each call charged once by its own cwd and branch, the
 createdAt and wake-window splits, prompts, decisions, wakes, nudges, acks, the GitHub lookup by repository and
-branch, the summary and the cohort line with its uncharged places."""
+branch (a repository GitHub does not have answered with no PR), the summary and the cohort line with its uncharged places."""
 import json
 import os
 import re
@@ -96,15 +96,20 @@ if sys.argv[1:3] != ["api", "graphql"] or os.path.exists({str(t / 'gh-fails')!r}
     sys.exit(1)
 prs = json.load(open({str(t / 'prs.json')!r}))
 heads = json.load(open({str(t / 'branches.json')!r})) if os.path.exists({str(t / 'branches.json')!r}) else {{}}
+errs = json.load(open({str(t / 'errors.json')!r})) if os.path.exists({str(t / 'errors.json')!r}) else {{}}
 kv = dict(a.split("=", 1) for a in sys.argv if re.fullmatch(r"[orhn][0-9]+=.*", a))
-data = {{}}
+data, errors = {{}}, []
 for k, v in kv.items():
-    if k[0] == "n":
-        data["p" + k[1:]] = {{"pullRequest": prs.get(v)}}
+    i = k[1:]
+    if k[0] in "nh" and (errs.get(kv["o" + i] + "/" + kv["r" + i]) or errs.get("*")):
+        data["p" + i] = None
+        errors.append({{"type": errs.get(kv["o" + i] + "/" + kv["r" + i]) or errs["*"], "path": ["p" + i]}})
+    elif k[0] == "n":
+        data["p" + i] = {{"pullRequest": prs.get(v)}}
     elif k[0] == "h":
-        i = k[1:]
         data["p" + i] = {{"pullRequests": {{"nodes": heads.get(kv["o" + i] + "/" + kv["r" + i] + "/" + v, [])}}}}
-print(json.dumps({{"data": data}}))
+print(json.dumps({{"data": None if "*" in errs else data, **({{"errors": errors}} if errors else {{}})}}))
+sys.exit(1 if errors else 0)
 """)
         gh.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in (
@@ -487,6 +492,30 @@ print(json.dumps({{"data": data}}))
         out = json.loads(got.stdout)
         self.assertEqual([r["pr"] for r in out["rows"]], [URL.format(10)])
         self.assertEqual((out["cohort"]["charged"]["units"], out["cohort"]["no_pr"]["units"]), (64, 96))
+
+    def test_a_repository_github_does_not_have_is_an_answer_with_no_pr(self):
+        self.gitworld()
+        M = self.tmp / "missing"
+        M.mkdir()
+        for args in (["init", "-q"], ["remote", "add", "origin", "git@github.com:O/missing.git"]):
+            subprocess.run(["git", "-C", str(M), *args], check=True)
+        self.transcript("claude", "lost", [call("l1", str(M), "fix-greeting", 2, inp=128)])
+        (self.tmp / "errors.json").write_text(json.dumps({"o/missing": "NOT_FOUND"}))
+        got = self.cos("cost", "--json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""), "NOT_FOUND on one alias, the rest of the query read")
+        out = json.loads(got.stdout)
+        self.assertEqual([r["pr"] for r in out["rows"]], [URL.format(10)] + [f"https://github.com/o/g/pull/{n}"
+                                                                             for n in (8, 7)])
+        self.assertEqual(out["cohort"]["no_pr_top"][0], {"dir": str(M), "branch": "fix-greeting", "calls": 1,
+                                                         "units": 128})
+        tree = "https://github.com/o/missing/tree/fix-greeting"
+        for errs, lost in (({"o/missing": "FORBIDDEN"}, f"1 of 3 branches not read, first {tree}"),
+                           ({"*": "NOT_FOUND"}, "3 of 3 branches not read, first https://github.com/o/g/tree/feat"),
+                           ({"*": "RATE_LIMITED"}, "3 of 3 branches not read, first https://github.com/o/g/tree/feat")):
+            (self.tmp / "errors.json").write_text(json.dumps(errs))
+            got = self.cos("cost", "--json")
+            self.assertEqual(got.returncode, 1, errs)
+            self.assertIn(f"cos cost: gh: {lost}", got.stderr.splitlines(), errs)
 
     def test_bad_usage(self):
         for args in (("x",), ("--since",), ("--since", "2026-13-01"), ("--json", "--json"),

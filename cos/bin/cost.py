@@ -34,8 +34,8 @@ whose calls are not counted; then the five places (repository root, else cwd, an
 PR's branch.
 
 An unreachable admin API, an unreadable ledger or stops.jsonl, or a failed gh read is one line each on stderr and
-exit 1; the rest still prints, and the text report ends with a line that says it is incomplete. It writes
-nothing.
+exit 1 (a repository or PR GitHub says does not exist is an answer with no PR, not a failed read); the rest still
+prints, and the text report ends with a line that says it is incomplete. It writes nothing.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -227,9 +227,9 @@ def read(paths):
 
 
 def github(keys):
-    """{url: {state, opened_at, ended_at}} for each PR GitHub answered and {tree: [url, ...]} for each branch it
-    answered, a key a PR URL or a branch's https://github.com/<owner>/<repo>/tree/<branch>: one GraphQL call per owner
-    and CHUNK keys."""
+    """{url: {state, opened_at, ended_at}} for each PR GitHub answered ({} for one it says does not exist) and
+    {tree: [url, ...]} for each branch it answered ([] in a repository it says does not exist), a key a PR URL or a
+    branch's https://github.com/<owner>/<repo>/tree/<branch>: one GraphQL call per owner and CHUNK keys."""
     found, heads, owners = {}, {}, {}
     for key in sorted(keys):
         m = prstate.TREE.search(key) or prstate.URL.search(key)
@@ -250,22 +250,29 @@ def github(keys):
             out = prstate.gh(batch[0][0], "api", "graphql", *args, "-f",
                              f"query=query({','.join(decl)}){{{' '.join(body)}}}", partial=True)
             try:
-                data = json.loads(out)["data"]
-            except (TypeError, ValueError, KeyError):
+                reply = json.loads(out)
+                data = reply["data"]
+                missing = {e["path"][0] for e in reply.get("errors") or () if e.get("type") == "NOT_FOUND"
+                           and e.get("path")} if isinstance(data, dict) else set()
+            except (TypeError, ValueError, KeyError, AttributeError, IndexError):
                 continue
             for i, (key, m) in enumerate(batch):
+                tree = m.re is prstate.TREE
                 try:
-                    repo = data[f"p{i}"]
-                    nodes = {prstate.pr_key(n.get("url")): n for n in
-                             prstate.own(repo["pullRequests"]["nodes"], f"{m[1]}/{m[2]}")} \
-                        if m.re is prstate.TREE else {key: repo["pullRequest"]}
-                    got = {u: {"state": pr["state"], "opened_at": pr.get("createdAt"),
-                               "ended_at": pr.get("mergedAt") or pr.get("closedAt")}
-                           for u, pr in nodes.items() if u and pr["state"] in prstate.PR_STATES}
+                    if f"p{i}" in missing:  # GitHub's answer that the repository or PR does not exist
+                        got = {} if tree else {key: {}}
+                    else:
+                        repo = data[f"p{i}"]
+                        nodes = {prstate.pr_key(n.get("url")): n for n in
+                                 prstate.own(repo["pullRequests"]["nodes"], f"{m[1]}/{m[2]}")} \
+                            if tree else {key: repo["pullRequest"]}
+                        got = {u: {"state": pr["state"], "opened_at": pr.get("createdAt"),
+                                   "ended_at": pr.get("mergedAt") or pr.get("closedAt")}
+                               for u, pr in nodes.items() if u and pr["state"] in prstate.PR_STATES}
                 except (TypeError, ValueError, KeyError, AttributeError):
                     continue
                 found.update(got)
-                if m.re is prstate.TREE:
+                if tree:
                     heads[key] = sorted(got)
     return found, heads
 
