@@ -199,7 +199,8 @@ def transcripts(since):
 def read(paths):
     """Each call by message id ({conv, cwd, branch, at, wake, usage}); the prompts that end a wake window and the
     WAKE receipts, each (cwd, branch, at, origin kind or PR number) and once by its record's uuid, since a forked
-    transcript copies its parent's; and how many transcripts raised on read."""
+    transcript copies its parent's; and how many transcripts raised on read. A main-chain call is in a wake window by
+    file order, a subagent's by its time, since its records sit in a file of their own."""
     calls, prompts, receipts, unreadable, uuids = {}, [], [], 0, set()
     for path in paths:
         conv, base = "claude-code:" + os.path.basename(path)[:-6], path[:-6]
@@ -210,10 +211,11 @@ def read(paths):
             except OSError:
                 unreadable += 1
                 continue
+            subagent = f != path
             for r in recs:
                 cwd, branch = str(r.get("cwd") or ""), str(r.get("gitBranch") or "")
                 at = prstate.epoch(r.get("timestamp"))
-                if f != path:
+                if subagent:
                     wake = at is not None and any(s is not None and s <= at and (e is None or at < e)
                                                   for s, e in windows)
                 else:
@@ -243,7 +245,7 @@ def read(paths):
                                                      "wake": wake, "usage": u})
                     if u["output"] > old["usage"]["output"]:  # an older Claude Code streamed partial counts
                         old["usage"] = u
-            if f == path and waking:
+            if not subagent and waking:
                 windows.append((start, None))
     return calls, prompts, receipts, unreadable
 
