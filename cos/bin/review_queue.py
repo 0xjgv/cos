@@ -118,7 +118,9 @@ def reach(ledger, t, text, key, live):
     return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
 
-def ledger_items(ledger, live, reads, objects):
+def ledger_items(ledger, live, reads, objects, claimed=None):
+    """The ledger's queue items; claimed, when given, gains the PR of each open task, so its cos watch item
+    does not bypass the task's after hold and decisions."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     found = effects.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
@@ -140,6 +142,8 @@ def ledger_items(ledger, live, reads, objects):
     for t, after, _, _ in effects.open_rows(found):
         try:
             f = t.get("fields") or {}
+            if claimed is not None and prstate.pr_key(f.get("pr")):
+                claimed.add(prstate.pr_key(f.get("pr")))
             if live is not None:
                 mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
@@ -172,11 +176,12 @@ def ledger_items(ledger, live, reads, objects):
     return items
 
 
-def watch_items(objects):
-    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head."""
+def watch_items(objects, claimed=()):
+    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head; a PR an open
+    ledger task holds (claimed) is left to its ledger item."""
     items = []
     for (kind, url), st in sorted(objects.items()):
-        if kind != "PR":
+        if kind != "PR" or url in claimed:
             continue
         try:
             r, m = st.get("ready"), prstate.URL.search(url)
@@ -300,13 +305,14 @@ def queue(only=None, reads=None):
     except ingress.Error as exc:
         objects = None
         problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
+    claimed = set()
     for ledger in found:
-        got = ledger_items(ledger, live, reads, objects)
+        got = ledger_items(ledger, live, reads, objects, claimed)
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
         items += got or []
     if only in (None, WATCH) and objects is not None:
-        items += watch_items(objects)
+        items += watch_items(objects, claimed)
     now = time.time()
     items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
     for n, i in enumerate(items, 1):

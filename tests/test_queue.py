@@ -186,6 +186,14 @@ class Queue(unittest.TestCase):
         self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
+    def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
+        # h holds PR 4 until r merges; g's PR 2 is listed once, as the ledger's item.
+        self.watch(watched(4), watched(2), watched(7))
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ids = [i["id"] for i in json.loads(r.stdout) if i["kind"] == "ready"]
+        self.assertEqual(ids, ["cos-x:ready:g", "watch:ready:o/r#7", "cos-x:ready:r"])
+
     def test_a_cos_watch_pr_is_ready_while_restate_reads_it_ready_and_undecided(self):
         self.watch(watched(7), watched(8, ready=False), watched(9, subs=("declined",)),
                    watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"}, {"sha": "10" * 40, "verdict": "note"}]),
