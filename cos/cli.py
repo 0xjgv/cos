@@ -201,7 +201,7 @@ HELP = (
             "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
             "as a SessionStart resume hook it puts it back and prints a wake it missed",
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
-            "COS_STOP_GATE=block for `cos durable serve` refuses that stop once",
+            "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
     )),
     ("FINISH", (
@@ -264,8 +264,6 @@ ENV = """the environment cos reads
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
-  COS_STOP_GATE           block: `cos durable serve` has the Stop hook refuse a session's stop once while it holds
-                          a wake it has not answered (default: the hook only records it in .sessions/stops.jsonl)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""

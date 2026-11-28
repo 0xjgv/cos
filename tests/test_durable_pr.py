@@ -34,6 +34,18 @@ def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
     return s
 
 
+def footer(n, nxt):
+    return [f"You own this wake. Next if you don't answer: {nxt}.",
+            f'Nothing to push? Answer with cos ack {URL.format(n)} "<why>"; add --ask to put a question to your human.',
+            f"cos unwatch {URL.format(n)} stops these."]
+
+
+def machine_json(h, **fields):
+    """machine.json in the harness's state root, which the endpoint reads."""
+    path = Path(h.env["COS_STATE"]) / "machine.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"reason": "mini", **fields}))
+    return path
 
 
 ACK_NEVER_FIRES_S = "600"
@@ -125,6 +137,21 @@ class Wakes:
         wait_until(lambda: len([r for r in self.timeouts(n) if r["status"] == "completed"]) >= count)
         self.wait_undelayed(n)
 
+    def put(self, n, change):
+        st = self.state(n)
+        change(st)
+        ingress.request(ingress.admin_url() + "/services/PR/state", {"object_key": URL.format(n), "new_state": {
+            k: list(json.dumps(v).encode()) for k, v in st.items()}}, method="POST", timeout=10)
+        wait_until(lambda: self.state(n) == st)
+
+    def ack(self, n, k, reason="nothing to push", ask=False, idem=None):
+        got = self.h.call("PR", URL.format(n), "ack", {"conv": conv(n, k), "reason": reason, "ask": ask}, idem)
+        self.wait_undelayed(n)
+        return got
+
+    def popups(self, n):
+        return [e for e in self.sends(n) if e.startswith("send --notify me ")]
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -135,8 +162,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(len(got), 1)
         lines = got[0].rstrip("\n").split("\n")
         self.assertTrue(lines[0].startswith("send a101/s1 WAKE ci-failed · PR #101 @ aaaaaaa"), lines[0])
-        self.assertIn("You own this wake. Next if you don't answer: a101/s2.", lines)
-        self.assertEqual(lines[-1], f"cos unwatch {URL.format(101)} stops these.")
+        self.assertEqual(lines[-3:], footer(101, "a101/s2"))
+        self.assertLess(len(lines[-2].split()), 25)
         st = self.state(101)
         self.assertEqual((st["owner"], st["delivered"], st["pending"]["to"]),
                          (conv(101, 1), {s["wake_key"]: conv(101, 1)}, conv(101, 1)))
@@ -443,6 +470,105 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.sends(125)), 1)
         self.assertEqual(self.statuses(125), [("1", "active", None), ("2", "active", None)])
 
+    def test_a_wake_left_unanswered_goes_no_ack_and_pops_up_and_an_acked_one_keeps_its_session_the_owner(self):
+        why = "the bot's review found nothing to fix"
+        for n, acked in ((140, False), (141, True)):
+            with self.subTest(acked=acked):
+                self.subscribe(n, 1)
+                s = self.observe(n)
+                if acked:
+                    self.assertEqual(self.ack(n, 1, why), {"acked": True, "key": s["wake_key"], "popped": None})
+                    st = self.state(n)
+                    self.assertNotIn("pending", st)
+                    [row] = st["acks"]
+                    self.assertRegex(row.pop("at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                    self.assertEqual(row, {"key": s["wake_key"], "conv": conv(n, 1), "reason": why, "ask": False,
+                                           "popped": None})
+                self.settled(n, 1)
+                st = self.state(n)
+                if acked:
+                    self.assertEqual((self.statuses(n), st["owner"], self.popups(n)),
+                                     ([("1", "active", None)], conv(n, 1), []))
+                    self.assertEqual(st["delivered"], {s["wake_key"]: conv(n, 1)})
+                else:
+                    self.assertEqual((self.statuses(n), "owner" in st), ([("1", "offline", "no ack")], False))
+                    [pop] = self.popups(n)
+                    self.assertIn("no subscriber can take it", pop)
+        self.observe(141, "c2")
+        self.assertEqual(len(self.sends(141)), 1, "the acked state does not wake it again")
+        self.observe(141, "c3", sha="bbbbbbb2")
+        self.assertEqual([e.split()[1] for e in self.sends(141)], ["a141/s1", "a141/s1"], "a new state does")
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class PRAckTests(Wakes, unittest.TestCase):
+    """PR.ack, cos ack's handler: a session answers the wake it holds with no push."""
+
+    def test_only_the_session_that_holds_the_delivered_wake_acks_it(self):
+        self.subscribe(150, 1, 2)
+        self.observe(150)
+        before = self.state(150)
+        for k in (2, 9):
+            self.assertEqual(self.ack(150, k), {"acked": False}, "another subscriber, a stranger")
+        self.assertEqual(self.state(150), before)
+        self.subscribe(151, 1)
+        self.observe(151)
+        self.call(151, "decline", {"conv": conv(151, 1)})
+        before = self.state(151)
+        self.assertEqual(before["pending"]["to"], conv(151, 1), "decline leaves the pending wake")
+        self.assertEqual(self.ack(151, 1), {"acked": False})
+        self.assertEqual(self.state(151), before)
+
+    def test_a_wake_still_offered_is_not_acked_and_one_with_no_phase_is(self):
+        self.subscribe(152, 1)
+        s = self.observe(152)
+        self.put(152, lambda st: st["pending"].update(phase="offered"))
+        before = self.state(152)
+        self.assertEqual(self.ack(152, 1), {"acked": False})
+        self.assertEqual(self.state(152), before)
+        self.put(152, lambda st: st["pending"].pop("phase"))
+        self.assertEqual(self.ack(152, 1), {"acked": True, "key": s["wake_key"], "popped": None},
+                         "an earlier build's pending was delivered")
+
+    def test_a_repeated_ack_with_one_idempotency_key_is_one_row(self):
+        self.subscribe(153, 1)
+        s = self.observe(153)
+        first = self.ack(153, 1, idem="ack:153:once")
+        self.assertEqual((first, self.ack(153, 1, idem="ack:153:once")),
+                         ({"acked": True, "key": s["wake_key"], "popped": None},) * 2)
+        self.assertEqual(self.ack(153, 1), {"acked": False}, "a new key finds the wake answered")
+        st = self.state(153)
+        self.assertEqual((len(st["acks"]), st["owner"]), (1, conv(153, 1)))
+
+    def test_an_ack_that_asks_pops_the_human_up_once_and_records_whether_it_went_out(self):
+        question = "merge now, or wait for alice's review?"
+        self.subscribe(154, 1)
+        s = self.observe(154)
+        self.assertEqual(self.ack(154, 1, question, ask=True), {"acked": True, "key": s["wake_key"], "popped": True})
+        [pop] = self.popups(154)
+        for part in (question, "a154/s1", "cd /w/154/1 && claude --resume c154-1"):
+            self.assertIn(part, pop)
+        self.assertEqual({k: self.state(154)["acks"][0][k] for k in ("ask", "popped")}, {"ask": True, "popped": True})
+        self.subscribe(155, 1)
+        s = self.observe(155)
+        self.flag("fail---notify")
+        self.assertEqual(self.ack(155, 1, question, ask=True), {"acked": True, "key": s["wake_key"], "popped": False})
+        st = self.state(155)
+        self.assertEqual(("pending" in st, st["acks"][0]["popped"]), (False, False), "the ack holds without its pop-up")
+        self.assertEqual(len(self.popups(155)), 1)
+
+    def test_a_bad_ack_fails_terminally_and_writes_nothing(self):
+        self.subscribe(156, 1)
+        self.observe(156)
+        before = self.state(156)
+        good = {"conv": conv(156, 1), "reason": "nothing to push", "ask": False}
+        for bad in ([], {}, dict(good, conv="nope"), dict(good, reason=""), dict(good, reason=" \n"),
+                    dict(good, reason=7), dict(good, ask="yes"), {k: v for k, v in good.items() if k != "ask"},
+                    dict(good, more=1)):
+            with self.subTest(arg=bad), self.assertRaises(ingress.Error):
+                self.h.call("PR", URL.format(156), "ack", bad)
+        self.assertEqual(self.state(156), before)
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class SessionTests(Wakes, unittest.TestCase):
@@ -503,8 +629,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertTrue(got["changed"])
         lines = got["packet"].split("\n")
         self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #203 @ aaaaaaa"), lines[0])
-        self.assertEqual(lines[-2:], ["You own this wake. Next if you don't answer: none.",
-                                      f"cos unwatch {URL.format(203)} stops these."])
+        self.assertEqual(lines[-3:], footer(203, "none"))
         st = self.state(203)
         self.assertEqual(self.statuses(203), [("1", "active", None)])
         self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"], "missed" in st),
@@ -765,7 +890,8 @@ class DeliverTests(Wakes, unittest.TestCase):
 
 
 NOTHING = {"owed": [], "reason": None}
-STOP_AGAIN = "If you already handled it, stop again; otherwise finish it, push once, then stop."
+STOP_AGAIN = ('If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> '
+              '"<why>" (--ask to put a question to your human), then stop.')
 
 
 class Stops(Wakes):
@@ -777,16 +903,13 @@ class Stops(Wakes):
     def owed(self, *wakes):
         return [{"pr": URL.format(n), "key": s["wake_key"], "flags": s["flags"]} for n, s in wakes]
 
-    def put(self, n, change):
-        st = self.state(n)
-        change(st)
-        ingress.request(ingress.admin_url() + "/services/PR/state", {"object_key": URL.format(n), "new_state": {
-            k: list(json.dumps(v).encode()) for k, v in st.items()}}, method="POST", timeout=10)
-
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class StopGateTests(Stops, unittest.TestCase):
-    ENV = {"COS_STOP_GATE": "block"}
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        machine_json(cls.h, stop_gate="block")
 
     def test_a_delivered_unanswered_wake_is_owed_once_per_key_with_the_reason(self):
         self.subscribe(501, 1, push={"sha": "c0", "at": 5})
@@ -824,6 +947,14 @@ class StopGateTests(Stops, unittest.TestCase):
         self.observe(511, "c3")
         self.assertNotEqual(self.state(511)["pending"]["key"], self.state(511)["last"]["wake_key"])
         self.assertEqual(self.stop(511, 1), NOTHING)
+
+    def test_an_acked_wake_leaves_nothing_owed_and_the_next_one_is(self):
+        self.subscribe(512, 1)
+        self.observe(512)
+        self.assertTrue(self.ack(512, 1)["acked"])
+        self.assertEqual(self.stop(512, 1), NOTHING)
+        s = self.observe(512, "c2", sha="bbbbbbb2")
+        self.assertEqual(self.stop(512, 1)["owed"], self.owed((512, s)))
 
     def test_a_session_that_unwatched_owes_nothing(self):
         self.subscribe(504, 1)
@@ -874,13 +1005,20 @@ class StopGateTests(Stops, unittest.TestCase):
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class StopRecordTests(Stops, unittest.TestCase):
-    ENV = {"COS_STOP_GATE": ""}
-
-    def test_without_block_mode_an_owed_wake_is_recorded_once_with_no_reason(self):
+    def test_only_machine_json_at_block_refuses_and_each_stop_reads_it(self):
         self.subscribe(510, 1)
-        s = self.observe(510)
-        self.assertEqual(self.stop(510, 1), {"owed": self.owed((510, s)), "reason": None})
-        self.assertEqual(self.stop(510, 1), NOTHING)
+        for n, gate in enumerate((False, None, "off", "block", "off"), 1):
+            with self.subTest(stop_gate=gate):
+                if gate is False:
+                    (Path(self.h.env["COS_STATE"]) / "machine.json").unlink(missing_ok=True)
+                else:
+                    machine_json(self.h, **({"stop_gate": gate} if gate else {}))
+                s = self.observe(510, f"c{n}", sha=f"aaaaaaa{n}")
+                got = self.stop(510, 1)
+                self.assertEqual(got["owed"], self.owed((510, s)))
+                self.assertEqual(got["reason"] and got["reason"].split("\n")[1],
+                                 STOP_AGAIN if gate == "block" else None)
+                self.assertEqual(self.stop(510, 1), NOTHING, "once per wake key")
 
 
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}

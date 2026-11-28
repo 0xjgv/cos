@@ -1,5 +1,4 @@
 """Owner, one per session cos wakes, keyed by its conversation (claude-code:<id>, codex:<id>)."""
-import os
 import sys
 from pathlib import Path
 
@@ -7,15 +6,15 @@ import restate
 
 from ..bin import prstate
 from ..bin.identities import conversation
-from ..bin.ingress import subscribers
 from ..bin.prstate import pr_key
-from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, iso, keep, lookup, my_person, popup,
-                      pr_label, send, wake_text)
+from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, held, iso, keep, lookup, my_person,
+                      popup, pr_label, send, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
+import machine
 
 owner = restate.VirtualObject("Owner", idempotency_retention=RETENTION)
 
@@ -166,23 +165,25 @@ async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
 
 
 def unanswered(state, me):
-    """The key of the wake this session holds unanswered on the PR whose state this is, or None: it owns the PR and is
-    active on it, the wake was delivered to it (a pending with no phase was), the PR's open read still flags that wake,
-    and the session has not pushed since the offer (a push while it was offered cannot ack it)."""
-    pending, last = state.get("pending") or {}, state.get("last") or {}
-    entry = next((s for s in subscribers(state) if s["owner"] == me), {})
-    if state.get("owner") != me or entry.get("status") != "active" or pending.get("to") != me \
-            or pending.get("phase", "delivered") != "delivered" or pending.get("key") != last.get("wake_key") \
-            or last.get("state") != "OPEN" or not last.get("flags"):
+    """The key of the wake this session holds unanswered on the PR whose state this is, or None: it holds the wake
+    (held()), the PR's open read still flags that wake, and the session has not pushed since the offer (a push while it
+    was offered cannot ack it)."""
+    pending, last, entry = state.get("pending") or {}, state.get("last") or {}, held(state, me)
+    if not entry or pending.get("key") != last.get("wake_key") or last.get("state") != "OPEN" or not last.get("flags"):
         return None
     push = entry.get("push")
     return None if push and push["at"] >= prstate.epoch(pending["at"]) else pending["key"]
 
 
+def blocks() -> bool:
+    return (machine.read() or {}).get("stop_gate") == "block"
+
+
 @owner.handler()
 async def stop(ctx: restate.ObjectContext) -> dict:
     """The session's Stop hook: each wake it holds unanswered (unanswered()), once per wake key, {owed: [{pr, key,
-    flags}], reason}. reason, the text the hook refuses the stop with, only with COS_STOP_GATE=block; else None."""
+    flags}], reason}. reason, the text the hook refuses the stop with, only while machine.json's stop_gate is block
+    (cos machine --write --stop-gate block), read at each stop that owes one; else None."""
     session_key(ctx.key(), "stop")
     prs = await ctx.get("prs", type_hint=dict) or {}
     owed = []
@@ -198,8 +199,9 @@ async def stop(ctx: restate.ObjectContext) -> dict:
     ctx.set("prs", {**prs, **{o["pr"]: dict(prs[o["pr"]], nudged=o["key"]) for o in owed}})
     wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
     reason = (f"cos: the WAKE packet above for {wakes} is not answered.\n"
-              "If you already handled it, stop again; otherwise finish it, push once, then stop.")
-    return {"owed": owed, "reason": reason if os.environ.get("COS_STOP_GATE") == "block" else None}
+              "If you already handled it on GitHub, stop again; otherwise push once, or answer with "
+              'cos ack <PR url> "<why>" (--ask to put a question to your human), then stop.')
+    return {"owed": owed, "reason": reason if await ctx.run_typed("gate", blocks, RUN) else None}
 
 
 @owner.handler(name="get", kind="shared")

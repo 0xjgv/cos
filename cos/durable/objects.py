@@ -218,6 +218,15 @@ def mark(subs, owner, **fields):
     return [dict(s, **fields) if s["owner"] == owner else s for s in subs]
 
 
+def held(state, me):
+    """me's entry when it holds the PR's pending wake: it owns the PR, is active on it, and the wake was delivered to it
+    (a pending with no phase was). Else None."""
+    pending = state.get("pending") or {}
+    entry = next((s for s in subscribers(state) if s["owner"] == me), None)
+    return entry if entry and entry["status"] == "active" and state.get("owner") == me and pending.get("to") == me \
+        and pending.get("phase", "delivered") == "delivered" else None
+
+
 def offline(subs, owner, why, at):
     return [dict(s, status="offline", offline={"why": why, "at": at}) if s["owner"] == owner and s["status"] != "declined"
             else s for s in subs]
@@ -228,7 +237,9 @@ def footer_next(rest):
 
 
 def wake_text(key, base, nxt):
-    return f"{base}\nYou own this wake. Next if you don't answer: {nxt}.\ncos unwatch {key} stops these."
+    return (f"{base}\nYou own this wake. Next if you don't answer: {nxt}.\n"
+            f'Nothing to push? Answer with cos ack {key} "<why>"; add --ask to put a question to your human.\n'
+            f"cos unwatch {key} stops these.")
 
 
 async def nobody(ctx, key, wake_key, base, subs):
@@ -426,6 +437,32 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
     if owner and any(s["owner"] == owner and s["status"] == "declined" for s in declined):
         ctx.clear("owner")
     return {"changed": True}
+
+
+@pr.handler()
+async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
+    """cos ack, {conv, reason, ask}: the session answers the wake it holds (held()) with no push. The wake is no longer
+    pending, so its ack timer fails nobody over, and its key stays delivered, so the same state does not wake it again;
+    it stays the owner. ask pops the human up once with reason as its question. Kept in acks, the last KEPT."""
+    conv, reason, ask = (arg.get(k) for k in ("conv", "reason", "ask")) if isinstance(arg, dict) else (None,) * 3
+    if not conversation(conv) or not isinstance(reason, str) or not reason.strip() or not isinstance(ask, bool) \
+            or set(arg) != {"conv", "reason", "ask"}:
+        raise restate.TerminalError(f"PR.ack: {arg!r} is not {{conv, reason, ask}} with a non-blank reason")
+    key, pending = ctx.key(), await ctx.get("pending", type_hint=dict)
+    entry = held({"owner": await ctx.get("owner", type_hint=str), "pending": pending,
+                  "subscribers": await entries_of(ctx)}, conv)
+    if not entry:
+        return {"acked": False}
+    popped = None
+    if ask:
+        hint = effects.resume_hint({"fields": {"owner": conv, "cwd": entry.get("worktree")}})
+        popped = await ctx.run_typed("popup", popup, RUN, f"cos {key}: {entry.get('address') or conv} asks you: "
+                                                         f"{reason} (its session: {hint})")
+    ctx.clear("pending")
+    row = {"key": pending["key"], "conv": conv, "reason": reason, "ask": ask, "popped": popped,
+           "at": iso(await ctx.time())}
+    ctx.set("acks", [*(await ctx.get("acks", type_hint=list) or []), row][-KEPT:])
+    return {"acked": True, "key": pending["key"], "popped": popped}
 
 
 @pr.handler()

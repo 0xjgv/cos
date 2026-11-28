@@ -31,7 +31,8 @@ def failing(owner, n, **more):
 
 def wake(pr, key):
     return f"{effects.packet(dict(prstate.derive(pr), viewer='me'))}\nYou own this wake. " \
-           f"Next if you don't answer: none.\ncos unwatch {key} stops these."
+           f"Next if you don't answer: none.\nNothing to push? Answer with cos ack {key} \"<why>\"; " \
+           f"add --ask to put a question to your human.\ncos unwatch {key} stops these."
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
