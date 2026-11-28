@@ -185,7 +185,7 @@ def restate_section(sections, objects, error, target, archive):
         people = []
         for s in subs:
             contact = resolve(s["conv"])
-            people.append({"conversation": native(s["conv"]), "owner": s["conv"] == state.get("owner"),
+            people.append({"conversation": native(s["conv"]), "owner": s["owner"] == state.get("owner"),
                            "status": s.get("status"), "reason": contact["status"], "address": contact["address"],
                            "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
                            "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),

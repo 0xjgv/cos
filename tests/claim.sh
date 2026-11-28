@@ -181,7 +181,9 @@ jq -n --arg u https://github.com/o/r/pull/ '
                      row("3"; [{conv: "claude-code:s-1", status: "declined"}]),
                      row("4"; [{conv: "claude-code:s-10", status: "active"}]),
                      {service_key: ($u + "5"), value_utf8: "not json"},
-                     row("6"; [{conv: "claude-code:s-1", status: "offline"}])]},
+                     row("6"; [{conv: "claude-code:s-1", status: "offline"}]),
+                     row("7"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "active"}]),
+                     row("8"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "offline"}])]},
    (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
    (call("6")): {changed: true, packet: null}}' >"$log.replies"
 serve "$log"
@@ -204,13 +206,14 @@ requests() {
 call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3"; }
 
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
-requests "SessionEnd sends live false to the PR where the session is active" 2 ".[1] == $(call send 1 false)"
+requests "SessionEnd sends live false to each PR where the session or the lead entry holding it is active" 3 \
+  ".[1] == $(call send 1 false) and .[2] == $(call send 7 false)"
 : >"$log"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' \
   "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
 WAKE ci-failed · PR #2
 You own this wake."
-requests "SessionStart resume calls live true on each PR where the session is offline" 3 \
+requests "SessionStart resume calls live true on each PR where the session, not a lead entry holding it, is offline" 3 \
   ".[1] == $(call call 2 true) and .[2] == $(call call 6 true)"
 : >"$log"
 for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \

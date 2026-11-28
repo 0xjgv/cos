@@ -82,7 +82,9 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(ingress.objects("PR", "Branch"), {("PR", "k"): {"owner": "claude-code:a"},
                                                          ("Branch", "o/r b"): {"subscribers": []}})
         self.assertIn("service_name IN ('PR', 'Branch') AND key IN ('subscribers', ", json.loads(self.server.seen[0][3])["query"])
-        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5]}), [{"conv": "c"}])
+        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5, {"owner": "l/t", "conv": None},
+                                                              {"owner": None, "conv": "c"}]}),
+                         [{"conv": "c", "owner": "c"}, {"owner": "l/t", "conv": None}])
         self.assertEqual((ingress.subscribers({"subscribers": 5}), ingress.subscribers({})), ([], []))
         self.assertEqual(ingress.timeline("Branch", "o/r b"), f"{ingress.admin_url()}/ui/virtual-objects/Branch/o%2Fr%20b")
 

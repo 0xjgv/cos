@@ -155,7 +155,6 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                         idempotency_key=f"add:{url}:{ctx.request().id}")
     if urls:
         ctx.set("history", sorted([*history, *urls]))
-    # Each open task's Owner gets its row and panes each tick (Owner.check); a task that left the open ones is retired.
     listed = rows(board)
     found = {r[0]["id"] for r in listed}
     panes = await ctx.run_typed("workers", workers, RUN) if listed else []

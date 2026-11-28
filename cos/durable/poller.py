@@ -7,7 +7,8 @@ import restate
 
 from ..bin import prstate
 from ..bin.prstate import pr_key
-from .objects import BRANCH_KEY, branch, decline, login_of, observe, poller, poller_add, poller_remove, pr, subscribe
+from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove, pr,
+                      subscribe, as_sub)
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 from watches import find_pr
@@ -109,12 +110,11 @@ async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
     if not key or not url or url.split("/")[3:5] != key[1].split("/"):
         raise restate.TerminalError(f"Branch.promote: {arg!r} is not a PR of {ctx.key()!r}")
     tree = f"https://github.com/{key[1]}/tree/{key[2]}"
-    subs = await ctx.get("subscribers", type_hint=list) or []
+    subs = await entries_of(ctx)
     for s in subs:
         push = s.get("push") or {}
         idem = f"promote:{ctx.key()}:{url}:{s['conv']}:{push.get('sha')}:{push.get('at')}"
-        sub = {name: s.get(name) for name in ("conv", "address", "worktree", "via", "push", "lead") if name in s}
-        ctx.object_send(subscribe, key=url, arg={"sub": sub, "take": False}, idempotency_key=idem)
+        ctx.object_send(subscribe, key=url, arg={"sub": as_sub(s), "take": False}, idempotency_key=idem)
         if s.get("status") == "declined":
             ctx.object_send(decline, key=url, arg={"conv": s["conv"]}, idempotency_key=f"{idem}:declined")
     if subs:

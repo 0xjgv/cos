@@ -104,8 +104,6 @@ def lead_pane(t, live, reads, env=None):
 
 
 def reach(ledger, t, text, key, live):
-    """Tells t's lead text as Owner does: its live session over Reason, else a gone lead reopened with it as its
-    owner, else an inbox item for it. live is rex-agents' workers, or None when that read failed."""
     owner = (t.get("fields") or {}).get("owner") or ""
     where = "unread"
     if live is not None and owner_hash(owner) is not None:

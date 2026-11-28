@@ -363,8 +363,9 @@ decision, requested reviewers, unresolved threads, check rollup, the actionable
 flags and the next action. The same function backs `cos pr`. `PR.observe` keeps
 each read in the PR's `last` and, while a ledger task's lead is bound to the PR,
 sends it to that task's `Owner` (`Owner.observe`, key `<ledger>/<task>`), which
-acts on it: the wake, CI rounds, re-requests, the evidence gate and ready
-notice, the lessons ask, the stalled notice and the end of the PR. A failed
+acts on it: CI rounds, re-requests, the evidence gate and ready notice, the
+lessons ask, the stalled notice and the end of the PR. Its wake comes as
+`PR`'s offer (`Owner.offer`), first in the PR's chain. A failed
 read sends no `PR.observe`, so the PR's `last` and its task's alerts stay as
 they were.
 
@@ -531,10 +532,17 @@ ready notice goes out, ending with the evidence's review places and unproven
 risks (`; review <file:line>: <why>`, `; unproven: <risk>`), which `cos queue`
 also shows under the PR.
 
-**Who gets a WAKE.** Each PR's packet goes to one session; the first match wins:
+**Who gets a WAKE.** Each PR's packet goes to one candidate at a time, in this order, with failover:
 
-1. A ledger task, a cos lead's: its lead alone, from its `Owner`. The task's `Ledger` binds the lead to the PR (a lead's
-   push binds it first, through `cos claim-hook`), so `cos durable serve` wakes no subscriber of it.
+1. A ledger task's lead, from its `Owner` (key: `<ledger>/<task>`). The task's `Ledger` binds the lead to the
+   PR (a lead's push binds it first, through `cos claim-hook`), which pins the lead's entry at the front of
+   the PR's subscribers: `cos watch --take` cannot move a session ahead of it and `cos unwatch` never
+   declines it. A live lead gets the packet over Reason; a gone one holds it until the next `Ledger` tick
+   resumes it with the packet. The wake passes to the candidate behind only when the lead's session ends
+   (its `SessionEnd` hook, matched by the conversation its push recorded), its send fails or its resume
+   fails; an unanswered one stays the lead's and raises `unresolved:` instead. A lead back (resumed, or
+   found live again) gets the next wake, and a wake nobody could take (`missed`) rides its resume or is
+   sent once its pane is live.
 2. A subscriber in Restate's `PR` object, from `cos durable serve` (see `cos durable serve` above): the
    owner, else the first active subscriber, with failover, each reached by its own `Owner` object (key: its
    conversation), which holds every PR it was woken for. `cos claim-hook` subscribes the session that
@@ -548,7 +556,7 @@ also shows under the PR.
    once it opens; each later push goes to that PR at once, so the owner's own push acks its pending wake. `cos watch <url>` subscribes a session
    directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined
    until `cos watch <url> --take`. The packet's last line is `cos unwatch <url> stops these.`
-3. Neither: no session. A session on the PR's branch that never pushed it runs `cos watch <url>`.
+3. Nobody left: no session. A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
 When a PR ends, its lead gets one line, once; a lead whose
 `cos close` refuses gets the reason once; and the human gets one pop-up,

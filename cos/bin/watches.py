@@ -12,8 +12,9 @@ One row per PR, from the ledgers and Restate; no gh call and no write. How it is
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
                the object's invocation timeline in the Restate UI; each subscriber's own Owner object (keyed by
                its conversation) adds its timeline link and the last wake it got for that PR
-The owner is the session woken: the task's lead, else the PR object's owner; while a lead is bound to the PR
-(PR.leads), its subscribers are not woken.
+The owner is the session woken: the task's lead, else the PR object's owner. A subscriber is woken when the walk
+reaches it: the first candidate, or one behind offline ones only; a lead's entry is first, so the sessions behind
+an active lead are not woken.
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
@@ -95,7 +96,6 @@ class Contacts:
         return {"status": "live", "address": to} if to else {"status": "gone", "address": None}
 
     def lead(self, t, conv):
-        """A lead is live while its rex-agents pane is, as Owner judges it; its address from Reason."""
         if self.live is None:
             return {"status": "unknown", "address": None, "detail": "rex-agents status --all failed"}
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")
@@ -173,16 +173,21 @@ def new_row(key, url):
     return {"key": key, "url": url, "watch": [], "snapshot": None, "durable": []}
 
 
+def walked_to_first_active(subs, owner):
+    order = ingress.walk(subs, owner)
+    stop = next((i + 1 for i, s in enumerate(order) if s["status"] == "active"), len(order))
+    return {s["owner"] for s in order[:stop]}
+
+
 def read_restate(rows, snaps, contacts, objects):
-    """One watch per subscriber of each PR and Branch object in Restate, beside the other rows: its status is
-    the session's liveness and `subscription` is Restate's; a PR's subscribers are not woken while a lead is bound
-    to it."""
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue
-        subs = ingress.subscribers(state)
+        everyone = ingress.subscribers(state)
+        subs = [s for s in everyone if not ingress.is_lead(s)]
         if not subs:
             continue
+        reached = walked_to_first_active(everyone, state.get("owner"))
         repo, _, branch = key.partition(" ")
         if kind == "PR":
             url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
@@ -199,15 +204,15 @@ def read_restate(rows, snaps, contacts, objects):
                                    object=kind, key=key, timeline=ingress.timeline(kind, key)))
         for s in subs:
             via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
-            mine = objects.get(("Owner", s["conv"]))
+            mine = objects.get(("Owner", s["owner"]))
             wake = prstate.owner_marks(mine, key).get("wake") if kind == "PR" else None
             row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
                                      else "restate", subscription=subscription, conv=s["conv"],
                                      worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
-                                     owner=s["conv"] == state.get("owner"),
-                                     woken=subscription == "active" and not state.get("leads"),
+                                     owner=s["owner"] == state.get("owner"),
+                                     woken=s["owner"] in reached if kind == "PR" else subscription == "active",
                                      since=s.get("since"), push=s.get("push"), offline=s.get("offline"),
-                                     **({"timeline": ingress.timeline("Owner", s["conv"]),
+                                     **({"timeline": ingress.timeline("Owner", s["owner"]),
                                          "owner_wake": wake if isinstance(wake, dict) else None} if mine else {})))
 
 

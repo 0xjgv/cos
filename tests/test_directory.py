@@ -199,7 +199,6 @@ print(dest)
         env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
         record.write_text(json.dumps(dict(rec, kind="codex", id="new-lead", env=env)))
         self.assertEqual(self.entry("same")["owner"], old["owner"])
-        # Owner.check records the lead's conversation from its worker record (its `remember` effect).
         subprocess.run([sys.executable, "-c", "import json, sys; from cos.bin.identities import remember_worker; "
                         "sys.exit(not remember_worker(sys.argv[1], json.loads(sys.argv[2])))", str(self.ledger),
                         json.dumps(next(t for t in json.loads(self.run_cos("ledger", "board", "--all", "--json"))["tasks"]

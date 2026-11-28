@@ -135,8 +135,6 @@ class Queue(unittest.TestCase):
         prs["g"]["diff"] = {"additions": 30, "deletions": 4, "files": 3,
                             "top": [{"path": "a.py", "additions": 20, "deletions": 1}]}
         prs["z"] = dict(pr(5, False, 3600, 3600), state="MERGED", checked_at=iso(60))
-        # Restate's state, served by the stub admin /query: each task's PR as its PR object last read it, each
-        # Owner's last cos evidence run, and the cos watch PRs' objects.
         self.prs, self.ev, self.watching = prs, {}, []
         self.evidence(r=True, g=True, h=True)
         (t / "state/cos-y").mkdir()
@@ -281,7 +279,6 @@ class Queue(unittest.TestCase):
         self.prs["g"]["sha"] = "9" * 40
         self.sync()
         self.assertEqual(ids(), ["cos-x:ready:r"])
-        # An evidence run its Owner kept for the PR its task led before is not this PR's.
         self.prs["g"]["sha"] = "2" * 40
         self.ev["g"] = ("https://github.com/o/r/pull/9", self.ev["g"][1])
         self.sync()
