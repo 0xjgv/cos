@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- `cos install-launchd` fills in the home directory, the installed cos command, and the
-     installing shell's PATH and REX_SERVER: Lead runs rex, rex-agents, ledger, gh and reason-network. -->
+     installing shell's PATH and REX_SERVER: Owner runs rex, rex-agents, ledger, gh and reason-network. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>

@@ -147,7 +147,7 @@ HELP = (
             "`--serve` opens it as a page on 127.0.0.1 (token in its URL) with the event feed, refreshed every "
             "ledger tick")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "checks, review, open threads and flags from one GraphQL call; the last wake from its Lead in Restate",
+            "checks, review, open threads and flags from one GraphQL call; the last wake from its Owner in Restate",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -232,7 +232,7 @@ ENV = """the environment cos reads
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_SILENT_MIN (90)  COS_HUNG_MIN (30)  COS_STALLED_MIN (120)  COS_HUMAN_WAIT_MIN (60)  COS_WAKE_STALE_MIN (120)
-                          the Lead's thresholds in minutes: see Leads in the README"""
+                          the Owner's thresholds in minutes: see Leads in the README"""
 
 
 def tags(marks):
@@ -453,15 +453,14 @@ def pr(args):
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
-    # The last wake is the task's Lead's, from Restate.
     sent, status = {}, 0
     if task:
         try:
-            lead = ingress.objects("Lead").get(("Lead", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
+            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
         except ingress.Error as e:
             print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
             lead, status = {}, 1
-        w = lead.get("wake") if lead.get("of") == prstate.pr_key(url) else None
+        w = prstate.owner_marks(lead, url).get("wake")
         if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
             sent = {f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])}
     print(prstate.show(s, task, sent, url))
@@ -503,15 +502,15 @@ def watch(args):
         print(f"cos watch: {e}", file=sys.stderr)
         return 1
     subs = ingress.subscribers(state)
-    if any(s["conv"] == conv and s.get("status") == "declined" for s in subs):
+    if any(s["owner"] == conv and s.get("status") == "declined" for s in subs):
         print(f"cos watch: this session declined {url} with cos unwatch; cos watch {url} --take watches it again",
               file=sys.stderr)
         return 1
-    first = next((s for s in sorted(subs, key=lambda s: s["conv"] != state.get("owner")) if s.get("status") == "active"),
-                 {"conv": conv})
-    print(f"watching {url}: " + ("this session gets its wakes" if first["conv"] == conv else
-                                f"{first.get('address') or first['conv']} gets its wakes first, this session when "
-                                "it does not answer; --take puts this session first"))
+    first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
+    print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
+                                f"{first.get('address') or first['owner']} gets its wakes first, this session when "
+                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
+                                                        "; --take puts this session first")))
     return 0
 
 
@@ -528,7 +527,8 @@ def unwatch(args):
         return 1
     branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
     try:
-        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get"))] if branch else []
+        pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get")) if x.get("conv")] \
+            if branch else []
         changed = [ingress.call("PR", url, "decline", {"conv": c}, idem=f"decline:{url}:{c or '*'}:{run}")["changed"]
                    for c in [*pending, conv]]
     except ingress.Error as e:
@@ -654,7 +654,9 @@ def _restate_problems(alert=False):
     except ingress.Error as e:
         return {"admin": f"restate admin: {e}"}
     problems = {}
-    kick = f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}`"
+    # --alert calls no launchctl, so the hint names both domains: a LaunchAgent, or an admin's LaunchDaemon.
+    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}` "
+            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{DURABLE_LABEL}`)")
     # restate-server calls the endpoint it registered; while that is down, no handler runs.
     for d in served:
         uri = str(d.get("uri") or "").rstrip("/")

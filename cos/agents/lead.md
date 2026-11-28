@@ -77,7 +77,7 @@ Give one entry per done criterion in the brief, in its order. Name in `review` t
 
 ## Your PR
 
-Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos durable serve` reads every PR and wakes you with a message when yours needs work. When you have nothing to do, end your turn. To check back at a set time, run `ledger remind "$LEDGER_AS" --in 30m "<what to check>"` and end your turn: cos sends you the text once it is due. Use it instead of polling or sleeping.
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos durable serve` reads every PR and wakes you with a message when yours needs work. Your PR's wake is yours first: it goes to another session on your PR (one that pushed to your branch or ran `cos watch`) only when your session ends or cos cannot reach or resume you, and the next one is yours again. When you have nothing to do, end your turn. To check back at a set time, run `ledger remind "$LEDGER_AS" --in 30m "<what to check>"` and end your turn: cos sends you the text once it is due. Use it instead of polling or sleeping.
 
 A wake is one message, with the work in it:
 

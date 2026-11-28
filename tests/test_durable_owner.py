@@ -110,6 +110,7 @@ class Leads:
     @classmethod
     def setUpClass(cls):
         cls.h = durable_harness.Harness({"COS_LEDGER_S": "1", "COS_POLL_S": "3600", "COS_SETTLE_MAX_MIN": "0",
+                                         "COS_ACK_S": "600",
                                          "COS_WAKE_STALE_S": "3600", "COS_NO_CHECKS_S": "2",
                                          "CLAUDE_CODE_SESSION_ID": "", **cls.ENV})
         cls.h.env["XDG_STATE_HOME"] = str(cls.h.dir / "xdg")
@@ -139,8 +140,6 @@ class Leads:
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
     def lead(self, task, n, state="active", record=True, where="live", **fields):
-        """A task in its own ledger cos-<task>, leading PR n, with a lead me/<task> whose pane Rex lists (none
-        for where="gone"); returns (Lead key, dir). The ledger's ticks stop when the test ends."""
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
@@ -158,10 +157,12 @@ class Leads:
         key = f"cos-{task}/{task}"
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
         self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
-        wait_until(lambda: (self.h.state("Lead", key).get("task") or {}).get("state") == state
-                   and key in (self.h.state("PR", URL.format(n)).get("leads") or {})
-                   and (self.h.state("Lead", key).get("seen") or {}).get("where") == where)
+        wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("state") == state
+                   and key in self.entries(n) and (self.h.state("Owner", key).get("seen") or {}).get("where") == where)
         return key, folder
+
+    def entries(self, n):
+        return {s["owner"]: s for s in self.h.state("PR", URL.format(n)).get("subscribers") or []}
 
     def panes(self):
         try:
@@ -183,10 +184,12 @@ class Leads:
             {"state": state, "updated_at": iso(time.time() - age), **more}]}))
 
     def seen(self, key):
-        return self.h.state("Lead", key).get("seen") or {}
+        return self.h.state("Owner", key).get("seen") or {}
+
+    def marks(self, key, n):
+        return (self.h.state("Owner", key).get("prs") or {}).get(URL.format(n)) or {}
 
     def ticks(self, folder, n=2):
-        """Waits until n more ticks of folder's ledger have run, with each Lead.check the last one sent."""
         name = folder.name
         last = self.h.state("Ledger", name)["slot"] + n - 1
         tick = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'ltick:{name}:{last}')}"
@@ -194,6 +197,9 @@ class Leads:
                   "AND status = 'completed'")
         wait_until(lambda: [r for r in ingress.query(tick) if r["status"] == "completed"]
                    and ingress.query(checks)[0]["n"] >= len(self.h.state("Ledger", name).get("tasks") or []), timeout=30)
+
+    def wait_check_after_live(self, key):
+        wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
 
     def worker(self, owner, name):
         path = self.h.dir / "xdg" / "rex-agents" / "workers" / owner_hash(owner) / f"{name}.json"
@@ -204,8 +210,9 @@ class Leads:
         s = pr_state(n, **kw)
         url = URL.format(n)
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": s, "cycle": cycle}, f"observe:{url}:{cycle}"))
-        sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'lobserve:{key}:{cycle}:{url}')}"
+        sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{key}:{cycle}:{url}')}"
         wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
+        self.h.wait_undelayed(f"PR/{url}/")
         return s
 
     def flag(self, name, on=True):
@@ -255,6 +262,23 @@ class Leads:
     def resumed(self):
         return self.log("resumed").splitlines()
 
+    def session(self, n, name):
+        self.live(name, f"a{n}/{name}")
+        self.h.call("PR", URL.format(n), "subscribe", {"sub": {"conv": f"claude-code:{name}", "address": f"a{n}/{name}",
+                                                               "worktree": "/w", "via": "watch"}})
+        return f"claude-code:{name}"
+
+    def hold_gone(self, task, n):
+        self.flag("resume-down")
+        key, folder = self.lead(task, n, where="gone")
+        wait_until(lambda: f"no-worker:{task}" in self.alerts(key))
+        self.flag("rex-agents-down")
+        self.ticks(folder)
+        return key, folder
+
+    def pr(self, n):
+        return self.h.state("PR", URL.format(n))
+
     def resume_task(self, name):
         return (self.h.stubs / f"resume-task-{name}").read_text()
 
@@ -274,7 +298,7 @@ class Leads:
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadReadTests(Leads, unittest.TestCase):
+class OwnerReadTests(Leads, unittest.TestCase):
     def test_a_wake_goes_to_the_lead_alone_once_and_is_logged_with_its_conversation(self):
         key, folder = self.lead("w", 201)
         self.live("x201", "a201/x")
@@ -297,15 +321,33 @@ class LeadReadTests(Leads, unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(len(self.sends("me/w")), 1)
         self.assertEqual(len(self.wakes(folder)), 1)
-        self.assertEqual(self.h.state("Lead", key)["wake"]["key"],
-                         f"{pr_state(201)['wake_key']}@claude-code:own-w")
+        self.assertEqual(self.marks(key, 201)["wake"]["key"], pr_state(201)["wake_key"])
+        self.assertEqual(list(self.entries(201)), [key, "claude-code:x201"], "the lead's entry is pinned first")
+        self.assertEqual(self.h.state("PR", URL.format(201))["owner"], key)
+
+    def test_two_leads_from_two_ledgers_the_first_gets_the_wake_and_both_get_every_read(self):
+        k1, _ = self.lead("ta", 238)
+        k2, _ = self.lead("tb", 238)
+        self.assertEqual(list(self.entries(238)), [k1, k2], "lead entries in bind order")
+        self.observe(k1, 238, "c1", rerequest=["alice"])
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/ta")], ["WAKE ci-failed · PR #238 @ aaaaaaa"])
+        self.assertEqual(self.sends("me/tb"), [])
+        wait_until(lambda: self.marks(k2, 238).get("s"))
+        self.assertEqual((self.marks(k2, 238).get("duty"), "wake" in self.marks(k2, 238)), (False, False))
+        self.assertEqual(len([x for x in self.log("gh").splitlines() if "/pulls/238/requested_reviewers" in x]), 1,
+                         "only the duty Owner re-requests")
+        self.flag("fail-me_ta")
+        self.observe(k1, 238, "c2", sha="aaaaaaa2")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/tb")], ["WAKE ci-failed · PR #238 @ aaaaaaa"])
+        self.assertEqual((self.entries(238)[k1]["status"], self.entries(238)[k1]["offline"]["why"], self.pr(238)["owner"]),
+                         ("offline", "send failed", k2))
 
     def test_cos_board_shows_the_lead_its_pr_and_its_wake_from_the_real_objects(self):
         key, folder = self.lead("bd", 299)
         self.pane_state("bd", "working")
         self.ticks(folder)
         self.observe(key, 299, "c1", next="lead fixing")
-        wait_until(lambda: (self.h.state("Lead", key).get("wake") or {}).get("open"))
+        wait_until(lambda: (self.marks(key, 299).get("wake") or {}).get("open"))
         got = subprocess.run([sys.executable, "-m", "cos.cli", "board"], env=dict(self.h.env, LEDGER_DIR=str(folder)),
                              cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -396,7 +438,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.assertIn("round 3: unit failed again on PR #205 @ aaaaaaa", self.alerts(key)["ci-rounds:c@aaaaaaa"])
         self.observe(key, 205, "c5", sha="aaaaaaa5", flags=())
         wait_until(lambda: not self.alerts(key))
-        self.assertNotIn("ci", self.h.state("Lead", key))
+        self.assertNotIn("ci", self.marks(key, 205))
         self.observe(key, 205, "c6", sha="aaaaaaa6", flags=("ci-failed",))
         self.assertNotIn("round", self.sends("me/c")[3])
 
@@ -578,18 +620,37 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.h.call("PR", url, "bind", {"lead": "cos-d/d"})
         self.observe("cos-d/d", 219, "c1")
         self.assertEqual(self.sends("me/d"), [])
-        self.assertEqual(set(self.h.state("Lead", "cos-d/d")), {"pr", "pr_cycle"})
+        self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"prs"})
+        self.assertEqual(set(self.marks("cos-d/d", 219)), {"s", "cycle", "offer"})
         _, folder = self.lead("d", 219)
         wait_until(lambda: self.sends("me/d"))
         wait_until(lambda: self.wakes(folder))
         time.sleep(1.5)
         self.assertEqual((len(self.sends("me/d")), len(self.wakes(folder))), (1, 1))
 
+    def test_a_task_that_moves_to_another_pr_starts_its_marks_over(self):
+        key, folder = self.lead("mv", 240)
+
+        def move(n):
+            self.run_ledger(folder, "set", "mv", f"pr={URL.format(n)}")
+            wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("fields", {}).get("pr") == URL.format(n)
+                       and key in self.entries(n))
+        self.observe(key, 240, "c1")
+        move(241)
+        self.observe(key, 241, "c2")
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(241)})
+        move(240)
+        self.observe(key, 240, "c3")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/mv")],
+                         ["WAKE ci-failed · PR #240 @ aaaaaaa", "WAKE ci-failed · PR #241 @ aaaaaaa",
+                          "WAKE ci-failed · PR #240 @ aaaaaaa"])
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(240)})
+
     def test_a_dependency_wait_holds_the_wake(self):
         key, folder = self.lead("p", 220)
         self.run_ledger(folder, "new", "dep", "dep")
         self.run_ledger(folder, "set", "p", "state=blocked", "wait_for=dep")
-        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        wait_until(lambda: (self.h.state("Owner", key).get("wait") or {}).get("status") == "waiting")
         self.observe(key, 220, "c1")
         self.assertEqual(self.sends("me/p"), [])
 
@@ -598,7 +659,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.observe(key, 221, "c1", flags=(), state="MERGED")
         wait_until(lambda: "t" in (self.h.state("Ledger", "cos-t").get("reports") or {}))
         self.run_ledger(folder, "set", "t", "state=done")
-        wait_until(lambda: self.h.state("Lead", key) == {})
+        wait_until(lambda: self.h.state("Owner", key) == {})
         wait_until(lambda: "t" not in (self.h.state("Ledger", "cos-t").get("reports") or {}))
 
     def test_bad_input_fails_terminally(self):
@@ -607,18 +668,21 @@ class LeadReadTests(Leads, unittest.TestCase):
                 ("no-slash", "observe", {"s": s, "cycle": "c", "pr": URL.format(222)}),
                 ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": "https://github.com/O/r/pull/222"}),
                 ("cos-z/z", "observe", {"s": dict(s, flags="x"), "cycle": "c", "pr": URL.format(222)}),
+                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": URL.format(222), "duty": "yes"}),
+                ("cos-z/z", "offer", {"pr": URL.format(222), "key": s["wake_key"], "gen": "g", "packet": "p",
+                                      "next": "none", "s": None, "delivered": True}),
+                ("claude-code:z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
+                ("claude-code:z", "stale", {"id": "w"}),
                 ("cos-z/z", "check", {"task": {"id": "other"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-y", "wait": {"status": "none", "after": "-"}}),
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}})):
             with self.subTest(handler=handler, arg=arg), self.assertRaises(ingress.Error):
-                self.h.call("Lead", key, handler, arg)
-        self.assertEqual(self.h.state("Lead", "cos-z/z"), {})
+                self.h.call("Owner", key, handler, arg)
+        self.assertEqual((self.h.state("Owner", "cos-z/z"), self.h.state("Owner", "claude-code:z")), ({}, {}))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadTickTests(Leads, unittest.TestCase):
-    """Lead.check: what cos does for a lead each tick, from its pane in rex-agents status --all."""
-
+class OwnerTickTests(Leads, unittest.TestCase):
     def test_a_blocked_pane_alerts_waiting_in_one_tick_kept_through_a_failed_read(self):
         self.pane_state("wa", "blocked", kind="permission", msg="approve Bash: touch probe")
         key, folder = self.lead("wa", 240)
@@ -678,7 +742,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.assertEqual(self.resumed().count("gn own-gn"), 1)
         self.pane("gn")
         wait_until(lambda: "no-worker:gn" not in self.alerts(key))
-        self.assertNotIn("resumed", self.h.state("Lead", key))
+        self.assertNotIn("resumed", self.h.state("Owner", key))
         self.unpane("gn")
         wait_until(lambda: self.resumed().count("gn own-gn") == 2)
 
@@ -699,6 +763,82 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.observe(key, 244, "c2")
         self.assertEqual((self.sends("me/gp"), len(self.wakes(folder))), ([], 1))
 
+    def test_a_gone_lead_holds_its_wake_until_its_resume_carries_it(self):
+        key, folder = self.hold_gone("gd", 252)
+        self.session(252, "s252")
+        self.observe(key, 252, "c1")
+        self.ticks(folder)
+        st = self.pr(252)
+        self.assertEqual((st["pending"]["to"], st["pending"]["phase"], self.sends("a252/s252")), (key, "offered", []),
+                         "deferred: no failover while the next check may resume it")
+        self.flag("resume-down", False)
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: "gd own-gd" in self.resumed())
+        self.assertEqual(self.resume_task("gd").split("\n")[0], "WAKE ci-failed · PR #252 @ aaaaaaa")
+        wait_until(lambda: self.pr(252).get("owner") == key)
+        self.assertEqual(self.pr(252)["pending"]["phase"], "delivered")
+        wait_until(lambda: self.wakes(folder))
+        self.assertEqual([w["via"] for w in self.wakes(folder)], ["resume"])
+        self.assertEqual(self.sends("a252/s252"), [])
+
+    def test_a_gone_leads_held_offer_handed_on_by_its_session_end_is_not_resumed(self):
+        key, folder = self.hold_gone("ge", 255)
+        url, conv = URL.format(255), "claude-code:conv-ge"
+        self.h.call("PR", url, "subscribe", {"sub": {"conv": conv, "via": "push", "push": {"sha": "aaaaaaa1", "at": 1},
+                                                     "lead": {"ledger": "cos-ge", "task": "ge"}}})
+        self.session(255, "s255")
+        self.observe(key, 255, "c1")
+        self.assertEqual((self.pr(255)["pending"]["to"], self.pr(255)["pending"]["phase"]), (key, "offered"))
+        self.assertIn("offer", self.marks(key, 255))
+        self.h.call("PR", url, "session", {"conv": conv, "live": False})
+        self.h.wait_undelayed(f"PR/{url}/")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("a255/s255")], ["WAKE ci-failed · PR #255 @ aaaaaaa"])
+        self.flag("resume-down", False)
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: "ge own-ge" in self.resumed())
+        self.assertEqual(self.resume_task("ge").strip(), RESUME_TEXT)
+        self.ticks(folder)
+        self.assertEqual((self.wakes(folder), self.marks(key, 255).get("offer")), ([], None))
+        self.assertEqual(len(self.sends("a255/s255")), 1)
+
+    def test_a_failed_resume_hands_the_wake_to_the_session_behind_and_the_lead_back_takes_the_next(self):
+        key, folder = self.hold_gone("gf", 253)
+        s = self.session(253, "s253")
+        self.observe(key, 253, "c1")
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: self.sends("a253/s253"))
+        [got] = self.sends("a253/s253")
+        self.assertEqual(got.split("\n")[0], "WAKE ci-failed · PR #253 @ aaaaaaa")
+        self.assertIn("You own this wake. Next if you don't answer: none.", got)
+        wait_until(lambda: self.pr(253).get("owner") == s)
+        self.assertEqual((self.entries(253)[key]["status"], self.entries(253)[key]["offline"]["why"], self.pr(253)["owner"]),
+                         ("offline", "resume failed", s))
+        self.assertEqual(self.popups("needs ci-failed"), [])
+        self.flag("resume-down", False)
+        wait_until(lambda: "gf own-gf" in self.resumed())
+        self.assertEqual(self.resume_task("gf").strip(), RESUME_TEXT, "the session holds the wake: nothing is missed")
+        self.pane("gf")
+        wait_until(lambda: self.entries(253)[key]["status"] == "active")
+        self.observe(key, 253, "c2", sha="aaaaaaa2")
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/gf")], ["WAKE ci-failed · PR #253 @ aaaaaaa"])
+        wait_until(lambda: self.pr(253).get("owner") == key)
+        self.assertEqual(len(self.sends("a253/s253")), 1)
+
+    def test_a_lead_found_live_with_no_resume_gets_the_missed_wake_through_a_real_send(self):
+        key, folder = self.hold_gone("gl", 254)
+        self.observe(key, 254, "c1")
+        self.flag("rex-agents-down", False)
+        wait_until(lambda: "missed" in self.pr(254))
+        self.assertEqual((self.entries(254)[key]["offline"]["why"], "owner" in self.pr(254)), ("resume failed", False))
+        self.assertEqual(self.popups("needs ci-failed"), [], "an offline lead is left out of the pop-up")
+        self.pane("gl")
+        wait_until(lambda: self.sends("me/gl"))
+        self.assertEqual([e.split("\n")[0] for e in self.sends("me/gl")], ["WAKE ci-failed · PR #254 @ aaaaaaa"])
+        wait_until(lambda: self.pr(254).get("owner") == key and "missed" not in self.pr(254))
+        wait_until(lambda: self.wakes(folder))
+        self.assertEqual([w["via"] for w in self.wakes(folder)], ["lead"])
+        self.assertEqual(self.resumed().count("gl own-gl"), 0)
+
     def test_a_due_reminder_goes_once_to_a_live_lead_and_a_failed_send_alerts_and_retries(self):
         key, folder = self.lead("rm", 245)
         self.flag("fail-me_rm")
@@ -715,7 +855,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         key, folder = self.lead("rg", 246, where="gone")
         wait_until(lambda: "rg own-rg" in self.resumed())
         self.pane("rg")
-        wait_until(lambda: "resumed" not in self.h.state("Lead", key))
+        self.wait_check_after_live(key)
         self.unpane("rg")
         self.flag("resume-down")
         wait_until(lambda: self.seen(key)["where"] == "gone")
@@ -734,7 +874,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.run_ledger(folder, "new", "dep", "dep")
         self.run_ledger(folder, "set", "dep", "state=active")
         self.run_ledger(folder, "set", task, "state=blocked", "wait_for=dep")
-        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        wait_until(lambda: (self.h.state("Owner", key).get("wait") or {}).get("status") == "waiting")
         self.observe(key, n, "c1")
         self.assertEqual(self.sends(f"me/{task}"), [])
         return key, folder
@@ -774,7 +914,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         t = self.board_task(folder, "rc")
         self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "fix"))
         self.assertEqual((self.sends("me/rc"), self.wakes(folder), self.alerts(key)), ([], [], {}))
-        self.assertEqual((self.h.state("Lead", key).get("wait") or {}).get("status"), "waiting")
+        self.assertEqual((self.h.state("Owner", key).get("wait") or {}).get("status"), "waiting")
 
     def test_a_gone_lead_whose_wait_is_released_is_resumed_with_the_release(self):
         key, folder = self.wait_on_dep("rr", 249)
@@ -808,7 +948,7 @@ class LeadTickTests(Leads, unittest.TestCase):
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadChaseTests(Leads, unittest.TestCase):
+class OwnerChaseTests(Leads, unittest.TestCase):
     ENV = {"COS_SILENT_S": "5"}
     CHASE = ('cos: no ledger event from you for 90 minutes. Record where you are with ledger say '
              '"$LEDGER_AS" "<status>"; do not answer this message.')
@@ -829,9 +969,9 @@ class LeadChaseTests(Leads, unittest.TestCase):
         self.flag("fail-me_cf")
         key, folder = self.lead("cf", 261)
         wait_until(lambda: "silent:cf" in self.alerts(key))
-        self.assertEqual(self.h.state("Lead", key).get("chase"), None)
+        self.assertEqual(self.h.state("Owner", key).get("chase"), None)
         self.flag("fail-me_cf", False)
-        wait_until(lambda: self.h.state("Lead", key).get("chase"))
+        wait_until(lambda: self.h.state("Owner", key).get("chase"))
 
     def test_a_working_pane_is_not_chased_until_hung_and_an_unreadable_one_is(self):
         self.pane_state("hw", "working")
@@ -849,9 +989,9 @@ class LeadChaseTests(Leads, unittest.TestCase):
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadAbortTests(Leads, unittest.TestCase):
+class OwnerAbortTests(Leads, unittest.TestCase):
     """restate-server aborts and reruns an attempt silent past its inactivity plus abort timeouts (1 s + 2 s here,
-    1 min + 10 min by default): Lead's own abort timeout keeps a long effect from running twice."""
+    1 min + 10 min by default): Owner's own abort timeout keeps a long effect from running twice."""
     ENV = {"RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT": "1s", "RESTATE_WORKER__INVOKER__ABORT_TIMEOUT": "2s"}
 
     def test_an_effect_longer_than_the_servers_timeouts_runs_once(self):
@@ -860,23 +1000,17 @@ class LeadAbortTests(Leads, unittest.TestCase):
         self.addCleanup(self.flag, "close-slow", False)
         self.observe(key, 270, "c1", flags=(), state="MERGED")
         self.assertEqual(self.closes("ab"), ["close ab"])
-        self.assertTrue(self.h.state("Lead", key)["end"]["closed"])
+        self.assertTrue(self.marks(key, 270)["end"]["closed"])
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadTimerTests(Leads, unittest.TestCase):
+class OwnerTimerTests(Leads, unittest.TestCase):
     ENV = {"COS_SETTLE_MAX_MIN": "0.1", "COS_WAKE_STALE_S": "3"}
-
-    def test_a_new_key_waits_for_one_confirming_read(self):
-        key, _ = self.lead("q", 230)
-        self.observe(key, 230, "c1")
-        self.assertEqual(self.sends("me/q"), [])
-        self.observe(key, 230, "c2")
-        self.assertEqual(len(self.sends("me/q")), 1)
 
     def test_a_delivered_wake_still_unresolved_after_the_stale_time_alerts_until_a_push(self):
         key, _ = self.lead("u", 231)
         self.observe(key, 231, "c1")
+        self.assertEqual(self.sends("me/u"), [])
         self.observe(key, 231, "c2")
         delivered = time.time()
         self.assertEqual(len(self.sends("me/u")), 1)

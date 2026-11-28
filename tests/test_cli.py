@@ -413,11 +413,10 @@ class PrTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.tmp),
                         COS_RESTATE_ADMIN=admin(self, self.replies))
 
-    def lead(self, of, **state):
-        """The task's Lead object in Restate, as the admin /query returns its state rows."""
+    def lead(self, pr, **marks):
         key = f"{self.tmp.resolve().name}/cor-1838"
-        self.replies["/query"] = {"rows": [{"service_name": "Lead", "service_key": key, "key": k,
-                                            "value_utf8": json.dumps(v)} for k, v in dict(state, of=of).items()]}
+        self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": "prs",
+                                            "value_utf8": json.dumps({pr: marks})}]}
 
     TEXT = ("[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
             " · mergeable: CONFLICTING (main @ 9c1d2e4)\n"
@@ -428,7 +427,7 @@ class PrTests(unittest.TestCase):
             "state: conflict+ci-failed+review-threads")
 
     def test_prints_the_state_from_one_graphql_call_and_the_wake_from_its_lead(self):
-        self.lead(self.PR["url"], wake={"key": f"{self.PR['headRefOid']}/conflict+ci-failed+review-threads/t1@o",
+        self.lead(self.PR["url"], wake={"key": f"{self.PR['headRefOid']}/conflict+ci-failed+review-threads/t1",
                                         "id": "w", "open": True, "at": int(time.time()) - 720})
         for target in ("cor-1838", "2838", self.PR["url"]):
             got = cos(["pr", target], env=self.env)
@@ -437,8 +436,7 @@ class PrTests(unittest.TestCase):
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
         self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
-        # A wake its Lead sent for the PR its task led before is not this PR's.
-        self.lead("https://github.com/o/r/pull/1", wake={"key": "x@o", "id": "w", "open": True, "at": 1})
+        self.lead("https://github.com/o/r/pull/1", wake={"key": "x", "id": "w", "open": True, "at": 1})
         got = cos(["pr", "cor-1838"], env=self.env)
         self.assertEqual((got.returncode, got.stdout), (0, self.TEXT + "\n"))
 
@@ -665,7 +663,8 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-f/events.jsonl").write_text("junk\n")  # unreadable, so checked as open
         self.replies["state"] = {"rows": [{"service_key": key, "value_utf8": json.dumps(time.time() + seconds)}
                                           for key, seconds in (("cos-b", -1080), ("cos-c", -900), ("cos-e", 300))]}
-        kick = f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable`"
+        kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable` "
+                "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos-durable`)")
         missing = "open tasks and no Ledger tick in Restate; restart `cos durable serve` to start it: " + kick
         want = [f"PROBLEM ledger cos-a: {missing}",
                 "PROBLEM ledger cos-b: its Ledger tick was due 18 minutes ago, more than 3 ticks late; a paused "
@@ -681,7 +680,8 @@ class DoctorTests(unittest.TestCase):
     def test_alert_pops_up_a_down_endpoint_or_none_registered(self):
         down = closed_port()
         self.replies["/deployments"] = {"deployments": [{"uri": down + "/", "id": "dp_1", "services": [{"name": "PR"}]}]}
-        kick = f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable`"
+        kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable` "
+                "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos-durable`)")
         for args in ((), ("--alert",)):
             got = self.doctor(*args)
             self.assertEqual(got.returncode, 1, got.stdout)
@@ -719,7 +719,7 @@ class DoctorTests(unittest.TestCase):
         self.replies["sys_invocation"] = {"rows": [backing_off]}
         got = self.doctor("--alert")
         self.assertEqual((got.returncode, got.stdout, self.pops()), (0, "", []))
-        services = ("Poller", "PR", "Branch", "Ledger", "Lead")
+        services = ("Poller", "PR", "Branch", "Ledger", "Owner")
         self.replies["sys_invocation"]["rows"] = [
             {"id": f"inv_{n}", "target": f"{name}/k/tick", "status": "paused", "retry_count": 70, "last_failure": "boom"}
             for n, name in enumerate(services)] + [backing_off]

@@ -198,6 +198,7 @@ class Watches(unittest.TestCase):
             + state_rows("Branch", "o/r b", subscribers=[subscriber("claude-code:flaky")])
             + state_rows("Branch", "o/r new-branch", subscribers=[subscriber(other)])
             + state_rows("PR", URL.format(12), owner="claude-code:live")
+            + state_rows("Owner", live, prs={URL.format(4): {"wake": {"key": "k1", "at": 5}}})
             + [{"service_name": "PR", "service_key": URL.format(13), "key": "subscribers", "value_utf8": "not json"}])
         r, d = self.data()
         self.assertEqual(d["restate"], "ok")
@@ -209,6 +210,11 @@ class Watches(unittest.TestCase):
         self.assertEqual([(w["conv"], w["status"], w["subscription"], w["owner"], w["woken"], w["address"])
                           for w in four["watch"]],
                          [(live, "live", "active", True, True, "me/live@m"), (other, "gone", "declined", False, False, None)])
+        self.assertEqual((four["watch"][0]["timeline"], four["watch"][0]["owner_wake"]),
+                         (f"{self.admin_url}/ui/virtual-objects/Owner/claude-code%3Alive", {"key": "k1", "at": 5}),
+                         "a session's own Owner object: its timeline and its last wake on this PR")
+        self.assertNotIn("timeline", four["watch"][1], "a session with no Owner object has no link")
+        self.assertEqual(rows["o/r#5"]["watch"][0].get("owner_wake"), None)
         timeline = f"{self.admin_url}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F4"
         self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": "me/live@m"}, "object": "PR",
                                             "key": URL.format(4), "timeline": timeline}])
@@ -227,14 +233,20 @@ class Watches(unittest.TestCase):
         self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
-    def test_a_pr_a_lead_is_bound_to_wakes_no_subscriber_so_none_flags_it(self):
-        self.admin.rows = (state_rows("PR", URL.format(4), subscribers=[subscriber("claude-code:gone")],
-                                      leads={"cos-x/a": {"via": "ledger", "since": "2026-11-25T08:00:00Z"}})
-                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone")]))
+    def test_a_session_behind_an_active_lead_entry_is_not_woken_and_one_behind_an_offline_lead_is(self):
+        lead = dict(subscriber("claude-code:x"), owner="cos-x/a", conv=None, via="ledger", address="")
+        self.admin.rows = (
+            state_rows("PR", URL.format(4), subscribers=[lead, subscriber("claude-code:gone")])
+            + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone")])
+            + state_rows("PR", URL.format(9), subscribers=[
+                dict(lead, status="offline", offline={"why": "resume failed", "at": "2026-11-25T09:00:00Z"}),
+                subscriber("claude-code:gone")]))
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
-        self.assertEqual([(w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]], [("gone", False)])
-        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#5"]["flags"]), ([], ["restate:push owner gone"]))
+        self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]],
+                         [("claude-code:gone", "gone", False)], "a lead entry shows as its ledger task, not here")
+        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#5"]["flags"], rows["o/r#9"]["flags"]),
+                         ([], ["restate:push owner gone"], ["restate:push owner gone"]))
 
     def test_each_pr_state_is_its_pr_objects_last_read(self):
         self.admin.lasts = last_rows(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))

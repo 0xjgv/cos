@@ -280,6 +280,12 @@ def pr_key(url):
     return None
 
 
+def owner_marks(state, url):
+    prs = state.get("prs") if isinstance(state, dict) else None
+    e = prs.get(pr_key(url)) if isinstance(prs, dict) else None
+    return e if isinstance(e, dict) else {}
+
+
 def no_checks(s, prev, now):
     """A PR with no checks counts as green NO_CHECKS_S after its head was first read with none; prev is the
     last read of it, now the read's time. Sets no_checks_since, kept while the head stays."""
@@ -338,9 +344,9 @@ def packet(s, ci_round=0):
     return "\n".join(lines)
 
 
-def round_line(k):
+def round_line(k, chief=True):
     return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
-            "the next push" + ("; the chief has been told" if k >= CI_ROUNDS_ALERT else ""))
+            "the next push" + ("; the chief has been told" if chief and k >= CI_ROUNDS_ALERT else ""))
 
 
 def ci_rounds(sent, task, url):

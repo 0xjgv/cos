@@ -5,13 +5,13 @@ the last 24h.
   cos board [--live] [--all]
 
 It reads the ledger (ledger board --all) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as
-its PR object last read it (PR.last), the lead's pane as its Lead object last read it (Lead.seen), and the Lead's
+its PR object last read it (PR.last), the lead's pane as its Owner object last read it (Owner.seen), and the Owner's
 wake, CI round, evidence and re-requests with the Ledger's alerts. No gh call, no Rex call and no write; when
 Restate does not answer it prints one line and exits 1. --live reads the open tasks' PRs from GitHub and the leads'
 panes from Rex instead, and Restate only for the marks (left out, with one line and exit 1, when it does not
 answer); it writes nothing either. --all prints every ledger under the state root, one section each.
 
-The PR, Lead and Ledger readers cos queue and cos watches share live here too.
+The PR, Owner and Ledger readers cos queue and cos watches share live here too.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -29,8 +29,7 @@ USAGE = "usage: cos board [--live] [--all]"
 
 
 def read():
-    """Every PR, Branch, Lead and Ledger object's state the read side shows, from one admin query."""
-    return ingress.objects("PR", "Branch", "Lead", "Ledger")
+    return ingress.objects("PR", "Branch", "Owner", "Ledger")
 
 
 def last(objects, url):
@@ -52,27 +51,23 @@ def reads(objects, tasks):
 
 
 def leads(objects, ledger):
-    """{task: its Lead object's state} for one ledger."""
     prefix = f"{ledger}/"
     return {key[len(prefix):]: state for (kind, key), state in objects.items()
-            if kind == "Lead" and key.startswith(prefix)}
+            if kind == "Owner" and key.startswith(prefix)}
 
 
 def marks(lead, url, task, alerts):
-    """The marks prstate.board reads, from a Lead's state for its task's PR url and its Ledger's alerts:
-    the wake, the CI round, the evidence run, the re-requests and the alerts the chief was asked."""
     out = {f"alert:{a}": str(e["item"]) for a, e in alerts.items()
            if isinstance(e, dict) and isinstance(e.get("item"), int)}
-    if not url or lead.get("of") != prstate.pr_key(url):
-        return out
-    w, ci, ev = lead.get("wake"), lead.get("ci"), lead.get("evidence")
+    mine = prstate.owner_marks(lead, url)
+    w, ci, ev = mine.get("wake"), mine.get("ci"), mine.get("evidence")
     if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
         out.update({f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])})
     if isinstance(ci, dict):
         out[f"ci-rounds:{task}"] = json.dumps(dict(ci, pr=url))
     if isinstance(ev, dict):
         out[f"{url}:evidence"] = json.dumps(dict(ev, pr=url))
-    for who, value in (lead.get("rerequested") or {}).items():
+    for who, value in (mine.get("rerequested") or {}).items():
         out[f"{url}:rerequested:{who}"] = str(value)
     return out
 
@@ -82,7 +77,6 @@ def pane_line(state):
 
 
 def from_restate(rows, mine):
-    """(the tasks whose lead has a pane, {task: (pane state, prompt)}, the oldest pane read) from each Lead.seen."""
     up, activity, at = [], {}, []
     for t, *_ in rows:
         seen = (mine.get(t["id"]) or {}).get("seen")

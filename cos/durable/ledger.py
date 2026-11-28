@@ -1,5 +1,5 @@
 """Ledger, one per ledger directory (key: its name): the durable tick that binds its leads' PRs, hands each open
-task's Lead its row and panes, and delivers the alerts its Leads report and its own (bad-data:, vanished:,
+task's Owner its row and panes, and delivers the alerts its Owners report and its own (bad-data:, vanished:,
 human-wait:) to the chief, with the driver and human wait reminders; and the one writer of wakes.jsonl."""
 import os
 import re
@@ -10,8 +10,8 @@ from pathlib import Path
 import restate
 
 from ..bin.prstate import pr_key
-from .lead import check as lead_check, ledger_env, notify, retire as lead_retire
-from .objects import NAME, RETENTION, RUN, bind, owner_of, poller_add, send, unbind
+from .objects import NAME, RETENTION, RUN, bind, login_of, poller_add, send, unbind
+from .owner import check as owner_check, ledger_env, notify, retire as owner_retire
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -151,11 +151,10 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     history = await ctx.get("history", type_hint=list) or []
     urls = sorted({k for url in board.get("pr_urls") or () if (k := pr_key(url))} - set(history))
     for url in urls:
-        ctx.object_send(poller_add, key=owner_of(url), arg={"key": url, "full": False},
+        ctx.object_send(poller_add, key=login_of(url), arg={"key": url, "full": False},
                         idempotency_key=f"add:{url}:{ctx.request().id}")
     if urls:
         ctx.set("history", sorted([*history, *urls]))
-    # Each open task's Lead gets its row and panes each tick (Lead.check); a task that left the open ones is retired.
     listed = rows(board)
     found = {r[0]["id"] for r in listed}
     panes = await ctx.run_typed("workers", workers, RUN) if listed else []
@@ -180,12 +179,12 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             continue
         task, lead = t["id"], t.get("lead") or t["id"]
         mine = None if panes is None else [w for w in panes if w["name"] == lead]
-        ctx.object_send(lead_check, key=f"{name}/{task}", arg={
+        ctx.object_send(owner_check, key=f"{name}/{task}", arg={
             "slot": slot, "dir": folder, "task": t, "wait": {"status": status, "after": after}, "panes": mine,
             "vanished": task in vanished}, idempotency_key=f"check:{name}/{task}:{slot}")
     tasks = await ctx.get("tasks", type_hint=list) or []
     for task in sorted(set(tasks) - found):
-        ctx.object_send(lead_retire, key=f"{name}/{task}", arg=None, idempotency_key=f"retire:{name}/{task}:{slot}")
+        ctx.object_send(owner_retire, key=f"{name}/{task}", arg=None, idempotency_key=f"retire:{name}/{task}:{slot}")
     if tasks != sorted(found):
         ctx.set("tasks", sorted(found))
     if reports != (await ctx.get("reports", type_hint=dict) or {}):
@@ -275,7 +274,7 @@ async def deliver(ctx, folder, slot, found, human, now):
 
 @ledger.handler()
 async def log(ctx: restate.ObjectContext, arg: dict) -> bool:
-    """The one writer of the ledger's wakes.jsonl: a Lead's v1 wake and outcome records, one line each, in order."""
+    """The one writer of the ledger's wakes.jsonl: an Owner's v1 wake and outcome records, one line each, in order."""
     records = arg.get("records") if isinstance(arg, dict) else None
     if not isinstance(records, list) or not records or not all(record_id(r) for r in records):
         raise restate.TerminalError(f"Ledger.log: {arg!r} is not {{\"records\": [<a v1 wake or outcome>, ...]}}")
@@ -287,7 +286,7 @@ async def log(ctx: restate.ObjectContext, arg: dict) -> bool:
 
 @ledger.handler()
 async def report(ctx: restate.ObjectContext, arg: dict) -> None:
-    """A Lead's alerts, kept by task with the slot they came in; the next Ledger.tick delivers them."""
+    """An Owner's alerts, kept by task with the slot they came in; the next Ledger.tick delivers them."""
     task, alerts, ended = (arg.get(k) for k in ("task", "alerts", "pr_ended")) if isinstance(arg, dict) else (None,) * 3
     resumable = arg.get("resumable", True) if isinstance(arg, dict) else None
     if not isinstance(task, str) or not NAME.fullmatch(task) or not isinstance(alerts, dict) \

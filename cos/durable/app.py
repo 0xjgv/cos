@@ -5,13 +5,13 @@ import time
 import restate
 
 from ..bin import ingress
-from .lead import lead
+from .owner import owner
 from .ledger import ledger, ledger_dirs
 from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
-app = restate.app([pr, branch, poller, ledger, lead])
+app = restate.app([pr, branch, poller, ledger, owner])
 
 
 def serve(port):

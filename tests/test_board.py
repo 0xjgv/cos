@@ -72,8 +72,6 @@ class Admin(BaseHTTPRequestHandler):
 
 
 class Board(unittest.TestCase):
-    """cos board from Restate's PR, Lead and Ledger state (a stub admin /query), and --live from GitHub and Rex."""
-
     def setUp(self):
         t = self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(t)]))
@@ -122,20 +120,21 @@ class Board(unittest.TestCase):
             + rows("PR", URL.format(5), last={"url": URL.format(5), "state": "OPEN", "read_at": iso(5), "full": False})
             + rows("PR", URL.format(6), last=dict(last(6, state="MERGED"), read_at=iso(3600)))
             + rows("PR", URL.format(7), last=last(7, ci="FAILURE"))
-            + rows("Lead", "cos-x/a", of=URL.format(1), seen=seen(),
-                   wake={"key": f"{a['wake_key']}@{ME}", "id": "w1", "open": True, "at": int(time.time()) - 720},
-                   ci={"pr": URL.format(1), "owner": ME, "sha": a["sha"], "failed": ["unit"], "round": 2},
-                   rerequested={"rev": f"{a['sha'][:7]} {int(time.time()) - 60}"})
-            + rows("Lead", "cos-x/b", of=URL.format(2), seen=seen(activity="idle", ago_s=50),
-                   evidence={"key": "k", "sha": b["sha"], "ok": False, "lines": ["criterion 1 fails"], "review": [],
-                             "unproven": [], "told": None})
-            + rows("Lead", "cos-x/c", seen=seen(activity="waiting_input", prompt="Allow edit of x.py?"))
-            + rows("Lead", "cos-x/d", seen=seen(where="gone", activity="unknown"))
-            + rows("Lead", "cos-x/g", seen=seen(activity="hung"))
-            # m's Lead marks belong to the PR its task led before: they are not shown for PR 7.
-            + rows("Lead", "cos-x/m", of=URL.format(3), seen=seen(),
-                   wake={"key": "x@y", "id": "w0", "open": True, "at": int(time.time()) - 60})
-            + rows("Lead", "cos-y/a", seen=seen(where="gone"))
+            + rows("Owner", "cos-x/a", seen=seen(), prs={URL.format(1): {
+                   "wake": {"key": a["wake_key"], "id": "w1", "open": True, "at": int(time.time()) - 720},
+                   "ci": {"pr": URL.format(1), "owner": ME, "sha": a["sha"], "failed": ["unit"], "round": 2},
+                   "rerequested": {"rev": f"{a['sha'][:7]} {int(time.time()) - 60}"}}})
+            + rows("Owner", "cos-x/b", seen=seen(activity="idle", ago_s=50), prs={URL.format(2): {
+                   "evidence": {"key": "k", "sha": b["sha"], "ok": False, "lines": ["criterion 1 fails"], "review": [],
+                                "unproven": [], "told": None}}})
+            + rows("Owner", "cos-x/c", seen=seen(activity="waiting_input", prompt="Allow edit of x.py?"))
+            + rows("Owner", "cos-x/d", seen=seen(where="gone", activity="unknown"))
+            + rows("Owner", "cos-x/g", seen=seen(activity="hung"))
+            + rows("Owner", "cos-x/m", seen=seen(),
+                   prs={URL.format(3): {"wake": {"key": "x@y", "id": "w0", "open": True, "at": int(time.time()) - 60}}})
+            + rows("Owner", "cos-y/a", seen=seen(where="gone"))
+            + rows("Owner", "codex:cos-x/a", prs={URL.format(1): {
+                   "wake": {"key": "x@y", "at": int(time.time()) - 5}, "rerequested": {"other": a["sha"]}}})
             + rows("Ledger", "cos-x", alerts={f"unresolved:a@{a['sha'][:7]}": {"count": 1, "item": 4, "rang": True},
                                              "waiting:c": {"count": 1, "item": "?", "rang": False}}))
 
