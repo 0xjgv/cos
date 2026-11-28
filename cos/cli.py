@@ -27,7 +27,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py", "machine": "machine.py"}
+           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -222,6 +222,13 @@ HELP = (
             "`cos distill --dry-run` previews the run and opens nothing",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
             "(~/Code/cos)")),
+        ("cost", "[--since <YYYY-MM-DD>] [--json]", "tokens and your touches per PR, from this machine's transcripts",
+         "r", ("cost [--since <YYYY-MM-DD>] [--json]",), (
+            "charges each API call to the PR of the worktree and branch it ran in; the cohort line counts the calls "
+            "on no PR's branch",
+            "the summary covers the PRs merged since the date (default 7 days ago): median and p90 units, human "
+            "prompts and decisions per PR, and the share spent in wake windows",
+            "exits 1 when the Restate admin API or a gh read fails, still printing the rest; it writes nothing")),
     )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
