@@ -157,3 +157,61 @@ Not taken in this run: accepting a stop after a verified reply or resolution, wh
 ## How it runs
 
 One worker per change, each in its own worktree, then one merge into `autonomy-min-tokens`. C1 and C2 touch disjoint files but for `cos/cli.py`. A separate worker checks each diff against this plan. Decisions are logged in `docs/autonomy-min-tokens.decisions.tsv`.
+
+## Results
+
+Written at the end of the run, 2026-11-29. Nothing is pushed, installed or deployed.
+
+### Against "Done means"
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met. | `make test` at the branch head: 372 tests, exit 0. The base passed too. |
+| 2 | Met. | `tests.test_cost` holds hand-computed fixtures. On a copy of the real week, `cos cost` read 35,696 calls and 978,966,038 units. A recount written separately, run seconds later, read 35,698 and 978,992,778. Two sessions were still writing. |
+| 3 | Met. | `tests.test_durable_pr` `StopGateTests` and `StopRecordTests`, and the Stop cases in `tests/claim.sh`. |
+| 4 | Met once, on haiku. | `tests/live_autonomy.py`, scenario `asks-the-human`, second try: refused once, then the second stop stood. |
+| 5 | Met. | `tests.test_durable_pr` `PRAckTests` and `AckTests`. The live run also showed the old path: a session that could not ack went `no ack` and the "reopen one" pop-up fired. |
+| 6 | Not met. | One request from a mock session's `cos ack` reached the mini's ingress during a debug run. The mini answered 404, and a read-only query found no state and no invocation for that key. `~/.zshenv` exports the mini's addresses and the Bash tool runs zsh. The rig now redirects `ZDOTDIR`. |
+
+### The two numbers, for 2026-11-21 to 2026-11-28
+
+From `cos cost --since 2026-11-21` on the MacBook, with a copied state root.
+
+| Measure | Value |
+|---|---|
+| PRs merged in the window | 90 |
+| Units per merged PR | median 1.65M, p90 7.94M |
+| Typed prompts per merged PR | median 1.5, p90 6 |
+| Merged PRs with no typed prompt at all | 23 of 91 rows |
+| Decisions recorded per merged PR | median 0 |
+| Share of a merged PR's units spent before it opened | 42.8% |
+| Share spent inside wake windows | 18.9% |
+| Units on PRs closed unmerged | 18.7M on 4 PRs |
+| Share of all units charged to any PR | 35.5% of 979M |
+
+The other 64.5% ran on no PR's branch. Sessions on `main` in `~/Code/corgea`, `~/Code/cos`, `thumper` and `doghouse` hold 445M units, more than every PR together. The tool cannot tell a chief from an interactive session there.
+
+A unit is one input token. Cache writes weigh 1.25, cache reads 0.1 and output 5. Typed prompts include a chief that types through Rex.
+
+### What the evidence says about each change
+
+- `cos cost` works and is cheap: about 15 seconds and under 10 GraphQL points a run.
+- `cos ack` is the change that matters. In the live run a haiku session answered every clean no-op wake with `cos ack` on its own, from the footer line alone, and stayed active with no pop-up.
+- The stop gate should stay off. The replay found 1 abandoned stop in 32, and the live run refused a session one second after it had resolved its thread. Its record, `stops.jsonl`, is still useful as a count.
+- `--ask` was never used in three live tries. The session answered the human's question itself and resolved the thread. That was haiku without the lead prompt, so it is not settled.
+- The review round rule was dropped. A study of 77 review items found real defects at about 1 in 6 in early and late rounds alike.
+
+### What stays open
+
+- No lead on Opus has run any of this. The live run used haiku, a stub for Reason and a stub for GitHub.
+- A wake that arrives while a session is mid-turn may be counted as owed at the end of that turn. A reviewer suspected it and nobody proved it.
+- GitHub refused the work account's GraphQL calls on this MacBook twice during the run. A poller-style read costs 42 points per 20 PRs. What used the quota is unknown, and the mini's own reads were fresh.
+- `acks` and a session's place in Restate are pruned a week after a PR ends, so `cos cost` over a longer window undercounts both.
+- The next experiment, from astra and from the data: hand a wake to a short-context session and compare it with resuming the full conversation.
+
+### To try it
+
+1. Install this branch on the mini and the MacBook.
+2. Nothing else is needed for `cos ack`: the wake footer and the lead prompt name it.
+3. Add the `Stop` entry from the README to `~/.claude/settings.json` to start recording `stops.jsonl`.
+4. Run `cos cost` weekly and watch units and typed prompts per merged PR.
