@@ -232,12 +232,18 @@ print(json.dumps({{"data": {{"p" + m[1]: {{"pullRequest": prs.get(m[2])}} for m 
             "human_prompts": {"median": 0.5, "p90": 1}, "decisions": {"median": 1.5, "p90": 3},
             "in_wakes_share": round((600 + 22) / (4060 + 22), 3), "closed_unmerged": {"prs": 1, "units": 230}})
         # 12 calls read: the chief's c1 and c2 and the subagent's s3 in C on main match no PR; old.jsonl is not read.
-        self.assertEqual(out["cohort"], {"calls": 12, "charged": 9, "no_pr": 3, "unreadable_transcripts": 1,
-                                         "unsupported_sessions": 2})
         cohort = out["cohort"]
-        self.assertEqual(cohort["charged"] + cohort["no_pr"], cohort["calls"], "the parts add up to every call read")
-        self.assertEqual(sum(r["tokens"][k]["calls"] for r in out["rows"] for k in ("before_open", "after_open")),
-                         cohort["charged"], "each charged call on one PR's row, once")
+        self.assertEqual(cohort, {
+            "calls": 12, "units": 4812 + 201,
+            "charged": tokens(9, input=1000 + 10 + 300 + 7 + 200 + 20, cache_read=2000 + 5000, cache_write=400 + 800,
+                              output=100 + 50 + 20 + 40 + 3 + 2, units=1537 + 700 + 1500 + 5 * 215),
+            "no_pr": tokens(3, input=100 + 50 + 1, output=10, units=151 + 5 * 10),
+            "unreadable_transcripts": 1, "unsupported_sessions": 2})
+        self.assertEqual(cohort["charged"]["calls"] + cohort["no_pr"]["calls"], cohort["calls"],
+                         "the parts add up to every call read")
+        for k in ("calls", "units"):
+            self.assertEqual(sum(r["tokens"][s][k] for r in out["rows"] for s in ("before_open", "after_open")),
+                             cohort["charged"][k], "each charged call on one PR's row, once")
         graphql = [c for c in (self.tmp / "calls").read_text().splitlines() if c.startswith("api graphql")]
         self.assertEqual(len(graphql), 1, "one GraphQL call for one owner")
         self.assertEqual(len(self.admin.seen), 1)
@@ -263,8 +269,8 @@ print(json.dumps({{"data": {{"p" + m[1]: {{"pullRequest": prs.get(m[2])}} for m 
             f"merged since {day}: PRs 2, units per PR median 2,041 p90 4,060, human prompts median 0.5 p90 1, "
             "decisions median 1.5 p90 3, in wakes 15.2% of their units",
             f"closed unmerged since {day}: PRs 1, units 230",
-            "cohort: calls read 12 = charged to a PR 9 + on no PR's branch 3; not counted: unreadable transcripts 1, "
-            "sessions in an unsupported harness 2"])
+            "cohort: calls read 12 (5,013 units) = charged to a PR 9 (4,812 units) + on no PR's branch 3 (201 units); "
+            "not counted: unreadable transcripts 1, sessions in an unsupported harness 2"])
 
     def test_a_worktree_and_branch_reused_for_a_later_pr_split_by_time(self):
         E = str(self.tmp / "repo" / ".worktrees" / "e")
@@ -302,12 +308,17 @@ print(json.dumps({{"data": {{"p" + m[1]: {{"pullRequest": prs.get(m[2])}} for m 
                                                        units=1010 + 700 + 1500 + 850)),
                          "all after open, unread")
         self.assertEqual(one["decisions"], 1, "the ledger's decision; the PR object's were not read")
-        self.assertEqual(out["cohort"], {"calls": 12, "charged": 8, "no_pr": 4, "unreadable_transcripts": 1,
-                                         "unsupported_sessions": 1})
+        self.assertEqual(out["cohort"], {
+            "calls": 12, "units": 4790 + 223,
+            "charged": tokens(8, input=1537 - 7, cache_read=7000, cache_write=1200, output=215 - 3,
+                              units=1530 + 700 + 1500 + 5 * 212),
+            "no_pr": tokens(4, input=151 + 7, output=10 + 3, units=158 + 5 * 13),
+            "unreadable_transcripts": 1, "unsupported_sessions": 1}, "s1 on no PR's branch without Restate")
         self.assertEqual(out["summary"]["merged"], 0)
         text = self.cos("cost")
         self.assertEqual((text.returncode, text.stderr.count("\n")), (1, 2))
-        self.assertIn("cohort: calls read 12 = charged to a PR 8 + on no PR's branch 4", text.stdout)
+        self.assertIn("cohort: calls read 12 (5,013 units) = charged to a PR 8 (4,790 units) + on no PR's branch 4 "
+                      "(223 units)", text.stdout)
 
     def test_bad_usage(self):
         for args in (("x",), ("--since",), ("--since", "2026-13-01"), ("--json", "--json"),

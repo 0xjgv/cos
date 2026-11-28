@@ -19,9 +19,9 @@ human and peer prompts charged the same way, WAKE packets, cos notices and task 
 decisions (ledger decision events on its task, its PR object's); its WAKE receipts; and its rows in
 <state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge). Then, over the PRs merged since the date:
 median and p90 units, human prompts and decisions per PR, and the in-wakes share of their units; the units on PRs
-closed unmerged since the date; and the cohort: every call read, charged or on no PR's branch, then the transcripts
-that could not be read and the codex sessions (a ledger task's lead_conversation or a PR subscriber), whose calls
-are not counted.
+closed unmerged since the date; and the cohort: every call read and its units, charged or on no PR's branch, then
+the transcripts that could not be read and the codex sessions (a ledger task's lead_conversation or a PR subscriber),
+whose calls are not counted.
 
 An unreachable admin API, an unreadable ledger or stops.jsonl, or a failed gh read is one line each on stderr and
 exit 1; the rest still prints. It writes nothing.
@@ -256,14 +256,16 @@ def show(rows, s, cohort, day):
                    f"peer decisions {r['decisions']} wakes {r['wakes']} nudges {r['nudges']} would "
                    f"{r['would_nudge']} sessions {len(r['sessions'])}")
     u, h, d, share = s["units"], s["human_prompts"], s["decisions"], s["in_wakes_share"]
+    c, n = cohort["charged"], cohort["no_pr"]
     out += [f"merged since {day}: PRs {s['merged']}, units per PR median {num(u['median'], ',.0f')} p90 "
             f"{num(u['p90'], ',.0f')}, human prompts median {num(h['median'])} p90 {num(h['p90'])}, decisions median "
             f"{num(d['median'])} p90 {num(d['p90'])}, in wakes {num(share, '.1%')} of their units",
             f"closed unmerged since {day}: PRs {s['closed_unmerged']['prs']}, units "
             f"{s['closed_unmerged']['units']:,.0f}",
-            f"cohort: calls read {cohort['calls']} = charged to a PR {cohort['charged']} + on no PR's branch "
-            f"{cohort['no_pr']}; not counted: unreadable transcripts {cohort['unreadable_transcripts']}, sessions in "
-            f"an unsupported harness {cohort['unsupported_sessions']}"]
+            f"cohort: calls read {cohort['calls']} ({cohort['units']:,.0f} units) = charged to a PR {c['calls']} "
+            f"({c['units']:,.0f} units) + on no PR's branch {n['calls']} ({n['units']:,.0f} units); not counted: "
+            f"unreadable transcripts {cohort['unreadable_transcripts']}, sessions in an unsupported harness "
+            f"{cohort['unsupported_sessions']}"]
     return "\n".join(out)
 
 
@@ -317,12 +319,12 @@ def main(argv):
                         "prompts": {"human": 0, "peer": 0}, "decisions": decisions[url], "wakes": 0, "nudges": 0,
                         "would_nudge": 0}
         return out[url]
-    charged = 0
+    cohort = {"calls": len(calls), "charged": tokens(), "no_pr": tokens()}
     for c in calls.values():
         url = resolve(cands[(c["cwd"], c["branch"])], c["at"], gh)
+        add(cohort["charged" if url else "no_pr"], c["usage"])
         if url is None:
             continue
-        charged += 1
         r = row(url)
         opened = prstate.epoch(r["opened_at"])
         before = opened is not None and c["at"] is not None and c["at"] < opened
@@ -350,8 +352,8 @@ def main(argv):
     rows = sorted(out.values(), key=lambda r: (-units(r), r["pr"]))
     for r in rows:
         r["sessions"] = sorted(r["sessions"])
-    cohort = {"calls": len(calls), "charged": charged, "no_pr": len(calls) - charged,
-              "unreadable_transcripts": unreadable, "unsupported_sessions": len(codex)}
+    cohort.update(units=round(cohort["charged"]["units"] + cohort["no_pr"]["units"], 2),
+                  unreadable_transcripts=unreadable, unsupported_sessions=len(codex))
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
     s = summary(rows, since)
     print(json.dumps({"since": day, "rows": rows, "summary": s, "cohort": cohort, "problems": problems}, indent=2)
