@@ -703,9 +703,11 @@ def _reason(*command):
     return done.stdout if done.returncode == 0 else None
 
 
-# Each agent command's Reason kind and its subcommands that start no session. `-p`/`--print` starts none either,
-# cos's teammate asks and distill among them; a process with no terminal is a daemon (`codex app-server`).
-AGENTS = {"claude": ("claude-code", {"mcp"}), "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"})}
+# Each agent command's Reason kind, its subcommands that start no session, and its flags that start none: Claude's
+# `-p`/`--print` (cos's teammate asks and distill among them); Codex's `-p` is `--profile`, an interactive session.
+# A process with no terminal is a daemon (`codex app-server`).
+AGENTS = {"claude": ("claude-code", {"mcp"}, {"-p", "--print"}),
+          "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"}, set())}
 
 
 def _session_problems(procs):
@@ -713,8 +715,8 @@ def _session_problems(procs):
     {key: text}: cos sends every WAKE over Reason, so a session it does not list cannot be woken."""
     running = {"claude-code": 0, "codex": 0}
     for _, tty, argv in procs:
-        kind, subcommands = AGENTS.get(Path(argv[0]).name, (None, set()))
-        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not {"-p", "--print"} & set(argv):
+        kind, subcommands, batch = AGENTS.get(Path(argv[0]).name, (None, set(), set()))
+        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not batch & set(argv):
             running[kind] += 1
     if not any(running.values()):
         return {}

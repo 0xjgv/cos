@@ -785,9 +785,10 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertFalse((self.logs / "reason.log").exists(), "no session runs, so who is not read")
         with self.ps.open("a") as ps:
-            ps.write("  48 ttys002 claude --resume b\n")
+            ps.write("  48 ttys002 claude --resume b\n  49 ttys003 codex -p work\n")
         got = self.doctor()
-        self.assertIn("PROBLEM " + self.MISSING.format("1 claude-code running, 0 on Reason"), got.stdout.splitlines())
+        self.assertIn("PROBLEM " + self.MISSING.format("1 claude-code running, 0 on Reason; 1 codex running, 0 on Reason"),
+                      got.stdout.splitlines())
 
     def test_a_failed_who_read_is_a_problem(self):
         self.ps.write_text("  31 ttys001 claude\n")
