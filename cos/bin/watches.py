@@ -10,7 +10,8 @@ One row per PR, from the ledgers and Restate; no gh call and no write. How it is
   restate      a subscriber in Restate's PR object (or its Branch object before the PR exists), from cos watch
                or a push (cos claim-hook): restate:<how it subscribed>, the owner marked, each subscriber's
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
-               the object's invocation timeline in the Restate UI
+               the object's invocation timeline in the Restate UI; each subscriber's own Owner object (keyed by
+               its conversation) adds its timeline link and the last wake it got for that PR
 The owner is the session woken: the task's lead, else the PR object's owner; while a lead is bound to the PR
 (PR.leads), its subscribers are not woken.
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
@@ -198,12 +199,16 @@ def read_restate(rows, snaps, contacts, objects):
                                    object=kind, key=key, timeline=ingress.timeline(kind, key)))
         for s in subs:
             via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
+            mine = objects.get(("Owner", s["conv"]))
+            wake = prstate.owner_marks(mine, key).get("wake") if kind == "PR" else None
             row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
                                      else "restate", subscription=subscription, conv=s["conv"],
                                      worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
                                      owner=s["conv"] == state.get("owner"),
                                      woken=subscription == "active" and not state.get("leads"),
-                                     since=s.get("since"), push=s.get("push"), offline=s.get("offline")))
+                                     since=s.get("since"), push=s.get("push"), offline=s.get("offline"),
+                                     **({"timeline": ingress.timeline("Owner", s["conv"]),
+                                         "owner_wake": wake if isinstance(wake, dict) else None} if mine else {})))
 
 
 def find_pr(snaps, repo, branch, sha):
@@ -356,6 +361,7 @@ function rowEl(r) {
     head.append(el("strong", x.how), " " + (x.task ? x.ledger + "/" + x.task + " (" + x.state + ") " : ""),
                 x.owner ? el("span", " owner", "meta") : "", x.subscription ? el("span", " " + x.subscription, "meta") : "", el("span", " " + (x.status || "-"), x.status || ""), (x.address ? " " + x.address : "") + (x.detail ? " (" + x.detail + ")" : ""),
                 x.woken ? "" : el("span", " not woken", "meta"));
+    if (x.timeline) { head.append(" "); head.append(link(x.timeline, "Owner invocations")); }
     div.append(head);
     [x.conv ? el("code", x.conv) : null, meta(x.worktree)].filter(p => p).forEach(p => { const d = el("div"); d.append(p); div.append(d); });
     div.style.marginBottom = ".35rem";

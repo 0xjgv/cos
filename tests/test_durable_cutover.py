@@ -121,12 +121,16 @@ class CutoverTests(unittest.TestCase):
         self.hook(wt, "s-1")
         wait_until(lambda: self.sends(key))
         self.assertEqual(self.sends(key), [f"send me/s1 {wake(pr, key)}"])
-        # The stub logs the send inside PR.observe, before the handler sets owner and pending.
-        wait_until(lambda: "pending" in self.h.state("PR", key))
+        # The stub logs the send inside Owner.offer, before its PR.report sets the PR's owner and delivers pending.
+        wait_until(lambda: self.h.state("PR", key).get("pending", {}).get("phase") == "delivered")
         st = self.h.state("PR", key)
-        self.assertEqual([(s["conv"], s["via"], s["worktree"], s["push"], s["status"]) for s in st["subscribers"]],
-                         [("claude-code:s-1", "push", str(wt), {"sha": sha, "at": at}, "active")])
+        self.assertEqual([(s["conv"], s["owner"], s["via"], s["worktree"], s["push"], s["status"])
+                          for s in st["subscribers"]],
+                         [("claude-code:s-1", "claude-code:s-1", "push", str(wt), {"sha": sha, "at": at}, "active")])
         self.assertEqual((st["owner"], st["pending"]["to"]), ("claude-code:s-1", "claude-code:s-1"))
+        # The pusher's own Owner object holds the PR and its wake (fusion#820's missing object).
+        self.assertEqual(self.h.state("Owner", "claude-code:s-1")["prs"][key]["wake"]["key"],
+                         prstate.derive(pr)["wake_key"])
         self.assertEqual(self.h.state("Branch", "hk/r feat"), {"pr": {"url": key, "at": at}})
         shutil.rmtree(self.state / ".sessions" / "pushes")
         self.hook(wt, "s-1")

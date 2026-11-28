@@ -1,9 +1,16 @@
-"""Owner, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
-PR.observe sends it each read of its bound PR; Ledger.tick sends it the task row and its panes each tick
-(Owner.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
-acts on a read it has not acted on yet. Its marks for a PR live in prs[<pr>]: the read (s, cycle, acted), its
-offer (the read's wake key, when PR.observe found it due), the wake, CI round, evidence, ready and stalled notices,
-re-requests and end."""
+"""Owner, one per agent cos wakes, keyed by it: a lead's is <ledger>/<task>, any other session's its conversation
+(claude-code:<id>, codex:<id>). The key's grammar is its kind.
+
+A lead's Owner is everything cos does for one lead. PR.observe sends it each read of its bound PR; Ledger.tick
+sends it the task row and its panes each tick (Owner.check), which reads its pane, supervises it (resume, chase,
+reminders, wait release, Reason status) and acts on a read it has not acted on yet. Its marks for a PR live in
+prs[<pr>]: the read (s, cycle, acted), its offer (the read's wake key, when PR.observe found it due), the wake, CI
+round, evidence, ready and stalled notices, re-requests and end.
+
+A session's Owner holds every PR it subscribed to (prs[<pr>]: the offer in flight, the wake, CI round, re-requests
+and ready pop-ups). PR offers it a wake (Owner.offer), and it reports what reaching the session over Reason did
+(PR.report); PR alone picks who is next. It is the duty Owner of a PR it owns: PR sends it each read, for the
+re-requests and the ready pop-up. An ended PR's read is its end notice. PR.prune retires its entry."""
 import hashlib
 import os
 import re
@@ -14,9 +21,11 @@ from pathlib import Path
 import restate
 
 from ..bin import prstate
-from ..bin.identities import owner_hash, remember_worker, worker_conversation
+from ..bin.identities import conversation, owner_hash, remember_worker, worker_conversation
 from ..bin.prstate import pr_key
-from .objects import LEAD_KEY, NAME, RETENTION, RUN, iso, lookup, popup, send
+from .objects import (LEAD_KEY, NAME, RETENTION, RUN, ask_reviewers, iso, keep, lookup, popup, pr_label, send,
+                      wake_text)
+from .objects import report as pr_report
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -151,6 +160,15 @@ def lead_key(key, handler):
     if not m:
         raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task>")
     return m[1], m[2]
+
+
+def is_lead(key, handler):
+    """True for a lead's key, False for a session's; any other key is refused."""
+    if LEAD_KEY.fullmatch(key):
+        return True
+    if conversation(key):
+        return False
+    raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task> or a conversation")
 
 
 class Turn:
@@ -607,9 +625,109 @@ def read_arg(arg):
     return dict(s, key=url), cycle, arg.get("due", False)
 
 
+def with_round(packet, ci):
+    """A session's packet with the CI round line, from round 2, where effects.packet puts it: after the header."""
+    if not ci or ci["round"] < 2:
+        return packet
+    head, _, rest = packet.partition("\n")
+    return "\n".join([head, prstate.round_line(ci["round"], chief=False), *([rest] if rest else [])])
+
+
+async def session_read(ctx, arg):
+    """A read for a session's Owner: an ended PR's is its end notice, answered with PR.report; an open one comes
+    only to the PR's duty Owner, which re-requests reviewers once per (sha, reviewer), pops up a ready head once
+    while a cos watch entry has not declined, and drops a CI round on a green read."""
+    s, cycle, _ = read_arg(arg)
+    duty, watched, address, legacy = (arg.get(k) for k in ("duty", "watched", "address", "legacy"))
+    if not isinstance(duty or False, bool) or not isinstance(watched or False, bool) \
+            or not isinstance(address or "", str) or not isinstance(legacy or {}, dict):
+        raise restate.TerminalError(f"Owner.observe: {arg!r} has a bad duty, watched, address or legacy")
+    me, url = ctx.key(), s["key"]
+    if s["state"] in ("MERGED", "CLOSED"):
+        looked = await ctx.run_typed("addr:end", lookup, RUN, me)
+        to = looked["address"] or address or ""
+        text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
+                "Carry on with what waited on it, if anything.")
+        # Told when sent, or when Reason was read and the session has no address left: nobody to tell.
+        ok = await ctx.run_typed("end", send, RUN, to, text) if to else looked["read"]
+        ctx.object_send(pr_report, key=url, arg={"owner": me, "end": True, "ok": ok},
+                        idempotency_key=f"report:{url}:end:{me}:{cycle}")
+        return
+    if not duty:
+        return
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    e = dict(prs.get(url) or {})
+    # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with entries() in objects.py.
+    for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
+        if isinstance(old, dict):
+            e[mark] = {**old, **(e.get(mark) or {})}
+    if e.get("ci") and (s.get("checks") or {}).get("rollup") == "SUCCESS":
+        del e["ci"]
+    done = e.get("rerequested") or {}
+    who = [r for r in s.get("rerequest") or [] if done.get(r) != s["sha"]]
+    if who:
+        try:
+            await ctx.run_typed(f"rerequest:{s['sha']}:{','.join(who)}", ask_reviewers, RUN, url, s["number"], who)
+        except restate.TerminalError:
+            await ctx.run_typed(f"rerequest-failed:{s['sha']}:{','.join(who)}", popup, RUN,
+                                f"cos {pr_label(url)}: re-requesting review from {', '.join(who)} on {url} failed; "
+                                "request it yourself")
+        for r in who:
+            done = keep(done, r, s["sha"])
+        e["rerequested"] = done
+    popped = e.get("ready") or {}
+    if s.get("ready") is True and watched and s["sha"] not in popped:
+        checks = (s.get("checks") or {}).get("rollup") or ""
+        text = (f"cos {pr_label(url)}: {s.get('title') or ''} {url} is ready to merge (review {s.get('review') or ''}, "
+                f"{'no checks' if checks == 'NONE' else 'checks green'}); cos queue lists it")
+        if await ctx.run_typed(f"ready:{s['sha']}", popup, RUN, text):
+            e["ready"] = keep(popped, s["sha"], iso(await ctx.time()))
+    if e != (prs.get(url) or {}):
+        ctx.set("prs", {**prs, url: e})
+
+
+@owner.handler()
+async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
+    """PR's offer of a wake to this session, {pr, key, gen, packet, next, s, delivered}: it looks up the session's
+    Reason address and sends the packet (with its CI round from 2, and the footer naming next), then reports
+    delivered, failed (gone: no address; send failed) or unread (the Reason read failed). delivered: true is a
+    wake the SessionStart hook printed: it is recorded and nothing is sent or reported."""
+    if is_lead(ctx.key(), "offer"):
+        raise restate.TerminalError(f"Owner.offer: {ctx.key()!r} is a lead; its wakes come with its PR's reads")
+    url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
+        if isinstance(arg, dict) else (None,) * 6
+    if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
+            or not all(isinstance(v, str) for v in (gen, packet, nxt)) or not (s is None or isinstance(s, dict)) \
+            or not isinstance(arg.get("delivered", False), bool):
+        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered}}")
+    me, now = ctx.key(), int(await ctx.time())
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    e = {k: v for k, v in (prs.get(url) or {}).items() if k != "offer"}
+    if arg.get("delivered"):
+        ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
+        return
+    ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
+    looked = await ctx.run_typed("addr", lookup, RUN, me)
+    result, why, address = "unread", "", looked["address"]
+    if looked["read"] and not address:
+        result, why = "failed", "gone"
+    elif looked["read"]:
+        ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
+        if await ctx.run_typed("send", send, RUN, address, wake_text(url, with_round(packet, ci), nxt)):
+            result = "delivered"
+            e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
+        else:
+            result, why = "failed", "send failed"
+    ctx.set("prs", {**prs, url: e})
+    ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result, "why": why,
+                                             "address": address},
+                    idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
+
+
 @owner.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    lead_key(ctx.key(), "observe")
+    if not is_lead(ctx.key(), "observe"):
+        return await session_read(ctx, arg)
     s, cycle, due = read_arg(arg)
     t = await ctx.get("task", type_hint=dict)
     # A read of a PR its task no longer leads (a push binding not yet unbound) is not kept.
@@ -680,10 +798,26 @@ async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
 
 
 @owner.handler()
-async def retire(ctx: restate.ObjectContext) -> None:
-    """The task left the board's open tasks: nothing is kept."""
-    lead_key(ctx.key(), "retire")
-    ctx.clear_all()
+async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
+    """With no argument the task left the board's open tasks: nothing is kept. With {pr}, PR.prune cleared that PR:
+    its entry goes, and a session's Owner with no PR left holds nothing."""
+    lead = is_lead(ctx.key(), "retire")
+    if arg is None:
+        ctx.clear_all()
+        return
+    url = arg.get("pr") if isinstance(arg, dict) else None
+    if not isinstance(url, str) or pr_key(url) != url:
+        raise restate.TerminalError(f"Owner.retire: {arg!r} is not null or {{pr}}")
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    if url not in prs:
+        return
+    rest = {k: v for k, v in prs.items() if k != url}
+    if rest:
+        ctx.set("prs", rest)
+    elif lead:
+        ctx.clear("prs")
+    else:
+        ctx.clear_all()
 
 
 @owner.handler(name="get", kind="shared")

@@ -136,6 +136,9 @@ class Board(unittest.TestCase):
             + rows("Owner", "cos-x/m", seen=seen(),
                    prs={URL.format(3): {"wake": {"key": "x@y", "id": "w0", "open": True, "at": int(time.time()) - 60}}})
             + rows("Owner", "cos-y/a", seen=seen(where="gone"))
+            # A session's Owner (keyed by its conversation) holding the same PR is no task's: nothing of it shows.
+            + rows("Owner", "codex:cos-x/a", prs={URL.format(1): {
+                   "wake": {"key": "x@y", "at": int(time.time()) - 5}, "rerequested": {"other": a["sha"]}}})
             + rows("Ledger", "cos-x", alerts={f"unresolved:a@{a['sha'][:7]}": {"count": 1, "item": 4, "rang": True},
                                              "waiting:c": {"count": 1, "item": "?", "rang": False}}))
 

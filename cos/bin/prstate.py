@@ -345,9 +345,10 @@ def packet(s, ci_round=0):
     return "\n".join(lines)
 
 
-def round_line(k):
+def round_line(k, chief=True):
+    """chief: a lead's round from CI_ROUNDS_ALERT is also the chief's alert; a session has no chief to tell."""
     return (f"round {k}: the same checks failed on your last head too; reproduce the failure locally before "
-            "the next push" + ("; the chief has been told" if k >= CI_ROUNDS_ALERT else ""))
+            "the next push" + ("; the chief has been told" if chief and k >= CI_ROUNDS_ALERT else ""))
 
 
 def ci_rounds(sent, task, url):
