@@ -56,15 +56,18 @@ HELP = (
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint, paused invocations) and, everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator <person>] [--notify <person>]]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
          "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>] [--notify <person>]]",), (
+         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
             "mini's); a later `--write` keeps it. With none named, the host refuses every deliver",
             "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
-            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own")),
+            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own",
+            "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
+            "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
+            "`--write` keeps it, and the next stop reads it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "

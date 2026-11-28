@@ -2,9 +2,10 @@
 """This machine's identity, {"reason": <its Reason machine name>, "person": <its Reason person, or null>,
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
 runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
-machine's own>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
+machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
+else off>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]]
 """
 import json
 import os
@@ -15,8 +16,12 @@ from pathlib import Path
 import effects
 from claim import state_root
 
-USAGE = "usage: cos machine [--write [--orchestrator <person>] [--notify <person>]]"
-NAMED = ("orchestrator", "notify")
+USAGE = "usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]]"
+NAMED = ("orchestrator", "notify", "stop_gate")
+
+
+def flag(key):
+    return "--" + key.replace("_", "-")
 
 
 def path():
@@ -29,7 +34,8 @@ def valid(m):
 
 
 def read():
-    """machine.json as {reason, person, rex, orchestrator, notify}, or None when it is missing or malformed."""
+    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate}, or None when it is missing or
+    malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
@@ -64,8 +70,9 @@ def write(m):
 def main(args):
     named = dict(zip(args[1::2], args[2::2]))
     if args and not (args[0] == "--write" and len(args) % 2 and len(named) == len(args) // 2
-                     and set(named) <= {f"--{k}" for k in NAMED}
-                     and all(v and not v.startswith("-") and "/" not in v for v in named.values())):
+                     and set(named) <= {flag(k) for k in NAMED}
+                     and all(v and not v.startswith("-") and "/" not in v for v in named.values())
+                     and named.get(flag("stop_gate"), "off") in ("block", "off")):
         print(USAGE, file=sys.stderr)
         return 2
     m = (probe() if args else read() or probe())
@@ -74,7 +81,7 @@ def main(args):
         return 1
     if args:
         kept = read() or {}
-        m.update({k: named.get(f"--{k}", kept.get(k)) for k in NAMED})
+        m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
         write(m)
     print(json.dumps(m, sort_keys=True))
     return 0
