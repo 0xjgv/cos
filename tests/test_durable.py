@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -122,6 +123,10 @@ class DurableTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.h.stop()
+
+    def test_the_harness_stubs_every_command_that_touches_this_machine(self):
+        for name in ("gh", "cos-gh", "rex", "rex-agents", "reason-network"):
+            self.assertEqual(shutil.which(name, path=self.h.env["PATH"]), str(self.h.bin / name), name)
 
     def subscribe(self, n, s, take=False, idem=None, obj="PR"):
         key = URL.format(n) if obj == "PR" else n
