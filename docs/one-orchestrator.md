@@ -8,7 +8,7 @@ This page describes what shipped in #123, #124, #125 and #126 (main @ df533ab). 
 
 | Machine | Runs | launchd |
 |---|---|---|
-| the mini, `0xjgv-mini` | `restate-server` 1.8.1, `cos durable serve`, `cos teammate host` | LaunchDaemons with `UserName` |
+| the mini, `0xjgv-mini` | `restate-server` 1.8.1, `cos durable serve`, `cos doctor --alert`, `cos distill`, and `cos teammate host` once its daemon is installed | LaunchDaemons with `UserName juan` |
 | every other machine | the hooks, the CLIs, `cos teammate host` | LaunchAgents, only `com.0xjgv.cos-teammates` loaded |
 
 `cos durable serve` listens on `127.0.0.1:19080` on the mini, and only restate-server calls it. It serves four objects:
