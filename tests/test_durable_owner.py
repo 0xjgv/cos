@@ -582,7 +582,7 @@ class OwnerReadTests(Leads, unittest.TestCase):
         self.observe("cos-d/d", 219, "c1")
         self.assertEqual(self.sends("me/d"), [])
         self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"prs"})
-        self.assertEqual(set(self.marks("cos-d/d", 219)), {"s", "cycle"})
+        self.assertEqual(set(self.marks("cos-d/d", 219)), {"s", "cycle", "offer"})
         _, folder = self.lead("d", 219)
         wait_until(lambda: self.sends("me/d"))
         wait_until(lambda: self.wakes(folder))
@@ -630,6 +630,7 @@ class OwnerReadTests(Leads, unittest.TestCase):
                 ("no-slash", "observe", {"s": s, "cycle": "c", "pr": URL.format(222)}),
                 ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": "https://github.com/O/r/pull/222"}),
                 ("cos-z/z", "observe", {"s": dict(s, flags="x"), "cycle": "c", "pr": URL.format(222)}),
+                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": URL.format(222), "due": "yes"}),
                 ("cos-z/z", "check", {"task": {"id": "other"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-y", "wait": {"status": "none", "after": "-"}}),
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}})):
@@ -891,16 +892,10 @@ class OwnerAbortTests(Leads, unittest.TestCase):
 class OwnerTimerTests(Leads, unittest.TestCase):
     ENV = {"COS_SETTLE_MAX_MIN": "0.1", "COS_WAKE_STALE_S": "3"}
 
-    def test_a_new_key_waits_for_one_confirming_read(self):
-        key, _ = self.lead("q", 230)
-        self.observe(key, 230, "c1")
-        self.assertEqual(self.sends("me/q"), [])
-        self.observe(key, 230, "c2")
-        self.assertEqual(len(self.sends("me/q")), 1)
-
     def test_a_delivered_wake_still_unresolved_after_the_stale_time_alerts_until_a_push(self):
         key, _ = self.lead("u", 231)
         self.observe(key, 231, "c1")
+        self.assertEqual(self.sends("me/u"), [])
         self.observe(key, 231, "c2")
         delivered = time.time()
         self.assertEqual(len(self.sends("me/u")), 1)

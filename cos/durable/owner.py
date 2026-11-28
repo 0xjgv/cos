@@ -1,8 +1,9 @@
 """Owner, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
 PR.observe sends it each read of its bound PR; Ledger.tick sends it the task row and its panes each tick
 (Owner.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
-acts on a read it has not acted on yet. Its marks for a PR live in prs[<pr>]: the read (s, cycle, acted), the
-wake, settle, CI round, evidence, ready and stalled notices, re-requests and end."""
+acts on a read it has not acted on yet. Its marks for a PR live in prs[<pr>]: the read (s, cycle, acted), its
+offer (the read's wake key, when PR.observe found it due), the wake, CI round, evidence, ready and stalled notices,
+re-requests and end."""
 import hashlib
 import os
 import re
@@ -15,7 +16,7 @@ import restate
 from ..bin import prstate
 from ..bin.identities import owner_hash, remember_worker, worker_conversation
 from ..bin.prstate import pr_key
-from .objects import LEAD_KEY, NAME, RETENTION, RUN, iso, login_of, lookup, popup, send
+from .objects import LEAD_KEY, NAME, RETENTION, RUN, iso, lookup, popup, send
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -233,19 +234,7 @@ class Turn:
         s = self.s
         key = f"{s['wake_key']}@{self.owner}"
         w = self.mark("wake")
-        if not s["flags"]:
-            self.drop("settle")
-            return
-        if w and w["key"] == key:
-            return
-        due, settle = prstate.wake_due(s, self.mark("settle"), self.now)
-        # Kept until a wake goes out, so a read after a failed send is due at once; due marks a key settled, which
-        # Owner.check's resume of a gone lead sends.
-        self.put("settle", dict(settle, due=True) if due else settle)
-        if not due:
-            from .objects import hurry
-            self.ctx.object_send(hurry, key=login_of(self.url), arg=None,
-                                 idempotency_key=f"hurry:{self.url}:{self.ctx.request().id}")
+        if not s["flags"] or w and w["key"] == key or not self.mark("offer"):
             return
         where, address, conv = await self.locate()
         if where != "live":
@@ -262,7 +251,6 @@ class Turn:
         await self.woke(key, conv, "lead")
         if ci:
             self.put("ci", ci)
-        self.drop("settle")
 
     async def escalate(self, old):
         s, w, ci = self.s, self.mark("wake"), self.mark("ci")
@@ -502,9 +490,8 @@ class Turn:
             if flags and not (w and w["key"] == key):
                 await self.woke(key, seen.get("conv"), "release")
             return found
-        settle = self.mark("settle") or {}
         due = not blind and bool(flags) and not (w and w["key"] == key) \
-            and settle.get("key") == s["wake_key"] and settle.get("due") is True
+            and (self.mark("offer") or {}).get("key") == s["wake_key"]
         if gone and tstate in ("active", "review", "blocked"):
             if was_resumed:
                 found[f"no-worker:{task}"] = ""
@@ -517,7 +504,6 @@ class Turn:
                         await self.woke(key, seen.get("conv"), "resume")
                         if ci:
                             self.put("ci", ci)
-                        self.drop("settle")
                 else:
                     found[f"no-worker:{task}"] = ""
         elif not gone and not blind and resumed:
@@ -615,21 +601,24 @@ def read_arg(arg):
     cycle = arg.get("cycle") if isinstance(arg, dict) else None
     if not isinstance(s, dict) or s.get("state") not in ("OPEN", "MERGED", "CLOSED") or not isinstance(s.get("flags"), list) \
             or not isinstance(s.get("wake_key"), str) or not isinstance(s.get("sha"), str) \
-            or not isinstance(url, str) or pr_key(url) != url or not isinstance(cycle, str):
-        raise restate.TerminalError(f"Owner.observe: {arg!r} is not {{s, cycle, pr}} with a derived state")
-    return dict(s, key=url), cycle
+            or not isinstance(url, str) or pr_key(url) != url or not isinstance(cycle, str) \
+            or not isinstance(arg.get("due", False), bool):
+        raise restate.TerminalError(f"Owner.observe: {arg!r} is not {{s, cycle, pr, due}} with a derived state")
+    return dict(s, key=url), cycle, arg.get("due", False)
 
 
 @owner.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     lead_key(ctx.key(), "observe")
-    s, cycle = read_arg(arg)
+    s, cycle, due = read_arg(arg)
     t = await ctx.get("task", type_hint=dict)
     # A read of a PR its task no longer leads (a push binding not yet unbound) is not kept.
     if t and task_pr(t) != s["key"]:
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
-    prs[s["key"]] = dict(prs.get(s["key"]) or {}, s=s, cycle=cycle)
+    # offer: PR.observe found this read's wake due (its settle rule); the lead is woken only then.
+    e = {k: v for k, v in (prs.get(s["key"]) or {}).items() if k != "offer"}
+    prs[s["key"]] = dict(e, s=s, cycle=cycle, **({"offer": {"key": s["wake_key"]}} if due else {}))
     ctx.set("prs", prs)
     # Dark until Owner.check gives it the task row; that check acts on this read.
     if t:

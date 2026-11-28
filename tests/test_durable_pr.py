@@ -640,6 +640,35 @@ class SettleTests(Wakes, unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
 
+    def test_a_sessions_settle_is_kept_until_delivery_so_the_read_after_a_failed_one_is_due_at_once(self):
+        self.subscribe(206, 1)
+        self.flag("fail-a206_s1")
+        self.observe(206, "c1")
+        self.observe(206, "c2")
+        self.assertEqual(self.statuses(206), [("1", "offline", "send failed")])
+        self.flag("fail-a206_s1", False)
+        self.observe(206, "c3")
+        self.assertEqual([e.split()[1] for e in self.sends(206) if not e.startswith("send --notify")],
+                         ["a206/s1", "a206/s1"])
+        self.assertEqual(self.state(206)["owner"], conv(206, 1))
+
+    def test_a_led_prs_new_key_waits_for_one_confirming_read(self):
+        url, lead = URL.format(207), "cos-x/t207"
+        self.h.call("PR", url, "bind", {"lead": lead})
+
+        def read(cycle, **kw):
+            self.observe(207, cycle, **kw)
+            sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{lead}:{cycle}:{url}')}"
+            wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
+            return self.h.state("Owner", lead)["prs"][url]
+        key = pr_state(207)["wake_key"]
+        self.assertNotIn("offer", read("c1"))
+        self.assertEqual(self.state(207)["settle"]["key"], key)
+        self.assertEqual(read("c2")["offer"], {"key": key})
+        self.assertEqual(read("c3")["offer"], {"key": key})
+        self.assertNotIn("offer", read("c4", flags=()))
+        self.assertNotIn("settle", self.state(207))
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class SettleAckTests(Wakes, unittest.TestCase):
