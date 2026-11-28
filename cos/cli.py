@@ -24,7 +24,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py"}
+           "claim-hook": "claim.py", "machine": "machine.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 RESTATE_LABEL = "com.0xjgv.restate-server"
@@ -53,6 +53,12 @@ HELP = (
             "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, paused "
             "invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
             "once it has cleared and come back")),
+        ("machine", "[--write [--orchestrator <person>]]", "print this machine's name and Rex address", "w",
+         ("machine [--write [--orchestrator <person>]]",), (
+            "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
+            "which the hooks and `cos teammate host` read with no network call",
+            "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
+            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
