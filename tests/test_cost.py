@@ -234,7 +234,6 @@ sys.exit(1 if errors else 0)
         out = json.loads(got.stdout)
         by = {r["pr"]: r for r in out["rows"]}
         self.assertEqual([r["pr"] for r in out["rows"]], [URL.format(n) for n in (1, 2, 4, 3)], "most units first")
-        # PR 1: m1 before createdAt; m2 once at its larger output, m3 in the wake window, the subagent's s2 after it.
         self.assertEqual(by[URL.format(1)], {
             "pr": URL.format(1), "state": "MERGED",
             "opened_at": json.loads((self.tmp / "prs.json").read_text())["1"]["createdAt"],
@@ -245,7 +244,6 @@ sys.exit(1 if errors else 0)
                        "in_wakes": tokens(1, cache_read=5000, output=20, units=0.1 * 5000 + 5 * 20)},
             "prompts": {"human": 1, "peer": 0}, "decisions": 1 + 2, "wakes": 1, "nudges": 1, "would_nudge": 2,
             "acks": 2})
-        # PR 2, in the same session: m4 still in the wake window, m5 after the human prompt that ended it.
         two = by[URL.format(2)]
         self.assertEqual((two["state"], two["tokens"], two["prompts"], two["decisions"], two["wakes"], two["nudges"],
                           two["would_nudge"], two["acks"]), ("OPEN", {
@@ -253,20 +251,17 @@ sys.exit(1 if errors else 0)
                               "after_open": tokens(2, input=300, output=40, units=300 + 5 * 40),
                               "in_wakes": tokens(1, input=300, units=300)}, {"human": 1, "peer": 1}, 0, 0, 0, 1, 0))
         self.assertEqual(by[URL.format(3)]["acks"], 0, "a PR object with no acks")
-        # PR 3 from Restate alone: the subagent's call in C on branch c, inside the main chain's wake window.
         three = by[URL.format(3)]
         self.assertEqual((three["tokens"]["after_open"], three["tokens"]["in_wakes"], three["wakes"], three["prompts"],
                           three["sessions"]), (tokens(1, input=7, output=3, units=7 + 15), tokens(1, input=7, output=3,
                                                                                                units=7 + 15), 0,
                                                {"human": 0, "peer": 0}, ["claude-code:lead"]))
-        # PR 4 under COS_LEAD_CONFIG: a cwd inside a task's worktree wins on any branch.
         self.assertEqual((by[URL.format(4)]["state"], by[URL.format(4)]["tokens"]["after_open"]),
                          ("CLOSED", tokens(2, input=220, output=2, units=220 + 10)))
         self.assertEqual(out["summary"], {
             "merged": 2, "units": {"median": (4060 + 22) / 2, "p90": 4060},
             "human_prompts": {"median": 0.5, "p90": 1}, "decisions": {"median": 1.5, "p90": 3},
             "in_wakes_share": round((600 + 22) / (4060 + 22), 3), "closed_unmerged": {"prs": 1, "units": 230}})
-        # 12 calls read: the chief's c1 and c2 and the subagent's s3 in C on main match no PR; old.jsonl is not read.
         cohort = out["cohort"]
         self.assertEqual(cohort, {
             "calls": 12, "units": 4812 + 201,

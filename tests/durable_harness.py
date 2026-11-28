@@ -137,7 +137,6 @@ class Harness:
         ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
         self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
-        # No LEDGER_DIR, as under launchd: make test's junk one moves the endpoint's state root (machine.json) to /.
         self.env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_DIR"},
                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),

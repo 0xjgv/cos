@@ -101,7 +101,7 @@ def table(dirs, objects, since):
                 continue
             touched[t] = prstate.epoch(e.get("at"))
             if e.get("kind") == "set" and isinstance(e.get("fields"), dict):
-                tasks.setdefault(t, {}).update(e["fields"])  # a cleared field is "", read as unset below
+                tasks.setdefault(t, {}).update(e["fields"])
             elif e.get("kind") == "decision" and e.get("by") == "human":
                 decided[t] += 1
         for t, f in tasks.items():
@@ -213,7 +213,7 @@ def read(paths):
             for r in recs:
                 cwd, branch = str(r.get("cwd") or ""), str(r.get("gitBranch") or "")
                 at = prstate.epoch(r.get("timestamp"))
-                if f != path:  # a subagent's call is in a wake window by time; the main chain's by file order
+                if f != path:
                     wake = at is not None and any(s is not None and s <= at and (e is None or at < e)
                                                   for s, e in windows)
                 else:
@@ -281,7 +281,7 @@ def github(keys):
             for i, (key, m) in enumerate(batch):
                 tree = m.re is prstate.TREE
                 try:
-                    if f"p{i}" in missing:  # GitHub's answer that the repository or PR does not exist
+                    if f"p{i}" in missing:
                         got = {} if tree else {key: {}}
                     else:
                         repo = data[f"p{i}"]
@@ -405,7 +405,7 @@ def main(argv):
             trees[(cwd, branch)] = [f"https://github.com/{repo}/tree/{b}" for b in names]
     wanted, branches = {u for us in cands.values() for u in us}, {t for ts in trees.values() for t in ts}
     gh, heads = github(wanted | branches)
-    for p, ts in trees.items():  # the longest branch with a PR
+    for p, ts in trees.items():
         cands[p] = next((heads[t] for t in reversed(ts) if heads.get(t)), [])
     for what, asked, got in (("PRs", wanted, gh), ("branches", branches, heads)):
         lost = asked - set(got)

@@ -47,7 +47,6 @@ ACK_S = 150
 TOOLS = ["Read", "Edit", "Write", "Bash(git *)", "Bash(cos *)", "Bash(gh *)", "Bash(command -v *)", "Bash(which *)",
          "Bash(type *)", "Bash(echo *)"]
 DROP = {*SESSION_ENV, "REX_BLOCK", "REX_SERVER", "REX_SESSION", "COS_LEAD_CONFIG"}
-# What the agent's cos drops: its shell keeps CLAUDE_CODE_SESSION_ID, which names the conversation cos ack answers for.
 UNPINNED = ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "COS_LEAD_CONFIG", "CODEX_THREAD_ID", "REX_BLOCK", "REX_SERVER",
             "REX_SESSION")
 GIT = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
@@ -58,9 +57,6 @@ WEIGHTS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_i
 HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
-# The session's gh: GitHub as the PR fixture shows it. Reads answer from pr-<o>-<r>-<n>.json; a comment, review,
-# reply or resolve by the session ("me", the PR's author) is written back to it, so the poller's next read sees the
-# PR answered as GitHub would. The poller's own batched GraphQL (o0=...) goes to its stub. Each call is logged.
 AGENT_GH = r'''
 import json, os, re, subprocess, sys, time
 stub, args, poller = os.environ["STUB"], sys.argv[1:], sys.argv[0].replace("agent_gh.py", "gh.py")
@@ -458,7 +454,6 @@ class Live:
             self.bin, self.zdotdir = self.h.dir / "agent-bin", self.h.dir / "zdotdir"
             self.bin.mkdir()
             self.zdotdir.mkdir()
-            # The agent's cos talks to the harness whatever its shell exports.
             pinned = " ".join(f"{k}={shlex.quote(v)}" for k, v in {**self.h.urls, "COS_STATE": str(self.root),
                                                                    "PYTHONPATH": str(ROOT)}.items())
             (self.bin / "cos").write_text(f'#!/bin/sh\nexec env {" ".join(f"-u {k}" for k in UNPINNED)} {pinned} '
