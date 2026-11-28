@@ -204,6 +204,13 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("not in pane", reply["why"])
 
+    def test_a_live_session_with_no_pane_recorded_is_sent_the_packet(self):
+        self.transcript()
+        self.world({"live": [NATIVE]})
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(reply["result"], "delivered", reply)
+        self.assertEqual([c["argv"] for c in self.acts(calls)], [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]])
+
     def test_an_unread_rex_or_reason_is_unknown(self):
         self.transcript()
         for world in ({"rex_down": True, "live": [NATIVE]}, {"panes": {PANE: AGENT}, "who_fails": True},
