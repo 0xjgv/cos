@@ -111,20 +111,20 @@ def table(dirs, objects, since):
             pr = prstate.pr_key(f.get("pr"))
             if pr:
                 decisions[pr] += decided[t]
-                if worktree(f.get("worktree")):
-                    rows.append((worktree(f["worktree"]), f.get("branch") or "", pr, True))
+                if wt := worktree(f.get("worktree")):
+                    rows.append((wt, f.get("branch") or "", pr, True))
     for (kind, key), st in objects.items():
         pr = prstate.pr_key(key)
         if kind != "PR" or not pr:
             continue
         decisions[pr] += len(st["decisions"]) if isinstance(st.get("decisions"), list) else 0
         acks[pr] += len(st["acks"]) if isinstance(st.get("acks"), list) else 0
-        branch = (st.get("last") or {}).get("branch") if isinstance(st.get("last"), dict) else None
+        branch = st["last"].get("branch") if isinstance(st.get("last"), dict) else None
         for s in ingress.subscribers(st):
             if s["conv"].startswith("codex:"):
                 codex.add(s["conv"])
-            if worktree(s.get("worktree")) and isinstance(branch, str) and branch:
-                rows.append((worktree(s["worktree"]), branch, pr, False))
+            if (wt := worktree(s.get("worktree"))) and isinstance(branch, str) and branch:
+                rows.append((wt, branch, pr, False))
     return rows, decisions, acks, codex, problems
 
 
@@ -180,8 +180,7 @@ def resolve(prs, at, gh):
     ended = {u: prstate.epoch(gh.get(u, {}).get("ended_at")) for u in prs}
     order = sorted(prs, key=lambda u: gh.get(u, {}).get("opened_at") or "")
     live = [u for u in order if at is None or ended[u] is None or ended[u] >= at]
-    late = [u for u in prs if not live and ended[u] < at <= ended[u] + AFTER_END]
-    return live[0] if live else max(late, key=ended.get, default=None)
+    return live[0] if live else max((u for u in prs if at <= ended[u] + AFTER_END), key=ended.get, default=None)
 
 
 def transcripts(since):
