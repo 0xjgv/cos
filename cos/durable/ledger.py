@@ -1,9 +1,11 @@
 """Ledger, one per ledger directory (key: its name): the one writer of its events.jsonl and wakes.jsonl, and the
-durable tick that binds its leads' PRs, hands each open task's Owner its row and panes, and delivers the alerts its
-Owners report and its own (bad-data:, vanished:, human-wait:) to the chief, with the driver and human wait reminders.
+durable tick that pins each open task's PR to the conversation its conv field names, hands that conversation's Owner
+the row and panes, and delivers the alerts its Owners report and its own (bad-data:, vanished:, human-wait:, a
+launch's no-worker: and owner:) to the chief, with the driver and human wait reminders.
 
 The ledger CLI sends each verb here: a write to append, which runs it and appends the events it staged, a read to the
-shared handler named after it. view is model.fold of the log, kept for readers of Restate state."""
+shared handler named after it. view holds the head and the tasks of model.fold of the log, for task (a push's PR
+reads it) and readers of Restate state."""
 import os
 import re
 import sys
@@ -12,6 +14,7 @@ from pathlib import Path
 
 import restate
 
+from ..bin.identities import conversation, owner_hash, worker_conversation
 from ..bin.prstate import pr_key
 from ..ledger import cli as verbs, model
 from ..ledger.store import Corrupt, Store
@@ -24,6 +27,7 @@ import profiles
 
 TICK = timedelta(seconds=max(1, int(os.environ.get("COS_LEDGER_S") or 330)))
 WAIT_S = float(os.environ.get("COS_HUMAN_WAIT_S") or effects.WAIT_S)
+LAUNCH_S = float(os.environ.get("COS_LAUNCH_S") or effects.minutes("COS_LAUNCH_MIN", 10))
 
 ledger = restate.VirtualObject("Ledger", idempotency_retention=RETENTION)
 
@@ -56,8 +60,14 @@ async def home(ctx) -> str:
     return await ctx.get("dir", type_hint=str) or str(profiles.state_root() / ctx.key())
 
 
+def view_of(events) -> dict:
+    """The part of model.fold Restate keeps: the head and the tasks. Readers that want more fold the log."""
+    s = model.fold(events)
+    return {"head": s.head, "tasks": s.tasks}
+
+
 def commit(folder: str, staged: list) -> dict:
-    return vars(model.fold(Store(folder).commit(staged)))
+    return view_of(Store(folder).commit(staged))
 
 
 def imported(folder: str) -> dict:
@@ -65,7 +75,7 @@ def imported(folder: str) -> dict:
         events = Store(folder).read()[0]
     except Corrupt as exc:
         return {"error": "corrupt_log", "message": f"{folder}/events.jsonl: {exc}"}
-    view = vars(model.fold(events))
+    view = view_of(events)
     return {"view": view, "data": {"ledger": Path(folder).name, "head": view["head"]},
             "text": f"imported {Path(folder).name}: head {view['head']}"}
 
@@ -129,11 +139,10 @@ def rows(board) -> list:
             if isinstance(r[0].get("id"), str) and NAME.fullmatch(r[0]["id"])]
 
 
-def leading(board) -> dict:
-    """{task: pr_key} for every open task with a PR: the leads this ledger binds."""
-    return {t["id"]: url for t in board["tasks"] if isinstance(t, dict) and isinstance(t.get("id"), str)
-            and NAME.fullmatch(t["id"]) and t.get("state") not in ("done", "dropped")
-            and (url := pr_key((t.get("fields") or {}).get("pr")))}
+def recorded_conv(t) -> str:
+    """The conversation the rex-agents worker record of t's agent names, or "" (no owner, no record)."""
+    owner = (t.get("fields") or {}).get("owner") or ""
+    return (worker_conversation(owner, t.get("lead") or t["id"]) or "") if owner_hash(owner) else ""
 
 
 async def schedule(ctx, slot, now, delay):
@@ -185,26 +194,30 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         board = None
     if board is None:
         return
-    name, want = ctx.key(), leading(board)
+    name = ctx.key()
+    listed = rows(board)
+    now, own, bad = await ctx.time(), {}, {}
+    for t, *_ in listed:
+        problem = effects.row_problem(t)
+        if problem:
+            bad[t["id"]] = problem
+            own[f"bad-data:{t['id']}"] = problem
+            print(f"cos: {name}: {t['id']}: skipped, bad data: {problem}", file=sys.stderr)
+    panes = await ctx.run_typed("workers", workers, RUN) if listed else []
+    owners = await convs(ctx, folder, [r for r in listed if r[0]["id"] not in bad], panes, now, own)
+    want = {t["id"]: {"pr": url, "conv": owners[t["id"]]} for t, *_ in listed
+            if t["id"] in owners and (url := pr_key((t.get("fields") or {}).get("pr")))}
     bound = await ctx.get("bound", type_hint=dict) or {}
-    pushed = await ctx.get("pushed", type_hint=dict) or {}
-    for task, url in sorted(bound.items()):
-        if want.get(task) != url:
-            ctx.object_send(unbind, key=url, arg={"lead": f"{name}/{task}"},
-                            idempotency_key=f"unbind:{url}:{name}/{task}:{slot}")
-    for task, urls in sorted(pushed.items()):
-        for url in urls:
-            if want.get(task) != url and bound.get(task) != url:
-                ctx.object_send(unbind, key=url, arg={"lead": f"{name}/{task}"},
-                                idempotency_key=f"unbind:{url}:{name}/{task}:{slot}")
-    for task, url in sorted(want.items()):
-        if bound.get(task) != url:
-            ctx.object_send(bind, key=url, arg={"lead": f"{name}/{task}"},
-                            idempotency_key=f"bind:{url}:{name}/{task}:{slot}")
+    for task, b in sorted(bound.items()):
+        if want.get(task) != b:
+            ctx.object_send(unbind, key=b["pr"], arg={"conv": b["conv"], "task": {"ledger": name, "id": task}},
+                            idempotency_key=f"unbind:{b['pr']}:{name}/{task}:{slot}")
+    for task, w in sorted(want.items()):
+        if bound.get(task) != w:
+            ctx.object_send(bind, key=w["pr"], arg={"conv": w["conv"], "task": {"ledger": name, "id": task}},
+                            idempotency_key=f"bind:{w['pr']}:{name}/{task}:{slot}")
     if want != bound:
         ctx.set("bound", want)
-    if pushed:
-        ctx.clear("pushed")
     # Directory history: each PR the ledger ever recorded is read for its state alone until it merges.
     history = await ctx.get("history", type_hint=list) or []
     urls = sorted({k for url in board.get("pr_urls") or () if (k := pr_key(url))} - set(history))
@@ -213,38 +226,33 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                         idempotency_key=f"add:{url}:{ctx.request().id}")
     if urls:
         ctx.set("history", sorted([*history, *urls]))
-    listed = rows(board)
-    found = {r[0]["id"] for r in listed}
-    panes = await ctx.run_typed("workers", workers, RUN) if listed else []
     human = await ctx.run_typed("inbox:human", read, RUN, folder, ["inbox", "--for", "human"])
-    reports = {k: v for k, v in (await ctx.get("reports", type_hint=dict) or {}).items() if k in found}
-    now, own, bad = await ctx.time(), {}, {}
-    for t, *_ in listed:
-        problem = effects.row_problem(t)
-        if problem:
-            bad[t["id"]] = problem
-            own[f"bad-data:{t['id']}"] = problem
-            print(f"cos: {name}: {t['id']}: skipped, bad data: {problem}", file=sys.stderr)
+    # A report is kept while the conversation that sent it still holds its task.
+    reports = {k: v for k, v in (await ctx.get("reports", type_hint=dict) or {}).items()
+               if k in owners and v.get("owner") in (None, owners[k])}
 
     def held(t):
         r = reports.get(t["id"]) or {}
         return not r.get("resumable", True) or r.get("pr_ended", False)
-    vanished = effects.gone_together([r for r in listed if r[0]["id"] not in bad], panes, held) \
+    vanished = effects.gone_together([r for r in listed if r[0]["id"] in owners], panes, held) \
         if panes is not None else set()
     own.update({f"vanished:{task}": "" for task in vanished})
     for t, after, _, status in listed:
-        if t["id"] in bad:
+        if t["id"] not in owners:
             continue
         task, lead = t["id"], t.get("lead") or t["id"]
         mine = None if panes is None else [w for w in panes if w["name"] == lead]
-        ctx.object_send(owner_check, key=f"{name}/{task}", arg={
+        t = dict(t, fields=dict(t.get("fields") or {}, conv=owners[task]))
+        ctx.object_send(owner_check, key=owners[task], arg={
             "slot": slot, "dir": folder, "task": t, "wait": {"status": status, "after": after}, "panes": mine,
             "vanished": task in vanished}, idempotency_key=f"check:{name}/{task}:{slot}")
-    tasks = await ctx.get("tasks", type_hint=list) or []
-    for task in sorted(set(tasks) - found):
-        ctx.object_send(owner_retire, key=f"{name}/{task}", arg=None, idempotency_key=f"retire:{name}/{task}:{slot}")
-    if tasks != sorted(found):
-        ctx.set("tasks", sorted(found))
+    tasks = await ctx.get("tasks", type_hint=dict) or {}
+    for task, conv in sorted(tasks.items()):
+        if owners.get(task) != conv:
+            ctx.object_send(owner_retire, key=conv, arg={"task": {"ledger": name, "id": task}},
+                            idempotency_key=f"retire:{name}/{task}:{conv}:{slot}")
+    if tasks != owners:
+        ctx.set("tasks", owners)
     if reports != (await ctx.get("reports", type_hint=dict) or {}):
         ctx.set("reports", reports)
     # Alerts go out only from a tick whose Rex and inbox reads worked.
@@ -262,6 +270,35 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     for r in reports.values():
         alerts.update(r["alerts"])
     await deliver(ctx, folder, slot, alerts, human, now)
+
+
+async def convs(ctx, folder, listed, panes, now, own):
+    """{task: the conversation that works it} for each open task Owners act on. A task with no conv takes the one
+    its agent's worker record names, written back once. One with none is launching: owner: when no conversation
+    can be its (no owner, a pane of another conversation), no-worker: once an active one has had none for
+    COS_LAUNCH_MIN. A conversation named by two tasks works the first; the second raises owner:."""
+    found = {}
+    for t, *_ in listed:
+        task, f = t["id"], t.get("fields") or {}
+        conv = f.get("conv") if conversation(f.get("conv")) else ""
+        if not conv:
+            conv = await ctx.run_typed(f"conv:{task}", recorded_conv, RUN, t)
+            if conv:
+                await attempt(ctx, f"conv:{task}:set", ["set", task, "--if", f"conv={f.get('conv') or ''}",
+                                                         f"conv={conv}"])
+        if conv and conv not in found.values():
+            found[task] = conv
+            continue
+        named, mine = effects.lead_panes(t, panes or [])
+        if conv or not owner_hash(f.get("owner") or "") or panes and (len(mine) > 1 or named and not mine):
+            own[f"owner:{task}"] = ""
+        elif t.get("state") in ("active", "review", "blocked"):
+            try:
+                if effects.since(t.get("updated"), now) >= LAUNCH_S:
+                    own[f"no-worker:{task}"] = ""
+            except ValueError:
+                own[f"no-worker:{task}"] = ""
+    return found
 
 
 async def deliver(ctx, folder, slot, found, human, now):
@@ -348,32 +385,32 @@ async def log(ctx: restate.ObjectContext, arg: dict) -> bool:
 @ledger.handler()
 async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     """An Owner's alerts, kept by task with the slot they came in; the next Ledger.tick delivers them."""
-    task, alerts, ended = (arg.get(k) for k in ("task", "alerts", "pr_ended")) if isinstance(arg, dict) else (None,) * 3
+    task, alerts, ended, who = (arg.get(k) for k in ("task", "alerts", "pr_ended", "owner")) \
+        if isinstance(arg, dict) else (None,) * 4
     resumable = arg.get("resumable", True) if isinstance(arg, dict) else None
     if not isinstance(task, str) or not NAME.fullmatch(task) or not isinstance(alerts, dict) \
             or not all(isinstance(k, str) and isinstance(v, str) for k, v in alerts.items()) or not isinstance(ended, bool) \
-            or not isinstance(resumable, bool):
-        raise restate.TerminalError(f"Ledger.report: {arg!r} is not {{task, alerts: {{name: note}}, pr_ended, resumable}}")
-    if task not in (await ctx.get("tasks", type_hint=list) or []):
+            or not isinstance(resumable, bool) or not conversation(who):
+        raise restate.TerminalError(f"Ledger.report: {arg!r} is not {{task, owner, alerts: {{name: note}}, pr_ended, "
+                                    "resumable}")
+    # An Owner its task no longer names reports nothing.
+    if (await ctx.get("tasks", type_hint=dict) or {}).get(task) != who:
         return
     reports = await ctx.get("reports", type_hint=dict) or {}
-    entry = {"slot": await ctx.get("slot", type_hint=int), "alerts": alerts, "pr_ended": ended, "resumable": resumable}
+    entry = {"slot": await ctx.get("slot", type_hint=int), "owner": who, "alerts": alerts, "pr_ended": ended,
+             "resumable": resumable}
     if reports.get(task) != entry:
         ctx.set("reports", {**reports, task: entry})
 
 
-@ledger.handler()
-async def pushed(ctx: restate.ObjectContext, arg: dict) -> None:
-    """A lead's push bound a PR (PR.subscribe); the next tick confirms the binding or unbinds it."""
-    task = arg.get("task") if isinstance(arg, dict) else None
-    url = arg.get("pr") if isinstance(arg, dict) else None
-    if not NAME.fullmatch(ctx.key()) or not isinstance(task, str) or not NAME.fullmatch(task) \
-            or not isinstance(url, str) or pr_key(url) != url:
-        raise restate.TerminalError(f"Ledger.pushed: {arg!r} is not {{\"task\": <task>, \"pr\": <pr_key>}}")
-    # Every PR a task's pushes bound is kept, so a second PR between ticks does not orphan the first.
-    found = await ctx.get("pushed", type_hint=dict) or {}
-    if url not in found.get(task, []):
-        ctx.set("pushed", {**found, task: sorted([*found.get(task, []), url])})
+@ledger.handler(name="task", kind="shared")
+async def task_row(ctx: restate.ObjectSharedContext, arg: dict):
+    """A task's row as view holds it, or None: what PR.subscribe reads to pin a push that names its task."""
+    tid = arg.get("id") if isinstance(arg, dict) else None
+    if not verbs.LEDGER.fullmatch(ctx.key()) or not isinstance(tid, str) or not NAME.fullmatch(tid):
+        raise restate.TerminalError(f"Ledger.task: {ctx.key()!r} is not a ledger name, or {arg!r} is not "
+                                    '{"id": <task>}')
+    return ((await ctx.get("view", type_hint=dict) or {}).get("tasks") or {}).get(tid)
 
 
 @ledger.handler()

@@ -50,10 +50,10 @@ def reads(objects, tasks):
             and (s := last(objects, t["fields"].get("pr")))}
 
 
-def leads(objects, ledger):
-    prefix = f"{ledger}/"
-    return {key[len(prefix):]: state for (kind, key), state in objects.items()
-            if kind == "Owner" and key.startswith(prefix)}
+def leads(objects, tasks):
+    """{task: the state of the Owner its conv field names} for each task Restate holds that Owner for."""
+    return {t["id"]: state for t in tasks if isinstance(t, dict) and isinstance(t.get("fields"), dict)
+            and isinstance(t["fields"].get("conv"), str) and (state := objects.get(("Owner", t["fields"]["conv"])))}
 
 
 def marks(lead, url, task, alerts):
@@ -120,7 +120,7 @@ def show(ledger, objects, live, one_line):
         print("no open tasks" + pending)
         return 0
     name = Path(ledger).resolve().name
-    mine = leads(objects, name) if objects is not None else {}
+    mine = leads(objects, board["tasks"]) if objects is not None else {}
     alerts = ((objects or {}).get(("Ledger", name)) or {}).get("alerts") or {}
     # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])

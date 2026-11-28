@@ -124,7 +124,7 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
         if not key:
             continue
         try:
-            conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
+            conv = f.get("conv") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
             row = rows.setdefault(key, new_row(key, url))
             row["watch"].append(dict(contacts.lead(t, conv), how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
@@ -184,7 +184,8 @@ def read_restate(rows, snaps, contacts, objects):
         if kind not in ("PR", "Branch"):
             continue
         everyone = ingress.subscribers(state)
-        subs = [s for s in everyone if not ingress.is_lead(s)]
+        # A task's entry (pinned, or a task's push on a branch) shows as its ledger task's row.
+        subs = [s for s in everyone if not (s.get("pinned") or s.get("task"))]
         if not subs:
             continue
         reached = walked_to_first_active(everyone, state.get("owner"))

@@ -79,7 +79,8 @@ class Assignments:
         name = task.get("lead")
         owner = fields.get("owner")
         solo = fields.get("kind") == "solo"
-        value = owner if solo else fields.get("lead_conversation")
+        # A log written before conv names its conversation lead_conversation.
+        value = owner if solo else fields.get("conv") or fields.get("lead_conversation")
         current = {
             "role": "solo" if solo else "lead",
             "name": name,

@@ -130,7 +130,7 @@ def ledger_items(ledger, live, reads, objects):
     name, items = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
     tasks = {t.get("id"): t for t in found["tasks"]}
-    leads = board.leads(objects or {}, Path(ledger).resolve().name)
+    leads = board.leads(objects or {}, found["tasks"])
     covered = set()
 
     def add(kind, ref, t, at, ask, **extra):

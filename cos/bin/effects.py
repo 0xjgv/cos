@@ -15,10 +15,9 @@ from pathlib import Path
 import leadpane
 import prstate
 from claim import state_root
-from identities import OWNER, as_conversation, owner_hash
+import identities
+from identities import OWNER, REASON, as_conversation, owner_hash
 from leases import lease_status
-
-REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
 
 
 def minutes(name, default):
@@ -115,15 +114,6 @@ def ask(task, text, to, key, env=None, timeout=None):
     except (ValueError, TypeError, AttributeError):
         print(f"cos: ledger ask {task} --to {to} failed: {err.strip()}", file=sys.stderr)
         return None
-
-
-def lessons(task, env=None, timeout=None):
-    """How many lesson: lines the task holds, or None when ledger show fails."""
-    t = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
-                  "ledger", "show", task, "--json", env=env, timeout=timeout)
-    return None if t is None else sum(1 for e in t["history"] if isinstance(e, dict) and e.get("kind") == "say"
-                                      and str(e.get("text") or "").startswith("lesson:"))
-
 
 def chief_address(ledger, timeout=None):
     """(whether a chief holds the ledger's lease, its Reason address or None)."""
@@ -444,8 +434,8 @@ def row_problem(t):
 
 def set_status(t, conv, timeout=None):
     """The lead's Reason status, set as its own conversation; a failure costs one stderr line."""
-    ok, _, err = run(REASON, "status", f"cos {t['id']} ({t.get('state')}): {t.get('title')}", env=as_reason(conv),
-                     timeout=timeout)
+    ok, _, err = run(REASON, "status", f"cos {t['id']} ({t.get('state')}): {t.get('title')}",
+                     env=identities.as_reason(conv), timeout=timeout)
     if not ok:
         print(f"cos: {t['id']}: reason-network status failed: {err.strip()}", file=sys.stderr)
     return ok
@@ -462,35 +452,12 @@ def resume_lead(ledger, t, text, timeout=None):
     except (leadpane.Error, OSError) as exc:
         print(f"cos: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
         return False
-
-
-def release(task, wait_for, env=None, timeout=None):
-    """Sets a lead whose dependency is done active with wait_for cleared, unless it changed its wait first."""
-    return run("ledger", "set", task, "--if", f"wait_for={wait_for}", "--if", "state=blocked", "state=active",
-               "wait_for=", "--as", "heartbeat", env=env, timeout=timeout)[0]
-
-
-def repark(task, wait_for, env=None, timeout=None):
-    """Parks a released lead again after its release was not delivered."""
-    return run("ledger", "set", task, "--if", "state=active", "--if", "wait_for=", "state=blocked",
-               f"wait_for={wait_for}", "--as", "heartbeat", env=env, timeout=timeout)[0]
-
-
 READ_FAILED = object()
 
 
-def as_reason(conv):
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
-    return as_conversation(conv, env)
-
-
-def conversation_address(conv, timeout=60):
-    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                    REASON, "who", "--json", env=as_reason(conv), timeout=timeout)
-    if who is None:
-        return READ_FAILED
-    live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
-    return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
+def conversation_address(conv, timeout=60, stored=None):
+    found = identities.address(conv, timeout, stored)
+    return READ_FAILED if found is False else found
 
 
 def packet(s, ci=None):

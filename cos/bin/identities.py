@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
+REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
 
 
 def conversation(value):
@@ -25,6 +26,31 @@ def as_conversation(owner, base=None):
            if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE")}
     env["CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"] = conv
     return env
+
+
+def as_reason(conv):
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    return as_conversation(conv, env)
+
+
+def address(conv, timeout, stored=None):
+    """conv's Reason address: its newest live session's on this machine (is_me, which only the machine that runs it
+    finds), else stored, the address its own machine resolved, while Reason lists it live; None when neither is,
+    or False when the read failed."""
+    try:
+        done = subprocess.run([REASON, "who", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              env=as_reason(conv), timeout=timeout)
+        who = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+    if not isinstance(who, dict) or not isinstance(who.get("sessions"), list):
+        return False
+    live = [x for x in who["sessions"] if isinstance(x, dict) and x.get("is_me") and x.get("status") != "offline"]
+    found = max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
+    if not (isinstance(found, str) and found) and stored and any(
+            isinstance(x, dict) and x.get("address") == stored and x.get("status") != "offline" for x in who["sessions"]):
+        found = stored
+    return found if isinstance(found, str) and found else None
 
 
 def worker_record(owner, name):
@@ -75,15 +101,15 @@ def task_worker(ledger, task):
 def remember_worker(ledger, task):
     fields = task["fields"]
     lead, profile = task_worker(ledger, task)
-    if not lead or (lead == fields.get("lead_conversation") and profile == fields.get("lead_profile")):
+    if not lead or (lead == fields.get("conv") and profile == fields.get("lead_profile")):
         return True
-    before = fields.get("lead_conversation") or ""
-    conditions = {"lead": task.get("lead") or "", "owner": fields["owner"], "lead_conversation": before,
+    before = fields.get("conv") or ""
+    conditions = {"lead": task.get("lead") or "", "owner": fields["owner"], "conv": before,
                   "worktree": fields["worktree"]}
     args = [arg for key, value in conditions.items() for arg in ("--if", f"{key}={value}")]
     try:
         done = subprocess.run(["ledger", "set", task["id"], "--as", "directory", *args,
-                               f"lead_conversation={lead}", f"lead_profile={profile or ''}"],
+                               f"conv={lead}", f"lead_profile={profile or ''}"],
                               env=dict(os.environ, LEDGER_DIR=str(ledger)), capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=20)
     except (OSError, subprocess.TimeoutExpired):

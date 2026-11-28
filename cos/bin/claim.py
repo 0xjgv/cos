@@ -16,15 +16,16 @@ from pathlib import Path
 
 try:
     import ingress
-    from identities import conversation
+    from identities import address, conversation
     from prstate import now_iso
 except ImportError:
     from . import ingress
-    from .identities import conversation
+    from .identities import address, conversation
     from .prstate import now_iso
 
 FRESH_S = 600
 END_S = 0.8
+WHO_S = 10
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -154,7 +155,7 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def subscribed(conv, status, timeout, with_lead_entries=False):
+def subscribed(conv, status, timeout, with_pinned=False):
     found = []
     for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
                              f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
@@ -163,7 +164,7 @@ def subscribed(conv, status, timeout, with_lead_entries=False):
         except (KeyError, TypeError, ValueError):
             continue
         if isinstance(subs, list) and any(isinstance(s, dict) and (s.get("conv"), s.get("status")) == (conv, status)
-                                          and (with_lead_entries or s.get("owner", conv) == conv) for s in subs):
+                                          and (with_pinned or not s.get("pinned")) for s in subs):
             found.append(row["service_key"])
     return found
 
@@ -171,13 +172,21 @@ def subscribed(conv, status, timeout, with_lead_entries=False):
 def ended(conv):
     stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
-    for key in subscribed(conv, "active", left(), with_lead_entries=True):
+    for key in subscribed(conv, "active", left(), with_pinned=True):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
 
 
+def own_address(conv):
+    """This session's Reason address, which only its own machine resolves, so the orchestrator can reach it."""
+    found = address(conv, WHO_S)
+    return {"address": found} if found else {}
+
+
 def resumed(conv):
-    for key in subscribed(conv, "offline", 5):
-        got = ingress.call("PR", key, "session", {"conv": conv, "live": True})
+    keys = subscribed(conv, "offline", 5)
+    mine = own_address(conv) if keys else {}
+    for key in keys:
+        got = ingress.call("PR", key, "session", {"conv": conv, "live": True, **mine})
         if isinstance(got, dict) and isinstance(got.get("packet"), str):
             print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
 
@@ -199,12 +208,13 @@ def main():
     if not conversation(conv):
         return
     root = state_root()
-    # A lead's push names its ledger task, so its PR binds the lead before any read; the chief (driver) leads none.
-    lead = None
-    if os.environ.get("LEDGER_DIR") and os.environ.get("LEDGER_AS") != "driver":
-        lead = {"ledger": os.path.basename(os.path.realpath(os.environ["LEDGER_DIR"])), "task": os.environ.get("LEDGER_AS") or ""}
-        if not all(re.fullmatch(r"[\w.-]+", name, re.ASCII) for name in lead.values()):
-            lead = None
+    # A task's push names it, so its PR pins this session for the task before any read; the chief (driver) has none.
+    ledger = os.environ.get("LEDGER") or (os.environ.get("LEDGER_DIR") and
+                                          os.path.basename(os.path.realpath(os.environ["LEDGER_DIR"])))
+    task = {"ledger": ledger, "id": os.environ.get("LEDGER_AS") or ""} if ledger else None
+    if task and (task["id"] == "driver" or not all(re.fullmatch(r"[\w.-]+", v, re.ASCII) for v in task.values())):
+        task = None
+    mine = None
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
         for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
@@ -213,8 +223,9 @@ def main():
             # reflog in a PreToolUse hook if that happens.
             if not first(root, repo, branch, sha, pushed):
                 continue
-            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed},
-                   **({"lead": lead} if lead else {})}
+            mine = own_address(conv) if mine is None else mine
+            sub = {"conv": conv, **mine, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed},
+                   **({"task": task} if task else {})}
             try:
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")

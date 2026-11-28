@@ -92,7 +92,6 @@ def objects(*names):
     return out
 
 
-LEAD_KEY = re.compile(r"([\w.-]+)/([\w.-]+)", re.ASCII)
 OFFLINE = ("gone", "send failed", "session ended", "resume failed", "no ack")
 BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
 REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
@@ -108,16 +107,12 @@ def subscribers(state):
         and s["conv"])] if isinstance(subs, list) else []
 
 
-def is_lead(s):
-    return bool(LEAD_KEY.fullmatch(s["owner"]))
-
-
 def walk(subs, owner, tried=(), first=None):
     found = [s for s in subs if s["owner"] not in tried and (s["status"] == "active" or s["status"] == "offline"
                                                             and (s.get("offline") or {}).get("why") in REVIVABLE)]
 
     def rank(s):
-        if is_lead(s):
+        if s.get("pinned"):
             return (0,)
         came_back, holds_it = s["owner"] == first, s["owner"] == owner and s["status"] == "active"
         return (1, not came_back, not holds_it)

@@ -109,7 +109,8 @@ class Board(unittest.TestCase):
             events.append({"seq": len(events) + 1, "v": 3, "at": iso(600), "actor": actor, "kind": kind, **f})
         for task, fields in tasks:
             ev("new", task=task, title=f"Task {task}", lead=task)
-            ev("set", task=task, fields=dict({"state": "active", "owner": ME}, **fields))
+            fields = dict({"state": "active", "owner": ME, "conv": f"claude-code:{name}-{task}"}, **fields)
+            ev("set", task=task, fields=fields)
         for a in asks:
             ev("ask", options=[], **a)
         (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
@@ -123,19 +124,19 @@ class Board(unittest.TestCase):
             + rows("PR", URL.format(5), last={"url": URL.format(5), "state": "OPEN", "read_at": iso(5), "full": False})
             + rows("PR", URL.format(6), last=dict(last(6, state="MERGED"), read_at=iso(3600)))
             + rows("PR", URL.format(7), last=last(7, ci="FAILURE"))
-            + rows("Owner", "cos-x/a", seen=seen(), prs={URL.format(1): {
+            + rows("Owner", "claude-code:cos-x-a", seen=seen(), prs={URL.format(1): {
                    "wake": {"key": a["wake_key"], "id": "w1", "open": True, "at": int(time.time()) - 720},
                    "ci": {"pr": URL.format(1), "owner": ME, "sha": a["sha"], "failed": ["unit"], "round": 2},
                    "rerequested": {"rev": f"{a['sha'][:7]} {int(time.time()) - 60}"}}})
-            + rows("Owner", "cos-x/b", seen=seen(activity="idle", ago_s=50), prs={URL.format(2): {
+            + rows("Owner", "claude-code:cos-x-b", seen=seen(activity="idle", ago_s=50), prs={URL.format(2): {
                    "evidence": {"key": "k", "sha": b["sha"], "ok": False, "lines": ["criterion 1 fails"], "review": [],
                                 "unproven": [], "told": None}}})
-            + rows("Owner", "cos-x/c", seen=seen(activity="waiting_input", prompt="Allow edit of x.py?"))
-            + rows("Owner", "cos-x/d", seen=seen(where="gone", activity="unknown"))
-            + rows("Owner", "cos-x/g", seen=seen(activity="hung"))
-            + rows("Owner", "cos-x/m", seen=seen(),
+            + rows("Owner", "claude-code:cos-x-c", seen=seen(activity="waiting_input", prompt="Allow edit of x.py?"))
+            + rows("Owner", "claude-code:cos-x-d", seen=seen(where="gone", activity="unknown"))
+            + rows("Owner", "claude-code:cos-x-g", seen=seen(activity="hung"))
+            + rows("Owner", "claude-code:cos-x-m", seen=seen(),
                    prs={URL.format(3): {"wake": {"key": "x@y", "id": "w0", "open": True, "at": int(time.time()) - 60}}})
-            + rows("Owner", "cos-y/a", seen=seen(where="gone"))
+            + rows("Owner", "claude-code:cos-y-a", seen=seen(where="gone"))
             + rows("Owner", "codex:cos-x/a", prs={URL.format(1): {
                    "wake": {"key": "x@y", "at": int(time.time()) - 5}, "rerequested": {"other": a["sha"]}}})
             + rows("Ledger", "cos-x", alerts={f"unresolved:a@{a['sha'][:7]}": {"count": 1, "item": 4, "rang": True},

@@ -9,8 +9,9 @@ from typing import Literal, NotRequired, TypedDict
 import restate
 
 from ..bin.identities import conversation
-from ..bin.ingress import LEAD_KEY, is_lead, subscribers, walk, watched
+from ..bin.ingress import subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
+from ..ledger.model import ENDED
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -62,57 +63,66 @@ def iso(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
+def task_ref(task):
+    """A {ledger, id} that names a ledger task, else None."""
+    ok = isinstance(task, dict) and set(task) == {"ledger", "id"} and all(
+        isinstance(task[k], str) and NAME.fullmatch(task[k]) for k in ("ledger", "id"))
+    return {"ledger": task["ledger"], "id": task["id"]} if ok else None
+
+
 def subscriber(sub, since):
+    """A PR or Branch entry, keyed by its conversation. A push that names its ledger task carries it; a PR pins the
+    entry when that task holds the PR."""
     push = sub.get("push") if isinstance(sub, dict) else None
-    lead = sub.get("lead") if isinstance(sub, dict) else None
+    task = sub.get("task") if isinstance(sub, dict) else None
     if not isinstance(sub, dict) or not conversation(sub.get("conv")) or not (
             push is None or isinstance(push, dict) and isinstance(push.get("sha"), str) and push["sha"]
             and isinstance(push.get("at"), int)) or not all(
             isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via")) or not (
-            lead is None or isinstance(lead, dict) and all(
-                isinstance(lead.get(name), str) and NAME.fullmatch(lead[name]) for name in ("ledger", "task"))):
+            task is None or task_ref(task)):
         raise restate.TerminalError(f"not a subscriber: {sub!r}")
-    return {"owner": f"{lead['ledger']}/{lead['task']}" if lead else sub["conv"], "conv": sub["conv"],
-            "address": sub.get("address") or "", "worktree": sub.get("worktree") or "", "via": sub.get("via") or "",
-            "status": "active", "since": since, "push": push and {"sha": push["sha"], "at": push["at"]}, "offline": None}
-
-
-def lead_entry(name, since):
-    return {"owner": name, "conv": None, "address": "", "worktree": "", "via": "ledger", "status": "active",
-            "since": since, "push": None, "offline": None}
+    return {"owner": sub["conv"], "conv": sub["conv"], "address": sub.get("address") or "",
+            "worktree": sub.get("worktree") or "", "via": sub.get("via") or "", "status": "active", "since": since,
+            "push": push and {"sha": push["sha"], "at": push["at"]}, "offline": None,
+            **({"task": task_ref(task)} if task else {})}
 
 
 def as_sub(s):
-    m = LEAD_KEY.fullmatch(s["owner"])
-    return {**{k: s[k] for k in ("conv", "address", "worktree", "via", "push") if k in s},
-            **({"lead": {"ledger": m[1], "task": m[2]}} if m else {})}
+    return {k: s[k] for k in ("conv", "address", "worktree", "via", "push", "task") if k in s}
+
+
+def unpinned(s):
+    return {k: v for k, v in s.items() if k not in ("pinned", "task")}
 
 
 async def entries_of(ctx):
     return subscribers({"subscribers": await ctx.get("subscribers", type_hint=list) or []})
 
 
-def pinned(subs, entry):
-    n = sum(1 for s in subs if is_lead(s))
+def pinned_first(subs, entry):
+    """subs with entry placed after the pinned entries."""
+    n = sum(1 for s in subs if s.get("pinned"))
     return [*subs[:n], entry, *subs[n:]]
 
 
 def merge(subs, new, take=False):
     i = next((i for i, s in enumerate(subs) if s["owner"] == new["owner"]), None)
+    pins = bool(new.get("pinned")) and not (i is not None and subs[i].get("pinned"))
     if i is None:
         entry, rest = new, subs
     else:
         old, rest = subs[i], subs[:i] + subs[i + 1:]
         push = new["push"] if new["push"] and (old.get("push") or {}).get("at", -1) <= new["push"]["at"] \
             else old.get("push")
-        declined = old["status"] == "declined" and not take
+        declined = old["status"] == "declined" and not take and not pins
         entry = dict(old, conv=new["conv"], address=new["address"] or old["address"],
                      worktree=new["worktree"] or old["worktree"], push=push, status="declined" if declined else "active",
-                     via="watch" if new["via"] == "watch" else old["via"], offline=old.get("offline") if declined else None)
-    if i is not None and not take:
+                     via="watch" if new["via"] == "watch" else old["via"], offline=old.get("offline") if declined else None,
+                     **{k: new[k] for k in ("pinned", "task") if k in new})
+    if i is not None and not take and not pins:
         merged = subs[:i] + [entry] + subs[i + 1:]
-    elif take or is_lead(entry):
-        merged = pinned(rest, entry)
+    elif take or entry.get("pinned"):
+        merged = pinned_first(rest, entry)
     else:
         merged = [*rest, entry]
     return None if merged == subs else merged
@@ -138,8 +148,9 @@ def ack_delay():
         return timedelta(minutes=15)
 
 
-def lookup(conv: str) -> dict:
-    address = effects.conversation_address(conv, timeout=60)
+def lookup(conv: str, stored: str = "") -> dict:
+    """conv's Reason address, or stored (its entry's, which its own machine resolved) while Reason lists it live."""
+    address = effects.conversation_address(conv, timeout=60, stored=stored or None)
     return {"read": address is not effects.READ_FAILED, "address": address if isinstance(address, str) else ""}
 
 
@@ -186,7 +197,7 @@ def footer_next(rest):
 
 
 def human_reopens(s):
-    return s["status"] == "offline" and not is_lead(s)
+    return s["status"] == "offline" and not s.get("pinned")
 
 
 def wake_text(key, base, nxt):
@@ -227,18 +238,20 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
     last = await ctx.get("last", type_hint=dict) or {}
     ctx.object_send(owner_offer, key=target["owner"], arg={
         "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),
-        "s": last if last.get("wake_key") == wake["key"] else None},
+        "s": last if last.get("wake_key") == wake["key"] else None, "address": target["address"],
+        **({"pinned": True} if target.get("pinned") else {})},
         idempotency_key=f"offer:{key}:{wake['key']}:{target['owner']}:{gen}")
     return True
 
 
-async def assign(ctx, owner, pending: Pending):
-    key = ctx.key()
+async def assign(ctx, entry, pending: Pending):
+    key, owner = ctx.key(), entry["owner"]
     ctx.set("owner", owner)
     ctx.set("delivered", keep(await ctx.get("delivered", type_hint=dict) or {}, pending["key"], owner))
     ctx.set("pending", pending)
     ctx.clear("missed")
-    needs_ack = not LEAD_KEY.fullmatch(owner)
+    # A pinned Owner answers for its task's agent (resumes it, holds its wake), so only a session's wake is timed.
+    needs_ack = not entry.get("pinned")
     if needs_ack:
         ctx.object_send(timeout, key=key, arg=pending, send_delay=ack_delay(),
                         idempotency_key=f"timeout:{key}:{pending['key']}:{owner}:{pending['gen']}")
@@ -298,8 +311,7 @@ async def duty(ctx, s, cycle):
 async def reach(ctx, sha, text):
     subs = await entries_of(ctx)
     for target in candidates(subs, await ctx.get("owner", type_hint=str)):
-        looked = await ctx.run_typed(f"addr:decide:{sha}:{target['owner']}", lookup, RUN, target["conv"]) \
-            if target["conv"] else {"address": ""}
+        looked = await ctx.run_typed(f"addr:decide:{sha}:{target['owner']}", lookup, RUN, target["conv"])
         address = looked["address"] or target["address"]
         if address and await ctx.run_typed(f"decide:{sha}:{target['owner']}", send, RUN, address, text):
             return address
@@ -312,7 +324,7 @@ async def end(ctx, s, cycle):
     told = await ctx.get("told", type_hint=dict) or {}
     telling = await ctx.get("telling", type_hint=dict) or {}
     now = iso(await ctx.time())
-    leads = {sub["owner"]: now for sub in subs if is_lead(sub) and sub["owner"] not in told}
+    leads = {sub["owner"]: now for sub in subs if sub.get("pinned") and sub["owner"] not in told}
     if leads:
         told = {**told, **leads}
         ctx.set("told", told)
@@ -337,12 +349,22 @@ async def close(ctx, subs, told, telling, now):
     ctx.object_send(pr_prune, key=ctx.key(), arg={"at": now}, send_delay=PRUNE, idempotency_key=f"prune:{ctx.key()}:{now}")
 
 
-def lead_arg(handler, key, arg):
-    name = arg.get("lead") if isinstance(arg, dict) else None
-    if pr_key(key) != key or not isinstance(name, str) or not LEAD_KEY.fullmatch(name):
+def pin_arg(handler, key, arg):
+    conv = arg.get("conv") if isinstance(arg, dict) else None
+    task = task_ref(arg.get("task")) if isinstance(arg, dict) else None
+    if pr_key(key) != key or not conversation(conv) or not task:
         raise restate.TerminalError(f"PR.{handler}: {key!r} is not a pr_key, or {arg!r} is not "
-                                    '{"lead": "<ledger>/<task>"}')
-    return name
+                                    '{"conv": <conversation>, "task": {"ledger", "id"}}')
+    return conv, task
+
+
+async def holds(ctx, url, new):
+    """Whether the task a push names holds this PR and names the pusher, as its Ledger's view has it now."""
+    from .ledger import task_row
+    t = await ctx.object_call(task_row, key=new["task"]["ledger"], arg={"id": new["task"]["id"]})
+    fields = (t or {}).get("fields") if isinstance(t, dict) else None
+    return isinstance(fields, dict) and t.get("state") not in ENDED and pr_key(fields.get("pr")) == url \
+        and fields.get("conv") == new["conv"]
 
 
 @pr.handler()
@@ -351,17 +373,14 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if pr_key(url) != url or not isinstance(arg, dict):
         raise restate.TerminalError(f"PR.subscribe: {url} is not a pr_key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
-    take = arg.get("take") is True and not is_lead(new)
+    take = arg.get("take") is True
     subs = await entries_of(ctx)
     if arg.get("branch") is True and (not subs or await ctx.get("ended", type_hint=dict)):
         return {"changed": False, "ended": True}
+    if "task" in new:
+        new = dict(new, pinned=True) if await holds(ctx, url, new) else unpinned(new)
     me = new["owner"]
     merged = merge(subs, new, take)
-    if is_lead(new) and not any(s["owner"] == me for s in subs):
-        from .ledger import pushed
-        ledger, task = me.split("/")
-        ctx.object_send(pushed, key=ledger, arg={"task": task, "pr": url},
-                        idempotency_key=f"pushed:{url}:{me}:{ctx.request().id}")
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != me
     before = next((s["push"]["at"] for s in subs if s["owner"] == me and s.get("push")), -1)
@@ -394,7 +413,7 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
     if not isinstance(arg, dict) or not (conv is None or conversation(conv)):
         raise restate.TerminalError(f"PR.decline: {arg!r} is not {{\"conv\": <conversation or null>}}")
     subs = await entries_of(ctx)
-    declined = [dict(s, status="declined") if conv in (None, s["owner"]) and not is_lead(s) else s for s in subs]
+    declined = [dict(s, status="declined") if conv in (None, s["owner"]) and not s.get("pinned") else s for s in subs]
     if conv and not any(conv in (s["owner"], s["conv"]) for s in subs):
         declined.append(dict(subscriber({"conv": conv, "via": "unwatch"}, iso(await ctx.time())), status="declined"))
     if declined == subs:
@@ -408,30 +427,38 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 @pr.handler()
 async def bind(ctx: restate.ObjectContext, arg: dict) -> dict:
-    """The lead's ledger binds it: a new lead entry after the other lead entries, or a push-made one confirmed."""
-    name = lead_arg("bind", ctx.key(), arg)
+    """A ledger task names this PR and its conversation: that conversation's entry is pinned for the task, after the
+    other pinned entries. A new entry, or one its push pinned, comes via ledger; a cos watch entry keeps its via."""
+    conv, task = pin_arg("bind", ctx.key(), arg)
     subs = await entries_of(ctx)
-    old = next((s for s in subs if s["owner"] == name), None)
-    if old and old["via"] == "ledger":
+    old = next((s for s in subs if s["owner"] == conv), None)
+    if old and old.get("pinned") and old.get("task") == task and old["via"] != "push":
         return {"changed": False}
-    ctx.set("subscribers", [dict(s, via="ledger") if s is old else s for s in subs] if old
-            else pinned(subs, lead_entry(name, iso(await ctx.time()))))
+    if old and old.get("pinned"):
+        ctx.set("subscribers", [dict(s, task=task, via="ledger" if s["via"] == "push" else s["via"])
+                                if s is old else s for s in subs])
+    else:
+        entry = dict(old, via="watch" if old["via"] == "watch" else "ledger",
+                     **({"status": "active", "offline": None} if old["status"] == "declined" else {})) if old \
+            else subscriber({"conv": conv, "via": "ledger"}, iso(await ctx.time()))
+        ctx.set("subscribers", pinned_first([s for s in subs if s is not old], dict(entry, pinned=True, task=task)))
     watch_key(ctx, ctx.key())
     return {"changed": True}
 
 
 @pr.handler()
 async def unbind(ctx: restate.ObjectContext, arg: dict) -> dict:
-    """The lead leaves the PR: a push-made entry its task never confirmed stays as its conversation's session entry,
-    a confirmed one goes; a wake it held goes to the next candidate."""
-    name = lead_arg("unbind", ctx.key(), arg)
+    """The task leaves the PR: its entry is unpinned, a ledger-made one goes, a push or cos watch one stays as its
+    conversation's session entry; a wake it held goes to the next candidate."""
+    conv, _ = pin_arg("unbind", ctx.key(), arg)
     subs = await entries_of(ctx)
-    old = next((s for s in subs if s["owner"] == name), None)
+    old = next((s for s in subs if s["owner"] == conv and s.get("pinned")), None)
     if not old:
         return {"changed": False}
+    name = conv
     rest = [s for s in subs if s is not old]
-    if old["via"] == "push" and old["conv"] and not any(s["owner"] == old["conv"] for s in rest):
-        rest = pinned(rest, dict(old, owner=old["conv"]))
+    if old["via"] in ("push", "watch"):
+        rest = pinned_first(rest, unpinned(old))
     if rest:
         ctx.set("subscribers", rest)
     else:
@@ -444,9 +471,9 @@ async def unbind(ctx: restate.ObjectContext, arg: dict) -> dict:
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
     if pending and pending["to"] == name and wake and wake["key"] == pending["key"]:
-        await offer(ctx, wake, [*pending.get("tried", []), name], failover=True)
+        await offer(ctx, wake, pending.get("tried", []), failover=True)
     ended = await ctx.get("ended", type_hint=dict)
-    if ended and not any(is_lead(s) for s in rest):
+    if ended and not any(s.get("pinned") for s in rest):
         ctx.object_send(pr_prune, key=ctx.key(), arg={"at": ended["at"]}, send_delay=PRUNE,
                         idempotency_key=f"prune:{ctx.key()}:{ended['at']}:{ctx.request().id}")
     return {"changed": True}
@@ -471,11 +498,12 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
-    leads = [x["owner"] for x in await entries_of(ctx) if is_lead(x)]
+    leads = [x["owner"] for x in await entries_of(ctx) if x.get("pinned")]
     if leads:
         from .owner import observe as owner_observe
         for name in leads:
-            ctx.object_send(owner_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key, "duty": name == leads[0]},
+            ctx.object_send(owner_observe, key=name, arg={"s": s, "cycle": cycle, "pr": key, "duty": name == leads[0],
+                                                          "pinned": True},
                             idempotency_key=f"oobserve:{name}:{cycle}:{key}")
     if s["state"] in ("MERGED", "CLOSED"):
         ctx.clear("ready")
@@ -520,7 +548,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     retry timer. Or to an end notice, {owner, end: true, ok}. A report for any other offer than the pending one
     changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
-    if not isinstance(who, str) or not (conversation(who) or LEAD_KEY.fullmatch(who)):
+    if not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
     if "end" in arg:
         if not isinstance(arg["end"], str) or not isinstance(arg.get("ok"), bool):
@@ -557,7 +585,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         await offer(ctx, wake, tried, failover)
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
-        await assign(ctx, who, dict(pending, phase="delivered"))
+        await assign(ctx, entry, dict(pending, phase="delivered"))
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(await ctx.time())))
         await offer(ctx, wake, tried, failover)
@@ -591,20 +619,24 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @pr.handler()
 async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
-    """A session's hook ({conv, live}) or a lead's Owner.check ({owner, live: true, delivered, key}). live: false
-    (SessionEnd, matched by the conversation an entry holds, a lead's included) marks it offline and hands a wake
-    it holds to the next candidate at once. live: true marks an offline entry active and, with missed and no
-    owner, gives it the missed wake: a session's hook prints the packet this returns, which is the delivery; a
-    lead resumed with the packet of key (delivered: true) takes it as delivered, and a lead found live with no
-    resume is offered it (Owner.offer)."""
+    """A session's hook ({conv, live, address}) or a task's Owner.check ({owner, live: true, delivered, key}).
+    live: false (SessionEnd, matched by the conversation an entry holds, a pinned one's included) marks it offline
+    and hands a wake it holds to the next candidate at once. live: true marks an offline entry
+    active (a hook's the session's own, never a pinned one, with the address its machine resolved) and, with
+    missed and no owner, gives it the missed wake: a session's hook prints the packet this returns, which is the
+    delivery; a pinned Owner resumed with the packet of key (delivered: true) takes it as delivered, and one found
+    live with no resume is offered it (Owner.offer)."""
     conv, who = (arg.get("conv"), arg.get("owner")) if isinstance(arg, dict) else (None, None)
     live, delivered, given = (arg.get(k) for k in ("live", "delivered", "key")) if isinstance(arg, dict) else (None,) * 3
+    address = arg.get("address") if isinstance(arg, dict) else None
     if not isinstance(live, bool) or not (conversation(conv) and who is None and delivered is None and given is None
-                                          or conv is None and isinstance(who, str) and LEAD_KEY.fullmatch(who) and live
+                                          and (address is None or isinstance(address, str) and live)
+                                          or conv is None and conversation(who) and live and address is None
                                           and (delivered is None and given is None
                                                or delivered is True and isinstance(given, str))):
-        raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>}} or "
-                                    '{"owner": "<ledger>/<task>", "live": true, "delivered": true, "key": <wake key>}')
+        raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>, "
+                                    '"address": <its Reason address, live only>} or {"owner": <conversation>, '
+                                    '"live": true, "delivered": true, "key": <wake key>}')
     key, now = ctx.key(), iso(await ctx.time())
     subs = await entries_of(ctx)
     owner = await ctx.get("owner", type_hint=str)
@@ -624,12 +656,13 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
             await offer(ctx, wake, [*pending.get("tried", []), pending["to"]], failover=True)
         return {"changed": bool(ended) or owner in mine or hands_off, "packet": None}
     me = who or conv
-    entry = next((s for s in subs if s["owner"] == me), None)
+    entry = next((s for s in subs if s["owner"] == me and bool(s.get("pinned")) == bool(who)), None)
     status = entry["status"] if entry else None
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
-    if status == "offline":
-        subs = mark(subs, me, status="active", offline=None)
+    if status == "offline" or address and address != entry["address"]:
+        subs = mark(subs, me, status="active", offline=None, address=address or entry["address"])
+        entry = next(s for s in subs if s["owner"] == me)
         ctx.set("subscribers", subs)
     missed = await ctx.get("missed", type_hint=dict)
     if not missed or owner or delivered and missed["key"] != given:
@@ -640,7 +673,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
     ctx.set("wake", missed)
     resumed: Pending = {"key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": []}
-    await assign(ctx, me, resumed)
+    await assign(ctx, entry, resumed)
     if who:
         return {"changed": True, "packet": None}
     from .owner import offer as owner_offer
@@ -654,7 +687,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
 async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
     ended = await ctx.get("ended", type_hint=dict)
     subs = await entries_of(ctx)
-    if ended and isinstance(arg, dict) and arg.get("at") == ended["at"] and not any(is_lead(s) for s in subs):
+    if ended and isinstance(arg, dict) and arg.get("at") == ended["at"] and not any(s.get("pinned") for s in subs):
         from .owner import retire as owner_retire
         for s in subs:
             ctx.object_send(owner_retire, key=s["owner"], arg={"pr": ctx.key()},

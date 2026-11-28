@@ -407,7 +407,7 @@ class PrTests(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
         (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": self.PR}}}))
         task = {"id": "cor-1838", "lead": "cor-1838", "state": "review",
-                "fields": {"pr": self.PR["url"], "sha": "03ffe30", "after": "cor-1837"}}
+                "fields": {"pr": self.PR["url"], "sha": "03ffe30", "after": "cor-1837", "conv": "claude-code:w-1838"}}
         (self.tmp / "board.json").write_text(json.dumps({"tasks": [task]}))
         stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
         stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
@@ -417,7 +417,7 @@ class PrTests(unittest.TestCase):
                         COS_RESTATE_ADMIN=admin(self, self.replies))
 
     def lead(self, pr, **marks):
-        key = f"{self.tmp.resolve().name}/cor-1838"
+        key = "claude-code:w-1838"
         self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": "prs",
                                             "value_utf8": json.dumps({pr: marks})}]}
 

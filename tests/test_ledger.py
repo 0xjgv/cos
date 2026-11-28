@@ -439,8 +439,9 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("ask", "x", "q?", "--to", "ana")
         self.run_l("inbox", "--for", "ana")
+        fold = model.fold(self.log())
         self.assertEqual(self.h.state("Ledger", self.repo.resolve().name)["view"],
-                         json.loads(json.dumps(vars(model.fold(self.log())))))
+                         json.loads(json.dumps({"head": fold.head, "tasks": fold.tasks})), "the head and tasks alone")
 
     def test_import_folds_a_log_copied_onto_the_orchestrator(self):
         name = self.repo.resolve().name

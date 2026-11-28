@@ -18,14 +18,8 @@ from cos.bin.identities import owner_hash
 URL = "https://github.com/o/r/pull/{}"
 RESUME_TEXT = ('Your pane ended and cos reopened this conversation. Check your worktree, your PR '
                '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
-# on-set runs once before cos's next set (as heartbeat), as a lead that changes its task between the tick's read and
-# that set would.
-LEDGER = (f'case "$1" in say|ask|set) [ -e "$STUB/ledger-$1-down" ] && exit 1 ;; esac\n'
-          f'[ "$1 $3" = "inbox driver" ] && [ -e "$STUB/ledger-driver-inbox-down" ] && exit 1\n'
-          f'[ "$1" = set ] && echo "$*" >>"$STUB/set.log"\n'
-          f'case "$1 $*" in "set "*" --as heartbeat"*) [ -e "$STUB/on-set" ] && '
-          f'{{ mv "$STUB/on-set" "$STUB/on-set.run"; sh "$STUB/on-set.run"; }} ;; esac\n'
-          f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"')
+# Owners write their ledger through Ledger.append, not this CLI: a failed write is a log they cannot write.
+LEDGER = f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"'
 COS = r"""echo "$*" >>"$STUB/cos.log"
 case "$1" in
 evidence)
@@ -83,9 +77,13 @@ fi
 echo "$6" >>"$STUB/rex-calls.log"
 [ -e "$STUB/pane-down" ] && exit 1
 cat "$STUB/status-$6.json" 2>/dev/null || echo '{"records": []}'"""
-STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "ledger-say-down", "ledger-ask-down",
-              "ledger-set-down", "ledger-driver-inbox-down", "human-who-down", "fail---notify", "gh-down",
-              "rex-agents-down", "resume-down", "pane-down", "status-down", "on-set")
+STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "human-who-down", "fail---notify", "gh-down",
+              "rex-agents-down", "resume-down", "pane-down", "status-down")
+
+
+def conv_of(task):
+    """The conversation the worker record of task's agent names, which the tick records as its conv."""
+    return f"claude-code:conv-{task}"
 
 
 def iso(at):
@@ -106,6 +104,7 @@ def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", failed=("uni
 
 class Leads:
     ENV = {}
+    tasks = {}
 
     @classmethod
     def setUpClass(cls):
@@ -154,7 +153,8 @@ class Leads:
         self.live(f"conv-{task}", f"me/{task}")
         if where == "live":
             self.pane(task)
-        key = f"cos-{task}/{task}"
+        key = conv_of(task)
+        self.tasks[key] = (folder.name, task)
         if unwritable:
             (folder / "events.jsonl").chmod(0o444)
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
@@ -244,8 +244,14 @@ class Leads:
             return []
 
     def alerts(self, key):
-        ledger, task = key.split("/")
+        ledger, task = self.tasks.get(key) or (f"cos-{key.split('conv-', 1)[1]}", key.split("conv-", 1)[1])
         return ((self.h.state("Ledger", ledger).get("reports") or {}).get(task) or {}).get("alerts") or {}
+
+    def unwritable(self, folder, on=True):
+        """The ledger log read-only: each write fails every retry, as a write a full or broken disk refuses."""
+        (folder / "events.jsonl").chmod(0o444 if on else 0o644)
+        if on:
+            self.addCleanup((folder / "events.jsonl").chmod, 0o644)
 
     def chief(self, folder, address):
         """A live chief for the ledger: its lease held here, its address recorded and online."""
@@ -476,7 +482,7 @@ class OwnerReadTests(Leads, unittest.TestCase):
         (self.h.stubs / "evidence.out").write_text("review: cos/x.py:1 why\nunproven: load\n")
         os.utime(ev, (time.time() + 10, time.time() + 10))
         self.chief(folder, "me/chief")
-        self.flag("ledger-say-down")
+        self.unwritable(folder)
         self.observe(key, 206, "c4", flags=(), ready=True)
         wait_until(lambda: "evidence:e" not in self.alerts(key))
         self.assertEqual(self.popups("e: #206"), [
@@ -484,7 +490,7 @@ class OwnerReadTests(Leads, unittest.TestCase):
             "unproven: load"])
         self.assertEqual(self.sends("me/chief"), [
             f"cos cos-e: ready to merge, told the human: e #206 {URL.format(206)} @ aaaaaaa"])
-        self.flag("ledger-say-down", False)
+        self.unwritable(folder, False)
         self.observe(key, 206, "c5", flags=(), ready=True)
         self.observe(key, 206, "c6", flags=(), ready=True)
         history = json.loads(self.run_ledger(folder, "show", "e", "--json"))["history"]
@@ -564,17 +570,19 @@ class OwnerReadTests(Leads, unittest.TestCase):
         self.assertEqual(self.popups("x closed:"), [])
 
     def test_a_failed_ended_item_falls_back_to_the_humans_pop_up_and_the_close_waits_when_that_fails(self):
-        self.flag("ledger-ask-down")
         repo = self.h.dir / "not-a-repo-a"
         repo.mkdir()
         key, folder = self.lead("a", 215, state="review", repo=str(repo))
+        self.unwritable(folder)
         self.observe(key, 215, "c1", flags=(), state="MERGED")
         self.assertEqual(self.popups("ended:a"), [
             f"me cos-a the chief was not rung: ended:a {URL.format(215)} merged; its ledger inbox item failed; "
             f"root {repo} left alone: not a git checkout"])
         self.assertEqual(self.closes("a"), ["close a"])
+        self.unwritable(folder, False)
         self.flag("fail---notify")
-        key, _ = self.lead("b", 216, state="review", repo=str(repo))
+        key, folder = self.lead("b", 216, state="review", repo=str(repo))
+        self.unwritable(folder)
         self.observe(key, 216, "c1", flags=(), state="CLOSED")
         self.assertEqual(self.closes("b"), [])
         self.flag("fail---notify", False)
@@ -618,12 +626,12 @@ class OwnerReadTests(Leads, unittest.TestCase):
         self.assertEqual(len(self.sends("me/i")), 2)
 
     def test_a_read_before_the_task_row_waits_for_the_first_check(self):
-        url = URL.format(219)
-        self.h.call("PR", url, "bind", {"lead": "cos-d/d"})
-        self.observe("cos-d/d", 219, "c1")
+        url, key = URL.format(219), conv_of("d")
+        self.h.call("PR", url, "bind", {"conv": key, "task": {"ledger": "cos-d", "id": "d"}})
+        self.observe(key, 219, "c1")
         self.assertEqual(self.sends("me/d"), [])
-        self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"prs"})
-        self.assertEqual(set(self.marks("cos-d/d", 219)), {"s", "cycle", "offer"})
+        self.assertEqual(set(self.h.state("Owner", key)), {"prs"})
+        self.assertEqual(set(self.marks(key, 219)), {"s", "cycle", "offer", "pinned"})
         _, folder = self.lead("d", 219)
         wait_until(lambda: self.sends("me/d"))
         wait_until(lambda: self.wakes(folder))
@@ -637,16 +645,21 @@ class OwnerReadTests(Leads, unittest.TestCase):
             self.run_ledger(folder, "set", "mv", f"pr={URL.format(n)}")
             wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("fields", {}).get("pr") == URL.format(n)
                        and key in self.entries(n))
+        # The same conversation also watches PR 239 as a session: that PR's marks are its own and stay.
+        self.h.call("PR", URL.format(239), "subscribe", {"sub": {"conv": key, "address": "me/mv", "via": "watch"}})
+        self.observe(key, 239, "c0")
+        self.assertEqual(self.marks(key, 239)["wake"]["key"], pr_state(239)["wake_key"])
         self.observe(key, 240, "c1")
         move(241)
         self.observe(key, 241, "c2")
-        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(241)})
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(239), URL.format(241)})
         move(240)
         self.observe(key, 240, "c3")
         self.assertEqual([e.split("\n")[0] for e in self.sends("me/mv")],
-                         ["WAKE ci-failed · PR #240 @ aaaaaaa", "WAKE ci-failed · PR #241 @ aaaaaaa",
-                          "WAKE ci-failed · PR #240 @ aaaaaaa"])
-        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(240)})
+                         ["WAKE ci-failed · PR #239 @ aaaaaaa", "WAKE ci-failed · PR #240 @ aaaaaaa",
+                          "WAKE ci-failed · PR #241 @ aaaaaaa", "WAKE ci-failed · PR #240 @ aaaaaaa"])
+        self.assertEqual(set(self.h.state("Owner", key)["prs"]), {URL.format(239), URL.format(240)})
+        self.assertNotIn("pinned", self.marks(key, 239))
 
     def test_a_dependency_wait_holds_the_wake(self):
         key, folder = self.lead("p", 220)
@@ -666,21 +679,25 @@ class OwnerReadTests(Leads, unittest.TestCase):
 
     def test_bad_input_fails_terminally(self):
         s = pr_state(222)
+        z, mine = "claude-code:z", {"id": "z", "fields": {"conv": "claude-code:z"}}
+        none = {"status": "none", "after": "-"}
         for key, handler, arg in (
-                ("no-slash", "observe", {"s": s, "cycle": "c", "pr": URL.format(222)}),
-                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": "https://github.com/O/r/pull/222"}),
-                ("cos-z/z", "observe", {"s": dict(s, flags="x"), "cycle": "c", "pr": URL.format(222)}),
-                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": URL.format(222), "duty": "yes"}),
-                ("cos-z/z", "offer", {"pr": URL.format(222), "key": s["wake_key"], "gen": "g", "packet": "p",
-                                      "next": "none", "s": None, "delivered": True}),
-                ("claude-code:z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
-                ("claude-code:z", "stale", {"id": "w"}),
-                ("cos-z/z", "check", {"task": {"id": "other"}, "dir": "/s/cos-z", "wait": {"status": "none", "after": "-"}}),
-                ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-y", "wait": {"status": "none", "after": "-"}}),
-                ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}})):
+                ("cos-z/z", "observe", {"s": s, "cycle": "c", "pr": URL.format(222), "pinned": True}),
+                ("cos-z/z", "check", {"task": dict(mine, fields={"conv": "cos-z/z"}), "dir": "/s/cos-z", "wait": none}),
+                ("cos-z/z", "stale", {"id": "w"}),
+                (z, "observe", {"s": s, "cycle": "c", "pr": "https://github.com/O/r/pull/222", "pinned": True}),
+                (z, "observe", {"s": dict(s, flags="x"), "cycle": "c", "pr": URL.format(222), "pinned": True}),
+                (z, "observe", {"s": s, "cycle": "c", "pr": URL.format(222), "duty": "yes", "pinned": True}),
+                (z, "offer", {"pr": URL.format(222), "key": s["wake_key"], "gen": "g", "packet": "p",
+                              "next": "none", "s": None, "delivered": True, "pinned": True}),
+                (z, "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": none}),
+                (z, "check", {"task": {"id": "z", "fields": {"conv": "claude-code:y"}}, "dir": "/s/cos-z", "wait": none}),
+                (z, "check", {"task": mine, "dir": "/s/bad name", "wait": none}),
+                (z, "check", {"task": mine, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}}),
+                (z, "retire", None), (z, "retire", {"task": {"ledger": "cos-z"}})):
             with self.subTest(handler=handler, arg=arg), self.assertRaises(ingress.Error):
                 self.h.call("Owner", key, handler, arg)
-        self.assertEqual((self.h.state("Owner", "cos-z/z"), self.h.state("Owner", "claude-code:z")), ({}, {}))
+        self.assertEqual((self.h.state("Owner", "cos-z/z"), self.h.state("Owner", z)), ({}, {}))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -725,16 +742,19 @@ class OwnerTickTests(Leads, unittest.TestCase):
         self.pane("ow", owner="claude-code:other")
         key, folder = self.lead("ow", 242, where="owner")
         wait_until(lambda: "owner:ow" in self.alerts(key))
+        # A wake is not sent to an agent whose pane is not its owner's.
+        self.observe(key, 242, "c1")
+        self.assertEqual(self.sends("me/ow"), [])
         self.unpane("ow")
         self.pane("ow")
         wait_until(lambda: "owner:ow" not in self.alerts(key))
+        # With no owner field the task names no conversation (the owner's change clears conv), so the tick raises it.
         self.run_ledger(folder, "set", "ow", "owner=")
-        wait_until(lambda: "owner:ow" in self.alerts(key))
+        wait_until(lambda: "owner:ow" in (self.h.state("Ledger", folder.name).get("alerts") or {}))
+        self.assertNotIn("conv", self.board_task(folder, "ow")["fields"])
         self.ticks(folder)
         self.assertEqual([r for r in self.resumed() if r.startswith("ow ")], [])
-        # A wake is not sent to a lead whose pane is not its owner's.
-        self.observe(key, 242, "c1")
-        self.assertEqual(self.sends("me/ow"), [])
+        self.assertEqual(self.entries(242), {}, "a task that names no conversation pins nobody")
 
     def test_a_gone_lead_is_resumed_once_as_its_owner_then_alerts_until_it_is_back(self):
         key, folder = self.lead("gn", 243, where="gone")
@@ -785,9 +805,9 @@ class OwnerTickTests(Leads, unittest.TestCase):
 
     def test_a_gone_leads_held_offer_handed_on_by_its_session_end_is_not_resumed(self):
         key, folder = self.hold_gone("ge", 255)
-        url, conv = URL.format(255), "claude-code:conv-ge"
+        url, conv = URL.format(255), key
         self.h.call("PR", url, "subscribe", {"sub": {"conv": conv, "via": "push", "push": {"sha": "aaaaaaa1", "at": 1},
-                                                     "lead": {"ledger": "cos-ge", "task": "ge"}}})
+                                                     "task": {"ledger": "cos-ge", "id": "ge"}}})
         self.session(255, "s255")
         self.observe(key, 255, "c1")
         self.assertEqual((self.pr(255)["pending"]["to"], self.pr(255)["pending"]["phase"]), (key, "offered"))
@@ -888,9 +908,10 @@ class OwnerTickTests(Leads, unittest.TestCase):
         wait_until(lambda: "no-worker:rl" in self.alerts(key))
         t = self.board_task(folder, "rl")
         self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "dep"))
-        sets = [line for line in self.log("set").splitlines() if line.startswith("set rl --if")]
-        self.assertEqual(sets[:2], ["set rl --if wait_for=dep --if state=blocked state=active wait_for= --as heartbeat",
-                                    "set rl --if state=active --if wait_for= state=blocked wait_for=dep --as heartbeat"])
+        sets = [(e["actor"], e["fields"]) for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines())
+                if e["kind"] == "set" and e["task"] == "rl" and "wait_for" in e["fields"] and e["actor"] == "heartbeat"]
+        self.assertEqual(sets[:2], [("heartbeat", {"state": "active", "wait_for": ""}),
+                                    ("heartbeat", {"state": "blocked", "wait_for": "dep"})])
         self.flag("fail-me_rl", False)
         wait_until(lambda: self.board_task(folder, "rl")["state"] == "active")
         self.assertNotIn("wait_for", self.board_task(folder, "rl")["fields"])
@@ -907,11 +928,16 @@ class OwnerTickTests(Leads, unittest.TestCase):
 
     def test_a_wait_the_lead_changed_first_is_left_alone_and_nothing_is_sent(self):
         key, folder = self.wait_on_dep("rc", 248)
+        stale = self.board_task(folder, "rc")
         self.run_ledger(folder, "new", "fix", "fix")
         self.run_ledger(folder, "set", "fix", "state=active")
-        (self.h.stubs / "on-set").write_text(f'LEDGER_DIR="{folder}" ledger set rc wait_for=fix --as rc\n')
+        self.run_ledger(folder, "set", "rc", "wait_for=fix", "--as", "rc")
         self.run_ledger(folder, "set", "dep", "state=done")
-        wait_until(lambda: not (self.h.stubs / "on-set").exists())
+        # A check that read rc before its change: its release's condition fails, and nothing is sent.
+        self.h.wait_completed(self.h.send("Owner", key, "check", {
+            "slot": 0, "dir": str(folder), "task": {k: stale[k] for k in ("id", "title", "state", "lead", "fields",
+                                                                          "reminders", "updated")},
+            "wait": {"status": "ready", "after": "-"}, "panes": [w for w in self.panes() if w["name"] == "rc"]}))
         self.ticks(folder, 3)
         t = self.board_task(folder, "rc")
         self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "fix"))

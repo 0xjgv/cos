@@ -119,7 +119,7 @@ class Queue(unittest.TestCase):
         for task, pr_n, after in (("p", 0, ""), ("q", 0, ""), ("r", 1, ""), ("g", 2, ""), ("s", 3, ""),
                                   ("h", 4, "r")):
             ev("new", 9000, task=task, title=f"Task {task}", lead=task)
-            fields = {"state": "active", "owner": ME}
+            fields = {"state": "active", "owner": ME, "conv": f"claude-code:w-{task}"}
             fields.update({"pr": f"https://github.com/o/r/pull/{pr_n}"} if pr_n else {})
             fields.update({"after": after} if after else {})
             ev("set", 9000, task=task, fields=fields)
@@ -150,7 +150,7 @@ class Queue(unittest.TestCase):
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
         for task, (url, ev) in self.ev.items():
-            rows += state_rows("Owner", f"cos-x/{task}", prs={url: {"evidence": ev}})
+            rows += state_rows("Owner", f"claude-code:w-{task}", prs={url: {"evidence": ev}})
         self.restate.rows = rows + self.watching
 
     def watch(self, *rows):

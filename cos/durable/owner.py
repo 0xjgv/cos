@@ -1,5 +1,7 @@
-"""Owner, one per agent cos wakes, keyed by it: a lead's is <ledger>/<task>, any other session's its conversation
-(claude-code:<id>, codex:<id>). The key's grammar is its kind."""
+"""Owner, one per agent cos wakes, keyed by its conversation (claude-code:<id>, codex:<id>). A ledger task that names
+the conversation (its conv field) makes the Owner that task's: Ledger.tick hands it the row each tick, and the PR
+the task holds pins its entry and hands it every read (pinned: true). Each PR's marks are kept in prs, a pinned one's
+marked pinned, so a session's PRs and its task's PR never mix."""
 import hashlib
 import os
 import re
@@ -11,10 +13,11 @@ from typing import NamedTuple
 import restate
 
 from ..bin import prstate
-from ..bin.identities import conversation, owner_hash, remember_worker, worker_conversation
+from ..bin.identities import conversation, owner_hash
 from ..bin.prstate import pr_key
-from .objects import (LEAD_KEY, NAME, RETENTION, RUN, EndReport, ask_reviewers, iso, keep, lookup, popup, pr_label,
-                      send, wake_text)
+from ..ledger.cli import LEDGER as LEDGER_NAME
+from .objects import (NAME, RETENTION, RUN, EndReport, ask_reviewers, iso, keep, lookup, popup, pr_label, send,
+                      task_ref, wake_text)
 from .objects import get as pr_get, report as pr_report, session as pr_session
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -32,6 +35,7 @@ WHO_HOLD = 3
 RESUME_S = 120
 SLOW = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=10))
 WAITS = ("none", "waiting", "ready", "invalid")
+TASK_STATE = ("task", "dir", "wait", "seen", "alerts", "chase", "resumed", "reminded")
 NUDGE_TEXT = ('cos: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
@@ -44,8 +48,17 @@ def ledger_env(folder):
     return env
 
 
-def conversation_of(owner: str, name: str):
-    return worker_conversation(owner, name)
+async def ledger_verb(ctx, folder, argv, actor="heartbeat", read=None):
+    """One verb on the task's ledger, called on its Ledger object: append for a write, the shared handler read
+    names for a read. No ledger subprocess, so no endpoint thread waits on this endpoint. Its {"data", "text"}, or
+    {"error", "message"} (a refusal, or a step that failed every retry)."""
+    from . import ledger
+    handler = getattr(ledger, read) if read else ledger.append
+    try:
+        return await ctx.object_call(handler, key=Path(folder).name, arg={"argv": argv, "actor": actor})
+    except restate.TerminalError as exc:
+        print(f"cos: {Path(folder).name}: ledger {argv[0]} failed: {exc}", file=sys.stderr)
+        return {"error": "failed", "message": str(exc)}
 
 
 def notify(folder: str, text: str) -> bool:
@@ -73,24 +86,14 @@ def command(folder: str, *argv, timeout=20) -> dict:
     return {"ok": ok, "out": out, "err": err}
 
 
+# cos evidence and cos close stay subprocesses: they read the task's worktree (and cos close cleans it up), which
+# S3 runs on the task's machine. Each makes its own ledger calls over ingress, as any CLI does.
 def evidence_run(folder: str, task: str) -> dict:
     return command(folder, "cos", "evidence", task, timeout=60)
 
 
 def close_run(folder: str, task: str) -> dict:
     return command(folder, "cos", "close", task, timeout=120)
-
-
-def say(folder: str, task: str, text: str) -> bool:
-    return command(folder, "ledger", "say", task, text)["ok"]
-
-
-def ask_driver(folder: str, text: str, key: str):
-    return effects.ask("-", text, "driver", key, env=ledger_env(folder), timeout=20)
-
-
-def lesson_count(folder: str, task: str):
-    return effects.lessons(task, env=ledger_env(folder), timeout=20)
 
 
 def root_ff(repo: str) -> str:
@@ -110,22 +113,8 @@ def status(t: dict, conv: str) -> bool:
     return effects.set_status(t, conv, timeout=60)
 
 
-def remember(folder: str, t: dict) -> bool:
-    if not remember_worker(folder, t):
-        print(f"cos: {t['id']}: could not record lead identity", file=sys.stderr)
-    return True
-
-
 def resume_run(folder: str, t: dict, text: str) -> bool:
     return effects.resume_lead(folder, t, text, timeout=RESUME_S)
-
-
-def release_run(folder: str, task: str, wait_for: str) -> bool:
-    return effects.release(task, wait_for, env=ledger_env(folder), timeout=20)
-
-
-def repark_run(folder: str, task: str, wait_for: str) -> bool:
-    return effects.repark(task, wait_for, env=ledger_env(folder), timeout=20)
 
 
 def rerequest_run(url: str, number: int, who: list) -> bool:
@@ -144,19 +133,16 @@ def task_pr(t):
     return pr_key(((t or {}).get("fields") or {}).get("pr"))
 
 
-def lead_key(key, handler):
-    m = LEAD_KEY.fullmatch(key)
-    if not m:
-        raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task>")
-    return m[1], m[2]
+def conv_key(key, handler):
+    if not conversation(key):
+        raise restate.TerminalError(f"Owner.{handler}: {key!r} is not a conversation")
 
 
-def is_lead_else_session(key, handler):
-    if LEAD_KEY.fullmatch(key):
-        return True
-    if conversation(key):
-        return False
-    raise restate.TerminalError(f"Owner.{handler}: {key!r} is not <ledger>/<task> or a conversation")
+def marks_for(prs, url, pinned):
+    """prs[url] as this mode keeps it: the task's pinned PR's marks, or a session's. A PR that changes mode starts
+    its marks over, so neither reads the other's."""
+    e = prs.get(url) or {}
+    return dict(e) if bool(e.get("pinned")) == pinned else ({"pinned": True} if pinned else {})
 
 
 class Located(NamedTuple):
@@ -180,15 +166,17 @@ class Turn:
         return await self.ctx.get(name, type_hint=hint)
 
     def mark(self, name):
-        return (self.prs.get(self.url) or {}).get(name)
+        return marks_for(self.prs, self.url, True).get(name)
 
     def put(self, name, value):
-        self.prs.setdefault(self.url, {})[name] = value
+        self.prs[self.url] = dict(marks_for(self.prs, self.url, True), **{name: value})
         self.ctx.set("prs", self.prs)
 
     def drop(self, name):
-        if name in (self.prs.get(self.url) or {}):
-            del self.prs[self.url][name]
+        e = marks_for(self.prs, self.url, True)
+        if name in e:
+            del e[name]
+            self.prs[self.url] = e
             self.ctx.set("prs", self.prs)
 
     async def run(self, name, fn, *args, options=RUN):
@@ -211,12 +199,15 @@ class Turn:
     def log(self, record):
         self.records.append(record)
 
+    async def ledger(self, argv, actor="heartbeat", read=None):
+        return await ledger_verb(self.ctx, self.folder, argv, actor, read)
+
     def flush(self):
         """One Ledger.log per act, so a wake and the outcome it closes land in wakes.jsonl in that order."""
         if not self.records:
             return
         from .ledger import log, record_id
-        ledger, first = self.ctx.key().split("/")[0], self.records[0]
+        ledger, first = Path(self.folder).name, self.records[0]
         self.ctx.object_send(log, key=ledger, arg={"records": self.records},
                              idempotency_key=f"log:{ledger}:{record_id(first)}:{first['kind']}")
 
@@ -347,8 +338,8 @@ class Turn:
                 else:
                     self.found[f"pr-ready:{self.task}"] = ""
             if r.get("sha") == sha:
-                if r.get("said") == f"due {sha}" and await self.run(
-                        f"say:ready:{sha}", say, self.folder, self.task, f"ready: #{s['number']} @ {sha}"):
+                if r.get("said") == f"due {sha}" and "data" in await self.ledger(
+                        ["say", self.task, f"ready: #{s['number']} @ {sha}"], actor="driver"):
                     r = dict(r, said=sha)
                 chief = await self.run(f"chief:{sha}", chief_of, self.folder) if r.get("told") == f"due {sha}" else None
                 if chief and await self.run(f"chief:ready:{sha}", send, chief, (
@@ -360,7 +351,10 @@ class Turn:
         r = self.mark("ready") or {}
         if r.get("sha") == sha and r.get("lessons_asked") != sha and self.mark("wake") \
                 and (await self.locate()).where == "live":
-            n = await self.run(f"lessons:{sha}", lesson_count, self.folder, self.task)
+            got = await self.ledger(["show", self.task], read="show")
+            history = (got.get("data") or {}).get("history") if isinstance(got.get("data"), dict) else None
+            n = sum(1 for e in history if isinstance(e, dict) and e.get("kind") == "say"
+                    and str(e.get("text") or "").startswith("lesson:")) if isinstance(history, list) else None
             if n is not None and (n or await self.to_lead(f"send:lessons:{sha}", NUDGE_TEXT)):
                 self.put("ready", dict(r, lessons_asked=sha))
 
@@ -399,10 +393,12 @@ class Turn:
             self.put("end", e)
         left = "" if e.get("root") in (None, "-") else e["root"]
         if "item" not in e:
-            n = await self.run("ask:ended", ask_driver, self.folder, (
-                f"ended:{task}: {pr} {state}; cos closes its lead. "
+            asked = await self.ledger([
+                "ask", "-", f"ended:{task}: {pr} {state}; cos closes its lead. "
                 + (f"{left}; fast-forward it yourself once that is settled. " if left else "")
-                + "Record its lessons, start what waited on it, then answer this item."), f"{pr}:ended")
+                + "Record its lessons, start what waited on it, then answer this item.",
+                "--to", "driver", "--key", effects.item_key(f"{pr}:ended")])
+            n = asked["data"]["seq"] if "data" in asked else None
             if n is not None:
                 e = dict(e, item=n)
                 self.put("end", e)
@@ -517,14 +513,16 @@ class Turn:
                 return found
             wait_for = self.f.get("wait_for") or ""
             # A lead that changed its wait first is left alone, and nothing is sent.
-            if not await self.run("release-set", release_run, self.folder, task, wait_for):
+            if "data" not in await self.ledger(["set", task, "--if", f"wait_for={wait_for}", "--if", "state=blocked",
+                                                "state=active", "wait_for="]):
                 return found
             text = effects.RELEASE_TEXT.format(w=wait_for)
             if not gone:
                 await self.run("includes:release", includes, t, options=SLOW)
             if not (await self.reopen("resume:release", text, reminders) if gone
                     else await self.to_lead("send:release", text)):
-                await self.run("repark", repark_run, self.folder, task, wait_for)
+                await self.ledger(["set", task, "--if", "state=active", "--if", "wait_for=", "state=blocked",
+                                   f"wait_for={wait_for}"])
                 found[f"no-worker:{task}"] = ""
                 return found
             if gone:
@@ -590,38 +588,36 @@ class Turn:
 
 
 async def look(ctx, t, panes, vanished, now):
-    """The lead's seen from this tick's panes (those named for it in rex-agents status --all), and whether its
-    own pane was read; it also records the lead's identity when one pane is its owner's."""
+    """The agent's seen from this tick's panes (those named for its task in rex-agents status --all), and whether
+    its own pane was read."""
     owner = (t.get("fields") or {}).get("owner") or ""
     named, mine = effects.lead_panes(t, panes)
-    name = t.get("lead") or t["id"]
-    if len(mine) == 1:
-        await ctx.run_typed("remember", remember, RUN, await ctx.get("dir", type_hint=str), t)
     if not owner_hash(owner) or len(mine) > 1 or (named and not mine):
         where = "owner"
     elif vanished:
         where = "vanished"
     else:
         where = "live" if mine else "gone"
-    conv = await ctx.run_typed("conv", conversation_of, RUN, owner, name) if where in ("live", "gone") else None
+    conv = ctx.key() if where in ("live", "gone") else None
     records = await ctx.run_typed("pane", pane, RUN, mine[0]) if where == "live" else None
     activity = effects.classify(records, now) if records is not None else "unknown"
     prompt = prstate.one_line(effects.root(records).get("msg")) if activity == "waiting_input" else ""
     return {"where": where, "activity": activity, "prompt": prompt, "conv": conv, "at": now}, records is not None
 
 
-def forget_other_prs(url, e):
-    return {url: e}
+def forget_other_prs(prs, url, e):
+    """prs with url's marks e, and none of a PR the task held before: a session's PRs stay."""
+    return {**{u: m for u, m in prs.items() if u != url and not m.get("pinned")}, url: e}
 
 
 async def act(ctx, tick=None):
     t, prs = await ctx.get("task", type_hint=dict), await ctx.get("prs", type_hint=dict) or {}
     url = task_pr(t)
-    e = prs.get(url) or {}
+    e = marks_for(prs, url, True)
     s, cycle = e.get("s"), e.get("cycle")
     fresh = s is not None and cycle != e.get("acted")
     if fresh:
-        prs = forget_other_prs(url, dict(e, acted=cycle))
+        prs = forget_other_prs(prs, url, dict(e, acted=cycle))
         ctx.set("prs", prs)
     if t.get("state") in ("done", "dropped"):
         return
@@ -647,9 +643,9 @@ async def report(ctx, alerts, **changes):
         return
     ctx.set("alerts", new)
     from .ledger import report as ledger_report
-    ledger, task = ctx.key().split("/")
-    ctx.object_send(ledger_report, key=ledger, arg={
-        "task": task, "alerts": {**(new.get("tick") or {}), **(new.get("pr") or {})},
+    t, folder = await ctx.get("task", type_hint=dict), await ctx.get("dir", type_hint=str)
+    ctx.object_send(ledger_report, key=Path(folder).name, arg={
+        "task": t["id"], "owner": ctx.key(), "alerts": {**(new.get("tick") or {}), **(new.get("pr") or {})},
         "pr_ended": new.get("pr_ended", False), "resumable": new.get("resumable", True)},
         idempotency_key=f"report:{ctx.key()}:{ctx.request().id}")
 
@@ -661,7 +657,7 @@ def read_arg(arg):
     if not isinstance(s, dict) or s.get("state") not in ("OPEN", "MERGED", "CLOSED") or not isinstance(s.get("flags"), list) \
             or not isinstance(s.get("wake_key"), str) or not isinstance(s.get("sha"), str) \
             or not isinstance(url, str) or pr_key(url) != url or not isinstance(cycle, str) \
-            or not isinstance(arg.get("duty", False), bool):
+            or not isinstance(arg.get("duty", False), bool) or not isinstance(arg.get("pinned", False), bool):
         raise restate.TerminalError(f"Owner.observe: {arg!r} is not {{s, cycle, pr, duty}} with a derived state")
     return dict(s, key=url), cycle
 
@@ -698,7 +694,7 @@ async def session_read(ctx, arg):
     if not duty:
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
-    e = dict(prs.get(url) or {})
+    e = marks_for(prs, url, False)
     # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with ingress.subscribers().
     for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
         if isinstance(old, dict):
@@ -735,9 +731,9 @@ def report_offer(ctx, url, o, result, why="", address=""):
                     idempotency_key=f"report:{url}:{o['key']}:{me}:{o['gen']}:{result}")
 
 
-async def lead_offer(ctx, url, o):
+async def task_offer(ctx, url, o):
     prs = await ctx.get("prs", type_hint=dict) or {}
-    prs[url] = dict(prs.get(url) or {}, offer=o)
+    prs[url] = dict(marks_for(prs, url, True), offer=o)
     ctx.set("prs", prs)
     t = await ctx.get("task", type_hint=dict)
     if not t or task_pr(t) != url:
@@ -755,29 +751,33 @@ async def lead_offer(ctx, url, o):
 
 @owner.handler()
 async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered}. A lead's is held and tried (lead_offer). A
-    session's Owner looks up the session's Reason address and sends the packet (with its CI round from 2, and the
-    footer naming next), then reports delivered, failed (gone: no address; send failed) or unread (the Reason
-    read failed). delivered: true is a wake the SessionStart hook printed: it is recorded and nothing is sent or
-    reported."""
-    lead = is_lead_else_session(ctx.key(), "offer")
-    url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
-        if isinstance(arg, dict) else (None,) * 6
+    """PR's offer of a wake, {pr, key, gen, packet, next, s, address, pinned, delivered}. A pinned one (the PR the
+    Owner's task holds) is held and tried (task_offer). Else the Owner looks up the session's Reason address (or,
+    when this machine finds none, the one its entry stored, which its hooks resolve on the session's own machine,
+    while Reason lists it live) and sends the packet (with its CI round from 2, and the footer naming next), then
+    reports delivered, failed (gone: no address; send failed) or unread (the Reason read failed). delivered: true is
+    a wake the SessionStart hook printed: it is recorded and nothing is sent or reported."""
+    conv_key(ctx.key(), "offer")
+    url, key, gen, packet, nxt, s, stored = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s", "address")) \
+        if isinstance(arg, dict) else (None,) * 7
+    pinned = isinstance(arg, dict) and arg.get("pinned") is True
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
             or not all(isinstance(v, str) for v in (gen, packet, nxt)) or not (s is None or isinstance(s, dict)) \
-            or not isinstance(arg.get("delivered", False), bool) or lead and arg.get("delivered"):
-        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered}}")
+            or not isinstance(stored or "", str) or not isinstance(arg.get("pinned", False), bool) \
+            or not isinstance(arg.get("delivered", False), bool) or pinned and arg.get("delivered"):
+        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, address, pinned, "
+                                    "delivered}")
     me, now = ctx.key(), int(await ctx.time())
-    if lead:
-        return await lead_offer(ctx, url, {"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now,
+    if pinned:
+        return await task_offer(ctx, url, {"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now,
                                            **({"s": dict(s, key=url)} if s else {})})
     prs = await ctx.get("prs", type_hint=dict) or {}
-    e = {k: v for k, v in (prs.get(url) or {}).items() if k != "offer"}
+    e = {k: v for k, v in marks_for(prs, url, False).items() if k != "offer"}
     if arg.get("delivered"):
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
-    looked = await ctx.run_typed("addr", lookup, RUN, me)
+    looked = await ctx.run_typed("addr", lookup, RUN, me, stored or "")
     result, why, address = "unread", "", looked["address"]
     if looked["read"] and not address:
         result, why = "failed", "gone"
@@ -796,15 +796,16 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @owner.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    if not is_lead_else_session(ctx.key(), "observe"):
+    conv_key(ctx.key(), "observe")
+    if not (isinstance(arg, dict) and arg.get("pinned") is True):
         return await session_read(ctx, arg)
     s, cycle = read_arg(arg)
     t = await ctx.get("task", type_hint=dict)
-    # A read of a PR its task no longer leads (a push binding not yet unbound) is not kept.
+    # A read of a PR its task no longer holds (a binding not yet unbound) is not kept.
     if t and task_pr(t) != s["key"]:
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
-    e = {k: v for k, v in (prs.get(s["key"]) or {}).items() if k != "duty"}
+    e = {k: v for k, v in marks_for(prs, s["key"], True).items() if k != "duty"}
     o = e.get("offer")
     if o and (s["state"] != "OPEN" or not s["flags"] or o["key"] != s["wake_key"]):
         del e["offer"]
@@ -825,13 +826,15 @@ def pane_list(panes):
 
 @owner.handler()
 async def check(ctx: restate.ObjectContext, arg: dict) -> None:
-    """Ledger.tick's hand-off each tick: the task row, its ledger directory, its wait state, the panes named for
-    its lead (null when Rex could not be read) and whether its leads vanished together. It reads the lead's pane,
-    acts on a read not yet acted on, then supervises the lead; with no panes it keeps its tick alerts."""
-    ledger, task = lead_key(ctx.key(), "check")
+    """Ledger.tick's hand-off each tick to the Owner its task names: the task row, its ledger directory, its wait
+    state, the panes named for its agent (null when Rex could not be read) and whether its ledger's agents vanished
+    together. It reads the agent's pane, acts on a read not yet acted on, then supervises the agent; with no panes
+    it keeps its tick alerts."""
+    conv_key(ctx.key(), "check")
     t, folder, wait = (arg.get(k) for k in ("task", "dir", "wait")) if isinstance(arg, dict) else (None,) * 3
-    if not isinstance(t, dict) or t.get("id") != task or not isinstance(t.get("fields") or {}, dict) \
-            or not isinstance(folder, str) or not os.path.isabs(folder) or os.path.basename(folder) != ledger \
+    if not isinstance(t, dict) or not isinstance(t.get("id"), str) or not NAME.fullmatch(t["id"]) \
+            or (t.get("fields") or {}).get("conv") != ctx.key() or not isinstance(folder, str) \
+            or not os.path.isabs(folder) or not LEDGER_NAME.fullmatch(os.path.basename(folder)) \
             or not isinstance(wait, dict) or wait.get("status") not in WAITS or not isinstance(wait.get("after"), str) \
             or not isinstance(arg.get("vanished", False), bool):
         raise restate.TerminalError(f"Owner.check: {arg!r} is not {{task, dir, wait}} for {ctx.key()!r}")
@@ -849,7 +852,7 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
         if url and seen["where"] == "live" and before != "live":
             ctx.object_send(pr_session, key=url, arg={"owner": ctx.key(), "live": True},
                             idempotency_key=f"back:{url}:{ctx.key()}:{ctx.request().id}")
-    e = (await ctx.get("prs", type_hint=dict) or {}).get(task_pr(t)) or {}
+    e = marks_for(await ctx.get("prs", type_hint=dict) or {}, task_pr(t), True)
     if tick is not None or e.get("s") and e.get("cycle") != e.get("acted"):
         await act(ctx, tick)
 
@@ -857,9 +860,9 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
 @owner.handler()
 async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_WAKE_STALE_MIN after a delivered wake: unresolved:<task>@<sha7> if the PR still holds the state it named."""
-    lead_key(ctx.key(), "stale")
+    conv_key(ctx.key(), "stale")
     t = await ctx.get("task", type_hint=dict)
-    e = (await ctx.get("prs", type_hint=dict) or {}).get(task_pr(t)) or {}
+    e = marks_for(await ctx.get("prs", type_hint=dict) or {}, task_pr(t), True) if t else {}
     w, s = e.get("wake"), e.get("s")
     if not w or not s or not t or not isinstance(arg, dict) or arg.get("id") != w["id"] \
             or s["state"] != "OPEN" or not s["flags"] or s["wake_key"] != w["key"]:
@@ -874,25 +877,30 @@ async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @owner.handler()
 async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
-    """With no argument the task left the board's open tasks: nothing is kept. With {pr}, PR.prune cleared that PR:
-    its entry goes, and a session's Owner with no PR left holds nothing."""
-    lead = is_lead_else_session(ctx.key(), "retire")
-    if arg is None:
-        ctx.clear_all()
-        return
+    """With {task: {ledger, id}}, that task left the board's open tasks or names another conversation now: its
+    state and its PR's marks go. With {pr}, PR.prune cleared that PR: its marks go. An Owner left with no task and
+    no PR holds nothing."""
+    conv_key(ctx.key(), "retire")
+    gone = task_ref(arg.get("task")) if isinstance(arg, dict) else None
     url = arg.get("pr") if isinstance(arg, dict) else None
-    if not isinstance(url, str) or pr_key(url) != url:
-        raise restate.TerminalError(f"Owner.retire: {arg!r} is not null or {{pr}}")
+    if not gone and not (isinstance(url, str) and pr_key(url) == url):
+        raise restate.TerminalError(f"Owner.retire: {arg!r} is not {{task: {{ledger, id}}}} or {{pr}}")
+    t, folder = await ctx.get("task", type_hint=dict), await ctx.get("dir", type_hint=str)
     prs = await ctx.get("prs", type_hint=dict) or {}
-    if url not in prs:
-        return
-    rest = {k: v for k, v in prs.items() if k != url}
-    if rest:
-        ctx.set("prs", rest)
-    elif lead:
-        ctx.clear("prs")
+    if gone:
+        if not t or (Path(folder).name, t["id"]) != (gone["ledger"], gone["id"]):
+            return
+        for name in TASK_STATE:
+            ctx.clear(name)
+        t, rest = None, {k: v for k, v in prs.items() if not v.get("pinned")}
     else:
+        rest = {k: v for k, v in prs.items() if k != url}
+    if not t and not rest:
         ctx.clear_all()
+    elif not rest:
+        ctx.clear("prs")
+    elif rest != prs:
+        ctx.set("prs", rest)
 
 
 @owner.handler(name="get", kind="shared")

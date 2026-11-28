@@ -166,6 +166,10 @@ HELP = (
             "run it from the agent session that owns the PR: it needs no chief",
             "subscribes this session in the PR's Restate object, after any session already there; "
             "`--take` puts it first and makes it the owner")),
+        ("own", "<task>", "make this session the one that works a ledger task", "w", ("own <task>",), (
+            "sets the task's conv to this session's conversation, in the ledger LEDGER or LEDGER_DIR names",
+            "from the next Ledger tick the task's PR pins this session first and cos supervises it as the task's",
+            "`ledger set <task> conv=` detaches it")),
         ("unwatch", "<PR url>", "decline the PR's wakes for this session", "w", ("unwatch <PR url>",), (
             "for good: this session's later pushes and watches leave it declined, until `cos watch --take`",
             "outside an agent session it declines every subscriber")),
@@ -456,7 +460,8 @@ def pr(args):
     sent, status = {}, 0
     if task:
         try:
-            lead = ingress.objects("Owner").get(("Owner", f"{Path(ledger_dir).resolve().name}/{task['id']}")) or {}
+            conv = (task.get("fields") or {}).get("conv")
+            lead = (ingress.objects("Owner").get(("Owner", conv)) or {}) if conv else {}
         except ingress.Error as e:
             print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
             lead, status = {}, 1
@@ -509,9 +514,21 @@ def watch(args):
     first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
     print(f"watching {url}: " + ("this session gets its wakes" if first["owner"] == conv else
                                 f"{first.get('address') or first['owner']} gets its wakes first, this session when "
-                                "it does not answer" + ("; a lead's entry stays first" if ingress.is_lead(first) else
+                                "it does not answer" + ("; a lead's entry stays first" if first.get("pinned") else
                                                         "; --take puts this session first")))
     return 0
+
+
+def own(args):
+    if len(args) != 1 or args[0].startswith("-"):
+        print(usage("own"), file=sys.stderr)
+        return 2
+    conv = _conv()
+    if not conv:
+        print("cos own: no conversation id for this shell; run it from the agent session that takes the task",
+              file=sys.stderr)
+        return 1
+    return ledger_main(["set", args[0], f"conv={conv}"])
 
 
 def unwatch(args):
@@ -967,7 +984,7 @@ def install_launchd(args):
 
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
-            "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
+            "watch": watch, "own": own, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "durable": durable, "ledger": ledger_main, "update": update}
 

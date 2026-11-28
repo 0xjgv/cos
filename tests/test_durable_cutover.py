@@ -181,16 +181,17 @@ class CutoverTests(unittest.TestCase):
         key = url("lw", 1)
         self.fixture("pr-lw-r-1", node("lw", 1))
         self.live("l-1", "me/l1")
-        self.h.call("PR", key, "bind", {"lead": "cos-x/lw"})
+        lead = "claude-code:lead-lw"
+        self.h.call("PR", key, "bind", {"conv": lead, "task": {"ledger": "cos-x", "id": "lw"}})
         self.assertEqual(self.cos("watch", key, "--take", sid="l-1").stdout,
-                         f"watching {key}: cos-x/lw gets its wakes first, this session when it does not answer; "
+                         f"watching {key}: {lead} gets its wakes first, this session when it does not answer; "
                          "a lead's entry stays first\n")
         self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "active")])
+                         [(lead, "active"), ("claude-code:l-1", "active")])
         self.assertEqual(self.cos("unwatch", key).stdout, f"declined {key} for every subscriber: later pushes and "
                                                           f"watches stay declined until cos watch {key} --take\n")
         self.assertEqual([(s["owner"], s["status"]) for s in self.subs("PR", key)],
-                         [("cos-x/lw", "active"), ("claude-code:l-1", "declined")], "a lead entry is never declined")
+                         [(lead, "active"), ("claude-code:l-1", "declined")], "a pinned entry is never declined")
         self.assertEqual(self.sends(key), [])
 
     def test_unwatch_outside_a_session_declines_a_branch_subscriber_before_its_promotion(self):

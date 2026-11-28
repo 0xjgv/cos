@@ -237,7 +237,8 @@ class Watches(unittest.TestCase):
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
     def test_a_session_behind_an_active_lead_entry_is_not_woken_and_one_behind_an_offline_lead_is(self):
-        lead = dict(subscriber("claude-code:x"), owner="cos-x/a", conv=None, via="ledger", address="")
+        lead = dict(subscriber("claude-code:x"), owner="claude-code:x", via="ledger", pinned=True,
+                    task={"ledger": "cos-x", "id": "a"})
         self.admin.rows = (
             state_rows("PR", URL.format(4), subscribers=[lead, subscriber("claude-code:gone")])
             + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone")])
@@ -247,7 +248,7 @@ class Watches(unittest.TestCase):
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]],
-                         [("claude-code:gone", "gone", False)], "a lead entry shows as its ledger task, not here")
+                         [("claude-code:gone", "gone", False)], "a pinned entry shows as its ledger task, not here")
         self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#5"]["flags"], rows["o/r#9"]["flags"]),
                          ([], ["restate:push owner gone"], ["restate:push owner gone"]))
 
