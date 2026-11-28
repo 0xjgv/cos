@@ -7,7 +7,7 @@ Status: design for review. No code changes yet. Base at writing: main @ 34dee50,
 - One `restate-server` and one `cos durable serve` endpoint, both on the mini (`0xjgv-mini`). No other machine runs either. Every machine submits work through the mini's HTTP ingress from its hooks and CLIs, which is what `cos/bin/ingress.py` does today (`ingress.py:51-64`).
 - "Lead" goes away as a concept. Every agent is an `Owner`, keyed by its conversation (`claude-code:<uuid>`, `codex:<id>`). A ledger task is optional intent attached to an `Owner`. The `<ledger>/<task>` key kind is deleted, and with it the `cos-corgea` collision between machines.
 - A lead today fuses three things: an agent, a task and supervision. This design splits them. The agent is the `Owner`. The task is a row in a ledger that names the `Owner`. Supervision is one set of rules for every `Owner`, with resume on by default for an `Owner` that holds a task or that cos launched.
-- Work that must happen on a machine runs on that machine through its Rex server, which already runs there and is reachable over the tailnet. The mini's endpoint calls `rex -S <host>` and `rex-agents --server <host>`. Nothing else is installed on the other machines.
+- Work that must happen on a machine runs on that machine through its Rex server, which already runs there and is reachable over the tailnet. The mini's endpoint calls `rex -S <host> run` (`effects.on`), and runs `rex-agents` on the host through it. Nothing else is installed on the other machines.
 - Liveness comes from Rex: the pane exists and its program runs. Reason says only whether a conversation is reachable. cos never resumes on a Reason "gone" alone. A machine whose Rex does not answer is "unknown": its `Owner`s hold their wakes and nobody is resumed.
 - The ledger keeps its v3 `events.jsonl` as the append-only record, single-homed on the mini. The one writer is the `Ledger` object. The `ledger` CLI becomes an ingress client, so every machine reads and writes the one ledger. The laptop's 7 ledgers move to the mini.
 - The chief becomes the `Ledger`'s driver `Owner`. `Ledger` holds `driver: <conversation>`, and `cos chief` takes the role the way `cos watch --take` takes a PR. That replaces `chief.lock`. Alerts and driver asks walk a chain: the chief first, then the human's pop-up.
@@ -65,7 +65,7 @@ Only the first fact matters to the pick. The rest decide against approach C.
 |---|---|---|---|
 | What runs on a machine | hooks and CLIs | hooks and CLIs. The mini calls the machine's Rex. | hooks, CLIs, and a `cos durable serve` registered with the mini under `Ledger_<machine>` and `Owner_<machine>` |
 | One orchestrator | yes | yes | one server, N endpoints |
-| Auto-restart on every machine | no. A gone agent gets a pop-up with its resume line. | yes, through `rex-agents --server <host>` | yes, locally |
+| Auto-restart on every machine | no. A gone agent gets a pop-up with its resume line. | yes, through `rex-agents` run on the host by `effects.on` | yes, locally |
 | A sleeping machine blocks nothing | yes | yes. A Rex call to a sleeping host fails within its timeout inside that `Owner`'s own `ctx.run`. No invocation backs off. | partly. Its invocations back off and pause after about an hour, and need a manual resume. A send to a machine whose services are not registered blocks the sending `PR` (measured). |
 | Security exposure | ingress and admin on the tailnet, as today | as A, plus each machine's Rex server on the tailnet: a full shell for the tailnet login `juans.gaitan@gmail.com` | as A, plus each endpoint on the tailnet. Identity keys can lock it down (measured). |
 | Ledgers | each machine's files can no longer be read by the mini | one ledger on the mini | stay per machine, so a key needs the machine and distill on the mini stays empty |
@@ -107,7 +107,7 @@ A task stays a ledger row: brief, `wait_for`, `after`, reminders, lifecycle, the
 
 | Writer | When |
 |---|---|
-| `cos start <task>` | It creates the task, picks a machine (default the caller's), runs `wt-impl` and `rex-agents --server <rex> launch` there through Rex, and records the recipe. `conv` arrives with the worker's SessionStart, which carries `LEDGER` and `LEDGER_AS`. |
+| `cos start <task>` | It creates the task, picks a machine (default the caller's), runs `wt-impl` and `rex-agents launch` there through `effects.on`, and records the recipe. `conv` arrives with the worker's SessionStart, which carries `LEDGER` and `LEDGER_AS`. |
 | `cos own <task>` | A running session adopts the task. `conv` is the caller's. |
 | `ledger set <task> conv=` | A clear, which detaches the `Owner` |
 
@@ -151,14 +151,14 @@ Each effect gets a host argument. `None` is the mini's own Rex through `REX_SERV
 | Effect | Today | After |
 |---|---|---|
 | Pane state | `rex block call -s S -b B program_status` (`effects.py:332-343`) | the same, with `-S <host>`, on `Owner.pane` |
-| Worker list | `rex-agents status --all` once per ledger tick (`ledger.py:160`) | `rex-agents --server <host> status --all`, once per machine per tick, by the `Ledger` tick for the machines its tasks run on |
-| Resume | `rex-agents resume --name <lead>` as the task's owner, placed by `leadpane.py` (`effects.py:450-460`) | `rex-agents --server <host> resume`, as `recipe.launcher`. rex-agents reads its worker record from the machine that runs it, which is the mini. The endpoint writes that record from `recipe` first. A `--record <file>` flag in rex-agents would remove the write. |
+| Worker list | `rex-agents status --all` once per ledger tick (`ledger.py:160`) | `rex-agents status --all` run on the host by `effects.on`, once per machine per tick, by the `Ledger` tick for the machines its tasks run on |
+| Resume | `rex-agents resume --name <lead>` as the task's owner, placed by `leadpane.py` (`effects.py:450-460`) | `rex-agents resume` run on the host by `effects.on`, as `recipe.launcher` (`env CLAUDE_CODE_SESSION_ID=<launcher> rex-agents resume --name <name> --task <text>`). The worker record stays on the host, where `launch` wrote it, so cos never writes rex-agents' format. Proved in section 14: `rex-agents --server <host>` fails, because rex-agents checks the record's cwd on the machine that runs it (`rex_agents/core.py:104-108`). |
 | `wt-impl`, root fast-forward, include refresh, `cos close`'s worktree cleanup, `cos evidence` | subprocesses on the local disk (`effects.py:244-298`, `owner.py:76-101`) | `effects.on(host, cwd, argv)`: `rex -S <host> run --wait --keep-open --focus=false --shell=none -s cos-actions -c <cwd> --label cos:<id> --json -- <argv>`, then `rex capture` of that block, then a kill. Exit status from `--wait` (`rex run --help`). |
 | `cos close`'s ledger half | `ledger` on the local disk | `Ledger.append`, central |
-| Reason status as the conversation | `reason-network status` with the conversation's identity, locally (`effects.py:441-448`) | from the mini. Unproven that Reason accepts a status for a session on another machine. If it refuses, `effects.on` runs it on the host. |
+| Reason status as the conversation | `reason-network status` with the conversation's identity, locally (`effects.py:441-448`) | on the host through `effects.on`. From the mini it fails: `this session is not registered` (section 14). |
 | Brief and terms files for `cos start` | written in the ledger's `briefs-<date>/` on the local disk | written into the target machine's worktree through `effects.on`, because `--append-system-prompt-file` names a path on the machine that launches |
 
-`effects.on` runs every command through the machine's login environment, as `rex run` documents. Its `--timeout` bounds the connection: 10 s, then the effect returns a failed read, never an exception.
+`effects.on` creates its `cos-actions` session first when missing (`-s` needs an existing session), and trusts the exit status only when the creation JSON came back with `block_ids`: Rex's own errors exit 3 too, the same as a command's exit 3. `effects.on` runs every command through the machine's login environment, as `rex run` documents. Its `--timeout` bounds the connection: 10 s, then the effect returns a failed read, never an exception.
 
 ### 5.1 Liveness and resume
 
@@ -284,7 +284,7 @@ S1 comes first because S2 to S4 read tasks from `view`. S2 deletes the old kind 
 
 ### Live check, on both machines, after the migration
 
-1. A laptop task's agent is resumed on the laptop by the mini. Close the agent's pane on the laptop. Within 2 `Ledger` ticks, a new pane on the laptop runs the same conversation id, and the mini's Restate shows one `rex-agents --server` resume in that `Owner`'s journal.
+1. A laptop task's agent is resumed on the laptop by the mini. Close the agent's pane on the laptop. Within 2 `Ledger` ticks, a new pane on the laptop runs the same conversation id, and the mini's Restate shows one `effects.on` resume in that `Owner`'s journal.
 2. A mini task's agent, the same on the mini.
 3. The laptop asleep for 10 minutes blocks nothing on the mini. While it sleeps, a mini task's PR gets a WAKE, a mini `cos watch` session gets its WAKE, and `cos doctor` on the mini shows no paused or backing-off invocation. On wake, no laptop pane is resumed.
 4. A laptop session's PR is woken over Reason. Push from a laptop session that has no task. Its PR's next settled read sends the WAKE to that session through Reason from the mini.
@@ -295,9 +295,11 @@ S1 comes first because S2 to S4 read tasks from `view`. S2 deletes the old kind 
 |---|---|---|---|
 | The mini is the single point of failure for every machine | With the mini down, no machine gets wakes or ledger writes. | KeepAlive daemons, `mini-watch`, the laptop's doctor | Accepted by the pick of one orchestrator |
 | Rex is a remote shell | A compromised mini controls the laptop. | the Tailscale ACL in section 8 | User call |
-| Remote resume | rex-agents reads its record on the machine that runs it. Writing the record on the mini couples cos to rex-agents' file format. | a rex-agents `--record` flag | Unproven until S3's harness case and live check 1 |
-| `effects.on` output | `rex run --wait` returns the status. The output comes from `rex capture` of a kept-open block. | a stub `rex` in S3, then live check 1 | Unproven. Nothing ran against a remote Rex, because this round changed neither machine. |
-| Reason status from the mini | The status may land on a mini session, not the agent's. | run it through `effects.on` | Unproven |
+| Remote resume | `rex-agents --server` checks the cwd locally and fails. | run `rex-agents resume` on the host through `effects.on` | Proved laptop to mini (section 14); mini to laptop waits on the laptop's Rex |
+| `effects.on` output | Rex errors and a command's exit 3 share exit 3. | check `block_ids` before trusting the status | Proved laptop to mini (section 14) |
+| Reason status from the mini | It fails: `this session is not registered`. | run it through `effects.on` | Proved (section 14) |
+| Address by conversation | `effects.conversation_address` resolves only sessions on the machine that runs it (`is_me`, `effects.py:478-489`), both ways. | the hooks resolve the session's own address on its machine and send it with each subscribe and SessionStart; the `Owner` uses the stored address when its lookup returns nothing | Proved (section 14); fix lands in S2 |
+| The laptop's Rex on the tailnet | `0xjgv-rex` refuses TCP 443 even from the laptop; the mini reaches it by ping only. | the user's call (section 13, 4) | Blocks S3's live check 1 |
 | Pop-ups come from the mini's Reason person | `popup` notifies `who.person` of the machine that runs it (`objects.py:150-154`). Laptop sessions' pop-ups now come from `juans-gaitan-0xjgv-mini`. | It matches the time before the interim, when the laptop used the mini's Restate. | Known |
 | A push during a mini outage is lost | The hook logs and gives up. | A task's PR binds from the ledger on the next tick. An ad-hoc session's next push subscribes it. | Accepted |
 | Codex agents have no hooks | No SessionStart or push submission, so no `pane` or `conv` arrives by itself. | `cos start` sets them for a Codex launch. | Open since #84 |
@@ -313,3 +315,17 @@ Recommendations that need the user's yes:
 5. **A pinned `Owner` on a sleeping machine holds its wake,** and the sessions behind it wait, as a lead holds it today. The alternative is an ack timer for pinned entries that passes the wake on. Needs the user's yes.
 
 Not designed here: GitHub webhooks, Codex hooks, a `--session-id` flag in rex-agents, and moving `PR.decide`'s reject delivery into `Owner`.
+
+## 14. Proved on 2026-11-28, before the build
+
+Two sessions ran these against the real machines, the laptop playing the orchestrator and the mini the target, since the mini cannot reach the laptop's Rex yet.
+
+| Claim | Run | Result |
+|---|---|---|
+| The interim Restate is gone | `launchctl print` of the laptop's durable and restate-server jobs; `cos durable status` | both not found; cos reaches the mini's Restate |
+| Address by conversation across machines | `effects.conversation_address(conv)` on each machine for a live session on each | resolves only on the session's own machine, both ways; `who --json` lists the other machine's sessions but carries no conversation id |
+| Reason status from the mini | `reason-network status` as a laptop conversation | `this session is not registered` |
+| Rex across machines | `rex -S` and `nc -z` 443 | laptop to mini works; mini to laptop fails; the laptop's `0xjgv-rex` refuses 443 even locally |
+| `effects.on` | `rex -S <mini> run --wait --keep-open --shell=none -s cos-actions … --json -- git rev-parse --short HEAD`, then `rex capture -b` | exit 0, capture `648197d`, 0.2 s; `exit 3` returns 3 with stdout and stderr interleaved; a login shell finds `gh`, `wt-impl`, `ledger`; Rex's "session not found" also exits 3 |
+| Remote resume, `rex-agents --server` | from the laptop with the worker record in a temp state dir | `Working directory does not exist`, exit 1, nothing launched |
+| Remote resume, on the host | `effects.on` running `env CLAUDE_CODE_SESSION_ID=<launcher> rex-agents resume --name poc-worker --task …` on the mini | exit 0; rex-agents opened the worker in its own session; the mini confirmed the same conversation resumed and answered `resumed-from-laptop` |
