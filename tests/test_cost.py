@@ -344,6 +344,8 @@ print(json.dumps({{"data": data}}))
         self.assertEqual(out["summary"]["merged"], 0)
         text = self.cos("cost")
         self.assertEqual((text.returncode, text.stderr.count("\n")), (1, 2))
+        self.assertEqual(text.stdout.splitlines()[-1],
+                         "incomplete: 2 reads failed, so PRs or their state are missing above; stderr names each")
         self.assertIn("cohort: calls read 12 (5,013 units) = charged to a PR 8 (4,790 units) + on no PR's branch 4 "
                       "(223 units)", text.stdout)
 

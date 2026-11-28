@@ -31,7 +31,8 @@ whose calls are not counted; then the five places (repository root, else cwd, an
 PR's branch.
 
 An unreachable admin API, an unreadable ledger or stops.jsonl, or a failed gh read is one line each on stderr and
-exit 1; the rest still prints. It writes nothing.
+exit 1; the rest still prints, and the text report ends with a line that says it is incomplete. It writes
+nothing.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -287,7 +288,7 @@ def tilde(path):
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
 
 
-def show(rows, s, cohort, day):
+def show(rows, s, cohort, day, problems):
     out = []
     for r in rows:
         t, p = r["tokens"], r["prompts"]
@@ -309,6 +310,9 @@ def show(rows, s, cohort, day):
             f"{cohort['unsupported_sessions']}"]
     out += [f"on no PR's branch: {tilde(p['dir'])} {p['branch'] or '-'}, calls {p['calls']} ({p['units']:,.0f} units)"
             for p in cohort["no_pr_top"]]
+    if problems:
+        out.append(f"incomplete: {len(problems)} read{'s' * (len(problems) > 1)} failed, so PRs or their state are "
+                   "missing above; stderr names each")
     return "\n".join(out)
 
 
@@ -414,7 +418,7 @@ def main(argv):
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
     s = summary(rows, since)
     print(json.dumps({"since": day, "rows": rows, "summary": s, "cohort": cohort, "problems": problems}, indent=2)
-          if as_json else show(rows, s, cohort, day))
+          if as_json else show(rows, s, cohort, day, problems))
     for p in problems:
         print(f"cos cost: {p}", file=sys.stderr)
     return 1 if problems else 0
