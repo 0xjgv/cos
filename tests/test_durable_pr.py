@@ -45,7 +45,6 @@ def machine_json(h, **fields):
     path = Path(h.env["COS_STATE"]) / "machine.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"reason": "mini", **fields}))
-    return path
 
 
 ACK_NEVER_FIRES_S = "600"
@@ -53,12 +52,11 @@ ACK_NEVER_FIRES_S = "600"
 
 class Wakes:
     ACK_S, POLL_S, SETTLE_MIN, DELIVER_S = ACK_NEVER_FIRES_S, "1", "0", "10"
-    ENV = {}
 
     @classmethod
     def setUpClass(cls):
         cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_POLL_S": cls.POLL_S,
-                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN, "COS_DELIVER_S": cls.DELIVER_S, **cls.ENV})
+                                         "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN, "COS_DELIVER_S": cls.DELIVER_S})
 
     @classmethod
     def tearDownClass(cls):
