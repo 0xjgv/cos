@@ -43,22 +43,24 @@ Data shape, one row per PR:
  "sessions": [conv, ...],
  "tokens":  {"before_open": T, "after_open": T, "in_wakes": T},   T = {calls, input, cache_read, cache_write, output, units}
  "prompts": {"human": int, "peer": int},
- "decisions": int, "wakes": int, "nudges": int, "would_nudge": int}
+ "decisions": int, "wakes": int, "nudges": int, "would_nudge": int, "acks": int}
 ```
 
-- The lookup from a call to its PR is a table of `(worktree, branch) -> pr`, built from ledger tasks (`worktree`, `branch`, `pr`) and from the `PR` objects on the mini (each subscriber's `worktree`, the PR's branch). A call whose `cwd` is inside a known worktree goes to that worktree's PR. Otherwise its `cwd` and `gitBranch` must match a row.
+- The lookup from a call to its PR is a table of `(worktree, branch) -> pr`, built from ledger tasks (`worktree`, `branch`, `pr`) and from the `PR` objects on the mini (each subscriber's `worktree`, the PR's branch). A call whose `cwd` is inside a ledger task's worktree goes to that task's PR on any branch. A `PR` subscriber's worktree also needs the PR's branch, since it is the cwd of `cos watch` and can be the main checkout.
+- A call no row places, on a branch that is not its repository's default and not a detached `HEAD`, goes to the PR GitHub names for that branch. The repository is the nearest ancestor of the `cwd` that holds `.git` (for a removed worktree, of the path before `/.worktrees/`), with a GitHub `origin`. The branch reads ride the PR reads' GraphQL call, and a fork's PR from a branch of the same name is not one. When two PRs share a worktree and branch, a call goes to the first opened that had not ended when it ran.
 - `units` weights the classes as input 1, cache write 1.25, cache read 0.1, output 5.
 - `before_open` and `after_open` split at the PR's `createdAt`. `in_wakes` is the part of the spend between a WAKE receipt and the next human or peer prompt, the rule `cos/bin/actions.py` uses.
 - `prompts.human` counts prompts whose origin is `human`. A chief that types through Rex counts as human, so this is an upper bound. `decisions` counts what only you can record: ledger `decision` events and the `PR` object's `decisions`.
 - `nudges` and `would_nudge` come from `stops.jsonl`, which C2's hook writes.
 - The summary prints, for PRs merged in the window: median and p90 `units` per PR, median and p90 human prompts and decisions per PR, the `in_wakes` share, and the `units` spent on PRs closed unmerged.
-- A cohort line accounts for every call read: charged to a PR, on no PR's branch, in a transcript that could not be read, and in a harness the reader does not support. The four add up to the total.
+- A cohort line accounts for every call read: charged to a PR plus on no PR's branch is the total. A transcript that could not be read and a session in a harness the reader does not support have no countable calls, so they are counted apart, as transcripts and sessions. The five places with the most units on no PR's branch follow, as `cohort.no_pr_top`.
+- `acks` counts the `PR` object's `acks` rows, which C4 writes.
 
 It does not bring `wakes.jsonl` back. The two numbers do not need it. A `PR` object is pruned a week after its PR ends, so a session that no ledger task names is found only inside that week.
 
 ### C2. Stop gate: nudge at the stop, off until you turn it on
 
-A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook asks the mini whether that session holds a wake it has not answered. The mini records it. With `COS_STOP_GATE=block` set for `cos durable serve`, the hook also refuses the stop once.
+A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook asks the mini whether that session holds a wake it has not answered. The mini records it. With `machine.json`'s `stop_gate` at `block` on the mini (`cos machine --write --stop-gate block`), the hook also refuses the stop once. `Owner.stop` reads it at each stop that owes a wake.
 
 - New handler `Owner.stop` (exclusive, key: the conversation). For each PR in its `prs` that has a `wake`, it reads `PR.get`. The wake is owed when all of these hold:
   - `owner` is this conversation, and its subscriber entry is `active`.
@@ -68,7 +70,7 @@ A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook a
   - `prs[url].nudged` is not this key.
 - It marks `prs[url].nudged = key` and answers `{"owed": [{"pr", "key", "flags"}], "reason": text | null}`. `reason` is set only in block mode.
 - The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl`: `{"v": 1, "at", "conv", "pr", "key", "flags", "blocked"}`. With a `reason` it prints `{"decision": "block", "reason": text}`. It always exits 0.
-- With `stop_hook_active` true the hook sends nothing. With the mini slow or down it prints nothing within 1.5 s and the stop stands.
+- With `stop_hook_active` true the hook sends nothing. With the mini slow or down it gives up 1.5 s after it starts, prints nothing, and the stop stands.
 - The reason is two lines. It names the PR and the flags, says the packet is above, and says: if you already handled this, stop again. It does not repeat the packet or its `WAKE` header, which `cos/bin/actions.py` would count as a second receipt.
 
 Known limits, accepted:
@@ -100,11 +102,11 @@ The replay took the wakes that ended with no push and no flag cleared and read w
 
 The final messages of the first and third rows say why: an automated review that found nothing to fix, a red check that `main` fails too, a thread that waits on your decision, a signing key that only you can unlock. One thread that waited on you woke the same session four times.
 
-So a stop with an unanswered wake is almost never abandoned work. It is a session that has an answer and no way to give it. Today the only answer `PR` hears is a push. After `COS_ACK_MIN` the ack timer marks that session `no ack`, finds nobody else, and pops you up to reopen a session that is still open. A `no ack` entry is not offered the next wake either.
+So a stop with an unanswered wake is almost never abandoned work. It is a session that has an answer and no way to give it. At the base, the only answer `PR` hears is a push. After `COS_ACK_MIN` the ack timer marks that session `no ack`, finds nobody else, and pops you up to reopen a session that is still open. A `no ack` entry is not offered the next wake either.
 
 The change:
 
-- `cos ack <PR url> <reason>` from the session that holds the wake. It calls a new `PR.ack {conv, reason, ask}`. When `pending.to` is that conversation and the phase is `delivered`, it clears `pending` and keeps `{key, conv, reason, ask, at}` in `acks` (the last 20). The ack timer then finds nothing pending. The wake key stays in `delivered`, so the same state does not wake again.
+- `cos ack <PR url> <reason>` from the session that holds the wake. It calls a new `PR.ack {conv, reason, ask}`. When that conversation is the PR's `owner`, its entry is `active`, `pending.to` is that conversation and the phase is `delivered`, it clears `pending` and keeps `{key, conv, reason, ask, popped, at}` in `acks` (the last 20). The ack timer then finds nothing pending. The wake key stays in `delivered`, so the same state does not wake again.
 - `cos ack --ask <PR url> <question>` does the same and pops you up once with the question, for a wake that waits on you.
 - The wake's footer gains one line that names the command.
 - C2's reason names it too: push, or `cos ack`, then stop.
