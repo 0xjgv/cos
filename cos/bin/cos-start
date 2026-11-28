@@ -205,6 +205,12 @@ terms_steps() {
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
 }
+# Ledger.start, before the first ledger write: it records LEDGER_DIR as the ledger's home, so the writes go there
+# and not to <state root>/<name>, and keeps its durable tick running. A failed send is one stderr line.
+ledger_start() {
+  (( dry )) || python3 "$pkg/bin/ingress.py" ledger-start "$LEDGER_DIR"
+}
+
 launch_steps() {
   step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
   # leadpane.py aims it at the chief's pane, else a tab of Rex session <ledger>-leads.
@@ -227,9 +233,8 @@ launch_steps() {
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
   (( dry )) || remember_launch "$owner" || exit 1
-  # Ledger.start keeps the ledger's durable tick running; a failed send is one stderr line.
-  (( dry )) || python3 "$pkg/bin/ingress.py" ledger-start "$LEDGER_DIR"
 }
+
 
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
@@ -336,6 +341,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
+  ledger_start
   step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
@@ -348,6 +354,7 @@ $eof"
   exit 0
 fi
 
+ledger_start
 [[ -n $state ]] || step task "ledger new --lead $(q "$lead") -- $(q "$lead" "$title")"
 step worktree "cd $(q "$repo") && wt-impl $(q "$branch")"
 if (( dry )); then

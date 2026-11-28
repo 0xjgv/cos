@@ -151,7 +151,14 @@ async def start(ctx: restate.ObjectContext, arg: dict) -> None:
             or os.path.basename(folder) != ctx.key():
         raise restate.TerminalError(f"Ledger.start: {ctx.key()!r} is not a ledger name, or {arg!r} is not "
                                     '{"dir": <its absolute path>}')
-    if await ctx.get("dir", type_hint=str) != folder:
+    current = await home(ctx)
+    if os.path.realpath(current) != os.path.realpath(folder):
+        head = (await ctx.get("view", type_hint=dict) or {}).get("head")
+        if head:
+            raise restate.TerminalError(f"Ledger.start: {ctx.key()} holds {head} events in {current}; "
+                                        f"refusing to move it to {folder}")
+        ctx.set("dir", folder)
+    elif await ctx.get("dir", type_hint=str) != folder:
         ctx.set("dir", folder)
     if "view" not in await ctx.state_keys():
         out = await ctx.run_typed("import", imported, RUN, folder)

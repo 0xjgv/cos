@@ -147,6 +147,17 @@ class BindTests(Ledgers, unittest.TestCase):
         wait_until(lambda: {URL.format(7), URL.format(8)} <= set(self.h.state("Poller", "o").get("lifecycle", {})))
         self.assertEqual(self.h.state("Ledger", "cos-boot")["history"], [URL.format(7), URL.format(8)])
 
+    def test_a_ledger_with_events_is_not_moved_to_another_directory(self):
+        folder = self.folder("cos-home")
+        self.ledger(folder, "new", "h", "H")
+        other = Path(self.h.env["COS_STATE"]) / "elsewhere" / "cos-home"
+        other.mkdir(parents=True)
+        self.h.wait_completed(self.h.send("Ledger", "cos-home", "start", {"dir": str(other)}))
+        self.assertIn(self.h.state("Ledger", "cos-home").get("dir"), (None, str(folder), os.path.realpath(folder)))
+        self.assertFalse((other / "events.jsonl").exists())
+        self.ledger(folder, "set", "h", "state=active")
+        self.assertIn('"state": "active"', (folder / "events.jsonl").read_text())
+
     def test_log_appends_each_record_in_order_after_cutting_a_torn_tail(self):
         folder = self.folder("cos-log")
         self.start(folder)
