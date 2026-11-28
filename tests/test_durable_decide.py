@@ -146,8 +146,9 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self.h.state("PR", key)["no_checks"], since)
         self.assertEqual(self.queue(key), [("watch:ready:dc/r#4", "g1")])
         self.fixture(4, node("dc", 4, sha="g2", reviewDecision="APPROVED"))
-        wait_until(lambda: self.h.state("PR", key)["no_checks"]["sha"] == "g2")
-        self.assertNotIn("ready", self.h.state("PR", key))
+        # A state read can land mid-invocation, after no_checks is written for g2 and before ready is cleared.
+        got = wait_until(lambda: (st := self.h.state("PR", key))["no_checks"]["sha"] == "g2" and "ready" not in st and st)
+        self.assertEqual(got["last"]["sha"], "g2")
         wait_until(lambda: len(self.popups(key)) == 2)
         time.sleep(2)
         self.assertEqual(len(self.popups(key)), 2)
