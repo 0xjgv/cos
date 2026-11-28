@@ -3,38 +3,36 @@
 
   cos cost [--since <YYYY-MM-DD>] [--json]
 
-It reads, whole, each transcript changed since the date (default: 7 days ago): <home>/projects/*/<session>.jsonl
-and its <session>/subagents/*.jsonl, for each config home cos knows (CLAUDE_CONFIG_DIR or ~/.claude, and
-COS_LEAD_CONFIG). Each API call, one per message id, is charged to the PR of the worktree and branch it ran in, from
-its own record's cwd and gitBranch: a cwd inside a ledger task's worktree goes to that task's PR when the call ran on
-the task's branch or on none of its own (its repository's default, origin/HEAD, else main and master; a detached
-HEAD; none), as a lead's first calls do before its branch exists; any other needs a cwd inside a known worktree on
-that PR's branch. The repository is the nearest ancestor of the cwd that holds .git (of the path before /.worktrees/
-for a worktree since removed). The worktrees come from every ledger under the state root, done tasks too, and from
-the PR objects in Restate (each subscriber's worktree, the branch of the PR's last read; one admin SQL query). A call
-they do not place, on a branch of its own, goes to a PR GitHub names for that branch in its repository's origin
-remote's GitHub repo; a fork's PR from a branch of the same name is not one. A call they do not place on the default
-branch or none in a worktree under <root>/.worktrees/ is looked up by the worktree's branch, since Claude Code keeps
-the branch a session started on: git's while the directory exists, else the longest path prefix after .worktrees/
-GitHub has a PR for (wt-impl names a worktree after its branch). Of the PRs that place a call, it goes to
-the first opened that had not ended when it ran (work before a PR opens is its own), else to the last that ended
-within AFTER_END (a day) before it. A call that matches no PR is counted in the cohort line, never guessed: a
-directory gone, a repository with no GitHub origin, a branch with no PR or not read, or a PR that ended longer ago.
+It reads, whole, each transcript changed since the date (default: 7 days ago): <home>/projects/*/<session>.jsonl and its
+<session>/subagents/*.jsonl, for each config home cos knows (CLAUDE_CONFIG_DIR or ~/.claude, and COS_LEAD_CONFIG). Each
+API call, one per message id, is charged to the PR of the worktree and branch it ran in, from its own record's cwd and
+gitBranch: a cwd inside a ledger task's worktree goes to that task's PR when the call ran on the task's branch or on
+none of its own (its repository's default, origin/HEAD, else main and master; a detached HEAD; none), as a lead's first
+calls do before its branch exists; any other needs a cwd inside a known worktree on that PR's branch. The repository is
+the nearest ancestor of the cwd that holds .git (of the path before /.worktrees/ for a worktree since removed). The
+worktrees come from every ledger under the state root, done tasks too, and from the PR objects in Restate (each
+subscriber's worktree, the branch of the PR's last read; one admin SQL query). A call they do not place, on a branch of
+its own, goes to a PR GitHub names for that branch in its repository's origin remote's GitHub repo; a fork's PR from a
+branch of the same name is not one. A call they do not place on the default branch or none in a worktree under
+<root>/.worktrees/ is looked up by the worktree's branch, since Claude Code keeps the branch a session started on: git's
+while the directory exists, else the longest path prefix after .worktrees/ GitHub has a PR for (wt-impl names a worktree
+after its branch). Of the PRs that place a call, it goes to the first opened that had not ended when it ran (work before
+a PR opens is its own), else to the last that ended within AFTER_END (a day) before it. A call that matches no PR is
+counted in the cohort line, never guessed: a directory gone, a repository with no GitHub origin, a branch with no PR or
+not read, or a PR that ended longer ago.
 
 Per PR: its state, createdAt and merge or close from GitHub (one GraphQL call per owner and CHUNK PRs and branches, the
-branches' PRs read in the same answer); its tokens before and after
-createdAt (all after when GitHub was not read) and inside wake windows (a WAKE receipt to the next human or peer
-prompt, as cos distill's actions count them), in units (input 1, cache write 1.25, cache read 0.1, output 5); the
-human and peer prompts charged the same way, WAKE packets, cos notices and task notifications left out; your
-decisions (ledger decision events on its task, its PR object's); its WAKE receipts (a prompt or receipt counted once
-by its record's uuid, since a forked transcript copies its parent's); and its rows in
-<state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge); and its PR object's acks. Then, over the PRs
-merged since the date:
-median and p90 units, human prompts and decisions per PR, and the in-wakes share of their units; the units on PRs
-closed unmerged since the date; and the cohort: every call read and its units, charged or on no PR's branch, then
-the transcripts that could not be read and the codex sessions (a ledger task's lead_conversation or a PR subscriber),
-whose calls are not counted; then the five places (repository root, else cwd, and branch) with the most units on no
-PR's branch.
+branches' PRs read in the same answer); its tokens before and after createdAt (all after when GitHub was not read) and
+inside wake windows (a WAKE receipt to the next human or peer prompt, as cos distill's actions count them), in units
+(input 1, cache write 1.25, cache read 0.1, output 5); the human and peer prompts charged the same way, WAKE packets,
+cos notices and task notifications left out; your decisions (ledger decision events on its task, its PR object's); its
+WAKE receipts (a prompt or receipt counted once by its record's uuid, since a forked transcript copies its parent's);
+and its rows in <state root>/.sessions/stops.jsonl, blocked (nudges) or not (would_nudge); and its PR object's acks.
+Then, over the PRs merged since the date: median and p90 units, human prompts and decisions per PR, and the in-wakes
+share of their units; the units on PRs closed unmerged since the date; and the cohort: every call read and its units,
+charged or on no PR's branch, then the transcripts that could not be read and the codex sessions (a ledger task's
+lead_conversation or a PR subscriber), whose calls are not counted; then the five places (repository root, else cwd, and
+branch) with the most units on no PR's branch.
 
 An unreachable admin API, an unreadable ledger or stops.jsonl, or a failed gh read is one line each on stderr and
 exit 1 (a repository or PR GitHub says does not exist is an answer with no PR, not a failed read); the rest still
