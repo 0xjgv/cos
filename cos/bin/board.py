@@ -59,20 +59,19 @@ def leads(objects, ledger):
 
 
 def marks(lead, url, task, alerts):
-    """The marks prstate.board reads, from an Owner's state for its task's PR url and its Ledger's alerts:
+    """The marks prstate.board reads, from an Owner's marks for its task's PR url and its Ledger's alerts:
     the wake, the CI round, the evidence run, the re-requests and the alerts the chief was asked."""
     out = {f"alert:{a}": str(e["item"]) for a, e in alerts.items()
            if isinstance(e, dict) and isinstance(e.get("item"), int)}
-    if not url or lead.get("of") != prstate.pr_key(url):
-        return out
-    w, ci, ev = lead.get("wake"), lead.get("ci"), lead.get("evidence")
+    mine = prstate.owner_marks(lead, url)
+    w, ci, ev = mine.get("wake"), mine.get("ci"), mine.get("evidence")
     if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
         out.update({f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])})
     if isinstance(ci, dict):
         out[f"ci-rounds:{task}"] = json.dumps(dict(ci, pr=url))
     if isinstance(ev, dict):
         out[f"{url}:evidence"] = json.dumps(dict(ev, pr=url))
-    for who, value in (lead.get("rerequested") or {}).items():
+    for who, value in (mine.get("rerequested") or {}).items():
         out[f"{url}:rerequested:{who}"] = str(value)
     return out
 

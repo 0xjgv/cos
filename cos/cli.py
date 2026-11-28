@@ -460,7 +460,7 @@ def pr(args):
         except ingress.Error as e:
             print(f"cos pr: restate: unreachable: {e}: the last wake is left out", file=sys.stderr)
             lead, status = {}, 1
-        w = lead.get("wake") if lead.get("of") == prstate.pr_key(url) else None
+        w = prstate.owner_marks(lead, url).get("wake")
         if isinstance(w, dict) and isinstance(w.get("key"), str) and isinstance(w.get("at"), int):
             sent = {f"{url}:wake": w["key"], f"{url}:woken-at": str(w["at"])}
     print(prstate.show(s, task, sent, url))

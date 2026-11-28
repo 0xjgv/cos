@@ -163,8 +163,7 @@ def ledger_items(ledger, live, reads, objects):
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
-                lead = leads.get(t["id"]) or {}
-                ev = lead.get("evidence") if lead.get("of") == prstate.pr_key(url) else None
+                ev = prstate.owner_marks(leads.get(t["id"]), url).get("evidence")
                 if after == "-" and ev and ev["ok"] and ev["sha"] == s["sha"]:
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], review=(ev or {}).get("review") or [], unproven=(ev or {}).get("unproven") or [])

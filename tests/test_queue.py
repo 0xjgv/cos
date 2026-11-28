@@ -147,7 +147,7 @@ class Queue(unittest.TestCase):
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
         for task, (url, ev) in self.ev.items():
-            rows += state_rows("Owner", f"cos-x/{task}", of=url, evidence=ev)
+            rows += state_rows("Owner", f"cos-x/{task}", prs={url: {"evidence": ev}})
         self.restate.rows = rows + self.watching
 
     def watch(self, *rows):

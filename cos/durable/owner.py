@@ -1,7 +1,8 @@
 """Owner, one per open ledger task (key <ledger>/<task>): everything cos does for one lead.
 PR.observe sends it each read of its bound PR; Ledger.tick sends it the task row and its panes each tick
 (Owner.check), which reads its pane, supervises it (resume, chase, reminders, wait release, Reason status) and
-acts on a read it has not acted on yet."""
+acts on a read it has not acted on yet. Its marks for a PR live in prs[<pr>]: the read (s, cycle, acted), the
+wake, settle, CI round, evidence, ready and stalled notices, re-requests and end."""
 import hashlib
 import os
 import re
@@ -31,8 +32,6 @@ WHO_HOLD = 3
 RESUME_S = 120
 SLOW = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=10))
 WAITS = ("none", "waiting", "ready", "invalid")
-# The PR an Owner's PR-scoped state belongs to; a task that moves to another PR starts them over.
-PR_SCOPED = ("wake", "settle", "ci", "evidence", "ready", "stalled", "rerequested", "end")
 NUDGE_TEXT = ('cos: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
@@ -141,6 +140,11 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
+def task_pr(t):
+    """The canonical URL of the PR the task row names, or None."""
+    return pr_key(((t or {}).get("fields") or {}).get("pr"))
+
+
 def lead_key(key, handler):
     m = LEAD_KEY.fullmatch(key)
     if not m:
@@ -151,15 +155,29 @@ def lead_key(key, handler):
 class Turn:
     """One act on one read of the task's PR, with the alerts that read finds."""
 
-    def __init__(self, ctx, t, folder, wait, s, cycle, now):
+    def __init__(self, ctx, t, folder, wait, prs, s, cycle, now):
         self.ctx, self.t, self.folder, self.wait, self.s, self.cycle, self.now = ctx, t, folder, wait, s, cycle, now
+        self.prs = prs
         self.task, self.name = t["id"], t.get("lead") or t["id"]
         self.f = t.get("fields") or {}
-        self.owner, self.url = self.f.get("owner") or "", s["key"] if s else pr_key(self.f.get("pr"))
+        self.owner, self.url = self.f.get("owner") or "", s["key"] if s else task_pr(t)
         self.found, self.seen, self.records = {}, None, []
 
     async def get(self, name, hint=dict):
         return await self.ctx.get(name, type_hint=hint)
+
+    def mark(self, name):
+        """One of the Owner's marks for the task's PR: prs[<pr>][name]."""
+        return (self.prs.get(self.url) or {}).get(name)
+
+    def put(self, name, value):
+        self.prs.setdefault(self.url, {})[name] = value
+        self.ctx.set("prs", self.prs)
+
+    def drop(self, name):
+        if name in (self.prs.get(self.url) or {}):
+            del self.prs[self.url][name]
+            self.ctx.set("prs", self.prs)
 
     async def run(self, name, fn, *args, options=RUN):
         return await self.ctx.run_typed(name, fn, options, *args)
@@ -193,7 +211,7 @@ class Turn:
                              idempotency_key=f"log:{ledger}:{record_id(first)}:{first['kind']}")
 
     async def outcome(self, replaced=False, next_id=None):
-        w = await self.get("wake")
+        w = self.mark("wake")
         if not w or not w.get("open"):
             return
         parts = w["key"].split("/")
@@ -201,29 +219,29 @@ class Turn:
         if not replaced and (s["sha"], s["flags"], s["state"]) == (sha, flags, "OPEN"):
             return
         self.log(effects.outcome_record(w["id"], iso(self.now), int(self.now) - w["at"], sha, flags, s, next_id))
-        self.ctx.set("wake", dict(w, open=False))
+        self.put("wake", dict(w, open=False))
 
     async def woke(self, key, conv, via):
         wake = digest(f"{self.url} {key} {self.now}")
         self.log(effects.wake_record(wake, iso(self.now), self.t, conv, via, self.f.get("pr") or self.url, self.s))
         await self.outcome(replaced=True, next_id=wake)
-        self.ctx.set("wake", {"key": key, "id": wake, "open": True, "at": int(self.now)})
+        self.put("wake", {"key": key, "id": wake, "open": True, "at": int(self.now)})
         self.ctx.object_send(stale, key=self.ctx.key(), arg={"id": wake}, send_delay=STALE,
                              idempotency_key=f"stale:{self.ctx.key()}:{wake}")
 
     async def wake(self):
         s = self.s
         key = f"{s['wake_key']}@{self.owner}"
-        w = await self.get("wake")
+        w = self.mark("wake")
         if not s["flags"]:
-            self.ctx.clear("settle")
+            self.drop("settle")
             return
         if w and w["key"] == key:
             return
-        due, settle = prstate.wake_due(s, await self.get("settle"), self.now)
+        due, settle = prstate.wake_due(s, self.mark("settle"), self.now)
         # Kept until a wake goes out, so a read after a failed send is due at once; due marks a key settled, which
         # Owner.check's resume of a gone lead sends.
-        self.ctx.set("settle", dict(settle, due=True) if due else settle)
+        self.put("settle", dict(settle, due=True) if due else settle)
         if not due:
             from .objects import hurry
             self.ctx.object_send(hurry, key=login_of(self.url), arg=None,
@@ -235,7 +253,7 @@ class Turn:
         if not address:
             self.found[f"no-worker:{self.task}"] = ""
             return
-        ci = effects.ci_round(await self.get("ci"), self.url, self.owner, s)
+        ci = effects.ci_round(self.mark("ci"), self.url, self.owner, s)
         await self.run(f"includes:{key}", includes, self.t, options=SLOW)
         text = await self.run(f"packet:{key}", packet, s, ci)
         if not await self.run(f"send:wake:{key}", send, address, text):
@@ -243,11 +261,11 @@ class Turn:
             return
         await self.woke(key, conv, "lead")
         if ci:
-            self.ctx.set("ci", ci)
-        self.ctx.clear("settle")
+            self.put("ci", ci)
+        self.drop("settle")
 
     async def escalate(self, old):
-        s, w, ci = self.s, await self.get("wake"), await self.get("ci")
+        s, w, ci = self.s, self.mark("wake"), self.mark("ci")
         if w and w["key"] == f"{s['wake_key']}@{self.owner}" and s["state"] == "OPEN" and s["flags"]:
             self.found.update({a: n for a, n in old.items() if a.startswith(f"unresolved:{self.task}@")})
         if ci and ci.get("owner") == self.owner and ci["round"] >= prstate.CI_ROUNDS_ALERT:
@@ -256,12 +274,12 @@ class Turn:
 
     async def rerequest(self):
         s, sha = self.s, self.s["sha"][:7]
-        done = await self.get("rerequested") or {}
+        done = self.mark("rerequested") or {}
         who = [r for r in s.get("rerequest") or [] if not str(done.get(r) or "").startswith(f"{sha} ")]
         if not who:
             return
         if await self.run(f"rerequest:{sha}:{','.join(who)}", rerequest_run, self.url, s["number"], who):
-            self.ctx.set("rerequested", {**done, **{r: f"{sha} {int(self.now)}" for r in who}})
+            self.put("rerequested", {**done, **{r: f"{sha} {int(self.now)}" for r in who}})
         else:
             self.found[f"rerequest:{self.task}"] = ""
 
@@ -269,7 +287,7 @@ class Turn:
         s, ev = self.s, self.f.get("evidence") or ""
         stamp = await self.run(f"stamp:{s['sha']}", stamp_of, self.f.get("worktree") or "", ev) if ev else "-"
         key, a = f"{s['sha']} {ev} {stamp}", f"evidence:{self.task}"
-        m = await self.get("evidence")
+        m = self.mark("evidence")
         if not m or m["key"] != key:
             got = await self.run(f"evidence:{s['sha']}:{stamp}", evidence_run, self.folder, self.task)
             lines = [x[len("cos-evidence: "):] for x in got["err"].splitlines() if x.startswith("cos-evidence: ")][:10]
@@ -281,7 +299,7 @@ class Turn:
             m = {"key": key, "sha": s["sha"], "ok": got["ok"], "lines": [] if got["ok"] else lines,
                  **{k: [prstate.one_line(x[len(k) + 2:]) for x in got["out"].splitlines() if x.startswith(f"{k}: ")][:5]
                     for k in ("review", "unproven")}, "told": (m or {}).get("told")}
-            self.ctx.set("evidence", m)
+            self.put("evidence", m)
         if m["ok"]:
             return True
         sha = s["sha"][:7]
@@ -290,20 +308,20 @@ class Turn:
                 f"cos: PR #{s['number']} @ {sha} is ready to merge, but cos evidence fails, so the "
                 "human is not told:\n" + "\n".join(m["lines"]) + '\ndo: fix .cos/evidence.json at the PR head '
                 'until cos evidence "$LEDGER_AS" passes; the ready notice goes out then.')):
-            self.ctx.set("evidence", dict(m, told=s["sha"]))
+            self.put("evidence", dict(m, told=s["sha"]))
         return False
 
     async def ready(self, old):
         s, sha, ledger = self.s, self.s["sha"][:7], Path(self.folder).name
         if self.wait.get("after", "-") == "-" and await self.evidence(old):
-            r = await self.get("ready") or {}
+            r = self.mark("ready") or {}
             if r.get("sha") != sha:
                 text = (f"{self.task}: #{s['number']} {s['title']} {self.f.get('pr')} is ready to merge (review "
                         f"{s['review']}, {'no checks' if s['checks']['rollup'] == 'NONE' else 'checks green'})"
-                        + prstate.focus(await self.get("evidence")))
+                        + prstate.focus(self.mark("evidence")))
                 if await self.run(f"popup:ready:{sha}", notify, self.folder, text):
                     r = dict(r, sha=sha, said=f"due {sha}", told=f"due {sha}")
-                    self.ctx.set("ready", r)
+                    self.put("ready", r)
                 else:
                     self.found[f"pr-ready:{self.task}"] = ""
             if r.get("sha") == sha:
@@ -315,36 +333,36 @@ class Turn:
                         f"cos {ledger}: ready to merge, told the human: {self.task} #{s['number']} "
                         f"{self.f.get('pr')} @ {sha}")):
                     r = dict(r, told=sha)
-                if r != await self.get("ready"):
-                    self.ctx.set("ready", r)
-        r = await self.get("ready") or {}
-        if r.get("sha") == sha and r.get("lessons_asked") != sha and await self.get("wake") \
+                if r != self.mark("ready"):
+                    self.put("ready", r)
+        r = self.mark("ready") or {}
+        if r.get("sha") == sha and r.get("lessons_asked") != sha and self.mark("wake") \
                 and (await self.locate())[0] == "live":
             n = await self.run(f"lessons:{sha}", lesson_count, self.folder, self.task)
             if n is not None and (n or await self.to_lead(f"send:lessons:{sha}", NUDGE_TEXT)):
-                self.ctx.set("ready", dict(r, lessons_asked=sha))
+                self.put("ready", dict(r, lessons_asked=sha))
 
     async def stalled(self):
         s, sha = self.s, self.s["sha"][:7]
         updated = prstate.epoch(s.get("updated_at") or "")
-        if updated is None or self.now - updated < effects.STALLED_S or s["flags"] or await self.get("stalled", str) == sha:
+        if updated is None or self.now - updated < effects.STALLED_S or s["flags"] or self.mark("stalled") == sha:
             return
         if await self.run(f"popup:stalled:{sha}", notify, self.folder, (
                 f"PR {self.f.get('pr')} has had no GitHub activity for {effects.STALLED_S // 60} minutes: "
                 f"checks {s['checks']['rollup']}, review {s['review']}")):
-            self.ctx.set("stalled", sha)
+            self.put("stalled", sha)
         else:
             self.found[f"stalled:{self.task}"] = ""
 
     async def end(self):
         s, task, pr = self.s, self.task, self.f.get("pr") or self.url
         state, ledger = s["state"].lower(), Path(self.folder).name
-        self.ctx.clear("ci")
-        e = await self.get("end") or {}
+        self.drop("ci")
+        e = self.mark("end") or {}
         if e.get("closed"):
             return
         if not await self.run("who", who_read) and e.get("who_held", 0) < WHO_HOLD:
-            self.ctx.set("end", dict(e, who_held=e.get("who_held", 0) + 1))
+            self.put("end", dict(e, who_held=e.get("who_held", 0) + 1))
             return
         where, lead_to, _ = await self.locate()
         lead_to = lead_to if where == "live" else None
@@ -353,10 +371,10 @@ class Turn:
                 f"cos: {task} {pr} {state}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")):
             e = dict(e, told={**told, lead_to: 1})
-            self.ctx.set("end", e)
+            self.put("end", e)
         if s["state"] == "MERGED" and self.f.get("repo") and "root" not in e:
             e = dict(e, root=await self.run("root", root_ff, self.f["repo"], options=SLOW))
-            self.ctx.set("end", e)
+            self.put("end", e)
         left = "" if e.get("root") in (None, "-") else e["root"]
         if "item" not in e:
             n = await self.run("ask:ended", ask_driver, self.folder, (
@@ -365,7 +383,7 @@ class Turn:
                 + "Record its lessons, start what waited on it, then answer this item."), f"{pr}:ended")
             if n is not None:
                 e = dict(e, item=n)
-                self.ctx.set("end", e)
+                self.put("end", e)
         if not e.get("rang"):
             n = e.get("item")
             chief = await self.run("chief", chief_of, self.folder)
@@ -377,20 +395,20 @@ class Turn:
                         or await self.run("popup:rang", notify, self.folder, f"the chief was not rung: {line}")):
                     return
                 e = dict(e, rang=True, **({"item": "-"} if n is None else {}))
-                self.ctx.set("end", e)
+                self.put("end", e)
         got = await self.run("close", close_run, self.folder, task, options=SLOW)
         if got["ok"]:
             e = dict(e, closed=True)
             if not e.get("popped") and (effects.human_merged(s, self.now) or await self.run(
                     "popup:ended", notify, self.folder, f"{task} {state}: {pr}; {got['out'].strip()}")):
                 e = dict(e, popped=True)
-            self.ctx.set("end", e)
+            self.put("end", e)
             return
         self.found[f"close-failed:{task}"] = ""
         if lead_to and not e.get("close_told") and await self.run("send:close-refused", send, lead_to, (
                 f"cos: cos close {task} refused: {(got['err'] or got['out']).strip()[:300]}. "
                 "Fix what it names; cos runs it again each tick.")):
-            self.ctx.set("end", dict(e, close_told=True))
+            self.put("end", dict(e, close_told=True))
 
 
     async def read(self, old):
@@ -401,9 +419,9 @@ class Turn:
         if s["state"] in ("MERGED", "CLOSED"):
             await self.end()
             return
-        ci = await self.get("ci")
+        ci = self.mark("ci")
         if ci and (ci.get("owner") != self.owner or s["checks"].get("rollup") == "SUCCESS"):
-            self.ctx.clear("ci")
+            self.drop("ci")
         if self.wait.get("status", "none") != "none":
             await self.escalate(old)
             return
@@ -460,7 +478,7 @@ class Turn:
             return found
         flags = s["flags"] if s and state == "OPEN" else []
         key = f"{s['wake_key']}@{owner}" if s else None
-        w = await self.get("wake")
+        w = self.mark("wake")
         if waiting == "ready":
             if blind:
                 return found
@@ -484,22 +502,22 @@ class Turn:
             if flags and not (w and w["key"] == key):
                 await self.woke(key, seen.get("conv"), "release")
             return found
-        settle = await self.get("settle") or {}
+        settle = self.mark("settle") or {}
         due = not blind and bool(flags) and not (w and w["key"] == key) \
             and settle.get("key") == s["wake_key"] and settle.get("due") is True
         if gone and tstate in ("active", "review", "blocked"):
             if was_resumed:
                 found[f"no-worker:{task}"] = ""
             else:
-                ci = effects.ci_round(await self.get("ci"), self.url, owner, s) if due else None
+                ci = effects.ci_round(self.mark("ci"), self.url, owner, s) if due else None
                 text = await self.run(f"packet:{key}", packet, s, ci) if due else effects.RESUME_TEXT
                 if await self.reopen(f"resume:{key if due else 'tick'}", text, reminders):
                     self.ctx.set("resumed", owner)
                     if due:
                         await self.woke(key, seen.get("conv"), "resume")
                         if ci:
-                            self.ctx.set("ci", ci)
-                        self.ctx.clear("settle")
+                            self.put("ci", ci)
+                        self.drop("settle")
                 else:
                     found[f"no-worker:{task}"] = ""
         elif not gone and not blind and resumed:
@@ -546,24 +564,22 @@ async def look(ctx, t, panes, vanished, now):
 
 
 async def act(ctx, tick=None):
-    """Acts on the stored read if it has not yet, with the stored task row, then, from Owner.check, on the tick
-    (tick: the seen and whether the pane was read): one Ledger.log and one report for both. A read of another
-    PR than the task's is not acted on."""
-    t, s, cycle = await ctx.get("task", type_hint=dict), await ctx.get("pr", type_hint=dict), \
-        await ctx.get("pr_cycle", type_hint=str)
-    fresh = s is not None and cycle != await ctx.get("acted", type_hint=str)
+    """Acts on the stored read of the task's PR if it has not yet, with the stored task row, then, from
+    Owner.check, on the tick (tick: the seen and whether the pane was read): one Ledger.log and one report for
+    both. A read of another PR than the task's is not acted on, and the first one of the task's PR drops the
+    marks of every other PR, so a task that moves to another PR starts them over."""
+    t, prs = await ctx.get("task", type_hint=dict), await ctx.get("prs", type_hint=dict) or {}
+    url = task_pr(t)
+    e = prs.get(url) or {}
+    s, cycle = e.get("s"), e.get("cycle")
+    fresh = s is not None and cycle != e.get("acted")
     if fresh:
-        ctx.set("acted", cycle)
-    if s is not None and pr_key((t.get("fields") or {}).get("pr")) != s["key"]:
-        s = fresh = None
+        prs = {url: dict(e, acted=cycle)}
+        ctx.set("prs", prs)
     if t.get("state") in ("done", "dropped"):
         return
-    if fresh and await ctx.get("of", type_hint=str) != s["key"]:
-        for name in PR_SCOPED:
-            ctx.clear(name)
-        ctx.set("of", s["key"])
     turn = Turn(ctx, t, await ctx.get("dir", type_hint=str), await ctx.get("wait", type_hint=dict) or {},
-                s, cycle, await ctx.time())
+                prs, s, cycle, await ctx.time())
     alerts = await ctx.get("alerts", type_hint=dict) or {}
     found, ended = alerts.get("pr") or {}, alerts.get("pr_ended", False)
     if fresh:
@@ -610,10 +626,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     s, cycle = read_arg(arg)
     t = await ctx.get("task", type_hint=dict)
     # A read of a PR its task no longer leads (a push binding not yet unbound) is not kept.
-    if t and pr_key((t.get("fields") or {}).get("pr")) != s["key"]:
+    if t and task_pr(t) != s["key"]:
         return
-    ctx.set("pr", s)
-    ctx.set("pr_cycle", cycle)
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    prs[s["key"]] = dict(prs.get(s["key"]) or {}, s=s, cycle=cycle)
+    ctx.set("prs", prs)
     # Dark until Owner.check gives it the task row; that check acts on this read.
     if t:
         await act(ctx)
@@ -649,8 +666,8 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
         seen, observed = await look(ctx, t, panes, arg.get("vanished", False), await ctx.time())
         ctx.set("seen", seen)
         tick = (seen, observed)
-    if tick is not None or await ctx.get("pr", type_hint=dict) and \
-            await ctx.get("pr_cycle", type_hint=str) != await ctx.get("acted", type_hint=str):
+    e = (await ctx.get("prs", type_hint=dict) or {}).get(task_pr(t)) or {}
+    if tick is not None or e.get("s") and e.get("cycle") != e.get("acted"):
         await act(ctx, tick)
 
 
@@ -658,7 +675,9 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
 async def stale(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_WAKE_STALE_MIN after a delivered wake: unresolved:<task>@<sha7> if the PR still holds the state it named."""
     lead_key(ctx.key(), "stale")
-    w, s, t = [await ctx.get(k, type_hint=dict) for k in ("wake", "pr", "task")]
+    t = await ctx.get("task", type_hint=dict)
+    e = (await ctx.get("prs", type_hint=dict) or {}).get(task_pr(t)) or {}
+    w, s = e.get("wake"), e.get("s")
     if not w or not s or not t or not isinstance(arg, dict) or arg.get("id") != w["id"] \
             or s["state"] != "OPEN" or not s["flags"] \
             or f"{s['wake_key']}@{(t.get('fields') or {}).get('owner') or ''}" != w["key"]:

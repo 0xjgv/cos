@@ -413,11 +413,11 @@ class PrTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.tmp),
                         COS_RESTATE_ADMIN=admin(self, self.replies))
 
-    def lead(self, of, **state):
-        """The task's Owner object in Restate, as the admin /query returns its state rows."""
+    def lead(self, pr, **marks):
+        """The task's Owner object in Restate holding marks for pr, as the admin /query returns its state rows."""
         key = f"{self.tmp.resolve().name}/cor-1838"
-        self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": k,
-                                            "value_utf8": json.dumps(v)} for k, v in dict(state, of=of).items()]}
+        self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": "prs",
+                                            "value_utf8": json.dumps({pr: marks})}]}
 
     TEXT = ("[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
             " · mergeable: CONFLICTING (main @ 9c1d2e4)\n"
