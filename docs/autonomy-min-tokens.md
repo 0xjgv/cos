@@ -84,6 +84,32 @@ The first draft counted review rounds per PR and narrowed the ask from round 3. 
 
 The read-only study of the nine heavy PRs still runs. Its result goes in the report as evidence for your call.
 
+### C4. `cos ack`: let a session answer a wake without a push
+
+Added after a replay of the week's wakes, before any builder finished.
+
+The replay took the wakes that ended with no push and no flag cleared and read what each session did before it stopped. 32 of 35 were found in a transcript:
+
+| What the session did | Wakes |
+|---|---|
+| Read the PR, decided nothing needed a push, stopped | 15 |
+| Replied or resolved on GitHub, no code | 8 |
+| Stopped at once, with no tool call | 7 |
+| Pushed, seen late by the next read | 1 |
+| Edited or committed and did not push | 1 |
+
+The final messages of the first and third rows say why: an automated review that found nothing to fix, a red check that `main` fails too, a thread that waits on your decision, a signing key that only you can unlock. One thread that waited on you woke the same session four times.
+
+So a stop with an unanswered wake is almost never abandoned work. It is a session that has an answer and no way to give it. Today the only answer `PR` hears is a push. After `COS_ACK_MIN` the ack timer marks that session `no ack`, finds nobody else, and pops you up to reopen a session that is still open. A `no ack` entry is not offered the next wake either.
+
+The change:
+
+- `cos ack <PR url> <reason>` from the session that holds the wake. It calls a new `PR.ack {conv, reason, ask}`. When `pending.to` is that conversation and the phase is `delivered`, it clears `pending` and keeps `{key, conv, reason, ask, at}` in `acks` (the last 20). The ack timer then finds nothing pending. The wake key stays in `delivered`, so the same state does not wake again.
+- `cos ack --ask <PR url> <question>` does the same and pops you up once with the question, for a wake that waits on you.
+- The wake's footer gains one line that names the command.
+- C2's reason names it too: push, or `cos ack`, then stop.
+- `cos cost` counts `acks` per PR, so the reasons become the list of wakes that should never have fired.
+
 ## Review by astra
 
 astra (`gpt-6.2-astra`, xhigh) read the plan and the code. What changed because of it:
@@ -123,7 +149,8 @@ Not taken in this run: accepting a stop after a verified reply or resolution, wh
 2. `cos cost` prints hand-computed numbers on a fixture, and on a copy of the real week its total `units` match an independent recount within 1%.
 3. In the durable harness, in block mode, a session holding an unanswered wake is refused once. It is not refused after a push, on a healthy PR, when declined, twice for one key, or when restate-server is down. Without block mode it is never refused, and `stops.jsonl` still gets the row.
 4. A real `claude -p` session on a mock repo, wired to the harness, continues after the refusal and stops the second time.
-5. No test or scenario reached the mini or a real ledger.
+5. In the durable harness a session that acks is not marked `no ack` and causes no pop-up when the ack timer fires. Without the ack, the same scenario shows both.
+6. No test or scenario reached the mini or a real ledger.
 
 ## How it runs
 
