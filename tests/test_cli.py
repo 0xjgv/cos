@@ -1298,7 +1298,9 @@ class WatchTests(unittest.TestCase):
     def test_ack_exits_1_when_nothing_is_acked_restate_fails_or_no_session_runs_it(self):
         got = self.run_cos("ack", self.URL, "why", replies={"ack": [(200, {"acked": False})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
-        self.assertIn(f"cos ack: this session holds no delivered wake on {self.URL}, so nothing was acked", got.stderr)
+        self.assertIn(f"cos ack: this session holds no delivered wake on {self.URL}, so nothing was acked; most often a "
+                      "newer state of the PR replaced that wake, and a new WAKE follows if it needs this session",
+                      got.stderr)
         got = self.run_cos("ack", self.URL, "why", replies={"ack": [(500, {"message": "down"})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
         self.assertIn(f"cos ack: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/ack: HTTP 500",

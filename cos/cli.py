@@ -592,7 +592,8 @@ def ack(args):
         print(f"cos ack: {e}", file=sys.stderr)
         return 1
     if not got.get("acked"):
-        print(f"cos ack: this session holds no delivered wake on {url}, so nothing was acked", file=sys.stderr)
+        print(f"cos ack: this session holds no delivered wake on {url}, so nothing was acked; most often a newer state "
+              "of the PR replaced that wake, and a new WAKE follows if it needs this session", file=sys.stderr)
         return 1
     asked = {True: "; your human got the question",
              False: "; the pop-up to your human failed, so ask them another way"}.get(got.get("popped"), "")
