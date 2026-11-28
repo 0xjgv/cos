@@ -66,7 +66,8 @@ HELP = (
             "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code",
             "`--boot`, for a machine where this user never logs in at the screen: stages the same jobs as system "
             "daemons running as this user in `<state root>/boot/` and prints the one sudo command an admin runs to "
-            "install them; it loads nothing itself")),
+            "install them; it loads nothing itself, and on a machine installed that way `--refresh` stages them "
+            "again, `cos durable serve` always, so that command restarts it on the new code")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
             "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
@@ -924,7 +925,6 @@ def install_launchd(args):
         return 1
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
-    domain = "system" if boot else f"gui/{os.getuid()}"
     agents = home / "Library/LaunchAgents"
     jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
             (RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
@@ -934,19 +934,25 @@ def install_launchd(args):
     labels = {label for label, _ in jobs}
     for agent in sorted(agents.glob("*.plist")):
         if not boot and agent.stem not in labels and _cos_job(agent, cos):
-            subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
+            subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(agent)], capture_output=True)
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
+    # A refresh where an admin installed the jobs with --boot stages them again, for that admin's command.
+    if refresh and not _cos_job(agents / f"{DURABLE_LABEL}.plist", cos):
+        boot = bool(_cos_job(LAUNCH_DAEMONS / f"{DURABLE_LABEL}.plist", cos))
+    installed = LAUNCH_DAEMONS if boot else agents
+    domain = "system" if boot else f"gui/{os.getuid()}"
     # The durable and doctor jobs get this shell's PATH and REX_SERVER: launchd's own PATH finds
     # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
     # A refresh runs from an installer whose shell may not be that one, so it keeps the jobs' own.
-    env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
+    env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", ""),
+           "LANG": os.environ.get("LANG", "")}
     state = profile_config.state_root()
     if refresh:
         for label in (DOCTOR_LABEL, DURABLE_LABEL):
-            env.update((_cos_job(agents / f"{label}.plist", cos) or {}).get("EnvironmentVariables", {}))
+            env.update((_cos_job(installed / f"{label}.plist", cos) or {}).get("EnvironmentVariables", {}))
         try:
-            server = plistlib.loads((agents / f"{RESTATE_LABEL}.plist").read_bytes())
+            server = plistlib.loads((installed / f"{RESTATE_LABEL}.plist").read_bytes())
             state = Path(server["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
         except (OSError, plistlib.InvalidFileException, KeyError, TypeError):
             pass
@@ -956,12 +962,12 @@ def install_launchd(args):
     user = pwd.getpwuid(os.getuid())
     group = grp.getgrgid(user.pw_gid).gr_name
     daemon_env = {"HOME": str(home), "USER": user.pw_name, "LOGNAME": user.pw_name}
-    if os.environ.get("LANG"):
-        daemon_env["LANG"] = os.environ["LANG"]
+    if env["LANG"]:
+        daemon_env["LANG"] = env["LANG"]
     staged = []
     for label, what in jobs:
         agent = agents / f"{label}.plist"
-        if refresh and not _cos_job(agents / f"{DURABLE_LABEL}.plist" if label == RESTATE_LABEL else agent, cos):
+        if refresh and not _cos_job(installed / f"{DURABLE_LABEL if label == RESTATE_LABEL else label}.plist", cos):
             continue
         if label == RESTATE_LABEL and not values["__RESTATE_SERVER__"]:
             print("cos install-launchd: restate-server is not on PATH: brew install restatedev/tap/restate-server",
@@ -989,7 +995,7 @@ def install_launchd(args):
                 same = plistlib.loads(daemon.read_bytes()) == job
             except (OSError, ValueError):
                 same = False
-            if same and loaded:
+            if same and loaded and not (refresh and label == DURABLE_LABEL):
                 print(f"Unchanged {daemon} ({what})")
             else:
                 print(f"Staged {file} for {daemon} ({what})")
