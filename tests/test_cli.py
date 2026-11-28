@@ -545,7 +545,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_healthy(self):
         pkg = cli.PKG / "bin"
-        self.ps.write_text(f"   11     1 bash {pkg}/cos-start a\n")
+        self.ps.write_text(f"   11 ?? bash {pkg}/cos-start a\n")
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertNotIn("com.0xjgv.cos-heartbeat", got.stdout)
@@ -572,9 +572,9 @@ class DoctorTests(unittest.TestCase):
                                     "/Library/LaunchDaemons/com.0xjgv.cos-heartbeat.plist"], got.stdout)
 
     def test_old_names_warn_without_failing(self):
-        self.ps.write_text("   24     1 bash /u/.local/bin/cos-start a\n"
-                           "   25     1 vim distill\n"
-                           "   26     1 bash /u/.local/bin/distill\n")  # the Bash distill, still running
+        self.ps.write_text("   24 ?? bash /u/.local/bin/cos-start a\n"
+                           "   25 ttys001 vim distill\n"
+                           "   26 ?? bash /u/.local/bin/distill\n")  # the Bash distill, still running
         stub(self.bin, "cos-close", "exit 0")  # left by an old install
         stub(self.bin, "distill", "exit 0")  # the Bash distill, before distill.py
         got = self.doctor()
@@ -746,6 +746,73 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(set(after) - set(before), {record})
         self.assertEqual({p: body for p, body in after.items() if p != record}, before)
         self.assertEqual(sorted(p.name for p in self.logs.iterdir()), ["reason.log", "who.json"])
+
+    def sessions(self, *agents, machine="mini", me=True):
+        """who.json listing one session per agent kind on this machine, the first as is_me, and one elsewhere."""
+        rows = [{"agent": kind, "machine": machine, "is_me": me and n == 0} for n, kind in enumerate(agents)]
+        (self.logs / "who.json").write_text(json.dumps({"person": "the-human", "machine": machine, "sessions": [
+            *rows, {"agent": "claude-code", "machine": "air", "is_me": False}]}))
+
+    MISSING = ("agent sessions here missing from Reason Network ({}): cos sends every WAKE over Reason, so they cannot "
+               "be woken; in each session run `/mcp` and reconnect reason-network, or restart the session; "
+               "`reason-network doctor` checks the daemon")
+
+    def test_agent_sessions_missing_from_reason_are_a_problem(self):
+        self.ps.write_text("  31 ttys001 /u/.local/bin/claude --resume a\n  32 ttys002 claude\n"
+                           "  33 ttys003 codex resume\n")
+        self.sessions("claude-code", "cli")
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("2 claude-code running, 1 on Reason; 1 codex running, 0 on Reason"),
+                      got.stdout.splitlines())
+
+    def test_as_many_sessions_on_reason_as_run_is_healthy(self):
+        self.ps.write_text("  31 ttys001 /u/.local/bin/claude --resume a\n  32 ttys002 codex\n")
+        self.sessions("claude-code", "codex", me=False)  # outside a session: the top-level machine
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertNotIn("PROBLEM", got.stdout)
+        with self.ps.open("a") as ps:
+            ps.write("  33 ttys003 claude\n")
+        self.assertIn("PROBLEM " + self.MISSING.format("2 claude-code running, 1 on Reason"), self.doctor().stdout)
+
+    def test_non_interactive_agent_runs_are_not_sessions(self):
+        self.ps.write_text("  41 ttys001 claude -p hi --output-format json\n  42 ttys001 claude --print hi\n"
+                           "  43 ttys001 claude mcp serve\n  44 ttys001 codex exec hi\n"
+                           "  45 ?? /u/.codex/bin/codex app-server --listen unix://\n  46 ?? claude --resume a\n"
+                           "  47 ttys001 vim claude\n")
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertFalse((self.logs / "reason.log").exists(), "no session runs, so who is not read")
+        with self.ps.open("a") as ps:
+            ps.write("  48 ttys002 claude --resume b\n  49 ttys003 codex -p work\n")
+        got = self.doctor()
+        self.assertIn("PROBLEM " + self.MISSING.format("1 claude-code running, 0 on Reason; 1 codex running, 0 on Reason"),
+                      got.stdout.splitlines())
+
+    def test_a_failed_who_read_is_a_problem(self):
+        self.ps.write_text("  31 ttys001 claude\n")
+        (self.logs / "who.json").unlink()
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM reason-network who --json failed, so no agent session here is known to be on Reason "
+                      "Network; `reason-network doctor` checks the daemon", got.stdout.splitlines())
+
+    def test_alert_pops_up_missing_sessions_once_and_again_after_they_clear(self):
+        self.ps.write_text("  31 ttys001 claude\n")
+        self.sessions()
+        want = "PROBLEM " + self.MISSING.format("1 claude-code running, 0 on Reason") + "\n"
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, want, ""))
+        self.assertEqual(self.pops(), ["cos doctor: " + want.removeprefix("PROBLEM ").rstrip("\n")])
+        self.assertEqual(self.alerted(), ["reason-sessions"])
+        self.sessions("claude-code")
+        self.assertEqual(self.doctor("--alert").stdout, "")
+        self.assertEqual(self.alerted(), [])
+        self.sessions()
+        self.doctor("--alert")
+        self.assertEqual(len(self.pops()), 2)
 
     def test_bad_options_print_the_usage(self):
         for args in (["--bogus"], ["--alert", "x"]):
@@ -1032,7 +1099,7 @@ class StaleProcessTests(unittest.TestCase):
                 return False
 
         with tempfile.TemporaryDirectory(prefix="cos stale ") as folder:
-            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{pids[n]} 1 {c}\n" for n, c in rows.items()) + "EOF")
+            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{pids[n]} ?? {c}\n" for n, c in rows.items()) + "EOF")
             env = dict(os.environ, HOME=folder, PATH=f"{folder}:/usr/bin:/bin")
             got = cos(["install-launchd", "--refresh"], argv0=Path(folder) / "cos", env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
