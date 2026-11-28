@@ -936,9 +936,11 @@ class LaunchdTests(unittest.TestCase):
     def boot_machine(self, root):
         (root / "bin").mkdir()
         (root / "daemons").mkdir()
+        # A job is loaded in system while root's stub launchctl below has bootstrapped it.
         stub(root / "bin", "launchctl",
-             f'echo "$*" >>"{root}/launchctl.log"\n[ "$1" = print-disabled ] && exit 0\n'
-             f'[ "$1" = print ] && [ "$2" = gui/{os.getuid()}/com.0xjgv.cos-doctor ]')
+             f'echo "$*" >>"{root}/launchctl.log"\ncase "$1 $2" in\n'
+             f'"print-disabled "*|"print gui/{os.getuid()}/com.0xjgv.cos-doctor") exit 0;;\n'
+             f'"print system/"*) [ -e "{root}/loaded/${{2#system/}}" ];;\n*) exit 1;;\nesac')
         stub(root / "bin", "restate-server", "exit 0")
         env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
                    REX_SERVER="unix:///rex", COS_STATE=str(root / "state"), LANG="en_US.UTF-8")
@@ -946,16 +948,19 @@ class LaunchdTests(unittest.TestCase):
                 f"from pathlib import Path; from cos import cli; cli.LAUNCH_DAEMONS = Path({str(root / 'daemons')!r}); "
                 "sys.exit(cli.main(sys.argv[1:]))")
 
-        def boot(*args):
+        def boot(*args, **shell):
             got = subprocess.run([sys.executable, "-c", code, "install-launchd", *args],
-                                 capture_output=True, text=True, env=env)
+                                 capture_output=True, text=True, env=dict(env, **shell))
             return got, got.stdout.splitlines()[-1].strip() if got.stdout else ""
 
         def run_as_root(command):
             root_bin = root / "root-bin"
             root_bin.mkdir(exist_ok=True)
             stub(root_bin, "install", 'shift 6; cp "$1" "$2"')
-            stub(root_bin, "launchctl", f'echo "$*" >>"{root}/root-launchctl.log"')
+            stub(root_bin, "launchctl",
+                 f'echo "$*" >>"{root}/root-launchctl.log"\nmkdir -p "{root}/loaded"\ncase $1 in\n'
+                 f'bootstrap) [ ! -e "{root}/fail-bootstrap" ] || exit 5; touch "{root}/loaded/$(basename "$3" .plist)";;\n'
+                 f'bootout) rm -f "{root}/loaded/${{2#system/}}";;\nesac')
             return subprocess.run(command.removeprefix("sudo "), shell=True, capture_output=True, text=True,
                                   env=dict(env, PATH=f"{root_bin}:/usr/bin:/bin"))
 
@@ -1021,6 +1026,44 @@ class LaunchdTests(unittest.TestCase):
             got, _ = boot("--boot")
             self.assertEqual(got.stdout.count("Unchanged "), 5, got.stdout)
             self.assertNotIn("sudo", got.stdout)
+
+    def test_a_rerun_stages_an_installed_job_whose_bootstrap_failed(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            boot, run_as_root = self.boot_machine(root)
+            _, command = boot("--boot")
+            (root / "fail-bootstrap").touch()
+            self.assertNotEqual(run_as_root(command).returncode, 0)
+            (root / "fail-bootstrap").unlink()
+            distill = root / "daemons/com.0xjgv.distill.plist"
+            self.assertEqual(distill.read_bytes(), (root / "state/boot/com.0xjgv.distill.plist").read_bytes())
+            got, command = boot("--boot")
+            self.assertIn(f"Staged {root}/state/boot/com.0xjgv.distill.plist for {distill}", got.stdout)
+            self.assertNotIn("Unchanged", got.stdout)
+            ran = run_as_root(command)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            got, _ = boot("--boot")
+            self.assertEqual(got.stdout.count("Unchanged "), 5, got.stdout)
+
+    def test_refresh_of_a_boot_install_stages_durable_for_the_admin_to_restart(self):
+        with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
+            root = Path(folder)
+            boot, run_as_root = self.boot_machine(root)
+            _, command = boot("--boot")
+            self.assertEqual(run_as_root(command).returncode, 0)
+            installer = {"PATH": f"{root / 'bin'}:/usr/bin:/bin:/opt/other", "REX_SERVER": "unix:///other",
+                         "COS_STATE": str(root / "other"), "LANG": "C"}
+            got, command = boot("--refresh", **installer)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            durable = "com.0xjgv.cos-durable"
+            self.assertIn(f"Staged {root}/state/boot/{durable}.plist for {root}/daemons/{durable}.plist", got.stdout)
+            self.assertEqual(got.stdout.count("Unchanged "), 4, got.stdout)
+            self.assertFalse((root / "other").exists())
+            (root / "root-launchctl.log").unlink()
+            ran = run_as_root(command)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            self.assertEqual((root / "root-launchctl.log").read_text(),
+                             f"bootout system/{durable}\nbootstrap system {root}/daemons/{durable}.plist\n")
 
     def test_a_disabled_job_is_skipped_and_a_failed_one_does_not_stop_the_next(self):
         with tempfile.TemporaryDirectory(prefix="cos launchd ") as folder:
