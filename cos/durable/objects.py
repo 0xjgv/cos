@@ -443,14 +443,18 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
 async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
     """cos ack, {conv, reason, ask}: the session answers the wake it holds (held()) with no push. The wake is no longer
     pending, so its ack timer fails nobody over, and its key stays delivered, so the same state does not wake it again;
-    it stays the owner. ask pops the human up once with reason as its question. Kept in acks, the last KEPT."""
+    it stays the owner. ask pops the human up once with reason as its question. Kept in acks, the last KEPT.
+    A late ack, after its ack timer set the wake missed (nothing pending, the missed key delivered to conv, its entry
+    not declined), counts too: the entry is active again and the owner, missed is cleared, and its row is late."""
     conv, reason, ask = (arg.get(k) for k in ("conv", "reason", "ask")) if isinstance(arg, dict) else (None,) * 3
     if not conversation(conv) or not isinstance(reason, str) or not reason.strip() or not isinstance(ask, bool) \
             or set(arg) != {"conv", "reason", "ask"}:
         raise restate.TerminalError(f"PR.ack: {arg!r} is not {{conv, reason, ask}} with a non-blank reason")
-    key, pending = ctx.key(), await ctx.get("pending", type_hint=dict)
-    entry = held({"owner": await ctx.get("owner", type_hint=str), "pending": pending,
-                  "subscribers": await entries_of(ctx)}, conv)
+    key, pending, subs = ctx.key(), await ctx.get("pending", type_hint=dict), await entries_of(ctx)
+    entry = held({"owner": await ctx.get("owner", type_hint=str), "pending": pending, "subscribers": subs}, conv)
+    missed = None if entry or pending else await ctx.get("missed", type_hint=dict)
+    if missed and (await ctx.get("delivered", type_hint=dict) or {}).get(missed["key"]) == conv:
+        entry = next((s for s in subs if s["owner"] == conv and s["status"] != "declined"), None)
     if not entry:
         return {"acked": False}
     popped = None
@@ -458,11 +462,17 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
         hint = effects.resume_hint({"fields": {"owner": conv, "cwd": entry.get("worktree")}})
         popped = await ctx.run_typed("popup", popup, RUN, f"cos {key}: {entry.get('address') or conv} asks you: "
                                                          f"{reason} (its session: {hint})")
-    ctx.clear("pending")
-    row = {"key": pending["key"], "conv": conv, "reason": reason, "ask": ask, "popped": popped,
-           "at": iso(await ctx.time())}
+    if missed:
+        ctx.set("subscribers", mark(subs, conv, status="active", offline=None))
+        ctx.set("owner", conv)
+        ctx.clear("missed")
+    else:
+        ctx.clear("pending")
+    wake_key = (missed or pending)["key"]
+    row = {"key": wake_key, "conv": conv, "reason": reason, "ask": ask, "popped": popped,
+           "at": iso(await ctx.time()), **({"late": True} if missed else {})}
     ctx.set("acks", [*(await ctx.get("acks", type_hint=list) or []), row][-KEPT:])
-    return {"acked": True, "key": pending["key"], "popped": popped}
+    return {"acked": True, "key": wake_key, "popped": popped}
 
 
 @pr.handler()

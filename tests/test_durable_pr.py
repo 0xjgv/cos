@@ -499,6 +499,60 @@ class AckTests(Wakes, unittest.TestCase):
         self.observe(141, "c3", sha="bbbbbbb2")
         self.assertEqual([e.split()[1] for e in self.sends(141)], ["a141/s1", "a141/s1"], "a new state does")
 
+    def missed(self, n, *ks):
+        self.subscribe(n, *ks)
+        s = self.observe(n)
+        self.settled(n, len(ks))
+        wait_until(lambda: "missed" in self.state(n))
+        return s
+
+    def woken(self, n):
+        return [e for e in self.sends(n) if e.startswith(f"send a{n}/")]
+
+    def test_a_late_ack_after_no_ack_counts_and_the_next_wake_reaches_its_session(self):
+        why = "it took a while, but nothing to push"
+        s = self.missed(170, 1)
+        self.assertEqual(self.statuses(170), [("1", "offline", "no ack")])
+        [pop] = self.popups(170)
+        self.assertIn("no subscriber can take it", pop)
+        self.assertEqual(self.ack(170, 1, why), {"acked": True, "key": s["wake_key"], "popped": None})
+        st = self.state(170)
+        self.assertEqual((self.statuses(170), st.get("owner"), "missed" in st, "pending" in st),
+                         ([("1", "active", None)], conv(170, 1), False, False))
+        [row] = st["acks"]
+        row.pop("at")
+        self.assertEqual(row, {"key": s["wake_key"], "conv": conv(170, 1), "reason": why, "ask": False, "popped": None,
+                               "late": True})
+        self.observe(170, "c2")
+        self.assertEqual((len(self.woken(170)), len(self.popups(170))), (1, 1), "the late ack re-offers nothing")
+        new = self.observe(170, "c3", sha="bbbbbbb2")
+        wait_until(lambda: len(self.woken(170)) == 2)
+        self.assertEqual(self.state(170)["delivered"].get(new["wake_key"]), conv(170, 1))
+
+    def test_a_late_ack_with_ask_pops_the_human_up(self):
+        s = self.missed(171, 1)
+        self.assertEqual(self.ack(171, 1, "merge now?", ask=True), {"acked": True, "key": s["wake_key"], "popped": True})
+        pops = self.popups(171)
+        self.assertEqual(len(pops), 2)
+        self.assertIn("asks you: merge now?", pops[1])
+        self.assertEqual({k: self.state(171)["acks"][0][k] for k in ("ask", "popped", "late")},
+                         {"ask": True, "popped": True, "late": True})
+
+    def test_a_late_ack_from_one_that_never_held_the_key_a_declined_one_or_with_nothing_missed_acks_nothing(self):
+        self.missed(172, 1)
+        self.put(172, lambda st: st["subscribers"].append(dict(st["subscribers"][0], owner=conv(172, 2),
+                                                               conv=conv(172, 2), status="active", offline=None)))
+        self.missed(173, 1)
+        self.call(173, "decline", {"conv": conv(173, 1)})
+        self.missed(174, 1)
+        self.observe(174, "c2", flags=())
+        self.assertNotIn("missed", self.state(174))
+        for n, k in ((172, 2), (172, 9), (173, 1), (174, 1)):
+            with self.subTest(n=n, k=k):
+                before = self.state(n)
+                self.assertEqual(self.ack(n, k), {"acked": False})
+                self.assertEqual(self.state(n), before)
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class PRAckTests(Wakes, unittest.TestCase):
