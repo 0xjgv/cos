@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID
+unset COS_CHIEF_TOKEN LEDGER LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID REX_SESSION REX_BLOCK REX_AGENTS_RECORD \
+  CLAUDE_CONFIG_DIR
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-claim-test.XXXXXX")
@@ -75,23 +76,37 @@ hook() {
     fail "$label: hook exited $?"
   [[ -z $out ]] || fail "$label: hook printed '$out'"
 }
-sent() { grep -c . "$tmp/ingress.log" 2>/dev/null || true; }
+# Requests but each push's Owner.remember, which remembered checks.
+sent() { grep -v '"/restate/send/Owner/' "$tmp/ingress.log" 2>/dev/null | grep -c . || true; }
+subs() { grep -v '"/restate/send/Owner/' "$tmp/ingress.log"; }
+# The session's Owner.remember after its push: its address, Rex pane and recipe (worktree as cwd, this machine).
+remembered() {
+  local label=$1 conv=$2
+  grep '"/restate/send/Owner/' "$tmp/ingress.log" | tail -n 1 | jq -e --arg c "claude-code:$conv" --arg s "$conv" \
+    --arg wt "$tmp/wt" '.path == "/restate/send/Owner/" + ($c | @uri) + "/remember" and .body == {address: ("me/" + $s),
+      recipe: {name: null, launcher: null, harness: "claude-code", cwd: $wt, config_dir: null, recorded: null,
+               machine: {reason: "box", rex: "https://box.ts.net"}}}' >/dev/null ||
+    fail "$label: remembered $(grep '/Owner/' "$tmp/ingress.log" | tail -n 1)"
+}
 none() { [[ $(sent) == "$2" ]] || fail "$1: sent $(cat "$tmp/ingress.log")"; }
 subscribed() {
   local label=$1 conv=$2 dst=${3:-$branch} n=$4 extra=${5:-'{address: ("me/" + $s)}'}
   [[ $(sent) == "$n" ]] || fail "$label: $(sent) requests, want $n: $(cat "$tmp/ingress.log" 2>/dev/null)"
-  tail -n 1 "$tmp/ingress.log" | jq -e --arg c "claude-code:$conv" --arg s "$conv" --arg b "$dst" --arg wt "$tmp/wt" \
+  subs | tail -n 1 | jq -e --arg c "claude-code:$conv" --arg s "$conv" --arg b "$dst" --arg wt "$tmp/wt" \
     --arg sha "$(git -C "$tmp/wt" rev-parse "$dst")" \
     '(.body.sub.push.at | type) == "number"
      and .path == "/restate/send/Branch/" + ("o/r " + $b | @uri) + "/subscribe"
      and .idem == "sub:o/r:\($b):\($c):\($sha):\(.body.sub.push.at)"
      and .body == {sub: ({conv: $c, worktree: $wt, via: "push", push: {sha: $sha, at: .body.sub.push.at}}
                          + '"$extra"')}' >/dev/null ||
-    fail "$label: sent $(tail -n 1 "$tmp/ingress.log")"
+    fail "$label: sent $(subs | tail -n 1)"
 }
 
+mkdir -p "$COS_STATE"
+echo '{"reason": "box", "rex": "https://box.ts.net"}' >"$COS_STATE/machine.json"
 hook "cd, then push, from another cwd" s-1 "$tmp/elsewhere" "echo canary-7f3 && cd '$tmp/wt' && git push origin $branch"
 subscribed "cd, then push, from another cwd" s-1 "$branch" 1
+remembered "cd, then push, from another cwd" s-1
 ! grep -rq canary-7f3 "$tmp/state" "$tmp/ingress.log" || fail "the command text was stored or sent"
 
 git -C "$tmp/wt" commit -q --allow-empty -m two
@@ -243,6 +258,31 @@ for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": 
   session "skipped: $skip" "$skip" ""
 done
 [[ ! -s $log ]] || fail "SessionStart startup or a bad session id sent $(cat "$log")"
+# A task's session at its first start claims the task while it names no conversation, and remembers its address,
+# pane and recipe (rex-agents' record but its env); a resumed one only remembers, so a conv cleared by hand stays so.
+mkdir -p "$tmp/rec" "$COS_STATE"
+cp "$tmp/state/machine.json" "$COS_STATE/"
+echo '{"kind": "claude", "id": "s-9", "cwd": "/w/lead", "model": "opus", "tab": true, "env": ["TOKEN=canary-9e1"]}' \
+  >"$tmp/rec/lead-1.json"
+task_session() {
+  LEDGER=cos-x LEDGER_AS=lead-1 REX_SESSION=session:a REX_BLOCK=block:b REX_AGENTS_RECORD=$tmp/rec/lead-1.json \
+    CLAUDE_CONFIG_DIR=/cfg session "$1" "{\"hook_event_name\": \"SessionStart\", \"session_id\": \"s-9\", \"source\": \"$2\", \"cwd\": \"/w/lead\"}" ""
+}
+remember='{path: "/restate/send/Owner/claude-code%3As-9/remember", idem: null, body: {address: "me/s-9",
+  pane: {session: "session:a", block: "block:b"}, recipe: {name: "lead-1", launcher: null, harness: "claude-code",
+  cwd: "/w/lead", config_dir: "/cfg", recorded: {cwd: "/w/lead", model: "opus", tab: true},
+  machine: {reason: "box", rex: "https://box.ts.net"}}}}'
+task_session "SessionStart startup of a task's session" startup
+[[ $(grep -c . "$log") == 2 ]] && jq -se ".[0] == {path: \"/restate/send/Ledger/cos-x/append\",
+  idem: \"conv:cos-x/lead-1:claude-code:s-9\", body: {argv: [\"set\", \"lead-1\", \"--if\", \"conv=\",
+  \"conv=claude-code:s-9\"], actor: \"lead-1\"}} and .[1] == $remember" "$log" >/dev/null ||
+  fail "SessionStart startup of a task's session sent $(cat "$log")"
+! grep -q canary-9e1 "$log" || fail "the worker's env was sent"
+: >"$log"
+task_session "SessionStart resume of a task's session" resume
+jq -se ".[0] == $remember and (map(.path) | index(\"/restate/send/Ledger/cos-x/append\")) == null" "$log" >/dev/null ||
+  fail "SessionStart resume of a task's session sent $(cat "$log")"
+: >"$log"
 for hang in /query /restate/send/; do
   printf %s "$hang" >"$log.hang"
   session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""

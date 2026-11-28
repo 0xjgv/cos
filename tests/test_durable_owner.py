@@ -82,7 +82,7 @@ STUB_FILES = ("evidence.out", "evidence.err", "evidence.rc", "close.err", "human
 
 
 def conv_of(task):
-    """The conversation the worker record of task's agent names, which the tick records as its conv."""
+    """The conversation of task's agent, which its SessionStart hook records as the task's conv."""
     return f"claude-code:conv-{task}"
 
 
@@ -139,18 +139,20 @@ class Leads:
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
     def lead(self, task, n, state="active", record=True, where="live", unwritable=False, **fields):
+        """task's lead in its own ledger, its pane where says."""
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
         owner = f"claude-code:own-{task}"
         self.run_ledger(folder, "new", task, f"title {task}", "--lead", task)
         self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(n)}", f"owner={owner}",
-                        *(f"{k}={v}" for k, v in fields.items()))
+                        f"conv={conv_of(task)}", *(f"{k}={v}" for k, v in fields.items()))
         if state != "active":
             self.run_ledger(folder, "set", task, f"state={state}")
         if record:
             self.worker(owner, task)
-        self.live(f"conv-{task}", f"me/{task}")
+        if where != "gone":
+            self.live(f"conv-{task}", f"me/{task}")
         if where == "live":
             self.pane(task)
         key = conv_of(task)
@@ -177,9 +179,13 @@ class Leads:
         w = {"name": name, "owner": owner_hash(owner or f"claude-code:own-{name}"), "session": "s1",
              "block": block or f"p-{name}"}
         (self.h.stubs / "workers.json").write_text(json.dumps({"workers": [*self.panes(), w]}))
+        if owner is None:
+            self.live(f"conv-{name}", f"me/{name}")
 
     def unpane(self, name):
+        """name's pane closed, and with it its session: Reason lists it no more."""
         (self.h.stubs / "workers.json").write_text(json.dumps({"workers": [w for w in self.panes() if w["name"] != name]}))
+        (self.h.stubs / f"who-conv-{name}.json").unlink(missing_ok=True)
 
     def pane_state(self, name, state, age=0, **more):
         (self.h.stubs / f"status-p-{name}.json").write_text(json.dumps({"records": [
@@ -962,18 +968,64 @@ class OwnerTickTests(Leads, unittest.TestCase):
         self.ticks(folder)
         self.assertEqual(self.sends("me/dm"), [])
 
-    def test_a_healthy_lead_is_left_alone_and_a_failed_rex_read_changes_nothing(self):
+    def test_a_healthy_lead_is_left_alone_and_a_failed_rex_read_is_unknown_and_resumes_nothing(self):
         key, folder = self.lead("qt", 251)
         self.ticks(folder, 3)
         self.assertEqual((self.alerts(key), self.sends("me/qt")), ({}, []))
         self.flag("rex-agents-down")
         self.unpane("qt")
         self.ticks(folder, 3)
-        self.assertEqual((self.seen(key)["where"], self.alerts(key)), ("live", {}))
+        self.assertEqual((self.seen(key)["where"], self.alerts(key)), ("unknown", {}))
         self.assertEqual([r for r in self.resumed() if r.startswith("qt ")], [])
         self.flag("rex-agents-down", False)
         wait_until(lambda: "qt own-qt" in self.resumed())
 
+    def test_a_lead_on_a_machine_this_one_cannot_reach_is_unknown_holds_its_wake_and_resumes_nobody(self):
+        key, folder = self.lead("nr", 257, where="unknown", machine="laptop")
+        self.observe(key, 257, "c1")
+        self.ticks(folder)
+        self.assertEqual((self.sends("me/nr"), self.pr(257)["pending"]["phase"]), ([], "offered"))
+        self.assertEqual([r for r in self.resumed() if r.startswith("nr ")], [])
+        self.assertIn("cos: workers on laptop: no transport to that machine yet", self.h.log("durable"))
+        # Its agent's machine is this one again: its pane is gone and Reason has no session, so it resumes.
+        (self.h.stubs / "who-conv-nr.json").unlink()
+        self.run_ledger(folder, "set", "nr", "machine=")
+        wait_until(lambda: "nr own-nr" in self.resumed())
+
+    def test_reason_alone_never_resumes_and_a_live_session_with_no_pane_is_elsewhere(self):
+        key, folder = self.lead("ra", 259)
+        (self.h.stubs / "who-conv-ra.json").unlink()
+        self.ticks(folder, 3)
+        self.assertEqual(self.seen(key)["where"], "live", "Reason gone with a live pane")
+        self.unpane("ra")
+        self.live("conv-ra", "me/ra")
+        wait_until(lambda: "owner:ra" in self.alerts(key))
+        self.assertEqual(self.seen(key)["where"], "elsewhere")
+        self.ticks(folder)
+        self.assertEqual([r for r in self.resumed() if r.startswith("ra ")], [])
+
+    def test_the_vanished_guard_is_per_machine(self):
+        """v1 and v2 run on a machine this one cannot read, so only v3 counts here: gone alone, it resumes. One
+        guard over all three would read them all gone and resume none."""
+        folder = Path(self.h.env["COS_STATE"]) / "cos-vm"
+        folder.mkdir(parents=True)
+        (folder / "events.jsonl").touch()
+        for n, task in enumerate(("v1", "v2", "v3")):
+            self.run_ledger(folder, "new", task, f"title {task}", "--lead", task)
+            self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(530 + n)}",
+                            f"owner=claude-code:own-{task}", f"conv={conv_of(task)}",
+                            *(["machine=laptop"] if task != "v3" else []))
+            self.worker(f"claude-code:own-{task}", task)
+        self.pane("v3")
+        self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
+        self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
+        wait_until(lambda: [self.seen(conv_of(t)).get("where") for t in ("v1", "v2", "v3")]
+                   == ["unknown", "unknown", "live"])
+        self.unpane("v3")
+        wait_until(lambda: "v3 own-v3" in self.resumed())
+        self.ticks(folder)
+        self.assertEqual([r for r in self.resumed() if r.split()[0] in ("v1", "v2")], [])
+        self.assertFalse({a for a in self.h.state("Ledger", "cos-vm").get("alerts") or {} if a.startswith("vanished:")})
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class OwnerChaseTests(Leads, unittest.TestCase):

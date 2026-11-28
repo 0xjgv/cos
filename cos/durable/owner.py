@@ -35,17 +35,12 @@ WHO_HOLD = 3
 RESUME_S = 120
 SLOW = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=10))
 WAITS = ("none", "waiting", "ready", "invalid")
-TASK_STATE = ("task", "dir", "wait", "seen", "alerts", "chase", "resumed", "reminded")
+TASK_STATE = ("task", "dir", "machine", "wait", "seen", "alerts", "chase", "resumed", "reminded")
+RECIPE = ("name", "launcher", "harness", "cwd", "config_dir", "recorded", "machine")
 NUDGE_TEXT = ('cos: your PR is ready to merge and your task has no lesson: line, though it was woken. '
               'Record one per correction you took (a review thread, a red CI run, an overruled assumption, a '
               'blocked command) now: ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; '
               '<link or file:line>". The merge closes you.')
-
-
-def ledger_env(folder):
-    env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
-    env["LEDGER_DIR"] = folder
-    return env
 
 
 async def ledger_verb(ctx, folder, argv, actor="heartbeat", read=None):
@@ -81,40 +76,36 @@ def stamp_of(worktree: str, ev: str):
         return "-"
 
 
-def command(folder: str, *argv, timeout=20) -> dict:
-    ok, out, err = effects.run(*argv, env=ledger_env(folder), timeout=timeout)
-    return {"ok": ok, "out": out, "err": err}
+# Each action on the agent's machine (machine: None here, else its name) goes through effects.act, the one place a
+# transport to another machine plugs in. cos evidence and cos close read the task's worktree, so they run there too,
+# and make their own ledger calls over ingress, as any CLI does.
+def evidence_run(folder: str, task: str, machine=None) -> dict:
+    return effects.act(machine, "evidence", folder, task, timeout=60)
 
 
-# cos evidence and cos close stay subprocesses: they read the task's worktree (and cos close cleans it up), which
-# S3 runs on the task's machine. Each makes its own ledger calls over ingress, as any CLI does.
-def evidence_run(folder: str, task: str) -> dict:
-    return command(folder, "cos", "evidence", task, timeout=60)
+def close_run(folder: str, task: str, machine=None) -> dict:
+    return effects.act(machine, "close", folder, task, timeout=120)
 
 
-def close_run(folder: str, task: str) -> dict:
-    return command(folder, "cos", "close", task, timeout=120)
+def root_ff(repo: str, machine=None) -> str:
+    return effects.act(machine, "fast-forward", repo) or "-"
 
 
-def root_ff(repo: str) -> str:
-    return effects.fast_forward(repo) or "-"
-
-
-def includes(t: dict) -> bool:
-    effects.refresh_includes(t, live=True)
+def includes(t: dict, machine=None) -> bool:
+    effects.act(machine, "refresh-includes", t, True)
     return True
 
 
-def pane(w: dict):
-    return effects.pane_records(w)
+def pane(w: dict, machine=None):
+    return effects.act(machine, "pane", w)
 
 
-def status(t: dict, conv: str) -> bool:
-    return effects.set_status(t, conv, timeout=60)
+def status(t: dict, conv: str, machine=None) -> bool:
+    return effects.act(machine, "status", t, conv, timeout=60)
 
 
-def resume_run(folder: str, t: dict, text: str) -> bool:
-    return effects.resume_lead(folder, t, text, timeout=RESUME_S)
+def resume_run(folder: str, t: dict, text: str, machine=None) -> bool:
+    return effects.act(machine, "resume", folder, t, text, timeout=RESUME_S)
 
 
 def rerequest_run(url: str, number: int, who: list) -> bool:
@@ -154,8 +145,9 @@ class Located(NamedTuple):
 class Turn:
     """One act on one read of the task's PR, with the alerts that read finds."""
 
-    def __init__(self, ctx, t, folder, wait, prs, s, cycle, now):
+    def __init__(self, ctx, t, folder, machine, wait, prs, s, cycle, now):
         self.ctx, self.t, self.folder, self.wait, self.s, self.cycle, self.now = ctx, t, folder, wait, s, cycle, now
+        self.machine = machine
         self.prs = prs
         self.task, self.name = t["id"], t.get("lead") or t["id"]
         self.f = t.get("fields") or {}
@@ -187,7 +179,7 @@ class Turn:
             seen = await self.get("seen") or {}
             where, conv, address = seen.get("where") or "gone", seen.get("conv"), None
             if where == "live" and conv:
-                looked = await self.run(f"addr:{conv}", lookup, conv)
+                looked = await self.run(f"addr:{conv}", lookup, conv, await self.get("address", str) or "")
                 where, address = ("live", looked["address"] or None) if looked["read"] else ("unread", None)
             self.seen = Located(where, address, conv)
         return self.seen
@@ -262,7 +254,7 @@ class Turn:
         key = o["key"]
         ci = effects.ci_round(self.mark("ci"), self.url, self.owner, s)
         if address:
-            await self.run(f"includes:{key}", includes, self.t, options=SLOW)
+            await self.run(f"includes:{key}", includes, self.t, self.machine, options=SLOW)
             text = await self.run(f"packet:{key}", packet, s, ci)
         if not address or not await self.run(f"send:wake:{key}", send, address, text):
             found[f"no-worker:{self.task}"] = ""
@@ -302,7 +294,7 @@ class Turn:
         key, a = f"{s['sha']} {ev} {stamp}", f"evidence:{self.task}"
         m = self.mark("evidence")
         if not m or m["key"] != key:
-            got = await self.run(f"evidence:{s['sha']}:{stamp}", evidence_run, self.folder, self.task)
+            got = await self.run(f"evidence:{s['sha']}:{stamp}", evidence_run, self.folder, self.task, self.machine)
             lines = [x[len("cos-evidence: "):] for x in got["err"].splitlines() if x.startswith("cos-evidence: ")][:10]
             if not got["ok"] and (not lines or re.fullmatch(
                     rf"{re.escape(self.task)}: (no open task|gh pr view \S+ failed)", lines[0])):
@@ -389,7 +381,7 @@ class Turn:
             e = dict(e, told={**told, lead_to: 1})
             self.put("end", e)
         if s["state"] == "MERGED" and self.f.get("repo") and "root" not in e:
-            e = dict(e, root=await self.run("root", root_ff, self.f["repo"], options=SLOW))
+            e = dict(e, root=await self.run("root", root_ff, self.f["repo"], self.machine, options=SLOW))
             self.put("end", e)
         left = "" if e.get("root") in (None, "-") else e["root"]
         if "item" not in e:
@@ -414,7 +406,7 @@ class Turn:
                     return
                 e = dict(e, rang=True, **({"item": "-"} if n is None else {}))
                 self.put("end", e)
-        got = await self.run("close", close_run, self.folder, task, options=SLOW)
+        got = await self.run("close", close_run, self.folder, task, self.machine, options=SLOW)
         if got["ok"]:
             e = dict(e, closed=True)
             if not e.get("popped") and (effects.human_merged(s, self.now) or await self.run(
@@ -461,7 +453,7 @@ class Turn:
         """Resumes the gone lead as its owner with text and the reminders now due; marks those reminders sent."""
         if reminders:
             text += "\nReminders you set, now due:\n" + "\n".join(f"#{n}: {r}" for n, r in reminders)
-        ok = await self.run(name, resume_run, self.folder, self.t, text, options=SLOW)
+        ok = await self.run(name, resume_run, self.folder, self.t, text, self.machine, options=SLOW)
         if ok and reminders:
             self.ctx.set("reminded", sorted({*(await self.get("reminded", list) or []), *(n for n, _ in reminders)}))
         return ok
@@ -474,11 +466,11 @@ class Turn:
         if state in ("MERGED", "CLOSED"):
             return found
         where = seen["where"]
-        blind, gone = where in ("owner", "vanished", "unread"), where == "gone"
-        if where == "owner":
+        blind, gone = where in ("owner", "elsewhere", "vanished", "unread"), where == "gone"
+        if where in ("owner", "elsewhere"):
             found[f"owner:{task}"] = ""
         elif where == "live" and seen.get("conv"):
-            await self.run("status", status, t, seen["conv"])
+            await self.run("status", status, t, seen["conv"], self.machine)
         if seen.get("activity") == "waiting_input" or (not (gone or observed) and f"waiting:{task}" in old):
             found[f"waiting:{task}"] = ""
         reminded = await self.get("reminded", list) or []
@@ -518,7 +510,7 @@ class Turn:
                 return found
             text = effects.RELEASE_TEXT.format(w=wait_for)
             if not gone:
-                await self.run("includes:release", includes, t, options=SLOW)
+                await self.run("includes:release", includes, t, self.machine, options=SLOW)
             if not (await self.reopen("resume:release", text, reminders) if gone
                     else await self.to_lead("send:release", text)):
                 await self.ledger(["set", task, "--if", "state=active", "--if", "wait_for=", "state=blocked",
@@ -587,19 +579,31 @@ class Turn:
         return found
 
 
-async def look(ctx, t, panes, vanished, now):
-    """The agent's seen from this tick's panes (those named for its task in rex-agents status --all), and whether
-    its own pane was read."""
+async def look(ctx, t, panes, vanished, now, machine):
+    """The agent's seen from this tick's read of its machine (the panes rex-agents status --all names for its task
+    there, None when that read failed or that machine cannot be reached), and whether its own pane was read.
+
+    | Rex on its machine       | Reason for the conversation | where     |
+    | its pane listed          | any                         | live      |
+    | no pane                  | no live session             | gone      |
+    | no pane                  | a live session              | elsewhere |
+    | read failed, unreached   | any                         | unknown   |
+    Only gone resumes. unknown holds the agent's wakes, and Reason is never asked alone."""
     owner = (t.get("fields") or {}).get("owner") or ""
-    named, mine = effects.lead_panes(t, panes)
-    if not owner_hash(owner) or len(mine) > 1 or (named and not mine):
+    named, mine = effects.lead_panes(t, panes or [])
+    if panes is None:
+        where = "unknown"
+    elif not owner_hash(owner) or len(mine) > 1 or (named and not mine):
         where = "owner"
     elif vanished:
         where = "vanished"
+    elif mine:
+        where = "live"
     else:
-        where = "live" if mine else "gone"
+        looked = await ctx.run_typed("reason", lookup, RUN, ctx.key(), await ctx.get("address", type_hint=str) or "")
+        where = "unknown" if not looked["read"] else "elsewhere" if looked["address"] else "gone"
     conv = ctx.key() if where in ("live", "gone") else None
-    records = await ctx.run_typed("pane", pane, RUN, mine[0]) if where == "live" else None
+    records = await ctx.run_typed("pane", pane, RUN, mine[0], machine) if where == "live" else None
     activity = effects.classify(records, now) if records is not None else "unknown"
     prompt = prstate.one_line(effects.root(records).get("msg")) if activity == "waiting_input" else ""
     return {"where": where, "activity": activity, "prompt": prompt, "conv": conv, "at": now}, records is not None
@@ -621,8 +625,8 @@ async def act(ctx, tick=None):
         ctx.set("prs", prs)
     if t.get("state") in ("done", "dropped"):
         return
-    turn = Turn(ctx, t, await ctx.get("dir", type_hint=str), await ctx.get("wait", type_hint=dict) or {},
-                prs, s, cycle, await ctx.time())
+    turn = Turn(ctx, t, await ctx.get("dir", type_hint=str), await ctx.get("machine"),
+                await ctx.get("wait", type_hint=dict) or {}, prs, s, cycle, await ctx.time())
     alerts = await ctx.get("alerts", type_hint=dict) or {}
     found, ended = alerts.get("pr") or {}, alerts.get("pr_ended", False)
     if fresh:
@@ -738,8 +742,9 @@ async def task_offer(ctx, url, o):
     t = await ctx.get("task", type_hint=dict)
     if not t or task_pr(t) != url:
         return report_offer(ctx, url, o, "deferred")
-    turn = Turn(ctx, t, await ctx.get("dir", type_hint=str), await ctx.get("wait", type_hint=dict) or {},
-                prs, prs[url].get("s"), prs[url].get("cycle"), await ctx.time())
+    turn = Turn(ctx, t, await ctx.get("dir", type_hint=str), await ctx.get("machine"),
+                await ctx.get("wait", type_hint=dict) or {}, prs, prs[url].get("s"), prs[url].get("cycle"),
+                await ctx.time())
     turn.url = url
     found = {}
     await turn.offered(found)
@@ -826,28 +831,31 @@ def pane_list(panes):
 
 @owner.handler()
 async def check(ctx: restate.ObjectContext, arg: dict) -> None:
-    """Ledger.tick's hand-off each tick to the Owner its task names: the task row, its ledger directory, its wait
-    state, the panes named for its agent (null when Rex could not be read) and whether its ledger's agents vanished
-    together. It reads the agent's pane, acts on a read not yet acted on, then supervises the agent; with no panes
-    it keeps its tick alerts."""
+    """Ledger.tick's hand-off each tick to the Owner its task names: the task row, its ledger directory, the machine
+    its agent runs on (null here, else its name), its wait state, the panes named for its agent there (null when
+    that machine could not be read) and whether that machine's agents vanished together. It reads the agent's pane,
+    acts on a read not yet acted on, then supervises the agent; while its liveness is unknown it keeps its tick
+    alerts."""
     conv_key(ctx.key(), "check")
     t, folder, wait = (arg.get(k) for k in ("task", "dir", "wait")) if isinstance(arg, dict) else (None,) * 3
+    machine = arg.get("machine") if isinstance(arg, dict) else None
     if not isinstance(t, dict) or not isinstance(t.get("id"), str) or not NAME.fullmatch(t["id"]) \
             or (t.get("fields") or {}).get("conv") != ctx.key() or not isinstance(folder, str) \
             or not os.path.isabs(folder) or not LEDGER_NAME.fullmatch(os.path.basename(folder)) \
             or not isinstance(wait, dict) or wait.get("status") not in WAITS or not isinstance(wait.get("after"), str) \
-            or not isinstance(arg.get("vanished", False), bool):
-        raise restate.TerminalError(f"Owner.check: {arg!r} is not {{task, dir, wait}} for {ctx.key()!r}")
+            or not isinstance(arg.get("vanished", False), bool) or not (machine is None or isinstance(machine, str)
+                                                                       and machine):
+        raise restate.TerminalError(f"Owner.check: {arg!r} is not {{task, dir, machine, wait}} for {ctx.key()!r}")
     panes = pane_list(arg.get("panes"))
-    for name, value in (("task", t), ("dir", folder), ("wait", wait)):
+    for name, value in (("task", t), ("dir", folder), ("machine", machine), ("wait", wait)):
         if await ctx.get(name) != value:
             ctx.set(name, value)
     tick = None
-    if panes is not None and t.get("state") not in ("done", "dropped"):
+    if t.get("state") not in ("done", "dropped"):
         before = (await ctx.get("seen", type_hint=dict) or {}).get("where")
-        seen, observed = await look(ctx, t, panes, arg.get("vanished", False), await ctx.time())
+        seen, observed = await look(ctx, t, panes, arg.get("vanished", False), await ctx.time(), machine)
         ctx.set("seen", seen)
-        tick = (seen, observed)
+        tick = None if seen["where"] == "unknown" else (seen, observed)
         url = task_pr(t)
         if url and seen["where"] == "live" and before != "live":
             ctx.object_send(pr_session, key=url, arg={"owner": ctx.key(), "live": True},
@@ -855,6 +863,32 @@ async def check(ctx: restate.ObjectContext, arg: dict) -> None:
     e = marks_for(await ctx.get("prs", type_hint=dict) or {}, task_pr(t), True)
     if tick is not None or e.get("s") and e.get("cycle") != e.get("acted"):
         await act(ctx, tick)
+
+
+def recipe_problem(r):
+    if not isinstance(r, dict) or set(r) - set(RECIPE) or not all(
+            r.get(k) is None or isinstance(r[k], str) for k in RECIPE if k not in ("recorded", "machine")):
+        return True
+    return not (r.get("recorded") is None or isinstance(r["recorded"], dict)) \
+        or not (r.get("machine") is None or effects.machine.valid(r["machine"]))
+
+
+@owner.handler()
+async def remember(ctx: restate.ObjectContext, arg: dict) -> None:
+    """What a session's hooks know of it on its own machine, for the orchestrator to reach and resume it there:
+    {address: its Reason address, which only its machine resolves; pane: {session, block} from REX_SESSION and
+    REX_BLOCK; recipe: {name, launcher, harness, cwd, config_dir, recorded, machine}}, each optional. Kept until the
+    Owner holds nothing; a task's resume reads its row, which cos start writes from the same values."""
+    conv_key(ctx.key(), "remember")
+    pane_ok = lambda p: isinstance(p, dict) and set(p) == {"session", "block"} and all(
+        isinstance(v, str) and v for v in p.values())
+    checks = {"address": lambda a: isinstance(a, str) and bool(a), "pane": pane_ok,
+              "recipe": lambda r: not recipe_problem(r)}
+    if not isinstance(arg, dict) or set(arg) - set(checks) or not all(checks[k](v) for k, v in arg.items()):
+        raise restate.TerminalError(f"Owner.remember: {arg!r} is not {{address, pane, recipe}}")
+    for name, value in sorted(arg.items()):
+        if await ctx.get(name) != value:
+            ctx.set(name, value)
 
 
 @owner.handler()

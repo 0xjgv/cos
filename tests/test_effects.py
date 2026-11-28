@@ -266,6 +266,52 @@ class RootHub(unittest.TestCase):
         self.assertFalse((self.wt / "up.txt").exists(), "origin ahead: the worktree did not move")
 
 
+class Act(unittest.TestCase):
+    """effects.act: a machine action by name, run here for this machine and its failure for any other."""
+
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "machine.json").write_text('{"reason": "mini", "rex": "https://mini"}')
+        env = mock.patch.dict(os.environ, COS_STATE=str(self.tmp))
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LEDGER_DIR", None)
+
+    def test_a_tasks_machine_is_none_here_else_its_name(self):
+        self.assertEqual([effects.machine_of(f) for f in ({}, {"machine": "mini"}, {"machine": "laptop"})],
+                         [None, None, "laptop"])
+        (self.tmp / "machine.json").unlink()
+        self.assertEqual(effects.machine_of({"machine": "mini"}), "mini", "with no machine.json, every name is another's")
+
+    def test_a_verb_runs_here_and_another_machines_gives_its_failure_with_one_line(self):
+        calls = []
+        verbs = {"workers": (lambda: calls.append("workers") or [], lambda *a: None),
+                 "fast-forward": (effects.VERBS["fast-forward"][0], effects.VERBS["fast-forward"][1])}
+        with mock.patch.dict(effects.VERBS, verbs):
+            self.assertEqual(effects.act(None, "workers"), [])
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertIsNone(effects.act("laptop", "workers"))
+                self.assertEqual(effects.act("laptop", "fast-forward", "/r"),
+                                 "root /r left alone: laptop cannot be reached from here")
+        self.assertEqual(calls, ["workers"], "nothing runs here for another machine")
+        self.assertEqual(err.getvalue().splitlines(), ["cos: workers on laptop: no transport to that machine yet",
+                                                       "cos: fast-forward on laptop: no transport to that machine yet"])
+
+    def test_every_verb_fails_for_another_machine_without_running(self):
+        args = {"workers": (), "pane": ({"session": "s", "block": "b"},), "status": ({"id": "t"}, "claude-code:c"),
+                "resume": ("/l", {"id": "t", "fields": {}}, "text"), "refresh-includes": ({"id": "t"}, True),
+                "fast-forward": ("/r",), "evidence": ("/l", "t"), "close": ("/l", "t")}
+        self.assertEqual(set(args), set(effects.VERBS))
+        with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(effects, "run", side_effect=AssertionError):
+            got = {name: effects.act("laptop", name, *a) for name, a in args.items()}
+        self.assertEqual(got, {"workers": None, "pane": None, "status": False, "resume": False,
+                               "refresh-includes": None, "fast-forward": "root /r left alone: laptop cannot be reached "
+                               "from here", "evidence": {"ok": False, "out": "", "err": "laptop cannot be reached from "
+                               "here"}, "close": {"ok": False, "out": "", "err": "laptop cannot be reached from here"}})
+
+
 def task(name, state="active", owner="claude-code:c1", **more):
     return {"id": name, "lead": name, "state": state, "title": name, "updated": "2026-01-01T00:00:00Z",
             "fields": {"owner": owner} if owner else {}, **more}

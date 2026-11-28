@@ -14,7 +14,7 @@ from pathlib import Path
 
 import restate
 
-from ..bin.identities import conversation, owner_hash, worker_conversation
+from ..bin.identities import conversation, owner_hash
 from ..bin.prstate import pr_key
 from ..ledger import cli as verbs, model
 from ..ledger.store import Corrupt, Store
@@ -49,8 +49,13 @@ def append_wakes(folder: str, records: list) -> bool:
     return all([effects.append_log(Path(folder) / "wakes.jsonl", record) for record in records])
 
 
-def workers():
-    return effects.live_workers()
+def workers(machine=None):
+    return effects.act(machine, "workers")
+
+
+def machines_of(tasks: list) -> dict:
+    """{task: the machine its agent runs on}: None here, else its name."""
+    return {t["id"]: effects.machine_of(t.get("fields") or {}) for t in tasks}
 
 
 async def home(ctx) -> str:
@@ -139,12 +144,6 @@ def rows(board) -> list:
             if isinstance(r[0].get("id"), str) and NAME.fullmatch(r[0]["id"])]
 
 
-def recorded_conv(t) -> str:
-    """The conversation the rex-agents worker record of t's agent names, or "" (no owner, no record)."""
-    owner = (t.get("fields") or {}).get("owner") or ""
-    return (worker_conversation(owner, t.get("lead") or t["id"]) or "") if owner_hash(owner) else ""
-
-
 async def schedule(ctx, slot, now, delay):
     handle = ctx.object_send(tick, key=ctx.key(), arg={"slot": slot}, send_delay=delay or None,
                              idempotency_key=f"ltick:{ctx.key()}:{slot}")
@@ -203,8 +202,16 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             bad[t["id"]] = problem
             own[f"bad-data:{t['id']}"] = problem
             print(f"cos: {name}: {t['id']}: skipped, bad data: {problem}", file=sys.stderr)
-    panes = await ctx.run_typed("workers", workers, RUN) if listed else []
-    owners = await convs(ctx, folder, [r for r in listed if r[0]["id"] not in bad], panes, now, own)
+    # rex-agents status --all once per machine the tasks run on: a machine whose read failed, or that cannot be
+    # reached, has its tasks' panes unknown (None), and it holds none of the others.
+    machines = await ctx.run_typed("machines", machines_of, RUN, [t for t, *_ in listed]) if listed else {}
+    reads = {}
+    for m in sorted({m or "" for m in machines.values()}):
+        reads[m] = await ctx.run_typed(f"workers:{m or 'here'}", workers, RUN, m or None)
+
+    def panes_of(task):
+        return reads[machines[task] or ""]
+    owners = convs([r for r in listed if r[0]["id"] not in bad], panes_of, now, own)
     want = {t["id"]: {"pr": url, "conv": owners[t["id"]]} for t, *_ in listed
             if t["id"] in owners and (url := pr_key((t.get("fields") or {}).get("pr")))}
     bound = await ctx.get("bound", type_hint=dict) or {}
@@ -234,18 +241,22 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     def held(t):
         r = reports.get(t["id"]) or {}
         return not r.get("resumable", True) or r.get("pr_ended", False)
-    vanished = effects.gone_together([r for r in listed if r[0]["id"] in owners], panes, held) \
-        if panes is not None else set()
+    # The vanished guard is per machine: one machine's bad read holds only its own agents' resumes.
+    vanished = set()
+    for m, panes in reads.items():
+        if panes is not None:
+            vanished |= effects.gone_together([r for r in listed if r[0]["id"] in owners
+                                               and (machines[r[0]["id"]] or "") == m], panes, held)
     own.update({f"vanished:{task}": "" for task in vanished})
     for t, after, _, status in listed:
         if t["id"] not in owners:
             continue
-        task, lead = t["id"], t.get("lead") or t["id"]
+        task, lead, panes = t["id"], t.get("lead") or t["id"], panes_of(t["id"])
         mine = None if panes is None else [w for w in panes if w["name"] == lead]
         t = dict(t, fields=dict(t.get("fields") or {}, conv=owners[task]))
         ctx.object_send(owner_check, key=owners[task], arg={
             "slot": slot, "dir": folder, "task": t, "wait": {"status": status, "after": after}, "panes": mine,
-            "vanished": task in vanished}, idempotency_key=f"check:{name}/{task}:{slot}")
+            "machine": machines[task], "vanished": task in vanished}, idempotency_key=f"check:{name}/{task}:{slot}")
     tasks = await ctx.get("tasks", type_hint=dict) or {}
     for task, conv in sorted(tasks.items()):
         if owners.get(task) != conv:
@@ -255,8 +266,9 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("tasks", owners)
     if reports != (await ctx.get("reports", type_hint=dict) or {}):
         ctx.set("reports", reports)
-    # Alerts go out only from a tick whose Rex and inbox reads worked.
-    if panes is None or human is None:
+    # Alerts go out only from a tick whose inbox read worked. A machine whose read failed holds nothing: its
+    # Owners keep their tick alerts.
+    if human is None:
         return
     for i in human:
         if not isinstance(i, dict) or i.get("status") != "open" or i.get("to") != "human":
@@ -272,23 +284,19 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     await deliver(ctx, folder, slot, alerts, human, now)
 
 
-async def convs(ctx, folder, listed, panes, now, own):
-    """{task: the conversation that works it} for each open task Owners act on. A task with no conv takes the one
-    its agent's worker record names, written back once. One with none is launching: owner: when no conversation
-    can be its (no owner, a pane of another conversation), no-worker: once an active one has had none for
-    COS_LAUNCH_MIN. A conversation named by two tasks works the first; the second raises owner:."""
+def convs(listed, panes_of, now, own):
+    """{task: the conversation that works it} for each open task Owners act on. A task with no conv is launching
+    until its agent's SessionStart hook (or cos own) sets one: owner: when no conversation can be its (no owner, a
+    pane of another conversation), no-worker: once an active one has had none for COS_LAUNCH_MIN. A conv cleared by
+    hand stays cleared. A conversation named by two tasks works the first; the second raises owner:."""
     found = {}
     for t, *_ in listed:
         task, f = t["id"], t.get("fields") or {}
         conv = f.get("conv") if conversation(f.get("conv")) else ""
-        if not conv:
-            conv = await ctx.run_typed(f"conv:{task}", recorded_conv, RUN, t)
-            if conv:
-                await attempt(ctx, f"conv:{task}:set", ["set", task, "--if", f"conv={f.get('conv') or ''}",
-                                                         f"conv={conv}"])
         if conv and conv not in found.values():
             found[task] = conv
             continue
+        panes = panes_of(task)
         named, mine = effects.lead_panes(t, panes or [])
         if conv or not owner_hash(f.get("owner") or "") or panes and (len(mine) > 1 or named and not mine):
             own[f"owner:{task}"] = ""

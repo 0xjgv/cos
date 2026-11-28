@@ -1087,7 +1087,8 @@ class WatchTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
                         REASON_NETWORK=str(self.reason), CLAUDE_CODE_SESSION_ID="conv-1",
                         COS_RESTATE_INGRESS=f"http://127.0.0.1:{self.server.server_port}")
-        for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID"):
+        for key in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID", "REX_SESSION", "REX_BLOCK", "REX_AGENTS_RECORD",
+                    "CLAUDE_CONFIG_DIR"):
             self.env.pop(key, None)
 
     def run_cos(self, *args, replies, env=None):
@@ -1104,19 +1105,25 @@ class WatchTests(unittest.TestCase):
         sub = {"conv": "claude-code:conv-1", "address": "me/fix-login", "worktree": os.path.realpath(self.root),
                "via": "watch"}
         got = self.run_cos("watch", "https://github.com/O/R/pull/7/files", replies={
-            "get": [(200, {"subscribers": [self.ME]})], "subscribe": [(200, {"changed": True})]})
+            "get": [(200, {"subscribers": [self.ME]})], "subscribe": [(200, {"changed": True})],
+            "remember": [(202, {})]})
         self.assertEqual((got.returncode, got.stdout), (0, f"watching {self.URL}: this session gets its wakes\n"), got.stderr)
+        recipe = {"name": None, "launcher": None, "harness": "claude-code", "cwd": os.path.realpath(self.root),
+                  "config_dir": None, "recorded": None, "machine": None}
         self.assertEqual([(k, h, b) for k, h, _, b in self.server.seen],
-                         [(self.KEY, "subscribe", {"sub": sub, "take": False}), (self.KEY, "get", None)])
+                         [(self.KEY, "subscribe", {"sub": sub, "take": False}),
+                          ("claude-code%3Aconv-1", "remember", {"address": "me/fix-login", "recipe": recipe}),
+                          (self.KEY, "get", None)])
         first = self.key(0, f"watch:{self.URL}:claude-code:conv-1:false")
         got = self.run_cos("watch", self.URL, replies={
-            "get": [(200, {"subscribers": [self.OTHER, self.ME]})], "subscribe": [(200, {"changed": False})]})
+            "get": [(200, {"subscribers": [self.OTHER, self.ME]})], "subscribe": [(200, {"changed": False})],
+            "remember": [(202, {})]})
         self.assertEqual(got.stdout, f"watching {self.URL}: me/other gets its wakes first, this session when it does "
                                      "not answer; --take puts this session first\n")
         self.assertNotEqual(self.key(0, f"watch:{self.URL}:claude-code:conv-1:false"), first)
         got = self.run_cos("watch", self.URL, "--take", replies={
             "get": [(200, {"subscribers": [self.ME, self.OTHER], "owner": "claude-code:conv-1"})],
-            "subscribe": [(200, {"changed": True})]})
+            "subscribe": [(200, {"changed": True})], "remember": [(202, {})]})
         self.assertEqual(got.stdout, f"watching {self.URL}: this session gets its wakes\n")
         self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
         self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
@@ -1124,7 +1131,8 @@ class WatchTests(unittest.TestCase):
     def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
         declined = dict(self.ME, status="declined")
         got = self.run_cos("watch", self.URL, replies={
-            "get": [(200, {"subscribers": [declined]})], "subscribe": [(200, {"changed": False})]})
+            "get": [(200, {"subscribers": [declined]})], "subscribe": [(200, {"changed": False})],
+            "remember": [(202, {})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
         self.assertIn(f"cos watch: this session declined {self.URL} with cos unwatch; cos watch {self.URL} --take "
                       "watches it again", got.stderr)

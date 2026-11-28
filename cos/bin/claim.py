@@ -16,10 +16,11 @@ from pathlib import Path
 
 try:
     import ingress
+    import machine
     from identities import address, conversation
     from prstate import now_iso
 except ImportError:
-    from . import ingress
+    from . import ingress, machine
     from .identities import address, conversation
     from .prstate import now_iso
 
@@ -31,6 +32,9 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+# rex-agents' launch flags (RECORDED in rex_agents/core.py) but env, which can hold secrets: the host's record keeps it.
+LAUNCH_FLAGS = ("cwd", "model", "effort", "tab", "beside", "new_session", "permission_mode", "disallowed_tools",
+                "group", "append_system_prompt", "settings")
 
 
 def state_root():
@@ -182,6 +186,50 @@ def own_address(conv):
     return {"address": found} if found else {}
 
 
+def recipe(cwd):
+    """What reopens this session on its own machine: rex-agents' record of its launch (REX_AGENTS_RECORD) when it
+    launched it, CLAUDE_CONFIG_DIR, the cwd and this machine."""
+    record = os.environ.get("REX_AGENTS_RECORD") or ""
+    try:
+        rec = json.loads(Path(record).read_text()) if record else {}
+    except (OSError, ValueError):
+        rec = {}
+    rec = rec if isinstance(rec, dict) else {}
+    flags = {k: rec[k] for k in LAUNCH_FLAGS if k in rec}
+    return {"name": Path(record).stem if rec else None, "launcher": None, "harness": "claude-code",
+            "cwd": rec["cwd"] if isinstance(rec.get("cwd"), str) else cwd,
+            "config_dir": os.environ.get("CLAUDE_CONFIG_DIR") or None, "recorded": flags or None,
+            "machine": machine.read()}
+
+
+def remember(conv, cwd, mine):
+    """Owner.remember: the session's own address, Rex pane and recipe, which only its machine knows."""
+    pane = {"session": os.environ.get("REX_SESSION") or "", "block": os.environ.get("REX_BLOCK") or ""}
+    ingress.send("Owner", conv, "remember", {**mine, **({"pane": pane} if all(pane.values()) else {}),
+                                             "recipe": recipe(cwd)})
+
+
+def task_of():
+    """{ledger, id}: the ledger task this session's environment names (LEDGER or LEDGER_DIR, and LEDGER_AS), or
+    None; the chief (driver) has none."""
+    ledger = os.environ.get("LEDGER") or (os.environ.get("LEDGER_DIR") and
+                                          os.path.basename(os.path.realpath(os.environ["LEDGER_DIR"])))
+    task = {"ledger": ledger, "id": os.environ.get("LEDGER_AS") or ""} if ledger else None
+    if task and (task["id"] == "driver" or not all(re.fullmatch(r"[\w.-]+", v, re.ASCII) for v in task.values())):
+        return None
+    return task
+
+
+def started(conv, task, source, cwd):
+    """A task session's start: at its first start (startup) it claims the task while the task names no
+    conversation, so a conv cleared by hand stays cleared when that session is resumed; each start remembers it."""
+    if source == "startup":
+        ingress.send("Ledger", task["ledger"], "append",
+                     {"argv": ["set", task["id"], "--if", "conv=", f"conv={conv}"], "actor": task["id"]},
+                     idem=f"conv:{task['ledger']}/{task['id']}:{conv}")
+    remember(conv, cwd, own_address(conv))
+
+
 def resumed(conv):
     keys = subscribed(conv, "offline", 5)
     mine = own_address(conv) if keys else {}
@@ -196,11 +244,16 @@ def main():
     conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
     event = hook.get("hook_event_name")
     if event in ("SessionStart", "SessionEnd"):
-        if conversation(conv) and (event == "SessionEnd" or hook.get("source") == "resume"):
-            try:
+        if not conversation(conv):
+            return
+        task = task_of() if event == "SessionStart" else None
+        try:
+            if task:
+                started(conv, task, hook.get("source"), hook.get("cwd") if isinstance(hook.get("cwd"), str) else "")
+            if event == "SessionEnd" or hook.get("source") == "resume":
                 (ended if event == "SessionEnd" else resumed)(conv)
-            except ingress.Error as e:
-                log(f"{conv} {event}: {e}")
+        except ingress.Error as e:
+            log(f"{conv} {event}: {e}")
         return
     command, cwd = hook["tool_input"]["command"], hook["cwd"]
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
@@ -208,12 +261,8 @@ def main():
     if not conversation(conv):
         return
     root = state_root()
-    # A task's push names it, so its PR pins this session for the task before any read; the chief (driver) has none.
-    ledger = os.environ.get("LEDGER") or (os.environ.get("LEDGER_DIR") and
-                                          os.path.basename(os.path.realpath(os.environ["LEDGER_DIR"])))
-    task = {"ledger": ledger, "id": os.environ.get("LEDGER_AS") or ""} if ledger else None
-    if task and (task["id"] == "driver" or not all(re.fullmatch(r"[\w.-]+", v, re.ASCII) for v in task.values())):
-        task = None
+    # A task's push names it, so its PR pins this session for the task before any read.
+    task = task_of()
     mine = None
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
@@ -229,6 +278,7 @@ def main():
             try:
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
+                remember(conv, worktree, mine)
             except ingress.Error as e:
                 log(f"{conv} {repo} {branch} {sha}: {e}")
 

@@ -92,9 +92,10 @@ tags the next one; there is no version commit): `cos start` records it on every 
 | `cos chief [<claude args>]` | Launches one interactive chief per ledger. On a conflict, prints the current owner's Rex location |
 | `cos chief-address` | The live chief's Reason address. The chief's SessionStart hook records its Claude session in `$LEDGER_DIR/chief-address.json` (`cos start` records its address too); Reason resolves that session to its current address, which moves when the chief restarts. The record carries the chief's `chief.lock` lease token, so a record from an ended chief never resolves. Exits 1 with the reason when no chief is live or the lookup fails; the dead address is reported, never printed as live. Leads resolve the chief through it at send time |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
-| `cos own <task>` | From an agent session: sets the task's `conv` to this session's conversation (`ledger set <task> conv=<conv>`), so from the next `Ledger` tick its PR pins this session first and cos supervises it as the task's agent. `ledger set <task> conv=` detaches it. Exits 1 with no conversation id |
+| `cos machine [--write]` | This machine's name and Rex address, `{"reason", "rex"}`, from `reason-network who --json` and `rex whoami --json`; `--write` records them in `<state root>/machine.json`, which the hooks and `cos start` read with no network call. A task's `machine` field names where its agent runs |
+| `cos own <task>` | From an agent session: sets the task's `conv` to this session's conversation and its `machine` to this machine's name (`ledger set <task> conv=<conv> machine=<name>`), so from the next `Ledger` tick its PR pins this session first and cos supervises it as the task's agent. `ledger set <task> conv=` detaches it. Exits 1 with no conversation id |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
-| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`). See Who gets a WAKE |
+| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`). As a `SessionStart` hook in a task's session (`LEDGER` or `LEDGER_DIR`, and `LEDGER_AS`) it sets the task's `conv` at the session's first start, while the task names none, and on each start sends the session's address, Rex pane and recipe to its `Owner` (`Owner.remember`), as each push and `cos watch` do. See Who gets a WAKE |
 | `cos board [--live]` | The board from Restate's last reads (`cos/bin/board.py`): each PR as its `PR` object last read it and each lead's pane as its `Owner` last read it, in one admin SQL query, no GitHub or Rex call and no write; `--live` reads the open tasks' PRs from GitHub and the panes from Rex instead, and writes nothing. Exits 1 when the ledger read fails, when Restate does not answer (one line; `--live` still prints the board without the wake marks), or, with `--live`, when Rex fails |
 | `cos board --all [--live]` | Every chief's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), from the same one admin query, no GitHub call and no write; `--live` reads GitHub and Rex for each ledger |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners, assignment history, and the ledger's chief. Reads local records and resolves addresses through Reason. Also lists the subscribers of Restate's `PR` objects for the matched PRs (all of them with no target), the owner marked; an admin API that does not answer shows as an `unreachable` error and leaves the exit status alone |
@@ -372,12 +373,16 @@ they were.
 
 Each ledger's `Ledger` ticks every `COS_LEDGER_S` seconds (330) on a durable
 timer, whether or not a chief is live. A tick reads `ledger board --all` and
-`rex-agents status --all` once, binds each open task's PR to its lead, and hands
-each open task's `Owner` its row and the panes named for its lead
-(`Owner.check`), which supervises the lead (below). A task with data it cannot
+`rex-agents status --all` once per machine its tasks run on (a task's `machine`
+field; none is the orchestrator's own), binds each open task's PR to its lead, and hands
+each open task's `Owner` its row, its machine and the panes named for its lead
+there (`Owner.check`), which supervises the lead (below). A task names its
+conversation in `conv`: the lead's `SessionStart` hook sets it at the lead's first
+start (`cos start` and `cos own` too), and a `conv` cleared by hand
+(`ledger set <task> conv=`) stays cleared. A task with data it cannot
 read, such as a malformed timestamp or reminder, gets a `bad-data:<task>` alert
 and no `Owner.check`; the rest still act. A failed board read skips the tick's
-work, and alerts go out only from a tick whose Rex and inbox reads worked. A
+work, and alerts go out only from a tick whose inbox read worked; a machine whose read failed holds only its own leads' alerts. A
 `Owner` keeps its marks in its own state: per PR in `prs[<url>]` (the read it
 acted on, the wake and its outcome, CI rounds, the evidence run, the ready,
 stalled and re-request marks, the end of the PR), and for its lead the chase,
@@ -579,7 +584,7 @@ with no `git` part):
 {"hooks": {
   "PostToolUse": [{"matcher": "Bash", "hooks": [
     {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}],
-  "SessionStart": [{"matcher": "resume", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
+  "SessionStart": [{"matcher": "startup|resume", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
   "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
 
@@ -655,10 +660,23 @@ Reason resolves to its live session. Each tick it sets a live lead's Reason
 status to `cos <task> (<state>): <title>`, so `reason-network who` shows its
 ledger state. A task with no owner, or whose lead's name
 is on another conversation's pane or on two of its owner's, gets an `owner:<task>` alert instead of a
-resume, a chase or a wake; its PR's re-requests, ready notice and stalled notice go on. When two or more leads it would resume, over half of them,
-leave `rex-agents status --all` in one tick, the Ledger tick resumes none: each gets a
+resume, a chase or a wake; its PR's re-requests, ready notice and stalled notice go on. Liveness comes from
+Rex on the lead's machine, and Reason is asked only when the pane is gone:
+
+| Rex on its machine | Reason for the conversation | `seen.where` | Resume |
+|---|---|---|---|
+| its pane listed | any | `live` | no |
+| no pane | no live session | `gone` | yes, once |
+| no pane | a live session | `elsewhere` | no: an `owner:<task>` alert |
+| the read failed, or the machine cannot be reached | any | `unknown` | no: its wakes are held and its tick alerts kept |
+
+When two or more leads on one machine it would resume, over half of them,
+leave `rex-agents status --all` in one tick, the Ledger tick resumes none of that machine's: each gets a
 `vanished:<task>` alert until Rex lists them again. A read from the wrong Rex
-server succeeds with no workers, and resuming every lead would duplicate them.
+server succeeds with no workers, and resuming every lead would duplicate them. Each action on a lead's
+machine (the worker list, a pane read, its Reason status, a resume, the include refresh, the root
+fast-forward, `cos evidence`, `cos close`) is a named verb in `effects.VERBS`, run through `effects.act`;
+no transport reaches another machine yet, so a lead on one is `unknown` and nothing there runs.
 
 **Lead activity.** Each tick, a live lead's `Owner` reads its pane state from Rex
 (`rex block call ... program_status`: the record the agent reports with OSC

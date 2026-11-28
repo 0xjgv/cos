@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import leadpane
+import machine
 import prstate
 from claim import state_root
 import identities
@@ -315,6 +316,7 @@ def read_board(env=None):
 
 
 def live_workers(env=None):
+    """rex-agents status --all's workers, or None when it could not be read."""
     data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("workers"), list),
                      "rex-agents", "status", "--all", env=env, timeout=10)
     if data is None:
@@ -468,3 +470,45 @@ def packet(s, ci=None):
         return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
                 + (prstate.round_line(k) + "\n" if k >= 2 else "")
                 + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+
+
+def cos_verb(ledger, verb, task, timeout=None):
+    """cos <verb> <task> (evidence, close) for a task of the ledger directory ledger: {ok, out, err}."""
+    env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
+    ok, out, err = run("cos", verb, task, env=dict(env, LEDGER_DIR=ledger), timeout=timeout)
+    return {"ok": ok, "out": out, "err": err}
+
+
+def machine_of(f):
+    """The machine a task's agent runs on, from its machine field: None for this one (no field, or machine.json's
+    own name), else that machine's Reason name."""
+    name = (f or {}).get("machine") or ""
+    return None if not name or name == (machine.read() or {}).get("reason") else name
+
+
+# The actions the orchestrator takes on the machine a task's agent runs on, by name, each with what it gives when
+# that machine cannot be reached: a read that failed, so the agent's liveness is unknown and nothing resumes.
+VERBS = {
+    "workers": (live_workers, lambda *a: None),
+    "pane": (pane_records, lambda *a: None),
+    "status": (set_status, lambda *a: False),
+    "resume": (resume_lead, lambda *a: False),
+    "refresh-includes": (refresh_includes, lambda *a: None),
+    "fast-forward": (fast_forward, lambda where, repo: f"root {repo} left alone: {where} cannot be reached from here"),
+    "evidence": (lambda ledger, task, timeout=None: cos_verb(ledger, "evidence", task, timeout),
+                 lambda where, *a: {"ok": False, "out": "", "err": f"{where} cannot be reached from here"}),
+    "close": (lambda ledger, task, timeout=None: cos_verb(ledger, "close", task, timeout),
+              lambda where, *a: {"ok": False, "out": "", "err": f"{where} cannot be reached from here"}),
+}
+
+
+def act(where, verb, *args, **kw):
+    """VERBS[verb] run on where, a machine_of name: here when None. The one seam a transport to another machine
+    plugs into.
+    shortcut: no transport reaches another machine yet, so a verb there gives its failure with one stderr line;
+    plug the transport in here once the user picks it (one-orchestrator.md 5)."""
+    run_it, failed = VERBS[verb]
+    if where is None:
+        return run_it(*args, **kw)
+    print(f"cos: {verb} on {where}: no transport to that machine yet", file=sys.stderr)
+    return failed(where, *args)

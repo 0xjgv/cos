@@ -49,6 +49,8 @@ else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
 fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
+# The machine the lead runs on, this one, as its machine.json names it: the orchestrator reads and resumes it there.
+here=$(python3 "$pkg/bin/machine.py" 2>/dev/null | jq -r '.reason // ""' 2>/dev/null)
 if (( ! recover )); then
   [[ -f $brief ]] || die "no brief file: $brief"
   brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
@@ -241,6 +243,9 @@ if (( recover )); then
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
   profile=$(field profile) harness=$(field harness)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
+  task_machine=$(field machine)
+  [[ -z $task_machine || $task_machine == "$here" ]] ||
+    die "task $lead runs on $task_machine: run cos start --recover $lead there"
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
   first_brief=$cur
@@ -342,7 +347,8 @@ ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
   ledger_start
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"})"
+  # A relaunch is a new conversation: conv= lets its SessionStart hook claim the task.
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" conv= ${owner:+"owner=$owner"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -370,7 +376,7 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} ${here:+"machine=$here"})
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

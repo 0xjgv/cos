@@ -640,6 +640,12 @@ new1="$rbrief.recover-1.md"
 
 jq '.state = "dropped"' "$tmp/r.before" >"$tmp/tasks/r.json"
 refuses "recover dropped" "cos-start: task r is dropped: nothing to recover" --recover r
+# A task whose agent runs on another machine is recovered there; on this machine (machine.json) it goes on.
+jq '.fields.machine = "laptop" | .fields.worktree = "/nope"' "$tmp/r.before" >"$tmp/tasks/r.json"
+refuses "recover on another machine" "cos-start: task r runs on laptop: run cos start --recover r there" --recover r
+echo '{"reason": "laptop", "rex": null}' >"$tmp/state/machine.json"
+refuses "recover on its own machine" "cos-start: task r has no worktree: '/nope'" --recover r
+rm "$tmp/state/machine.json"
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation" --recover r
@@ -758,6 +764,8 @@ grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
+grep -qxF "ledger set r brief=$new1 sha=$sha conv= owner=claude-code:chief-conv" "$tmp/log" ||
+  fail "recover: a relaunch does not clear conv for its SessionStart: $(grep '^ledger set r ' "$tmp/log")"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
@@ -828,4 +836,12 @@ recover >/dev/null 2>"$tmp/err" || fail "recover, wt-impl fails: exited $?"
 [[ $(head -1 "$tmp/err") == "cos-start: wt-impl did not refresh $rwt: wt: fetch origin/feat-r failed" ]] ||
   fail "recover, wt-impl fails: stderr $(cat "$tmp/err")"
 rm "$tmp/wt-down"
+# The task records the machine its lead runs on, from machine.json, so the orchestrator reads it there.
+echo '{"reason": "box", "rex": "https://box.ts.net"}' >"$tmp/state/machine.json"
+printf 'Do m.\n' >"$tmp/brief m.md"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+start m >/dev/null || fail "start on a named machine: exited $?"
+grep -q '^ledger set m repo=.* machine=box$' "$tmp/log" || fail "start: no machine field: $(grep '^ledger set m ' "$tmp/log")"
+rm "$tmp/state/machine.json"
 echo "cos-start: ok"

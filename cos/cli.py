@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import __commit__, __version__
 from . import teammate as teammate_loop
-from .bin import chiefaddr, ingress, prstate
+from .bin import chiefaddr, claim, ingress, machine, prstate
 from .bin import profiles as profile_config
 from .bin.leases import lease_status
 from .chief import launch as launch_chief
@@ -26,7 +26,7 @@ from .ledger.store import Corrupt, Store
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py"}
+           "claim-hook": "claim.py", "machine": "machine.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 LAUNCHD_LABEL = "com.0xjgv.distill"
 RESTATE_LABEL = "com.0xjgv.restate-server"
@@ -51,6 +51,11 @@ HELP = (
             "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation",
             "`--alert`, the launchd doctor job's run, checks Restate alone (the admin API, the endpoint, the Ledger "
             "ticks, paused invocations) and pops you up once per problem, again only once it has cleared and come back")),
+        ("machine", "[--write]", "print this machine's name and Rex address", "w", ("machine [--write]",), (
+            "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
+            "which the hooks and `cos start` read with no network call",
+            "a task's machine field names where its agent runs: the orchestrator reads and resumes it there",
+            "without the file it reads both live and writes nothing")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
@@ -167,7 +172,8 @@ HELP = (
             "subscribes this session in the PR's Restate object, after any session already there; "
             "`--take` puts it first and makes it the owner")),
         ("own", "<task>", "make this session the one that works a ledger task", "w", ("own <task>",), (
-            "sets the task's conv to this session's conversation, in the ledger LEDGER or LEDGER_DIR names",
+            "sets the task's conv to this session's conversation, in the ledger LEDGER or LEDGER_DIR names, "
+            "and its machine to this machine's name (machine.json), where cos reads and resumes it",
             "from the next Ledger tick the task's PR pins this session first and cos supervises it as the task's",
             "`ledger set <task> conv=` detaches it")),
         ("unwatch", "<PR url>", "decline the PR's wakes for this session", "w", ("unwatch <PR url>",), (
@@ -502,6 +508,7 @@ def watch(args):
     try:
         ingress.call("PR", url, "subscribe", {"sub": sub, "take": take},
                      idem=f"watch:{url}:{conv}:{str(take).lower()}:{uuid.uuid4().hex[:12]}", timeout=300)
+        claim.remember(conv, os.getcwd(), {"address": address})
         state = ingress.call("PR", url, "get")
     except ingress.Error as e:
         print(f"cos watch: {e}", file=sys.stderr)
@@ -528,7 +535,8 @@ def own(args):
         print("cos own: no conversation id for this shell; run it from the agent session that takes the task",
               file=sys.stderr)
         return 1
-    return ledger_main(["set", args[0], f"conv={conv}"])
+    here = machine.read() or machine.probe()
+    return ledger_main(["set", args[0], f"conv={conv}", *([f"machine={here['reason']}"] if here else [])])
 
 
 def unwatch(args):

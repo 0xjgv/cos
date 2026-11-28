@@ -375,7 +375,8 @@ class AlertTests(Leads, unittest.TestCase):
         for n, task in enumerate(tasks):
             owner = f"claude-code:own-{task}"
             self.run_ledger(folder, "new", task, f"title {task}", "--lead", task)
-            self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(base + n)}", f"owner={owner}")
+            self.run_ledger(folder, "set", task, "state=active", f"pr={URL.format(base + n)}", f"owner={owner}",
+                            f"conv={conv_of(task)}")
             self.worker(owner, task)
             self.live(f"conv-{task}", f"me/{task}")
             self.pane(task)
@@ -439,6 +440,16 @@ class AlertTests(Leads, unittest.TestCase):
                                  text=True, env=dict(env, LEDGER_DIR=str(folder), CLAUDE_CODE_SESSION_ID=""), timeout=60)
         self.assertEqual(no_conv.returncode, 1)
         self.assertIn("no conversation id", no_conv.stderr)
+
+    def test_a_conv_cleared_by_hand_stays_cleared_across_ticks(self):
+        key, folder = self.lead("cl", 540)
+        self.run_ledger(folder, "set", "cl", "conv=")
+        wait_until(lambda: "cl" not in (self.h.state("Ledger", folder.name).get("tasks") or {}))
+        self.ticks(folder, 3)
+        self.assertNotIn("conv", self.board_task(folder, "cl")["fields"], "its worker record names it, yet it stays")
+        self.assertEqual(self.h.state("Ledger", folder.name).get("tasks") or {}, {})
+        wait_until(lambda: "task" not in self.h.state("Owner", key))
+        self.assertEqual(self.entries(540), {})
 
     def test_a_task_with_bad_data_gets_an_alert_and_no_check_while_the_rest_act(self):
         folder = self.team("cos-bd", ["bx", "bo"], 510)
