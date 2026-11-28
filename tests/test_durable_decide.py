@@ -153,6 +153,20 @@ class DecideTests(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(len(self.popups(key)), 2)
 
+    def test_a_pop_up_goes_to_the_person_machine_json_names_as_notify(self):
+        key = url(5)
+        machine = Path(self.env["COS_STATE"]) / "machine.json"
+        machine.parent.mkdir(parents=True, exist_ok=True)
+        machine.write_text(json.dumps({"reason": "mini", "person": "me", "orchestrator": "me", "notify": "phone"}))
+        self.addCleanup(machine.unlink)
+        self.fixture(5, ready(5, "h1"))
+        self.live("t-5", "me/t5")
+        self.cos("watch", key, sid="t-5")
+        pops = lambda: [e for e in self.sends(key) if e.startswith("send --notify ")]
+        wait_until(pops)
+        self.assertEqual(pops(), [f"send --notify phone cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
+                                  "checks green); cos queue lists it"])
+
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):
         key = url(2)
         self.fixture(2, node("dc", 2, sha="e1"))
