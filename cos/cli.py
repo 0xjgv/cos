@@ -981,9 +981,9 @@ def install_launchd(args):
     role = _role()
     labels = {label for label, _ in JOBS[role]}
     mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
-    # The jobs get this shell's PATH and REX_SERVER: launchd's own PATH finds neither rex nor rex-agents, ledger,
+    # The jobs get this shell's PATH, REX_SERVER and SSH_AUTH_SOCK: launchd's own PATH finds neither rex nor rex-agents, ledger,
     # gh or reason-network where this shell does.
-    env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
+    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
     if refresh:
         for label in (*RETIRED_LABELS, COS_LABEL):
             env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
@@ -1024,6 +1024,9 @@ def install_launchd(args):
             (state / ".restate").mkdir(parents=True, exist_ok=True)
         if not gui:
             daemon = _daemon(text, home)
+            # A daemon starts outside any login, so no ssh agent reaches git over ssh but the one this shell names.
+            if label == COS_LABEL and env["SSH_AUTH_SOCK"]:
+                daemon["EnvironmentVariables"]["SSH_AUTH_SOCK"] = env["SSH_AUTH_SOCK"]
             boot.mkdir(parents=True, exist_ok=True)
             (boot / f"{label}.plist").write_bytes(plistlib.dumps(daemon))
             if shown is None or _plist(job) != daemon:
