@@ -240,6 +240,30 @@ class DurableTests(unittest.TestCase):
         self.h.restart_endpoint()
         wait_until(lambda: [r for r in self.h.invocations("Poller/p/start") if r["status"] == "completed"])
 
+    def test_a_forced_register_drops_a_service_the_endpoint_no_longer_serves(self):
+        # The endpoint an install replaces served a Lead object at the same URI; restate-server 1.8.1 takes the
+        # forced update and drops the service.
+        self.h.endpoint.terminate()
+        self.h.endpoint.wait(10)
+        app = ("import asyncio, restate, sys\nlead = restate.VirtualObject('Lead')\n"
+               "@lead.handler()\nasync def check(ctx: restate.ObjectContext) -> None:\n    return None\n"
+               "asyncio.run(restate.serve(restate.app([lead]), host='127.0.0.1', port=int(sys.argv[1])))\n")
+        old = self.h.spawn("old", [*durable_harness.python_argv(), "-c", app, str(self.h.port)], self.h.env)
+        uri = ingress.endpoint(self.h.port)
+        wait_until(lambda: ingress.register(uri), timeout=60)
+        self.assertIn("Lead", self.services())
+        old.terminate()
+        old.wait(10)
+        self.h.restart_endpoint()
+        self.assertEqual(len(ingress.deployments()), 1)
+        self.assertIn("Owner", self.services())
+        self.assertNotIn("Lead", self.services())
+        with self.assertRaisesRegex(ingress.Error, "HTTP 404: .*service 'Lead' not found"):
+            self.h.send("Lead", "cos-x/t", "check")
+
+    def services(self):
+        return {s["name"] for s in ingress.request(ingress.admin_url() + "/services", method="GET")["services"]}
+
     def cos(self, *args, **env):
         return subprocess.run([*durable_harness.python_argv(), "-m", "cos.cli", *args], cwd=durable_harness.ROOT,
                               env=dict(self.h.env, **env), capture_output=True, text=True, timeout=120)

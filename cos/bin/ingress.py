@@ -76,7 +76,7 @@ def lit(text):
 
 
 # The state keys the read side shows: a PR's or Branch's subscribers and wakes, a PR's last read and bound leads,
-# a Lead's pane, wake and PR marks, a Ledger's alerts.
+# an Owner's pane, wake and PR marks, a Ledger's alerts.
 KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "leads", "of", "seen",
         "wake", "ci", "evidence", "rerequested", "alerts")
 

@@ -136,7 +136,7 @@ class Queue(unittest.TestCase):
                             "top": [{"path": "a.py", "additions": 20, "deletions": 1}]}
         prs["z"] = dict(pr(5, False, 3600, 3600), state="MERGED", checked_at=iso(60))
         # Restate's state, served by the stub admin /query: each task's PR as its PR object last read it, each
-        # Lead's last cos evidence run, and the cos watch PRs' objects.
+        # Owner's last cos evidence run, and the cos watch PRs' objects.
         self.prs, self.ev, self.watching = prs, {}, []
         self.evidence(r=True, g=True, h=True)
         (t / "state/cos-y").mkdir()
@@ -147,7 +147,7 @@ class Queue(unittest.TestCase):
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
         for task, (url, ev) in self.ev.items():
-            rows += state_rows("Lead", f"cos-x/{task}", of=url, evidence=ev)
+            rows += state_rows("Owner", f"cos-x/{task}", of=url, evidence=ev)
         self.restate.rows = rows + self.watching
 
     def watch(self, *rows):
@@ -281,7 +281,7 @@ class Queue(unittest.TestCase):
         self.prs["g"]["sha"] = "9" * 40
         self.sync()
         self.assertEqual(ids(), ["cos-x:ready:r"])
-        # An evidence run its Lead kept for the PR its task led before is not this PR's.
+        # An evidence run its Owner kept for the PR its task led before is not this PR's.
         self.prs["g"]["sha"] = "2" * 40
         self.ev["g"] = ("https://github.com/o/r/pull/9", self.ev["g"][1])
         self.sync()

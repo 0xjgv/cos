@@ -9,7 +9,7 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
 from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
-last read it (PR.last), its Lead's last cos evidence run, and the cos watch PRs' PR objects. When
+last read it (PR.last), its Owner's last cos evidence run, and the cos watch PRs' PR objects. When
 Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
 No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
@@ -41,7 +41,7 @@ verdict, reason, the PR head sha, time), then acts:
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached: exit 1)
   ready, stalled   reject sends the
-                   reason to the task's lead as its Lead delivers (its live session, else
+                   reason to the task's lead as its Owner delivers (its live session, else
                    reopened with it; a lead it cannot reach gets an inbox item and cos decide
                    exits 1, so you tell it). One approve or reject per item and head: either
                    leaves the queue until the PR's head moves
@@ -104,7 +104,7 @@ def lead_pane(t, live, reads, env=None):
 
 
 def reach(ledger, t, text, key, live):
-    """Tells t's lead text as Lead does: its live session over Reason, else a gone lead reopened with it as its
+    """Tells t's lead text as Owner does: its live session over Reason, else a gone lead reopened with it as its
     owner, else an inbox item for it. live is rex-agents' workers, or None when that read failed."""
     owner = (t.get("fields") or {}).get("owner") or ""
     where = "unread"

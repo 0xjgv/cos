@@ -16,7 +16,7 @@ The owner is the session woken: the task's lead, else the PR object's owner; whi
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
-Live or gone comes from Lead's own reads (rex-agents status --all for a lead's pane,
+Live or gone comes from Owner's own reads (rex-agents status --all for a lead's pane,
 reason-network who as the conversation for its address); a failed read shows unknown.
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
 lead's pane is live with no Reason session (cos cannot reach it).
@@ -94,7 +94,7 @@ class Contacts:
         return {"status": "live", "address": to} if to else {"status": "gone", "address": None}
 
     def lead(self, t, conv):
-        """A lead is live while its rex-agents pane is, as Lead judges it; its address from Reason."""
+        """A lead is live while its rex-agents pane is, as Owner judges it; its address from Reason."""
         if self.live is None:
             return {"status": "unknown", "address": None, "detail": "rex-agents status --all failed"}
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")

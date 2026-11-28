@@ -323,9 +323,9 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([k for k in ("owner", "delivered", "pending", "ready", "popped", "told") if k in st], [])
         self.assertEqual((st["last"]["state"], st["last"]["sha"], "read_at" in st["last"]), ("MERGED", "aaaaaaa1", True))
         self.assertEqual(list(st["leads"]), ["cos-x/t"])
-        lobserve = sorted(r["idempotency_key"] for r in ingress.query(
-            f"SELECT idempotency_key FROM sys_invocation WHERE target = {lit('Lead/cos-x/t/observe')}"))
-        self.assertEqual(lobserve, [f"lobserve:cos-x/t:{c}:{URL.format(115)}" for c in ("c1", "c2", "c3")])
+        oobserve = sorted(r["idempotency_key"] for r in ingress.query(
+            f"SELECT idempotency_key FROM sys_invocation WHERE target = {lit('Owner/cos-x/t/observe')}"))
+        self.assertEqual(oobserve, [f"oobserve:cos-x/t:{c}:{URL.format(115)}" for c in ("c1", "c2", "c3")])
         self.assertEqual(self.h.call("PR", URL.format(115), "unbind", {"lead": "cos-x/t"}), {"changed": True})
         self.assertNotIn("leads", self.state(115))
         self.h.wait_completed(self.h.send("PR", URL.format(115), "observe",

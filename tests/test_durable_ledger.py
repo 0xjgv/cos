@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, lit, wait_until
-from test_durable_lead import Leads
+from test_durable_owner import Leads
 
 URL = "https://github.com/o/r/pull/{}"
 LEDGER = f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c "import sys; from cos.ledger.cli import main; sys.exit(main())" "$@"'
@@ -381,7 +381,7 @@ class AlertTests(Leads, unittest.TestCase):
         [item] = self.items(folder)
         self.assertEqual(item["text"], "bad-data:bx: a reminder is not {n, due, text}; "
                                        "a field it reads is malformed: ledger show it and fix the field")
-        self.assertEqual(self.h.state("Lead", "cos-bd/bx"), {})
+        self.assertEqual(self.h.state("Owner", "cos-bd/bx"), {})
         wait_until(lambda: self.seen("cos-bd/bo").get("where") == "live")
         self.assertIn("cos: cos-bd: bx: skipped, bad data: a reminder is not {n, due, text}", self.h.log("durable"))
 

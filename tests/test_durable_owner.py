@@ -140,7 +140,7 @@ class Leads:
 
     def lead(self, task, n, state="active", record=True, where="live", **fields):
         """A task in its own ledger cos-<task>, leading PR n, with a lead me/<task> whose pane Rex lists (none
-        for where="gone"); returns (Lead key, dir). The ledger's ticks stop when the test ends."""
+        for where="gone"); returns (Owner key, dir). The ledger's ticks stop when the test ends."""
         folder = Path(self.h.env["COS_STATE"]) / f"cos-{task}"
         folder.mkdir(parents=True)
         (folder / "events.jsonl").touch()
@@ -158,9 +158,9 @@ class Leads:
         key = f"cos-{task}/{task}"
         self.h.wait_completed(self.h.send("Ledger", folder.name, "start", {"dir": str(folder)}))
         self.addCleanup(self.h.send, "Ledger", folder.name, "stop")
-        wait_until(lambda: (self.h.state("Lead", key).get("task") or {}).get("state") == state
+        wait_until(lambda: (self.h.state("Owner", key).get("task") or {}).get("state") == state
                    and key in (self.h.state("PR", URL.format(n)).get("leads") or {})
-                   and (self.h.state("Lead", key).get("seen") or {}).get("where") == where)
+                   and (self.h.state("Owner", key).get("seen") or {}).get("where") == where)
         return key, folder
 
     def panes(self):
@@ -183,10 +183,10 @@ class Leads:
             {"state": state, "updated_at": iso(time.time() - age), **more}]}))
 
     def seen(self, key):
-        return self.h.state("Lead", key).get("seen") or {}
+        return self.h.state("Owner", key).get("seen") or {}
 
     def ticks(self, folder, n=2):
-        """Waits until n more ticks of folder's ledger have run, with each Lead.check the last one sent."""
+        """Waits until n more ticks of folder's ledger have run, with each Owner.check the last one sent."""
         name = folder.name
         last = self.h.state("Ledger", name)["slot"] + n - 1
         tick = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'ltick:{name}:{last}')}"
@@ -204,7 +204,7 @@ class Leads:
         s = pr_state(n, **kw)
         url = URL.format(n)
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": s, "cycle": cycle}, f"observe:{url}:{cycle}"))
-        sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'lobserve:{key}:{cycle}:{url}')}"
+        sql = f"SELECT status FROM sys_invocation WHERE idempotency_key = {lit(f'oobserve:{key}:{cycle}:{url}')}"
         wait_until(lambda: [r for r in ingress.query(sql) if r["status"] == "completed"])
         return s
 
@@ -274,7 +274,7 @@ class Leads:
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadReadTests(Leads, unittest.TestCase):
+class OwnerReadTests(Leads, unittest.TestCase):
     def test_a_wake_goes_to_the_lead_alone_once_and_is_logged_with_its_conversation(self):
         key, folder = self.lead("w", 201)
         self.live("x201", "a201/x")
@@ -297,7 +297,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(len(self.sends("me/w")), 1)
         self.assertEqual(len(self.wakes(folder)), 1)
-        self.assertEqual(self.h.state("Lead", key)["wake"]["key"],
+        self.assertEqual(self.h.state("Owner", key)["wake"]["key"],
                          f"{pr_state(201)['wake_key']}@claude-code:own-w")
 
     def test_cos_board_shows_the_lead_its_pr_and_its_wake_from_the_real_objects(self):
@@ -305,7 +305,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.pane_state("bd", "working")
         self.ticks(folder)
         self.observe(key, 299, "c1", next="lead fixing")
-        wait_until(lambda: (self.h.state("Lead", key).get("wake") or {}).get("open"))
+        wait_until(lambda: (self.h.state("Owner", key).get("wake") or {}).get("open"))
         got = subprocess.run([sys.executable, "-m", "cos.cli", "board"], env=dict(self.h.env, LEDGER_DIR=str(folder)),
                              cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -396,7 +396,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.assertIn("round 3: unit failed again on PR #205 @ aaaaaaa", self.alerts(key)["ci-rounds:c@aaaaaaa"])
         self.observe(key, 205, "c5", sha="aaaaaaa5", flags=())
         wait_until(lambda: not self.alerts(key))
-        self.assertNotIn("ci", self.h.state("Lead", key))
+        self.assertNotIn("ci", self.h.state("Owner", key))
         self.observe(key, 205, "c6", sha="aaaaaaa6", flags=("ci-failed",))
         self.assertNotIn("round", self.sends("me/c")[3])
 
@@ -578,7 +578,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.h.call("PR", url, "bind", {"lead": "cos-d/d"})
         self.observe("cos-d/d", 219, "c1")
         self.assertEqual(self.sends("me/d"), [])
-        self.assertEqual(set(self.h.state("Lead", "cos-d/d")), {"pr", "pr_cycle"})
+        self.assertEqual(set(self.h.state("Owner", "cos-d/d")), {"pr", "pr_cycle"})
         _, folder = self.lead("d", 219)
         wait_until(lambda: self.sends("me/d"))
         wait_until(lambda: self.wakes(folder))
@@ -589,7 +589,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         key, folder = self.lead("p", 220)
         self.run_ledger(folder, "new", "dep", "dep")
         self.run_ledger(folder, "set", "p", "state=blocked", "wait_for=dep")
-        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        wait_until(lambda: (self.h.state("Owner", key).get("wait") or {}).get("status") == "waiting")
         self.observe(key, 220, "c1")
         self.assertEqual(self.sends("me/p"), [])
 
@@ -598,7 +598,7 @@ class LeadReadTests(Leads, unittest.TestCase):
         self.observe(key, 221, "c1", flags=(), state="MERGED")
         wait_until(lambda: "t" in (self.h.state("Ledger", "cos-t").get("reports") or {}))
         self.run_ledger(folder, "set", "t", "state=done")
-        wait_until(lambda: self.h.state("Lead", key) == {})
+        wait_until(lambda: self.h.state("Owner", key) == {})
         wait_until(lambda: "t" not in (self.h.state("Ledger", "cos-t").get("reports") or {}))
 
     def test_bad_input_fails_terminally(self):
@@ -611,13 +611,13 @@ class LeadReadTests(Leads, unittest.TestCase):
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-y", "wait": {"status": "none", "after": "-"}}),
                 ("cos-z/z", "check", {"task": {"id": "z"}, "dir": "/s/cos-z", "wait": {"status": "maybe", "after": "-"}})):
             with self.subTest(handler=handler, arg=arg), self.assertRaises(ingress.Error):
-                self.h.call("Lead", key, handler, arg)
-        self.assertEqual(self.h.state("Lead", "cos-z/z"), {})
+                self.h.call("Owner", key, handler, arg)
+        self.assertEqual(self.h.state("Owner", "cos-z/z"), {})
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadTickTests(Leads, unittest.TestCase):
-    """Lead.check: what cos does for a lead each tick, from its pane in rex-agents status --all."""
+class OwnerTickTests(Leads, unittest.TestCase):
+    """Owner.check: what cos does for a lead each tick, from its pane in rex-agents status --all."""
 
     def test_a_blocked_pane_alerts_waiting_in_one_tick_kept_through_a_failed_read(self):
         self.pane_state("wa", "blocked", kind="permission", msg="approve Bash: touch probe")
@@ -678,7 +678,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.assertEqual(self.resumed().count("gn own-gn"), 1)
         self.pane("gn")
         wait_until(lambda: "no-worker:gn" not in self.alerts(key))
-        self.assertNotIn("resumed", self.h.state("Lead", key))
+        self.assertNotIn("resumed", self.h.state("Owner", key))
         self.unpane("gn")
         wait_until(lambda: self.resumed().count("gn own-gn") == 2)
 
@@ -715,7 +715,8 @@ class LeadTickTests(Leads, unittest.TestCase):
         key, folder = self.lead("rg", 246, where="gone")
         wait_until(lambda: "rg own-rg" in self.resumed())
         self.pane("rg")
-        wait_until(lambda: "resumed" not in self.h.state("Lead", key))
+        # The resume log is written before the check that resumed commits, so wait for a check that saw the pane.
+        wait_until(lambda: self.seen(key).get("where") == "live" and "resumed" not in self.h.state("Owner", key))
         self.unpane("rg")
         self.flag("resume-down")
         wait_until(lambda: self.seen(key)["where"] == "gone")
@@ -734,7 +735,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         self.run_ledger(folder, "new", "dep", "dep")
         self.run_ledger(folder, "set", "dep", "state=active")
         self.run_ledger(folder, "set", task, "state=blocked", "wait_for=dep")
-        wait_until(lambda: (self.h.state("Lead", key).get("wait") or {}).get("status") == "waiting")
+        wait_until(lambda: (self.h.state("Owner", key).get("wait") or {}).get("status") == "waiting")
         self.observe(key, n, "c1")
         self.assertEqual(self.sends(f"me/{task}"), [])
         return key, folder
@@ -774,7 +775,7 @@ class LeadTickTests(Leads, unittest.TestCase):
         t = self.board_task(folder, "rc")
         self.assertEqual((t["state"], t["fields"].get("wait_for")), ("blocked", "fix"))
         self.assertEqual((self.sends("me/rc"), self.wakes(folder), self.alerts(key)), ([], [], {}))
-        self.assertEqual((self.h.state("Lead", key).get("wait") or {}).get("status"), "waiting")
+        self.assertEqual((self.h.state("Owner", key).get("wait") or {}).get("status"), "waiting")
 
     def test_a_gone_lead_whose_wait_is_released_is_resumed_with_the_release(self):
         key, folder = self.wait_on_dep("rr", 249)
@@ -808,7 +809,7 @@ class LeadTickTests(Leads, unittest.TestCase):
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadChaseTests(Leads, unittest.TestCase):
+class OwnerChaseTests(Leads, unittest.TestCase):
     ENV = {"COS_SILENT_S": "5"}
     CHASE = ('cos: no ledger event from you for 90 minutes. Record where you are with ledger say '
              '"$LEDGER_AS" "<status>"; do not answer this message.')
@@ -829,9 +830,9 @@ class LeadChaseTests(Leads, unittest.TestCase):
         self.flag("fail-me_cf")
         key, folder = self.lead("cf", 261)
         wait_until(lambda: "silent:cf" in self.alerts(key))
-        self.assertEqual(self.h.state("Lead", key).get("chase"), None)
+        self.assertEqual(self.h.state("Owner", key).get("chase"), None)
         self.flag("fail-me_cf", False)
-        wait_until(lambda: self.h.state("Lead", key).get("chase"))
+        wait_until(lambda: self.h.state("Owner", key).get("chase"))
 
     def test_a_working_pane_is_not_chased_until_hung_and_an_unreadable_one_is(self):
         self.pane_state("hw", "working")
@@ -849,9 +850,9 @@ class LeadChaseTests(Leads, unittest.TestCase):
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadAbortTests(Leads, unittest.TestCase):
+class OwnerAbortTests(Leads, unittest.TestCase):
     """restate-server aborts and reruns an attempt silent past its inactivity plus abort timeouts (1 s + 2 s here,
-    1 min + 10 min by default): Lead's own abort timeout keeps a long effect from running twice."""
+    1 min + 10 min by default): Owner's own abort timeout keeps a long effect from running twice."""
     ENV = {"RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT": "1s", "RESTATE_WORKER__INVOKER__ABORT_TIMEOUT": "2s"}
 
     def test_an_effect_longer_than_the_servers_timeouts_runs_once(self):
@@ -860,11 +861,11 @@ class LeadAbortTests(Leads, unittest.TestCase):
         self.addCleanup(self.flag, "close-slow", False)
         self.observe(key, 270, "c1", flags=(), state="MERGED")
         self.assertEqual(self.closes("ab"), ["close ab"])
-        self.assertTrue(self.h.state("Lead", key)["end"]["closed"])
+        self.assertTrue(self.h.state("Owner", key)["end"]["closed"])
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class LeadTimerTests(Leads, unittest.TestCase):
+class OwnerTimerTests(Leads, unittest.TestCase):
     ENV = {"COS_SETTLE_MAX_MIN": "0.1", "COS_WAKE_STALE_S": "3"}
 
     def test_a_new_key_waits_for_one_confirming_read(self):
