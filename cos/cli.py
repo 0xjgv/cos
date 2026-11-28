@@ -48,9 +48,13 @@ HELP = (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
             "a Restate admin API or a `cos durable serve` that does not answer, a ledger with open tasks whose "
-            "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation",
-            "`--alert`, the launchd doctor job's run, checks Restate alone (the admin API, the endpoint, the Ledger "
-            "ticks, paused invocations) and pops you up once per problem, again only once it has cleared and come back")),
+            "Ledger tick is missing or 3 ticks late, a paused or backing-off Restate invocation, more Claude Code "
+            "or Codex sessions running here than `reason-network who` lists on this machine",
+            "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
+            "restart it; `reason-network doctor` checks the daemon",
+            "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, the Ledger ticks, "
+            "paused invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
+            "once it has cleared and come back")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
@@ -609,12 +613,13 @@ def _output(*command):
 
 
 def _processes():
-    out = _output("ps", "-axww", "-o", "pid=,ppid=,command=") or ""
+    """(pid, tty, argv) per process; tty is `??` (Linux `?`) for none."""
+    out = _output("ps", "-axww", "-o", "pid=,tty=,command=") or ""
     procs = []
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            procs.append((int(parts[0]), int(parts[1]), parts[2:]))
+        if len(parts) >= 3 and parts[0].isdigit():
+            procs.append((int(parts[0]), parts[1], parts[2:]))
     return procs
 
 
@@ -688,6 +693,51 @@ def _restate_problems(alert=False):
     return problems
 
 
+def _reason(*command):
+    """reason-network's stdout, or None when it fails."""
+    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+    try:
+        done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+# Each agent command's Reason kind and its subcommands that start no session. `-p`/`--print` starts none either,
+# cos's teammate asks and distill among them; a process with no terminal is a daemon (`codex app-server`).
+AGENTS = {"claude": ("claude-code", {"mcp"}), "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"})}
+
+
+def _session_problems(procs):
+    """Interactive Claude Code and Codex sessions on this machine beyond those Reason Network lists here, as
+    {key: text}: cos sends every WAKE over Reason, so a session it does not list cannot be woken."""
+    running = {"claude-code": 0, "codex": 0}
+    for _, tty, argv in procs:
+        kind, subcommands = AGENTS.get(Path(argv[0]).name, (None, set()))
+        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not {"-p", "--print"} & set(argv):
+            running[kind] += 1
+    if not any(running.values()):
+        return {}
+    try:
+        who = json.loads(_reason("who", "--json"))
+        sessions = [s for s in who["sessions"] if isinstance(s, dict)]
+        here = next((s.get("machine") for s in sessions if s.get("is_me") is True), who.get("machine"))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {"reason-who": "reason-network who --json failed, so no agent session here is known to be on "
+                              "Reason Network; `reason-network doctor` checks the daemon"}
+    short = []
+    for kind, count in running.items():
+        listed = sum(s.get("machine") == here and s.get("agent") == kind for s in sessions)
+        if count > listed:
+            short.append(f"{count} {kind} running, {listed} on Reason")
+    if not short:
+        return {}
+    return {"reason-sessions": f"agent sessions here missing from Reason Network ({'; '.join(short)}): cos sends "
+                               "every WAKE over Reason, so they cannot be woken; in each session run `/mcp` and "
+                               "reconnect reason-network, or restart the session; `reason-network doctor` checks "
+                               "the daemon"}
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
     under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
@@ -697,17 +747,8 @@ def _alert(problems):
         alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
     except (OSError, ValueError, TypeError):
         alerted = set()
-    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
-
-    def run(*command):
-        try:
-            done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        return done.stdout if done.returncode == 0 else None
-
     try:
-        person = json.loads(run("who", "--json")).get("person") if set(problems) - alerted else None
+        person = json.loads(_reason("who", "--json")).get("person") if set(problems) - alerted else None
     except (TypeError, ValueError, AttributeError):
         person = None
     kept = alerted & set(problems)
@@ -715,7 +756,8 @@ def _alert(problems):
         print(f"PROBLEM {text}")
         if key in alerted:
             continue
-        if isinstance(person, str) and person and run("send", "--notify", person, f"cos doctor: {text}") is not None:
+        if isinstance(person, str) and person \
+                and _reason("send", "--notify", person, f"cos doctor: {text}") is not None:
             kept.add(key)
         else:
             print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
@@ -744,7 +786,7 @@ def doctor(args):
         print(usage("doctor"), file=sys.stderr)
         return 2
     if args:
-        return _alert(_restate_problems(alert=True))
+        return _alert({**_restate_problems(alert=True), **_session_problems(_processes())})
     problems = []
 
     def line(text, problem=False):
@@ -780,7 +822,8 @@ def doctor(args):
                  f"({chief.get('session')}, {chief.get('block')})")
 
     names = set(SCRIPTS.values()) | {"distill"}
-    for pid, ppid, argv in _processes():
+    procs = _processes()
+    for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
         if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
@@ -815,6 +858,8 @@ def doctor(args):
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
+    for text in _session_problems(procs).values():
+        line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")
     for sub, name in SCRIPTS.items():
