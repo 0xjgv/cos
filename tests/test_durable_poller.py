@@ -8,7 +8,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ingress, lit, wait_until
 from cos.bin import prstate
-from test_durable_pr import STUB
 
 GH = r'''
 import json, os, sys
@@ -219,7 +218,6 @@ class CadenceTests(unittest.TestCase):
         (cls.h.dir / "gh.py").write_text(GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
-        cls.h.stub("reason-network", STUB.format(d=cls.h.stubs))
 
     @classmethod
     def tearDownClass(cls):

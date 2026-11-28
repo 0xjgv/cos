@@ -284,13 +284,13 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_the_orchestrator_and_a_later_write_keeps_it(self):
-        self.world({"who": {"machine": "laptop"}})
+    def test_cos_machine_records_its_person_and_the_orchestrator_and_a_later_write_keeps_it(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "rex": None, "orchestrator": ME}
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME}
         self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
         self.assertEqual((run("--write").returncode, json.loads((self.state / "machine.json").read_text())), (0, want))
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"]):

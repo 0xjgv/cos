@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, wait_until
-from test_durable_cutover import REASON
 from test_durable_poller import GH, node
 
 MERGE = r'''
@@ -41,7 +40,6 @@ class DecideTests(unittest.TestCase):
         cls.h = durable_harness.Harness({"COS_ACK_S": "600", "COS_NO_CHECKS_S": "2"})
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
-        cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
 

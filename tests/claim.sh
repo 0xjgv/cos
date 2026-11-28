@@ -39,6 +39,12 @@ serve() {
 }
 serve "$tmp/ingress.log"
 export COS_STATE=$tmp/state
+# The session's machine, from machine.json (a later case reads reason-network who instead), and its pane.
+mkdir -p "$tmp/state"
+echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
+printf '#!/bin/sh\necho "$*" >>"%s/reason.log"\necho '"'"'{"person": "who-person", "sessions": []}'"'"'\n' "$tmp" >"$tmp/reason-network"
+chmod +x "$tmp/reason-network"
+export REASON_NETWORK=$tmp/reason-network REX_BLOCK=block:pane-1
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 branch=juan/Feat-1
@@ -66,26 +72,29 @@ hook() {
 }
 sent() { grep -c . "$tmp/ingress.log" 2>/dev/null || true; }
 none() { [[ $(sent) == "$2" ]] || fail "$1: sent $(cat "$tmp/ingress.log")"; }
+# subscribed <label> <conv> <branch> <requests so far> [<the hook's cwd> [<person> [<pane>]]]
 subscribed() {
-  local label=$1 conv=$2 dst=${3:-$branch} n=$4
+  local label=$1 conv=$2 dst=${3:-$branch} n=$4 cwd=${5:-$tmp/wt} person=${6:-m-person} pane=${7-block:pane-1}
   [[ $(sent) == "$n" ]] || fail "$label: $(sent) requests, want $n: $(cat "$tmp/ingress.log" 2>/dev/null)"
   tail -n 1 "$tmp/ingress.log" | jq -e --arg c "claude-code:$conv" --arg b "$dst" --arg wt "$tmp/wt" \
-    --arg sha "$(git -C "$tmp/wt" rev-parse "$dst")" \
+    --arg sha "$(git -C "$tmp/wt" rev-parse "$dst")" --arg cwd "$cwd" --arg person "$person" --arg pane "$pane" \
     '(.body.sub.push.at | type) == "number"
      and .path == "/restate/send/Branch/" + ("o/r " + $b | @uri) + "/subscribe"
      and .idem == "sub:o/r:\($b):\($c):\($sha):\(.body.sub.push.at)"
-     and .body == {sub: {conv: $c, worktree: $wt, via: "push", push: {sha: $sha, at: .body.sub.push.at}}}' >/dev/null ||
+     and .body == {sub: {conv: $c, worktree: $wt, via: "push", push: {sha: $sha, at: .body.sub.push.at},
+                         person: $person, pane: $pane, cwd: $cwd}}' >/dev/null ||
     fail "$label: sent $(tail -n 1 "$tmp/ingress.log")"
 }
 
 hook "cd, then push, from another cwd" s-1 "$tmp/elsewhere" "echo canary-7f3 && cd '$tmp/wt' && git push origin $branch"
-subscribed "cd, then push, from another cwd" s-1 "$branch" 1
+subscribed "cd, then push, from another cwd" s-1 "$branch" 1 "$tmp/elsewhere"
 ! grep -rq canary-7f3 "$tmp/state" "$tmp/ingress.log" || fail "the command text was stored or sent"
 
 git -C "$tmp/wt" commit -q --allow-empty -m two
 git -C "$tmp/wt" branch -q -u "origin/$branch"
 CLAUDE_CODE_SESSION_ID=s-2 hook "git -C, no refspec, session id from the environment" "" "$tmp/elsewhere" "git -C '$tmp/wt' push"
-subscribed "git -C push, a second session's push" s-2 "$branch" 2
+subscribed "git -C push, a second session's push" s-2 "$branch" 2 "$tmp/elsewhere"
+[[ ! -e $tmp/reason.log ]] || fail "machine.json names the person, yet reason-network ran: $(cat "$tmp/reason.log")"
 
 echo x >"$tmp/wt/f" && git -C "$tmp/wt" add f
 hook "git stash push" s-3 "$tmp/wt" "git stash push -q"
@@ -142,8 +151,10 @@ hook "the default branch origin/HEAD names" s-6 "$tmp/wt" "git push origin trunk
 none "the default branch origin/HEAD names" 4
 git -C "$tmp/wt" checkout -q main
 git -C "$tmp/wt" commit -q --allow-empty -m main-again
-hook "main, once origin/HEAD names another default" s-6 "$tmp/wt" "git push origin main"
-subscribed "main, not the default" s-6 main 5
+echo '{"reason": "m", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
+(unset REX_BLOCK; hook "main, once origin/HEAD names another default" s-6 "$tmp/wt" "git push origin main")
+subscribed "main, not the default; the person from reason-network who, no pane" s-6 main 5 "$tmp/wt" who-person ""
+echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
 
 git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m lead
@@ -166,6 +177,8 @@ hook "restate-server down" s-9 "$tmp/wt" "git push origin $branch"
 
 log=$tmp/session.log
 export COS_STATE=$tmp/session-state
+mkdir -p "$COS_STATE" "$tmp/resumed-in"
+echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$COS_STATE/machine.json"
 jq -n --arg u https://github.com/o/r/pull/ '
   def row(n; subs): {service_key: ($u + n), value_utf8: (subs | tojson)};
   def call(n): "/restate/call/PR/" + ($u + n | @uri) + "/session";
@@ -197,18 +210,19 @@ requests() {
   jq -se --arg sql "$sql" ".[0] == {path: \"/query\", idem: null, body: {query: \$sql}} and $3" "$log" >/dev/null ||
     fail "$1: sent $(cat "$log")"
 }
-call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3"; }
+call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s%s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3" "${4:-}"; }
+at=', person: "m-person", pane: "block:pane-1", cwd: "'"$tmp/resumed-in"'"'
 
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
 requests "SessionEnd sends live false to each PR where the session (an earlier build's lead entry too) is active" 3 \
   ".[1] == $(call send 1 false) and .[2] == $(call send 7 false)"
 : >"$log"
-session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' \
+session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
   "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
 WAKE ci-failed · PR #2
 You own this wake."
-requests "SessionStart resume calls live true on each PR where the session (an earlier build's lead entry too) is offline" 4 \
-  ".[1] == $(call call 2 true) and .[2] == $(call call 6 true) and .[3] == $(call call 8 true)"
+requests "SessionStart resume calls live true, with its machine, pane and cwd, on each PR where the session (an earlier build's lead entry too) is active or offline" 6 \
+  ".[1] == $(call call 1 true "$at") and .[2] == $(call call 2 true "$at") and .[3] == $(call call 6 true "$at") and .[4] == $(call call 7 true "$at") and .[5] == $(call call 8 true "$at")"
 : >"$log"
 for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \
             '{"hook_event_name": "SessionEnd", "session_id": "bad id"}'; do

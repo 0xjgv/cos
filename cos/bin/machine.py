@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""This machine's identity, {"reason": <its Reason machine name>, "rex": <its Rex tailnet URL, or null>,
-"orchestrator": <the Reason person whose deliver requests `cos teammate host` runs here, or null>}, kept in
-<state root>/machine.json so the hooks and the host name their machine with no network call.
+"""This machine's identity, {"reason": <its Reason machine name>, "person": <its Reason person, or null>,
+"rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
+runs here, or null>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network
+call.
 
 usage: cos machine [--write [--orchestrator <person>]]
 """
@@ -23,28 +24,30 @@ def path():
 
 def valid(m):
     return isinstance(m, dict) and isinstance(m.get("reason"), str) and bool(m["reason"]) \
-        and all(m.get(k) is None or isinstance(m[k], str) and bool(m[k]) for k in ("rex", "orchestrator"))
+        and all(m.get(k) is None or isinstance(m[k], str) and bool(m[k]) for k in ("person", "rex", "orchestrator"))
 
 
 def read():
-    """machine.json as {reason, rex, orchestrator}, or None when it is missing or malformed."""
+    """machine.json as {reason, person, rex, orchestrator}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
         return None
-    return {"reason": m["reason"], "rex": m.get("rex"), "orchestrator": m.get("orchestrator")} if valid(m) else None
+    return {k: m.get(k) for k in ("reason", "person", "rex", "orchestrator")} if valid(m) else None
 
 
 def probe():
-    """{reason, rex} from reason-network who --json (machine) and rex whoami --json (tailscale.https.url), or None
-    when Reason names no machine; rex is null when Rex has no tailnet URL."""
+    """{reason, person, rex} from reason-network who --json (machine, person) and rex whoami --json
+    (tailscale.https.url), or None when Reason names no machine; person and rex are null when unknown."""
     who = effects.read_json(lambda d: isinstance(d, dict), effects.REASON, "who", "--json", timeout=20)
     name = who.get("machine") if who else None
     if not isinstance(name, str) or not name:
         return None
+    person = who.get("person")
     me = effects.read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "whoami", "--json", timeout=20)
     url = (((me or {}).get("tailscale") or {}).get("https") or {}).get("url")
-    return {"reason": name, "rex": url if isinstance(url, str) and url else None}
+    return {"reason": name, "person": person if isinstance(person, str) and person else None,
+            "rex": url if isinstance(url, str) and url else None}
 
 
 def write(m):

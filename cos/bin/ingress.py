@@ -88,7 +88,7 @@ def objects(*names):
     return out
 
 
-OFFLINE = ("gone", "send failed", "session ended", "resume failed", "no ack")
+OFFLINE = ("deliver failed", "gone", "send failed", "session ended", "resume failed", "no ack")
 BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
 REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
 

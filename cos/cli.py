@@ -489,7 +489,9 @@ def watch(args):
         print("cos watch: no Reason session or conversation id for this shell; "
               "run it from the agent session that owns the PR", file=sys.stderr)
         return 1
-    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch"}
+    # Where the session runs: cos-actions on its machine (person, its address's first part) delivers each wake to it.
+    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch", "person": address.split("/")[0],
+           "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(os.getcwd())}
     try:
         ingress.call("PR", url, "subscribe", {"sub": sub, "take": take},
                      idem=f"watch:{url}:{conv}:{str(take).lower()}:{uuid.uuid4().hex[:12]}", timeout=300)
@@ -698,6 +700,26 @@ def _session_problems(procs):
                                "the daemon"}
 
 
+def _machine_problems(procs):
+    """What keeps the orchestrator's wakes from this machine's sessions, as {key: text}. Each wake comes through
+    `cos teammate host`'s cos-actions Reason session, which serves only machine.json's orchestrator: machine.json
+    naming none, and no `reason-network listen --as cos-actions` running."""
+    problems = {}
+    try:
+        boss = json.loads((profile_config.state_root() / "machine.json").read_text()).get("orchestrator")
+    except (OSError, ValueError, AttributeError):
+        boss = None
+    if not (isinstance(boss, str) and boss):
+        problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
+                               "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
+    if not any(Path(argv[0]).name == "reason-network" and argv[1:4] == ["listen", "--as", "cos-actions"]
+               for _, _, argv in procs):
+        problems["cos-actions"] = ("no `reason-network listen --as cos-actions` runs here, so this machine's sessions "
+                                   "get no WAKE: cos teammate host runs it; `cos install-launchd` loads its job, and "
+                                   f"`launchctl kickstart -k gui/{os.getuid()}/{TEAMMATES_LABEL}` restarts it")
+    return problems
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
     under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
@@ -746,7 +768,8 @@ def doctor(args):
         print(usage("doctor"), file=sys.stderr)
         return 2
     if args:
-        return _alert({**_restate_problems(alert=True), **_session_problems(_processes())})
+        procs = _processes()
+        return _alert({**_restate_problems(alert=True), **_session_problems(procs), **_machine_problems(procs)})
     problems = []
 
     def line(text, problem=False):
@@ -818,7 +841,7 @@ def doctor(args):
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
-    for text in _session_problems(procs).values():
+    for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

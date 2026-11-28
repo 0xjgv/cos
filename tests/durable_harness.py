@@ -16,7 +16,70 @@ sys.path.insert(0, str(ROOT))
 from cos.bin import ingress
 from cos.bin.ingress import lit
 
-STUBS = ("gh", "cos-gh", "reason-network")
+STUBS = ("gh", "cos-gh")
+# reason-network as one team's Reason and each machine's `cos teammate host`, from files in the stub directory:
+# who-<id>.json the conversation's live session, on the machine of its person; resume-<id> a gone one that resumes;
+# reply-<id> a reply result that wins (none: no reply); who-down every who read failing (deliver: unknown);
+# fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to
+# deliver.jsonl with its reply, and the reply to the --from session's inbox, which listen prints; the rest is
+# logged to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
+REASON = r"""#!/usr/bin/env python3
+import json, pathlib, os, sys, time
+d, args = pathlib.Path(STUB), sys.argv[1:]
+on = lambda name: (d / name).exists()
+cmd = args[0] if args else ""
+def log(line):
+    with (d / "reason-network.log").open("a") as f:
+        f.write(line + "\n")
+def send(to, line):
+    log(line)
+    if on("slow-" + to.replace("/", "_")):
+        time.sleep(3)
+    return not on("fail-" + to.replace("/", "_"))
+if cmd == "send" and args[1].endswith("/cos-actions"):
+    to, sender, req = args[1], args[args.index("--from") + 1], json.loads(args[-1])
+    native = req["conv"].split(":", 1)[1]
+    who = d / f"who-{native}.json"
+    live = json.loads(who.read_text()) if who.exists() else None
+    if on(f"reply-{native}"):
+        result, why = (d / f"reply-{native}").read_text().strip(), "the reply file"
+    elif on("who-down"):
+        result, why = "unknown", "Rex or Reason could not be read here"
+    elif live and live.get("person") == to.split("/")[0]:
+        address = live["sessions"][0]["address"]
+        sent = send(address, f"send {address} {req['packet']}")
+        result, why = ("delivered", f"sent to {address}") if sent else ("failed", "send failed")
+    elif live:
+        result, why = "failed", "a live Reason session, but not here"
+    elif req["resume"] and on(f"resume-{native}"):
+        result, why = "resumed", "claude --resume"
+    else:
+        result, why = "failed", "no transcript here"
+    reply = {"id": req["id"], "result": result, "why": why}
+    with (d / "deliver.jsonl").open("a") as f:
+        f.write(json.dumps({"to": to, "from": sender, "request": req, "reply": reply}) + "\n")
+    if result != "none":
+        (d / f"inbox-{sender}").write_text(f'<reason-message from="{to}" agent="cli" id="m-{req["id"]}">\n'
+                                           f'{json.dumps(reply)}\n</reason-message>')
+    sys.exit(0)
+if cmd == "listen":
+    inbox, wait = d / f"inbox-{args[args.index('--as') + 1]}", float(args[args.index("--wait") + 1])
+    end = time.monotonic() + wait
+    while not inbox.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    print(inbox.read_text() if inbox.exists() else f"No messages in {wait:.0f}s.")
+    inbox.unlink(missing_ok=True)
+    sys.exit(0)
+if cmd == "send":
+    sys.exit(0 if send(args[1], " ".join(args)) else 1)
+log(" ".join(args))
+if cmd == "who":
+    if on("who-down"):
+        sys.exit(1)
+    f = d / f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json"
+    print(f.read_text() if f.exists() else '{"person": "me", "sessions": []}')
+sys.exit(0)
+"""
 
 
 def free_port():
@@ -67,6 +130,8 @@ class Harness:
         for name in STUBS:
             self.stub(name, f'echo "$*" >>"$STUB/{name}.log"\n[ -e "$STUB/{name}-down" ] && exit 1\n'
                             f'cat "$STUB/{name}.out" 2>/dev/null\nexit 0')
+        (self.bin / "reason-network").write_text(REASON.replace("STUB", repr(str(self.stubs)), 1))
+        (self.bin / "reason-network").chmod(0o755)
         ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
         self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}

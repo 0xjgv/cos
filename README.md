@@ -516,6 +516,24 @@ holds it; other flags never count.
    `COS_ACK_MIN` passes on as a session's does.
 2. Nobody left: no session. A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
+A candidate's `Owner` never sends the packet itself: it asks the session's own machine. Reason resolves a
+conversation's address only on that machine, so each hook records where its session runs on the PR entry:
+`cos claim-hook`'s push and `SessionStart` (`resume`) and `cos watch` send `person` (the machine's Reason person,
+from `machine.json`, else `reason-network who`), `pane` (`REX_BLOCK`) and `cwd` (the session's real one), and a
+later reading replaces them. The `Owner` sends `deliver` (`{id, conv, pane, cwd, packet, resume: true}`, a new
+`id` per attempt) to `<person>/cos-actions`, the `cos teammate host` of that machine, from a Reason session made
+for that attempt, and waits up to `COS_DELIVER_S` seconds (90) for its reply. The host sends the packet to a
+live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
+`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` to ack; `failed` marks it `offline`
+(`deliver failed`) and the next candidate is offered the wake at once; `unknown`, or no reply, holds the wake
+for the next read, which offers it again with a new `id`. A session on the mini goes the same way, to the
+mini's own `cos-actions`. The `Owner` keeps each PR's last reply as `prs[<pr>].delivery`. An entry an earlier
+build wrote names no machine, and is delivered through this machine's own host.
+
+Delivery needs, on every machine, `cos machine --write --orchestrator <the orchestrator machine's Reason
+person>` (the host serves no one else) and the host running (`com.0xjgv.cos-teammates`); `cos doctor` reports a
+`machine.json` with no orchestrator and a machine where no `reason-network listen --as cos-actions` runs.
+
 When a PR merges or closes, each subscriber that has not declined it, a lead
 included, gets one line, once, and the poller keeps reading the PR for 7 days,
 so a reopened PR wakes its subscribers again. The chief runs `cos close`, not
@@ -524,7 +542,7 @@ to merge, you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to 
 checks green|no checks); cos queue lists it``, `no checks` once a head has had none for 2 minutes) while a
 `cos watch` subscriber has not declined it, and `cos queue` lists it as `watch:ready:`; a PR only pushed, a
 lead's included, gets neither, and `cos queue` lists a ledger task's ready PR as `<ledger>:ready:<task>`. A
-failed `who` read wakes no session.
+machine that cannot read its Rex or Reason, or does not answer, wakes no session: the wake waits for the next read.
 
 The hooks go in `~/.claude/settings.json` (Claude Code skips the `PostToolUse` one for a command
 with no `git` part):
@@ -547,8 +565,9 @@ is an active subscriber (one admin query) and sends `PR.session` with `live: fal
 `offline` (`session ended`), stops being the owner, and a wake still waiting on its ack goes to the next active
 subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the
 reopen pop-up). Claude Code gives a `SessionEnd` hook 1.5 s, so it gives up on restate-server 0.8 s after it starts.
-When `claude --resume` reopens the session (same session id), each PR where it is offline gets `live: true`:
-it is active again, a live owner keeps the PR, and with no owner a wake that went missed while it was closed
+When `claude --resume` reopens the session (same session id), each PR where it is active or offline gets
+`live: true` with its machine, pane and cwd, so the next wake finds the pane it resumed in: it is active
+again, a live owner keeps the PR, and with no owner a wake that went missed while it was closed
 is printed into the resumed session's context, recorded as delivered to it (and in its `Owner`), with
 `COS_ACK_MIN` to answer. An `offline` session is looked up again when a later wake reaches it in the order, and
 comes back active when it is live, so a resume whose hook failed still comes back. Branch
