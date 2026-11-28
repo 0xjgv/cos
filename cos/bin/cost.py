@@ -13,7 +13,10 @@ that PR's branch. The repository is the nearest ancestor of the cwd that holds .
 for a worktree since removed). The worktrees come from every ledger under the state root, done tasks too, and from
 the PR objects in Restate (each subscriber's worktree, the branch of the PR's last read; one admin SQL query). A call
 they do not place, on a branch of its own, goes to a PR GitHub names for that branch in its repository's origin
-remote's GitHub repo; a fork's PR from a branch of the same name is not one. Of the PRs that place a call, it goes to
+remote's GitHub repo; a fork's PR from a branch of the same name is not one. A call they do not place on the default
+branch or none in a worktree under <root>/.worktrees/ is looked up by the worktree's branch, since Claude Code keeps
+the branch a session started on: git's while the directory exists, else the longest path prefix after .worktrees/
+GitHub has a PR for (wt-impl names a worktree after its branch). Of the PRs that place a call, it goes to
 the first opened that had not ended when it ran (work before a PR opens is its own), else to the last that ended
 within AFTER_END (a day) before it. A call that matches no PR is counted in the cohort line, never guessed: a
 directory gone, a repository with no GitHub origin, a branch with no PR or not read, or a PR that ended longer ago.
@@ -39,6 +42,7 @@ prints, and the text report ends with a line that says it is incomplete. It writ
 
 Runs under the system python3 (3.9); stdlib only.
 """
+import functools
 import glob
 import json
 import math
@@ -149,6 +153,27 @@ def checkout(cwd):
             return ""
         here = os.path.dirname(here)
     return here
+
+
+@functools.lru_cache(maxsize=None)
+def current(cwd):
+    return claim.git(cwd, "branch", "--show-current") or ""
+
+
+def moved(cwd, root, default):
+    """The branches, shortest first, a call recorded on its repository's default branch or none ran on in a worktree
+    under <root>/.worktrees/, since Claude Code keeps the branch a session started on: git's (one call per directory)
+    while the worktree exists, else each path prefix after .worktrees/."""
+    if "/.worktrees/" not in cwd:
+        return []
+    if os.path.isdir(cwd):
+        names = [current(cwd)] if "/.worktrees/" in root else []
+    else:
+        # shortcut: wt-impl's <root>/.worktrees/<branch>; a removed worktree named apart from its branch is not found.
+        # Record each worktree's branch when it is made if that shows up in the report.
+        parts = cwd.split("/.worktrees/", 1)[1].split("/")
+        names = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+    return [b for b in names if b not in ("", "HEAD", *default)]
 
 
 def resolve(prs, at, gh):
@@ -378,13 +403,14 @@ def main(argv):
         repo, default = origins.get(roots[cwd], ("", ["main", "master"]))
         bare = branch in ("", "HEAD", *default)
         cands[(cwd, branch)] = lookup(rows, cwd, branch, bare)
-        if not cands[(cwd, branch)] and repo and not bare:
-            trees[(cwd, branch)] = f"https://github.com/{repo}/tree/{branch}"
-    wanted = {u for us in cands.values() for u in us}
-    gh, heads = github(wanted | set(trees.values()))
-    for p, tree in trees.items():
-        cands[p] = heads.get(tree, [])
-    for what, asked, got in (("PRs", wanted, gh), ("branches", set(trees.values()), heads)):
+        if not cands[(cwd, branch)] and repo:
+            names = moved(cwd, roots[cwd], default) if branch in ("", *default) else [] if bare else [branch]
+            trees[(cwd, branch)] = [f"https://github.com/{repo}/tree/{b}" for b in names]
+    wanted, branches = {u for us in cands.values() for u in us}, {t for ts in trees.values() for t in ts}
+    gh, heads = github(wanted | branches)
+    for p, ts in trees.items():  # the longest branch with a PR
+        cands[p] = next((heads[t] for t in reversed(ts) if heads.get(t)), [])
+    for what, asked, got in (("PRs", wanted, gh), ("branches", branches, heads)):
         lost = asked - set(got)
         if lost:
             problems.append(f"gh: {len(lost)} of {len(asked)} {what} not read, first {min(lost)}")

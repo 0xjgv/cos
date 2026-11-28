@@ -1,10 +1,12 @@
 """Covers `cos cost` (cos/bin/cost.py) on hand-written transcripts in temp config homes, a temp state root with
 ledgers and stops.jsonl, a stub admin /query and a stub gh: each call charged once by its own cwd and branch, the
 createdAt and wake-window splits, prompts, decisions, wakes, nudges, acks, the GitHub lookup by repository and
-branch (a repository GitHub does not have answered with no PR), the summary and the cohort line with its uncharged places."""
+branch (a worktree's own branch for a call recorded on the default one, a repository GitHub does not have answered
+with no PR), the summary and the cohort line with its uncharged places."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -516,6 +518,43 @@ sys.exit(1 if errors else 0)
             got = self.cos("cost", "--json")
             self.assertEqual(got.returncode, 1, errs)
             self.assertIn(f"cos cost: gh: {lost}", got.stderr.splitlines(), errs)
+
+    def test_a_worktree_call_recorded_on_the_default_branch_is_looked_up_by_the_worktrees_own(self):
+        G, _, _ = self.gitworld()
+        t = self.tmp
+        git = t / "bin" / "git"
+        git.write_text(f"#!/bin/sh\necho \"$*\" >> {t / 'git-calls'}\nexec {shutil.which('git')} \"$@\"\n")
+        git.chmod(0o755)
+        live, gone = f"{G}/.worktrees/feat/live", f"{G}/.worktrees/feat/agent-review"
+        subprocess.run(["git", "-C", str(G), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", "x"], check=True)
+        subprocess.run(["git", "-C", str(G), "worktree", "add", "-q", "-b", "feat/live", live], check=True)
+        Path(live, "sub").mkdir()
+
+        def node(n, *args):
+            return dict(pr_node(*args), url=f"https://github.com/O/G/pull/{n}", headRepository={"nameWithOwner": "O/G"})
+        heads = json.loads((t / "branches.json").read_text())
+        heads.update({"o/g/feat/live": [node(20, "OPEN", 3)], "o/g/feat/agent-review": [node(21, "MERGED", 10, 1)]})
+        (t / "branches.json").write_text(json.dumps(heads))
+        self.transcript("claude", "moved", [
+            call("w1", f"{live}/sub", "trunk", 2, inp=1), call("w2", live, "", 2, inp=2),
+            call("w3", live, "trunk", 2, inp=4), call("w4", f"{gone}/deep", "trunk", 2, inp=8),
+            call("w5", f"{G}/.worktrees/feat/zzz", "", 2, inp=16),
+            call("w6", f"{G}/.worktrees/led", "trunk", 2, inp=32)])
+        got = self.cos("cost", "--json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        by = {r["pr"]: r["tokens"]["after_open"]["units"] for r in json.loads(got.stdout)["rows"]}
+        self.assertEqual(by, {URL.format(10): 64 + 32, "https://github.com/o/g/pull/20": 1 + 2 + 4,
+                              "https://github.com/o/g/pull/21": 8, "https://github.com/o/g/pull/8": 2 + 16,
+                              "https://github.com/o/g/pull/7": 1},
+                         "git's branch while the worktree exists; once gone the longest path prefix with a PR; the "
+                         "ledger task's worktree as before")
+        shows = [c for c in (t / "git-calls").read_text().splitlines() if c.endswith("branch --show-current")]
+        self.assertEqual(sorted(shows), sorted(f"-C {d} branch --show-current" for d in (live, f"{live}/sub")),
+                         "one git call per live directory")
+        (graphql,) = [c for c in (t / "calls").read_text().splitlines() if c.startswith("api graphql")]
+        self.assertEqual(sorted(re.findall(r"-f h[0-9]+=(\S+)", graphql)), [
+            "feat", "feat/agent-review", "feat/agent-review/deep", "feat/live", "feat/zzz", "nopr"])
 
     def test_bad_usage(self):
         for args in (("x",), ("--since",), ("--since", "2026-13-01"), ("--json", "--json"),
