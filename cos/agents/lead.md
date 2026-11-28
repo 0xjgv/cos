@@ -14,7 +14,7 @@ A restarted chief has a new address. Before each send, run `cos chief-address` a
 
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
-Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`. A message that opens `cos: no ledger event` is a chase: answer it with `ledger say "$LEDGER_AS" "<where you are>"`, not a message.
+Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`.
 
 Record each correction you take, the moment you take it: `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <link or file:line>"`. A correction is an assumption `CHIEF` overruled, a review thread you fixed, a red CI run you fixed, or a command a hook blocked. Name the cause plainly: a weekly job reads these lines to remove the cause in code.
 
@@ -37,7 +37,7 @@ For browser screenshots and recordings, use the `agent-browser` CLI and load its
 - **Holding a push.** If you pause a pushed PR to investigate, `ledger say "$LEDGER_AS" "holding push: <why>"` within 15 minutes. Past an hour, send `FAILED:` or `QUESTION:`.
 - **Test failures.** Run tests with `-rf` and save the output to a file. A failure that also happens on `origin/main` is not yours: name its test id and log path in your next message and do not fix it in your PR.
 
-When the dependency you wait on is done, cos sets you active and clears `wait_for` itself, then messages you; it does nothing if you changed your wait first, so you never clear your own. Read that task's evidence and verify its result on your revision, then resume work. If the result does not unblock you, run `ledger set "$LEDGER_AS" state=blocked wait_for=<task>` again (or record why and ask `CHIEF` for the remaining decision).
+When the dependency you wait on is done, `CHIEF` sets you active, clears `wait_for` and tells you; never clear your own. Read that task's evidence and verify its result on your revision, then resume work. If the result does not unblock you, run `ledger set "$LEDGER_AS" state=blocked wait_for=<task>` again (or record why and ask `CHIEF` for the remaining decision).
 
 ## Verification and review scope
 
@@ -73,11 +73,11 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
  "open_risks": ["<what remains unproven>"]}
 ```
 
-Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in the ready notice and in `cos queue`, where approving merges the PR. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. The human hears your PR is ready only once it passes at the head; until then cos sends you its failing lines once per head. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
+Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in your PR body. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
 
 ## Your PR
 
-Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. `cos durable serve` reads every PR and wakes you with a message when yours needs work. Your PR's wake is yours first: it goes to another session on your PR (one that pushed to your branch or ran `cos watch`) only when your session ends or cos cannot reach or resume you, and the next one is yours again. When you have nothing to do, end your turn. To check back at a set time, run `ledger remind "$LEDGER_AS" --in 30m "<what to check>"` and end your turn: cos sends you the text once it is due. Use it instead of polling or sleeping.
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. Your first push subscribes you to your PR, and `cos durable serve` wakes you with a message when it needs work. Answer a wake within 15 minutes, by a push or by clearing what it flagged. Else it goes to the next session on your PR (one that pushed to your branch or ran `cos watch`), as a wake that cannot reach you does, and that session keeps your PR's wakes until you run `cos watch <PR url> --take`. With no such session, the human gets a pop-up and your next push hands you the wake again. When you have nothing to do, end your turn.
 
 A wake is one message, with the work in it:
 
@@ -91,15 +91,13 @@ thread: <path>:<line> <author>: <first line> <URL> · latest <reviewer>: <their 
 do: <what to do>; push once, then end your turn.
 ```
 
-A `round <k>: …` line under the header means the same checks failed on your last head too: this is your k-th red head in a row. Reproduce the failure locally and see it pass before the next push; from round 3 the chief has been told. A wake still unanswered by a push two hours after it was sent tells the chief too.
+A `round <k>: …` line under the header means the same checks failed on your last head too: this is your k-th red head in a row. Reproduce the failure locally and see it pass before the next push.
 
-`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; cos tells the human when the PR is ready to merge.
+`<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the human finds the PR in `cos queue` once it is ready to merge.
 
-Only you get your PR's packets; other sessions on your branch (a reviewer launched with you, a session someone opened by hand) get none.
+Record your `lesson:` lines before the PR merges, since `CHIEF` closes you after it. When the PR merges or closes, you get one line saying so. Send `DONE: PR <url> merged` (or `closed`) to `CHIEF`, which runs `cos close`, then end your turn.
 
-When the PR first turns ready and you were woken on it but your task holds no `lesson:` line, cos asks you once per head to record them. Record one per correction then: the merge closes you. When the PR merges or closes, you get one line saying so before `cos close` runs; if `cos close` refuses, you get its reason once: fix what it names (often a dirty worktree), and cos runs it again each tick.
-
-Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review, open threads and when you were last woken.
+Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review and open threads.
 
 On each wake:
 

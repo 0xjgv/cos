@@ -18,7 +18,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import tomllib
 import unittest
 from unittest import mock
@@ -409,14 +408,8 @@ class PrTests(unittest.TestCase):
         stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
         stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
                              f'"auth token") exit 1 ;; *) exit 9 ;; esac')
-        self.replies = {"/query": {"rows": []}}
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.tmp),
-                        COS_RESTATE_ADMIN=admin(self, self.replies))
-
-    def lead(self, pr, **marks):
-        key = f"{self.tmp.resolve().name}/cor-1838"
-        self.replies["/query"] = {"rows": [{"service_name": "Owner", "service_key": key, "key": "prs",
-                                            "value_utf8": json.dumps({pr: marks})}]}
+                        COS_RESTATE_ADMIN=closed_port())
 
     TEXT = ("[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
             " · mergeable: CONFLICTING (main @ 9c1d2e4)\n"
@@ -426,26 +419,14 @@ class PrTests(unittest.TestCase):
             "ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n"
             "state: conflict+ci-failed+review-threads")
 
-    def test_prints_the_state_from_one_graphql_call_and_the_wake_from_its_lead(self):
-        self.lead(self.PR["url"], wake={"key": f"{self.PR['headRefOid']}/conflict+ci-failed+review-threads/t1",
-                                        "id": "w", "open": True, "at": int(time.time()) - 720})
+    def test_prints_the_state_from_one_graphql_call_and_no_restate_read(self):
         for target in ("cor-1838", "2838", self.PR["url"]):
             got = cos(["pr", target], env=self.env)
-            self.assertEqual(got.returncode, 0, got.stderr)
-            self.assertEqual(got.stdout, self.TEXT + " → lead woken 12m ago, no push since\n")
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (0, self.TEXT + "\n", ""))
         calls = [c for c in (self.tmp / "gh.log").read_text().splitlines()
                  if c.split(" ")[0] in ("api", "pr", "run", "repo", "issue")]
         self.assertEqual([c.split(" -f query=")[0] for c in calls], ["api graphql -f o0=o -f r0=r -F n0=2838"] * 3)
-        self.lead("https://github.com/o/r/pull/1", wake={"key": "x", "id": "w", "open": True, "at": 1})
-        got = cos(["pr", "cor-1838"], env=self.env)
-        self.assertEqual((got.returncode, got.stdout), (0, self.TEXT + "\n"))
-
-    def test_an_unreachable_restate_leaves_the_wake_out_and_exits_1(self):
-        env = dict(self.env, COS_RESTATE_ADMIN=closed_port())
-        got = cos(["pr", "cor-1838"], env=env)
-        self.assertEqual((got.returncode, got.stdout), (1, self.TEXT + "\n"))
-        self.assertRegex(got.stderr, r"\Acos pr: restate: unreachable: POST \S+/query: .*: the last wake is left out\n\Z")
-        # A PR URL with no ledger needs no Restate read.
+        env = dict(self.env)
         env.pop("LEDGER_DIR")
         got = cos(["pr", self.PR["url"]], env=env)
         no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
@@ -517,21 +498,9 @@ class DoctorTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up)
         self.env.pop("REASON_NETWORK", None)
-        self.env.pop("COS_LEDGER_S", None)
 
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
-
-    def ledger(self, name, *states):
-        """A ledger directory with one task per state, each moved there from todo (left at todo for None)."""
-        events = []
-        for n, state in enumerate(states):
-            events.append({"kind": "new", "task": f"t{n}", "title": "T"})
-            if state:
-                events.append({"kind": "set", "task": f"t{n}", "fields": {"state": state}})
-        (self.state / name).mkdir(exist_ok=True)
-        (self.state / name / "events.jsonl").write_text("".join(
-            json.dumps({"seq": seq, "v": 3, "at": "2026-11-27T00:00:00Z", **e}) + "\n" for seq, e in enumerate(events, 1)))
 
     def pops(self):
         """The text of each pop-up sent to the human so far."""
@@ -635,31 +604,6 @@ class DoctorTests(unittest.TestCase):
         self.doctor()
         self.assertEqual(sorted(str(p) for p in self.dir.rglob("*")), before)
 
-    def test_a_ledger_with_open_tasks_needs_a_ledger_tick_due_less_than_3_ticks_ago(self):
-        self.ledger("cos-a", None, "done")  # open, and Restate holds no Ledger for it
-        self.ledger("cos-b", "active")  # open, its tick due 18 minutes ago
-        self.ledger("cos-c", "review")  # open, its tick due 15 minutes ago: not 3 ticks of 330 s
-        self.ledger("cos-d", "done", "dropped")  # nothing open, no Ledger
-        self.ledger("cos-e", "blocked")  # open, its tick due in 5 minutes
-        self.ledger(".old", "active")  # no ledger name, so no Ledger to start
-        (self.state / "cos-f").mkdir()
-        (self.state / "cos-f/events.jsonl").write_text("junk\n")  # unreadable, so checked as open
-        self.replies["state"] = {"rows": [{"service_key": key, "value_utf8": json.dumps(time.time() + seconds)}
-                                          for key, seconds in (("cos-b", -1080), ("cos-c", -900), ("cos-e", 300))]}
-        kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos-durable` "
-                "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos-durable`)")
-        missing = "open tasks and no Ledger tick in Restate; restart `cos durable serve` to start it: " + kick
-        want = [f"PROBLEM ledger cos-a: {missing}",
-                "PROBLEM ledger cos-b: its Ledger tick was due 18 minutes ago, more than 3 ticks late; a paused "
-                f"invocation holds it, or `cos durable serve` is down: {kick}",
-                f"PROBLEM ledger cos-f: {missing}"]
-        for args in ((), ("--alert",)):
-            got = self.doctor(*args)
-            self.assertEqual(got.returncode, 1, got.stdout)
-            self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], want, args)
-        self.assertEqual(self.pops(), [f"cos doctor: {line.removeprefix('PROBLEM ')}" for line in want])
-        self.assertEqual(self.alerted(), ["ledger:cos-a", "ledger:cos-b", "ledger:cos-f"])
-
     def test_alert_pops_up_a_down_endpoint_or_none_registered(self):
         down = closed_port()
         self.replies["/deployments"] = {"deployments": [{"uri": down + "/", "id": "dp_1", "services": [{"name": "PR"}]}]}
@@ -735,7 +679,8 @@ class DoctorTests(unittest.TestCase):
     def test_alert_writes_only_its_record_and_calls_no_gh_or_launchctl(self):
         stub(self.bin, "gh", f'echo "$*" >>"{self.logs}/gh.log"')
         stub(self.bin, "launchctl", f'echo "$*" >>"{self.logs}/launchctl.log"')
-        self.ledger("cos-a", "active")
+        self.replies["sys_invocation"] = {"rows": [{"id": "inv_1a", "target": "PR/https://github.com/o/r/pull/1/observe",
+                                                    "status": "paused", "retry_count": 70, "last_failure": "boom"}]}
 
         def files():
             return {p: p.read_bytes() if p.is_file() else None for p in self.dir.rglob("*")}
