@@ -4,7 +4,7 @@ Status: plan for one unattended run on branch `autonomy-min-tokens`. Base: main 
 
 ## Goal
 
-Make agents more autonomous while keeping tokens at a minimum. This plan measures both sides of that goal first, then adds the two cheapest nudges.
+Make agents more autonomous while keeping tokens at a minimum. This plan measures both sides of that goal first, then adds the cheapest nudge, switched off until the numbers support it.
 
 ## What one week of data says
 
@@ -34,45 +34,73 @@ Three facts shape the plan:
 
 A read-only tool, `cos/bin/cost.py`, run as `cos cost [--since <date>] [--json]` on the machine that holds the transcripts.
 
+Every API call is charged once, to the PR of the worktree and branch it ran in. Each assistant record in a transcript carries its own `cwd` and `gitBranch` (10,413 of 10,413 records checked), and so does each subagent record. A ledger task's `owner` is the chief that launched it, not the worker, so charging by task owner would bill one chief session to every PR it launched.
+
 Data shape, one row per PR:
 
 ```
 {"pr": url, "state": "MERGED" | "CLOSED" | "OPEN", "opened_at": iso, "ended_at": iso | null,
  "sessions": [conv, ...],
- "tokens":  {"before_open": T, "after_open": T},     T = {calls, input, cache_read, cache_write, output, units}
- "prompts": {"before_open": P, "after_open": P},     P = {human, peer, system}
- "wakes": int, "nudges": int}
+ "tokens":  {"before_open": T, "after_open": T, "in_wakes": T},   T = {calls, input, cache_read, cache_write, output, units}
+ "prompts": {"human": int, "peer": int},
+ "decisions": int, "wakes": int, "nudges": int, "would_nudge": int}
 ```
 
-- `sessions` comes from two places: ledger tasks (`pr` and `owner` fields) and the `PR` objects' subscribers (one admin query). An unreachable admin API leaves the ledger tasks and one line saying so.
-- `tokens` sums the `usage` of every assistant message in each session's transcript, its subagents' transcripts included, once per message id. `units` weights the classes as input 1, cache write 1.25, cache read 0.1, output 5.
-- The split is the PR's `createdAt`. After it, the heartbeat governs the spend.
-- `prompts.human` counts prompts whose origin is `human`. A chief that types through Rex counts as human, so this is an upper bound on your own touches.
-- `wakes` counts WAKE receipts in the transcripts. `nudges` counts stop refusals from C2.
-- The summary prints, for PRs merged in the window: median and p90 `units` per PR, median and p90 human prompts per PR, the after-open share, and the `units` spent on PRs closed unmerged.
+- The lookup from a call to its PR is a table of `(worktree, branch) -> pr`, built from ledger tasks (`worktree`, `branch`, `pr`) and from the `PR` objects on the mini (each subscriber's `worktree`, the PR's branch). A call whose `cwd` is inside a known worktree goes to that worktree's PR. Otherwise its `cwd` and `gitBranch` must match a row.
+- `units` weights the classes as input 1, cache write 1.25, cache read 0.1, output 5.
+- `before_open` and `after_open` split at the PR's `createdAt`. `in_wakes` is the part of the spend between a WAKE receipt and the next human or peer prompt, the rule `cos/bin/actions.py` uses.
+- `prompts.human` counts prompts whose origin is `human`. A chief that types through Rex counts as human, so this is an upper bound. `decisions` counts what only you can record: ledger `decision` events and the `PR` object's `decisions`.
+- `nudges` and `would_nudge` come from `stops.jsonl`, which C2's hook writes.
+- The summary prints, for PRs merged in the window: median and p90 `units` per PR, median and p90 human prompts and decisions per PR, the `in_wakes` share, and the `units` spent on PRs closed unmerged.
+- A cohort line accounts for every call read: charged to a PR, on no PR's branch, in a transcript that could not be read, and in a harness the reader does not support. The four add up to the total.
 
-It does not bring `wakes.jsonl` back. The two numbers do not need it.
+It does not bring `wakes.jsonl` back. The two numbers do not need it. A `PR` object is pruned a week after its PR ends, so a session that no ledger task names is found only inside that week.
 
-### C2. Stop gate: nudge at the stop
+### C2. Stop gate: nudge at the stop, off until you turn it on
 
-A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook asks the mini whether that session holds a wake it has not answered. If so, the hook refuses the stop once and hands the packet back.
+A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook asks the mini whether that session holds a wake it has not answered. The mini records it. With `COS_STOP_GATE=block` set for `cos durable serve`, the hook also refuses the stop once.
 
-- New handler `Owner.stop` (exclusive, key: the conversation). For each PR in its `prs` that has a `wake`, it reads `PR.get`. The wake is owed when `pending.to` is this conversation, `pending.phase` is `delivered`, `pending.key` equals `last.wake_key`, and `last.flags` is not empty.
-- It answers `{"reason": text | null}` and marks `prs[url].nudged = key`, so one wake key is nudged at most once per session.
-- The hook prints `{"decision": "block", "reason": text}` and exits 0. With `stop_hook_active` true it sends nothing. With the mini slow or down it prints nothing within 1.5 s and the stop stands.
-- The text names the PR and the flags, repeats the packet, and says: if you already handled this, stop again.
+- New handler `Owner.stop` (exclusive, key: the conversation). For each PR in its `prs` that has a `wake`, it reads `PR.get`. The wake is owed when all of these hold:
+  - `owner` is this conversation, and its subscriber entry is `active`.
+  - `pending.to` is this conversation and `pending.phase` is `delivered`. A `pending` with no `phase` reads as `delivered`.
+  - `pending.key` equals `last.wake_key`, `last.state` is `OPEN`, and `last.flags` is not empty.
+  - The session has not pushed since `pending.at`. A push that lands while the offer is still `offered` cannot ack it.
+  - `prs[url].nudged` is not this key.
+- It marks `prs[url].nudged = key` and answers `{"owed": [{"pr", "key", "flags"}], "reason": text | null}`. `reason` is set only in block mode.
+- The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl`: `{"v": 1, "at", "conv", "pr", "key", "flags", "blocked"}`. With a `reason` it prints `{"decision": "block", "reason": text}`. It always exits 0.
+- With `stop_hook_active` true the hook sends nothing. With the mini slow or down it prints nothing within 1.5 s and the stop stands.
+- The reason is two lines. It names the PR and the flags, says the packet is above, and says: if you already handled this, stop again. It does not repeat the packet or its `WAKE` header, which `cos/bin/actions.py` would count as a second receipt.
 
-A push still acks the wake, so a session that pushed is never refused. `PR` state and the ack timer are unchanged.
+Known limits, accepted:
 
-Checked by prototype: Claude Code 's `Stop` hook refused one stop, the agent continued with the reason as its next prompt, and the second stop arrived with `stop_hook_active: true`.
+- A reply or a resolved thread needs no push, and `last` keeps the old flags until the next read. The gate then refuses a stop it should allow, once. The reason tells the session to stop again.
+- The mark is written before the hook shows the reason. A hook that times out loses that one nudge, and the ack timer goes on as it does today.
 
-### C3. Review rounds: say the round, narrow the ask
+Checked by prototype: Claude Code's `Stop` hook refused one stop, the agent continued with the reason as its next prompt, and the second stop arrived with `stop_hook_active: true`.
 
-`Owner.offer` counts review rounds per PR the way it counts CI rounds: one more each time a wake with a review flag lands on a new head. From round 2 the packet says `review round <k>`. From round `COS_REVIEW_FOCUS` (default 3) the `do:` line asks for fixes to behavior and security only, and a reply and resolve for the rest with no code change.
+### C3. Review rounds: dropped from the build
 
-No hard cap and no new state in `PR`. A cap that stops waking is a product call, left for you with the numbers from C1.
+The first draft counted review rounds per PR and narrowed the ask from round 3. astra's objection holds: a CI round requires the same named check to fail twice, and a review round has no such link. A new reviewer can ask for a real fix on the third head, and a narrower ask would invite the session to resolve it unfixed.
 
-Gate: a read-only study of the nine heavy PRs runs beside C1 and C2. C3 is built only if the study shows that late rounds mostly produced no code change, and its default comes from that study.
+The read-only study of the nine heavy PRs still runs. Its result goes in the report as evidence for your call.
+
+## Review by astra
+
+astra (`gpt-6.2-astra`, xhigh) read the plan and the code. What changed because of it:
+
+| Finding | Checked at | Action |
+|---|---|---|
+| A ledger task's `owner` is the launching chief, so C1 would bill a chief to every PR | `cos/bin/cos-start:107-109`, `cos/bin/identities.py:54-61` | C1 charges each call by its own `cwd` and `gitBranch`, and prints a cohort line. |
+| `createdAt` is a descriptive split, not wake cost | `cos/bin/actions.py:270-322` | C1 adds `in_wakes`. |
+| Operator decisions are cheaper to count from the ledger | `cos/ledger/cli.py:201` | C1 reports `decisions` beside `prompts.human`. |
+| `decline` clears `owner` and leaves `pending`, so C2 would refuse a session that unwatched | `cos/durable/objects.py:419-428` | The predicate requires `owner` and an `active` entry. |
+| A `pending` with no `phase` means delivered | `cos/durable/objects.py:543` | The predicate reads it that way. |
+| A push during `offered` cannot ack | `cos/durable/objects.py:389-392` | The predicate compares the last push with `pending.at`. |
+| The nudge would repeat the `WAKE` header | `cos/bin/actions.py:279` | The reason names the PR and flags only. |
+| Start C2 by recording, not refusing | | Block mode is off by default. `stops.jsonl` holds the sample. |
+| Drop C3's narrowing | `cos/bin/effects.py:59-69` | Dropped. |
+
+Not taken in this run: accepting a stop after a verified reply or resolution, which needs a GitHub read at every stop; comparing receipts with retained `PR.report` rows for delivery coverage; and a pilot of a short-context handoff against resuming the full conversation, which astra and the data both point to as the next experiment.
 
 ## Approaches weighed
 
@@ -80,23 +108,23 @@ Gate: a read-only study of the nine heavy PRs runs beside C1 and C2. C3 is built
 |---|---|---|
 | Where the wake record for measuring comes from | (a) bring back a `wakes.jsonl` writer in `cos-actions`; (b) rebuild wakes from transcripts; (c) measure per PR from transcripts and skip per-wake rows | (c). The goal's two numbers are per PR. (a) and (b) restore a feature 8f4de3c dropped on purpose. |
 | Who decides that a stop is refused | (a) the hook, from an admin SQL read of `PR` state; (b) `PR.session`-style call per PR; (c) one `Owner.stop` call | (c). One round trip, the rule lives on the mini, and the once-per-key mark has one writer. |
-| How to stop review loops | (a) hold wakes longer; (b) hard cap, then your queue; (c) round line and a narrower ask | (c). A replay of the week showed (a) removes 8% at 10 minutes. (b) is your call. |
+| How to stop review loops | (a) hold wakes longer; (b) hard cap, then your queue; (c) round line and a narrower ask | None in this run. A replay of the week showed (a) removes 8% at 10 minutes. (b) is your call. (c) risks unfixed defects, as astra showed. |
 
 ## Not in this run
 
 - Sessions on the mini by default. It changes where `cos start` launches and needs the mini itself.
 - A triage model in front of wakes.
+- Any change to what a review wake asks for.
 - Installing the hook in `~/.claude/settings.json`, or any deploy to the mini.
 
 ## Done means
 
 1. `make test` passes at the branch head, as it did at the base.
 2. `cos cost` prints hand-computed numbers on a fixture, and on a copy of the real week its total `units` match an independent recount within 1%.
-3. In the durable harness a session holding an unanswered wake is refused once with the packet. It is not refused after a push, on a healthy PR, when declined, twice for one key, or when restate-server is down.
+3. In the durable harness, in block mode, a session holding an unanswered wake is refused once. It is not refused after a push, on a healthy PR, when declined, twice for one key, or when restate-server is down. Without block mode it is never refused, and `stops.jsonl` still gets the row.
 4. A real `claude -p` session on a mock repo, wired to the harness, continues after the refusal and stops the second time.
-5. The packet shows the round line from round 2 and the narrower ask from the default round, if C3 is built.
-6. No test or scenario reached the mini or a real ledger.
+5. No test or scenario reached the mini or a real ledger.
 
 ## How it runs
 
-One worker per change, each in its own worktree, then one merge into `autonomy-min-tokens`. C1 and C2 touch disjoint files. C3 follows C2 because both edit `cos/durable/owner.py`. A separate worker checks each diff against this plan. Decisions are logged in `docs/autonomy-min-tokens.decisions.tsv`.
+One worker per change, each in its own worktree, then one merge into `autonomy-min-tokens`. C1 and C2 touch disjoint files but for `cos/cli.py`. A separate worker checks each diff against this plan. Decisions are logged in `docs/autonomy-min-tokens.decisions.tsv`.
