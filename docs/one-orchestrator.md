@@ -172,7 +172,7 @@ Each effect gets a host argument. `None` is the mini's own Rex through `REX_SERV
 
 Reason "gone" alone never resumes anything. On 2026-11-28 Reason reported a lead gone while its process ran, because the process had lost its MCP. That was seen in a live session, not reproduced for this doc. A resume on that signal would have opened a second process on the same conversation.
 
-Resume is bounded. An `Owner` resumes only while `resume` is `auto` and it holds an open PR or an active task. It resumes once per wake key, or once per `gone` transition with no wake due. That is today's "resumed once as its owner, then `no-worker:` until its pane is back" (`AGENTS.md`, `test_durable_owner`).
+Resume is bounded. An `Owner` resumes only while `resume` is `auto` and it holds an open PR, an active task, or a ledger's driver role (`Ledger.driver`, section 7), so a chief with no PR and no task is resumed too; S4 tests that case. It resumes once per wake key, or once per `gone` transition with no wake due. That is today's "resumed once as its owner, then `no-worker:` until its pane is back" (`AGENTS.md`, `test_durable_owner`).
 
 The vanished guard moves from ledger to machine. When a Rex read works but more than half of a machine's resumable `Owner`s, 2 at least, are gone in one tick, none is resumed and `vanished:<machine>` is raised (`effects.gone_together`, unchanged).
 
