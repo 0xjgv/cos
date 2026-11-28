@@ -191,6 +191,22 @@ class CutoverTests(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(self.sends(key), [])
 
+    def test_cos_ack_answers_the_wake_this_session_holds_and_the_poller_sends_that_state_no_more(self):
+        key = url("ak", 1)
+        self.fixture("pr-ak-r-1", failing("ak", 1, sha="k1"))
+        self.live("a-1", "me/a1")
+        self.cos("watch", key, sid="a-1")
+        wait_until(lambda: self.h.state("PR", key).get("pending", {}).get("phase") == "delivered")
+        got = self.cos("ack", key, "main fails unit too", sid="a-1")
+        self.assertEqual(got.stdout, f"acked the wake on {key}: the same state does not wake this session again\n")
+        st = self.h.state("PR", key)
+        self.assertEqual(("pending" in st, st["owner"], [a["reason"] for a in st["acks"]]),
+                         (False, "claude-code:a-1", ["main fails unit too"]))
+        self.assertIn("cos ack: this session holds no delivered wake",
+                      self.cos("ack", key, "again", sid="a-1", code=1).stderr)
+        time.sleep(2)
+        self.assertEqual(len(self.sends(key)), 1, "the poller's next reads send nothing for the acked state")
+
     def test_a_merged_then_reopened_pr_wakes_its_owner(self):
         key = url("ro", 1)
         self.live("o-1", "me/o1")

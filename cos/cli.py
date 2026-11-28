@@ -195,6 +195,14 @@ HELP = (
         ("unwatch", "<PR url>", "decline the PR's wakes for this session", "w", ("unwatch <PR url>",), (
             "for good: this session's later pushes and watches leave it declined, until `cos watch --take`",
             "outside an agent session it declines every subscriber")),
+        ("ack", "[--ask] <PR url> <reason>", "answer this session's wake with no push", "w",
+         ("ack [--ask] <PR url> <reason>",), (
+            "run it from the session a WAKE reached when the wake needs no push: a review with nothing to fix, a check "
+            "main fails too, a thread that waits on your human",
+            "the ack timer then marks no session `no ack` and pops nobody up; the same state does not wake it again, "
+            "a new one does",
+            "`--ask` also pops your human up once with the reason as its question",
+            "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
         ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
             "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
@@ -563,6 +571,32 @@ def unwatch(args):
           f"declined until cos watch {url} --take" if any(changed) else
           f"cos unwatch: this session already declined {url}" if conv else
           f"cos unwatch: {url} has no active subscriber to decline")
+    return 0
+
+
+def ack(args):
+    rest = [a for a in args if a != "--ask"]
+    url, reason = (_pr(rest[0]), " ".join(rest[1:]).strip()) if len(rest) > 1 else (None, "")
+    if not (url and reason):
+        print(usage("ack"), file=sys.stderr)
+        return 2
+    conv = _conv()
+    if not conv:
+        print("cos ack: no conversation id for this shell; run it from the agent session the WAKE reached",
+              file=sys.stderr)
+        return 1
+    try:
+        got = ingress.call("PR", url, "ack", {"conv": conv, "reason": reason, "ask": "--ask" in args},
+                           idem=f"ack:{url}:{conv}:{uuid.uuid4().hex[:12]}", timeout=300)
+    except ingress.Error as e:
+        print(f"cos ack: {e}", file=sys.stderr)
+        return 1
+    if not got.get("acked"):
+        print(f"cos ack: this session holds no delivered wake on {url}, so nothing was acked", file=sys.stderr)
+        return 1
+    asked = {True: "; your human got the question",
+             False: "; the pop-up to your human failed, so ask them another way"}.get(got.get("popped"), "")
+    print(f"acked the wake on {url}: the same state does not wake this session again{asked}")
     return 0
 
 
@@ -1096,7 +1130,7 @@ def install_launchd(args):
 
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
-            "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
+            "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
             "update": update}
