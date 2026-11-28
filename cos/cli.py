@@ -978,6 +978,7 @@ def install_launchd(args):
             text = text.replace(key, value)
         (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
         (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
+        loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
         if boot:
             job = _daemon_job(text, user.pw_name, group, daemon_env)
             file = state / "boot" / f"{label}.plist"
@@ -988,7 +989,7 @@ def install_launchd(args):
                 same = plistlib.loads(daemon.read_bytes()) == job
             except (OSError, ValueError):
                 same = False
-            if same:
+            if same and loaded:
                 print(f"Unchanged {daemon} ({what})")
             else:
                 print(f"Staged {file} for {daemon} ({what})")
@@ -997,7 +998,6 @@ def install_launchd(args):
                 print(f"warning: {label} is loaded in gui/{os.getuid()} too, and a machine should run one: "
                       f"`launchctl bootout gui/{os.getuid()}/{label}`")
             continue
-        loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
         if loaded and agent.exists() and agent.read_text() == text:
             if not (refresh and label == DURABLE_LABEL):
                 print(f"Unchanged {agent} ({what})")
