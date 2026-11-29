@@ -86,7 +86,7 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "at start and every 15 minutes, and `cos distill` on Saturday and Sunday from 10:00, once a day",
+            "a minute after start and every 15 minutes, and `cos distill` on Saturday and Sunday from 10:00, once a day",
             "`--host-only`, on every other machine: the host and the doctor",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",

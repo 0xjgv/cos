@@ -1,5 +1,5 @@
-"""Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and `cos doctor --alert` at
-start, the process ending with exit 1 when a part stops, the orchestrator also running the endpoint on port 19080
+"""Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and, after its first wait,
+`cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, the orchestrator also running the endpoint on port 19080
 and distill, and distill's weekend schedule on a fixed clock."""
 
 import datetime
@@ -62,13 +62,22 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
-        proc = self.spawn("--host-only")
+        proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
+                               "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: machine.json names no orchestrator")
                              for c in self.calls()))
         wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
+
+    def test_a_restart_runs_no_doctor_while_the_parts_start(self):
+        proc = self.spawn("--host-only")
+        wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}
+                 <= {" ".join(c.split()[:3]) for c in self.calls()})
+        time.sleep(2)
+        self.assertEqual([c for c in self.calls() if c.startswith("send")], [])
+        self.assertIsNone(proc.poll())
 
     def test_a_part_that_stops_ends_the_process_with_exit_1(self):
         (self.dir / "team-fails").touch()
@@ -95,7 +104,7 @@ def endpoint(port):
 app = types.ModuleType("cos.durable.app")
 app.serve = endpoint
 sys.modules["cos.durable.app"] = app
-serve.cos, serve.distill_due = run, lambda now, last: last == ""
+serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last: last == "", 0
 teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
