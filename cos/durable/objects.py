@@ -1,8 +1,6 @@
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from datetime import timedelta
@@ -10,11 +8,11 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
 import restate
+from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
-from ..teammate import received
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -145,38 +143,33 @@ def lookup(conv: str) -> dict:
     return {"read": address is not effects.READ_FAILED, "address": address if isinstance(address, str) else ""}
 
 
-def deliver(person: str, request: dict) -> dict:
-    """The reply of <person>/cos-actions to the deliver request (cos/bin/deliver.py), {id, result, why}: sent from a
-    Reason session made for this request, which gets the reply. unknown when the send fails, no reply comes within
-    DELIVER_S, or the reply is not one to this request."""
-    to, me = f"{person}/cos-actions", f"cos-wake-{hashlib.sha256(request['id'].encode()).hexdigest()[:12]}"
+def ask(person: str, request: dict) -> str:
+    to = f"{person}/cos-actions"
+    for _ in range(5):
+        ok, _, err = effects.run(effects.REASON, "send", to, json.dumps(request), timeout=60)
+        if ok:
+            return ""
+        time.sleep(1)
+    return f"reason-network send to {to} failed: {' '.join(err.split())[-200:]}"
+
+
+async def deliver(ctx, person: str, request: dict) -> dict:
+    reply_to, answer = ctx.awakeable(serde=BytesSerde())
     unknown = lambda why: {"id": request["id"], "result": "unknown", "why": why}
+    failed = await ctx.run_typed("deliver", ask, RUN, person, dict(request, reply=reply_to))
+    if failed:
+        return unknown(failed)
     wait = deliver_s()
-    # As cos teammate ask: the reply session exists once its listen runs, so the send names it as the sender.
-    with subprocess.Popen([effects.REASON, "listen", "--as", me, "--wait", str(wait)], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True) as listener:
-        try:
-            for _ in range(5):
-                ok, _, err = effects.run(effects.REASON, "send", to, "--from", me, json.dumps(request), timeout=60)
-                if ok:
-                    break
-                time.sleep(1)
-            else:
-                return unknown(f"reason-network send to {to} failed: {' '.join(err.split())[-200:]}")
-            out, _ = listener.communicate(timeout=wait + 30)
-        except subprocess.TimeoutExpired:
-            out = ""
-        finally:
-            if listener.poll() is None:
-                listener.kill()
-    got = received(out)
+    got, body = await restate.select(reply=answer, timeout=ctx.sleep(timedelta(seconds=wait)))
+    if got != "reply":
+        return unknown(f"no reply from {person}/cos-actions within {wait} s")
     try:
-        reply = json.loads(got[2]) if got and got[0] == to else None
+        reply = json.loads(body)
     except ValueError:
         reply = None
     if not isinstance(reply, dict) or reply.get("id") != request["id"] or reply.get("result") not in REPLIES \
             or not isinstance(reply.get("why"), str):
-        return unknown(f"no reply from {to} within {wait} s" if not got else f"{got[0]} sent no deliver reply")
+        return unknown(f"{person}/cos-actions sent no deliver reply")
     return {"id": reply["id"], "result": reply["result"], "why": reply["why"]}
 
 

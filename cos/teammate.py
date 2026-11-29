@@ -392,23 +392,14 @@ def listen(session, handle, once=False):
 
 
 def actions(once=False):
-    """Run cos/bin/deliver.py's deliver for each message to this machine's cos-actions session, and reply to its
-    sender with --reply-to; a sender deliver refuses gets no reply. With once, after one message."""
     sys.path.append(str(Path(__file__).resolve().parent / "bin"))
     import deliver
 
     def handle(sender, message_id, body):
         try:
-            reply = deliver.serve(sender, body)
-        except Exception as e:  # the thread outlives any one request
+            deliver.serve(sender, body)
+        except Exception as e:
             print(f"cos deliver: {sender}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-            reply = {"id": None, "result": "unknown", "why": f"deliver failed here: {type(e).__name__}"}
-        if reply is None:
-            return
-        sent = reason("send", sender, "--from", deliver.SESSION, "--reply-to", message_id, json.dumps(reply))
-        if sent.returncode:
-            print(f"cos deliver: reply to {sender} failed: {' '.join((sent.stderr or sent.stdout).split())[-200:]}",
-                  file=sys.stderr, flush=True)
     return listen(deliver.SESSION, handle, once)
 
 

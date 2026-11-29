@@ -2,8 +2,9 @@
 to this machine's cos-actions Reason session.
 
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
-          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>}
-Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}
+          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>}
+Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
+         value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
 
 Where the session is, read here: Reason resolves a conversation's address only on the session's own machine.
 
@@ -18,7 +19,8 @@ rex-agents record its ledger task names with `rex-agents resume` as the task's o
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
 
 Only the person machine.json names as orchestrator is served. A repeated id acts once: its reply is kept for a
-week in <state root>/deliveries.json and sent again, and an id whose first attempt was cut short replies unknown.
+week in <state root>/deliveries.json and sent again to the repeat's awakeable, and an id whose first attempt was
+cut short replies unknown.
 """
 import json
 import os
@@ -30,6 +32,7 @@ from pathlib import Path
 
 import effects
 import identities
+import ingress
 import leadpane
 import machine
 from claim import state_root
@@ -46,7 +49,8 @@ def parse(r):
               ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
               ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
               ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
-              ("resume", isinstance(r.get("resume"), bool), "true or false"))
+              ("resume", isinstance(r.get("resume"), bool), "true or false"),
+              ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
     for key, ok, want in checks:
         if not ok:
             raise ValueError(f"{key} must be {want}")
@@ -203,38 +207,51 @@ def say(text):
     print(f"cos deliver: {text}", file=sys.stderr, flush=True)
 
 
+def answer(r, reply):
+    if isinstance(r.get("reply"), str) and r["reply"]:
+        try:
+            ingress.resolve_awakeable(r["reply"], reply)
+        except ingress.Error as e:
+            say(f"{reply['id']}: reply failed: {e}")
+
+
 def serve(sender, body):
-    """The reply to one message sent to cos-actions, or None for a sender that is not the orchestrator's."""
     boss = (machine.read() or {}).get("orchestrator")
     if not boss or sender.split("/", 1)[0] != boss:
         say(f"refused a message from {sender}: " + (f"only {boss} delivers here" if boss else
                                                     "machine.json names no orchestrator (cos machine --write "
                                                     "--orchestrator <person>)"))
-        return None
+        return
     try:
         r = json.loads(body)
     except ValueError:
         # The human's pop-up rides here when notify names this machine's person (machine.notify_to): Reason showed it.
         say(f"{sender}: a notice, no reply: {' '.join(body.split())[:120]}")
-        return None
+        return
     if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"]:
         say(f"{sender}: not a deliver request")
-        return {"id": None, "result": "failed", "why": "not a deliver request: it needs an id"}
+        answer(r if isinstance(r, dict) else {},
+               {"id": None, "result": "failed", "why": "not a deliver request: it needs an id"})
+        return
     key = r["id"]
     seen = replies()
     if key in seen and isinstance(seen[key], dict):
         reply = seen[key].get("reply") or {"id": key, "result": "unknown",
                                           "why": "an earlier attempt at this id was cut short"}
         say(f"{key}: repeated, {reply['result']} again")
-        return reply
+        answer(r, reply)
+        return
     try:
         parse(r)
     except ValueError as e:
         reply = {"id": key, "result": "failed", "why": f"bad request: {e}"}
     else:
         keep(seen, key, None, time.time())
-        result, why = act(r)
+        try:
+            result, why = act(r)
+        except Exception as e:  # the orchestrator hears unknown now, not after its wait
+            result, why = "unknown", f"deliver failed here: {type(e).__name__}: {e}"
         reply = {"id": key, "result": result, "why": why}
     keep(replies(), key, reply, time.time())
     say(f"{key} {r.get('conv')}: {reply['result']}: {reply['why']}")
-    return reply
+    answer(r, reply)

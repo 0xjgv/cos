@@ -21,12 +21,13 @@ from cos.bin.ingress import lit
 STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # reason-network as one team's Reason and each machine's `cos teammate host`, from files in the stub directory:
 # who-<id>.json the conversation's live session, on the machine of its person; resume-<id> a gone one that resumes;
-# reply-<id> a reply result that wins (none: no reply); who-down every who read failing (deliver: unknown);
-# fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to
-# deliver.jsonl with its reply, and the reply to the --from session's inbox, which listen prints; the rest is
-# logged to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
+# reply-<id> a reply result that wins (none: no reply; other-id: a delivered reply naming another request's id;
+# not-json: a body that is no JSON); who-down every who read failing (deliver: unknown); fail-<to> and slow-<to> a
+# send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
+# reply, which resolves the awakeable the request names at the ingress the file ingress names; the rest is logged
+# to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
 REASON = r"""#!/usr/bin/env python3
-import json, pathlib, os, sys, time
+import json, pathlib, os, sys, time, urllib.request
 d, args = pathlib.Path(STUB), sys.argv[1:]
 on = lambda name: (d / name).exists()
 cmd = args[0] if args else ""
@@ -39,7 +40,7 @@ def send(to, line):
         time.sleep(3)
     return not on("fail-" + to.replace("/", "_"))
 if cmd == "send" and args[1].endswith("/cos-actions"):
-    to, sender, req = args[1], args[args.index("--from") + 1], json.loads(args[-1])
+    to, req = args[1], json.loads(args[-1])
     native = req["conv"].split(":", 1)[1]
     who = d / f"who-{native}.json"
     live = json.loads(who.read_text()) if who.exists() else None
@@ -58,19 +59,15 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
     else:
         result, why = "failed", "no transcript here"
     reply = {"id": req["id"], "result": result, "why": why}
+    if result == "other-id":
+        reply.update(id="other", result="delivered")
     with (d / "deliver.jsonl").open("a") as f:
-        f.write(json.dumps({"to": to, "from": sender, "request": req, "reply": reply}) + "\n")
+        f.write(json.dumps({"to": to, "args": args[:-1], "request": req, "reply": reply}) + "\n")
     if result != "none":
-        (d / f"inbox-{sender}").write_text(f'<reason-message from="{to}" agent="cli" id="m-{req["id"]}">\n'
-                                           f'{json.dumps(reply)}\n</reason-message>')
-    sys.exit(0)
-if cmd == "listen":
-    inbox, wait = d / f"inbox-{args[args.index('--as') + 1]}", float(args[args.index("--wait") + 1])
-    end = time.monotonic() + wait
-    while not inbox.exists() and time.monotonic() < end:
-        time.sleep(0.05)
-    print(inbox.read_text() if inbox.exists() else f"No messages in {wait:.0f}s.")
-    inbox.unlink(missing_ok=True)
+        urllib.request.urlopen(urllib.request.Request(
+            f"{(d / 'ingress').read_text()}/restate/awakeables/{req['reply']}/resolve",
+            b"nope" if result == "not-json" else json.dumps(reply).encode(),
+            {"content-type": "application/json"}), timeout=10).close()
     sys.exit(0)
 if cmd == "send":
     sys.exit(0 if send(args[1], " ".join(args)) else 1)
@@ -137,6 +134,7 @@ class Harness:
         ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
         self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
+        (self.stubs / "ingress").write_text(self.urls["COS_RESTATE_INGRESS"])
         self.env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_DIR"},
                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),

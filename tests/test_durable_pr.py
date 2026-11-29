@@ -879,9 +879,11 @@ class DeliverTests(Wakes, unittest.TestCase):
         s = self.observe(401)
         [got] = self.deliveries(401)
         req = got["request"]
-        self.assertEqual((got["to"], got["reply"]["result"]), ("me/cos-actions", "delivered"))
-        self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
+        self.assertEqual((got["to"], got["args"], got["reply"]["result"]), ("me/cos-actions", ["send", "me/cos-actions"],
+                                                                              "delivered"))
+        self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet", "reply")},
                          {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
+        self.assertTrue(req["reply"].startswith("sign_"), req["reply"])
         self.assertTrue(req["packet"].startswith("WAKE ci-failed · PR #401"), req["packet"])
         self.assertIn("You own this wake. Next if you don't answer: a401/s2.", req["packet"])
         self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}\n"])
@@ -889,6 +891,9 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["pending"]["phase"]), (conv(401, 1), "delivered"))
         self.assertEqual(self.owner(401, 1)["delivery"]["result"], "delivered")
         self.assertEqual(self.owner(401, 1)["wake"]["key"], s["wake_key"])
+        time.sleep(int(self.DELIVER_S) + 1)
+        self.observe(401, "c2")
+        self.assertEqual((len(self.deliveries(401)), len(self.sends(401))), (1, 1), "a delivered wake is never sent again")
 
     def test_a_gone_session_is_resumed_with_its_wake_and_owns_it(self):
         self.subscribe(402, 1, 2)
@@ -913,8 +918,8 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(403), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.assertEqual(self.state(403)["owner"], conv(403, 2))
 
-    def test_an_unknown_or_missing_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
-        for n, result in ((404, "unknown"), (405, "none")):
+    def test_an_unknown_missing_or_foreign_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
+        for n, result in ((404, "unknown"), (405, "none"), (407, "other-id"), (408, "not-json")):
             with self.subTest(result=result):
                 self.subscribe(n, 1, 2)
                 self.reply(n, 1, result)
@@ -928,6 +933,7 @@ class DeliverTests(Wakes, unittest.TestCase):
                 first, second = self.deliveries(n)
                 self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
                 self.assertNotEqual(first["request"]["id"], second["request"]["id"])
+                self.assertNotEqual(first["request"]["reply"], second["request"]["reply"])
                 self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
 
     def test_a_session_on_another_machine_gets_its_wake_from_that_machines_host(self):
