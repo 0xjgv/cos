@@ -12,6 +12,8 @@ from .bin import profiles
 
 USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
+# The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
+DOCTOR_FIRST_S = 60
 DISTILL_DAYS, DISTILL_HOUR, DISTILL_CHECK_S = (calendar.SATURDAY, calendar.SUNDAY), 10, 60
 
 
@@ -20,6 +22,7 @@ def cos(*args):
 
 
 def doctor():
+    time.sleep(DOCTOR_FIRST_S)
     while True:
         cos("doctor", "--alert")
         time.sleep(DOCTOR_S)
