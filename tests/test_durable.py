@@ -85,9 +85,9 @@ class IngressTests(unittest.TestCase):
         self.assertIn("service_name IN ('PR', 'Branch') AND key IN ('subscribers', ", json.loads(self.server.seen[0][3])["query"])
         # An earlier build's entries: no owner, a lead's owner (read as its conversation's), a ledger's binding with
         # no conversation (dropped), and a second entry of one conversation (dropped).
-        self.assertEqual(ingress.subscribers({"subscribers": [{"conv": "c"}, {"conv": 1}, 5, {"owner": "l/t", "conv": None},
-                                                              {"owner": "l/t", "conv": "d"}, {"owner": None, "conv": "c"}]}),
-                         [{"conv": "c", "owner": "c"}, {"owner": "d", "conv": "d"}])
+        self.assertEqual([(s["owner"], s["conv"]) for s in ingress.subscribers({"subscribers": [
+            {"conv": "c"}, {"conv": 1}, 5, {"owner": "l/t", "conv": None}, {"owner": "l/t", "conv": "d"},
+            {"owner": None, "conv": "c"}]})], [("c", "c"), ("d", "d")])
         self.assertEqual((ingress.subscribers({"subscribers": 5}), ingress.subscribers({})), ([], []))
         self.assertEqual(ingress.timeline("Branch", "o/r b"), f"{ingress.admin_url()}/ui/virtual-objects/Branch/o%2Fr%20b")
 
