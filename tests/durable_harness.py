@@ -20,10 +20,11 @@ from cos.bin.ingress import lit
 # over a copied ledger resumed a real lead through the unstubbed rex-agents.
 STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # reason-network as one team's Reason and each machine's `cos teammate host`, from files in the stub directory:
-# who-<id>.json the conversation's live session, on the machine of its person; resume-<id> a gone one that resumes;
-# reply-<id> a reply result that wins (none: no reply; other-id: a delivered reply naming another request's id;
-# not-json: a body that is no JSON); who-down every who read failing (deliver: unknown); fail-<to> and slow-<to> a
-# send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
+# who-<id>.json the conversation's live session, on the machine of its person (a who read for it here, on the
+# orchestrator me, finds it only when that person is me, as Reason resolves a session only on its own machine);
+# resume-<id> a gone one that resumes; reply-<id> a reply result that wins (none: no reply; other-id: a delivered
+# reply naming another request's id; not-json: a body that is no JSON); who-down every who read failing (deliver:
+# unknown); fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
 # reply, which resolves the awakeable the request names at the ingress the file ingress names; the rest is logged
 # to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
 REASON = r"""#!/usr/bin/env python3
@@ -76,7 +77,8 @@ if cmd == "who":
     if on("who-down"):
         sys.exit(1)
     f = d / f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json"
-    print(f.read_text() if f.exists() else '{"person": "me", "sessions": []}')
+    here = f.exists() and json.loads(f.read_text()).get("person") == "me"
+    print(f.read_text() if here else '{"person": "me", "sessions": []}')
 sys.exit(0)
 """
 

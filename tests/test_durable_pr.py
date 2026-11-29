@@ -285,18 +285,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.sends(113)), 2)
         self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(113)}/prune")], ["scheduled"])
 
-    def test_a_failed_end_notice_is_retried_for_that_subscriber_only(self):
-        self.subscribe(114, 1, 2)
-        self.flag("fail-a114_s2")
-        self.observe(114, state="CLOSED", flags=())
-        self.assertEqual(list(self.state(114)["told"]), [conv(114, 1)])
-        self.assertNotIn("ended", self.state(114))
-        self.flag("fail-a114_s2", False)
-        self.observe(114, "c2", state="CLOSED", flags=())
-        got = [e.split()[1] for e in self.sends(114)]
-        self.assertEqual((sorted(got[:2]), got[2:]), (["a114/s1", "a114/s2"], ["a114/s2"]))
-        self.assertIn("ended", self.state(114))
-
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)
         self.flag("slow-a293_s1")
@@ -364,25 +352,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1", "a119/s1"])
         self.assertTrue(self.sends(119)[2].split(" ", 2)[2].startswith("WAKE ci-failed"))
 
-    def test_an_end_notice_with_no_address_waits_for_a_successful_read(self):
-        self.subscribe(126, 1)
-        self.live(126, 2)
-        self.call(126, "subscribe", {"sub": sub(126, 2, address="")})
-        self.flag("who-down")
-        self.observe(126, state="MERGED", flags=())
-        self.assertEqual(list(self.state(126)["told"]), [conv(126, 1)])
-        self.assertNotIn("ended", self.state(126))
-        self.flag("who-down", False)
-        self.observe(126, "c2", state="MERGED", flags=())
-        self.assertEqual([e.split()[1] for e in self.sends(126)], ["a126/s1", "a126/s2"])
-        self.assertIn("ended", self.state(126))
-
-    def test_an_end_notice_with_no_session_and_no_address_is_given_up(self):
-        self.subscribe(127, 1)
-        self.call(127, "subscribe", {"sub": sub(127, 2, address="")})
-        self.observe(127, state="MERGED", flags=())
-        self.assertEqual([e.split()[1] for e in self.sends(127)], ["a127/s1"])
-        self.assertIn("ended", self.state(127))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -945,6 +914,49 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
         self.assertEqual([e.split()[1] for e in self.sends(406)], ["far/s1"])
         self.assertEqual(self.state(406)["owner"], conv(406, 1))
+
+    def test_a_push_only_session_on_another_machine_gets_the_end_notice_from_that_machines_host(self):
+        (self.h.stubs / "who-c409-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(409, "subscribe", {"sub": sub(409, 1, address="", via="push", person="far")})
+        self.observe(409, state="MERGED", flags=())
+        [got] = self.deliveries(409)
+        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
+        self.assertEqual({k: got["request"][k] for k in ("conv", "pane", "cwd", "resume")},
+                         {"conv": conv(409, 1), "pane": "block:409-1", "cwd": "/w/409/1", "resume": False})
+        want = f"cos: o/r#409 {URL.format(409)} merged; nothing more comes for it. Carry on with what waited on it, if anything."
+        self.assertEqual([e.strip() for e in self.sends(409)], [f"send far/s1 {want}"])
+        st = self.state(409)
+        self.assertEqual(list(st["told"]), [conv(409, 1)])
+        self.assertIn("ended", st)
+
+    def test_an_end_notice_its_machine_cannot_read_or_never_answers_is_retried_for_that_subscriber_only(self):
+        self.subscribe(410, 1, 2, 3)
+        self.reply(410, 2, "unknown")
+        self.reply(410, 3, "none")
+        self.observe(410, state="CLOSED", flags=())
+        self.assertEqual(list(self.state(410)["told"]), [conv(410, 1)])
+        self.assertNotIn("ended", self.state(410))
+        self.reply(410, 2, None)
+        self.reply(410, 3, None)
+        self.observe(410, "c2", state="CLOSED", flags=())
+        got = [(r["request"]["conv"][-1], r["reply"]["result"]) for r in self.deliveries(410)]
+        self.assertEqual((sorted(got[:3]), sorted(got[3:])),
+                         ([("1", "delivered"), ("2", "unknown"), ("3", "none")], [("2", "delivered"), ("3", "delivered")]))
+        self.assertEqual(sorted(self.state(410)["told"]), [conv(410, k) for k in (1, 2, 3)])
+        self.assertIn("ended", self.state(410))
+
+    def test_an_end_notice_to_a_gone_session_resumes_nothing_and_is_given_up(self):
+        self.subscribe(411, 1)
+        self.call(411, "subscribe", {"sub": sub(411, 2, address="", via="push")})
+        self.flag("resume-c411-2")
+        self.observe(411, state="MERGED", flags=())
+        got = {r["request"]["conv"]: (r["request"]["resume"], r["reply"]["result"]) for r in self.deliveries(411)}
+        self.assertEqual(got, {conv(411, 1): (False, "delivered"), conv(411, 2): (False, "failed")})
+        self.assertEqual([e.split()[1] for e in self.sends(411)], ["a411/s1"])
+        self.assertIn("ended", self.state(411))
+        self.observe(411, "c2", state="MERGED", flags=())
+        self.assertEqual(len(self.deliveries(411)), 2)
 
 
 NOTHING = {"owed": [], "reason": None}
