@@ -47,7 +47,7 @@ class InstallTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         self.bin = self.tmp / "bin"
-        skip = ("COS_CHIEF_TOKEN", "LEDGER_AS", "LEDGER_DIR", "COS_VERSION", "GH_TOKEN", "GITHUB_TOKEN")
+        skip = ("LEDGER_AS", "LEDGER_DIR", "COS_VERSION", "GH_TOKEN", "GITHUB_TOKEN")
         self.env = {k: v for k, v in os.environ.items() if k not in skip}
         self.env.update(COS_DOWNLOAD_BASE=str(self.dist), COS_HOME=str(self.tmp / "home"), COS_BIN_DIR=str(self.bin),
                         UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin),

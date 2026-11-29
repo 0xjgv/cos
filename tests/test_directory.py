@@ -1,4 +1,3 @@
-import fcntl
 import hashlib
 import json
 import os
@@ -60,7 +59,7 @@ class DirectoryTests(unittest.TestCase):
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL="/dev/null",
                         GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
-        for key in ("LEDGER_AS", "COS_CHIEF_TOKEN", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
+        for key in ("LEDGER_AS", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "REX_BLOCK",
                     "GIT_DIR", "GIT_WORK_TREE"):
             self.env.pop(key, None)
         self.stub("ledger", """
@@ -77,11 +76,11 @@ if (root / "reason-down").exists():
 print(json.dumps({"person": "me", "machine": "here", "sessions": [
     {"name": "same", "address": "me/wrong", "is_me": False, "status": "idle"},
     {"name": "lead", "address": "me/" + conv, "is_me": True, "status": "idle"}
-] if conv in ("new-lead", "new-chief", "restart-chief", "solo-thread") else []}))
+] if conv in ("new-lead", "new-owner", "starter", "solo-thread") else []}))
 """)
-        chief_reason = self.root / ".reason/bin/reason-network"
-        chief_reason.parent.mkdir(parents=True)
-        chief_reason.symlink_to(reason)
+        default_reason = self.root / ".reason/bin/reason-network"
+        default_reason.parent.mkdir(parents=True)
+        default_reason.symlink_to(reason)
         self.stub("gh", """
 if sys.argv[1] == "auth":
     sys.exit(1)
@@ -184,13 +183,13 @@ print(dest)
                         "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
         brief = self.root / "brief.md"
         brief.write_text("Fixture task\n")
-        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="new-chief")
+        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter")
         self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture",
                      "--title", "Fixture", "--brief", str(brief), "--done", "Fixture done", env=start_env)
         self.set("same", f"pr={PR}", "state=active")
         old = self.entry(PR)
         self.assertEqual(old["owner"]["conversation"], {"harness": "claude-code", "id": "old-lead"})
-        self.assertEqual(old["owner"]["assigning_conversation"], {"harness": "claude-code", "id": "new-chief"})
+        self.assertEqual(old["owner"]["assigning_conversation"], {"harness": "claude-code", "id": "starter"})
         self.assertEqual(old["owner"]["profile"], "team")
         self.assertEqual(old["owner"]["status"], "offline")
         # A same-name worker record changes during a relaunch. Reads keep the durable assignment.
@@ -213,16 +212,6 @@ print(dest)
         self.assertIn(old["history"][-1], current["history"])
         self.assertEqual(current["pr"]["state"], "OPEN")
         self.assertIn("old-lead", self.run_cos("directory", PR))
-        (self.ledger / "chief-address.json").write_text(json.dumps({
-            "session_id": "restart-chief", "address": "me/stale-chief", "token": "restart",
-        }))
-        with (self.ledger / "chief.lock").open("w+") as lock:
-            lock.write('{"token":"restart"}')
-            lock.flush()
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            section, = self.listing(PR)
-            self.assertEqual(section["chief"]["address"], "me/restart-chief")
-            self.assertEqual(section["entries"][0]["owner"]["assigning_conversation"]["id"], "new-chief")
 
     def test_close_preserves_verified_legacy_worker_before_cleanup(self):
         self.new_task("same")
@@ -273,50 +262,31 @@ print(dest)
         self.assertFalse((self.root / "gh-calls").exists())
         self.assertFalse((self.root / "effects").exists())
 
-    def test_legacy_same_names_chiefs_and_unavailable_reads(self):
+    def test_legacy_same_names_and_unavailable_reads(self):
         other = self.root / "cos-two"
         other.mkdir()
         env = dict(self.env, LEDGER_DIR=str(other))
         self.new_task("task")
-        self.set("task", f"pr={PR}", "owner=claude-code:old-chief")
+        self.set("task", f"pr={PR}", "owner=claude-code:old-owner")
         self.new_task("different", env=env)
         self.set("different", "owner=codex:assigner", "lead_conversation=codex:new-lead", env=env)
-        self.new_task("literal-chief", lead="chief", env=env)
-        (self.ledger / "chief-address.json").write_text(json.dumps({
-            "session_id": "old-chief", "address": "me/stale-chief", "token": "old",
-        }))
-        (other / "chief-address.json").write_text(json.dumps({
-            "session_id": "new-chief", "address": "me/stale-chief", "token": "new",
-        }))
         self.admin.rows = last("OPEN", read_at="2020-01-01T00:00:00Z")
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        with (other / "chief.lock").open("w+") as lock:
-            lock.write('{"token":"new"}')
-            lock.flush()
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            first, second = self.listing("same", "--all")
-            legacy, = first["entries"]
-            self.assertEqual(legacy["owner"]["status"], "unknown")
-            self.assertIsNone(legacy["owner"]["conversation"])
-            self.assertEqual(legacy["owner"]["assigning_conversation"]["id"], "old-chief")
-            self.assertEqual(legacy["pr"]["status"], "observed")
-            self.assertGreater(legacy["pr"]["age_seconds"], 0)
-            self.assertEqual(first["chief"]["status"], "offline")
-            self.assertIsNone(first["chief"]["address"])
-            self.assertEqual(second["chief"]["address"], "me/new-chief")
-            self.assertIsNone(second["entries"][0]["pr"])
-            old_chief, new_chief = self.listing("chief", "--all")
-            self.assertEqual(old_chief["chief"]["status"], "offline")
-            self.assertEqual(new_chief["chief"]["status"], "live")
-            self.assertEqual(new_chief["entries"][0]["task"], "literal-chief")
-            human = self.run_cos("directory", "same", "--all")
-            for text in ("cos-one", "cos-two", "no PR recorded", "me/new-chief", "unknown", "checked"):
-                self.assertIn(text, human)
-            self.assertNotIn("me/stale-chief", human)
-            (self.root / "reason-down").touch()
-            self.assertEqual(self.entry("different", env=env)["owner"]["status"], "unknown")
-            (self.root / "reason-down").unlink()
-        after = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and p != other / "chief.lock"}
+        first, second = self.listing("same", "--all")
+        legacy, = first["entries"]
+        self.assertEqual(legacy["owner"]["status"], "unknown")
+        self.assertIsNone(legacy["owner"]["conversation"])
+        self.assertEqual(legacy["owner"]["assigning_conversation"]["id"], "old-owner")
+        self.assertEqual(legacy["pr"]["status"], "observed")
+        self.assertGreater(legacy["pr"]["age_seconds"], 0)
+        self.assertIsNone(second["entries"][0]["pr"])
+        human = self.run_cos("directory", "same", "--all")
+        for text in ("cos-one", "cos-two", "no PR recorded", "me/new-lead", "unknown", "checked"):
+            self.assertIn(text, human)
+        (self.root / "reason-down").touch()
+        self.assertEqual(self.entry("different", env=env)["owner"]["status"], "unknown")
+        (self.root / "reason-down").unlink()
+        after = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         self.assertEqual(before, after)
         self.assertFalse((self.root / "gh-calls").exists())
         self.assertFalse((self.root / "effects").exists())
@@ -330,10 +300,10 @@ print(dest)
         env = dict(self.env, LEDGER_DIR=str(self.root / "solo"))
         self.new_task("owner-repo-17", lead="lead", env=env)
         self.set("owner-repo-17", f"pr={PR.lower()}", "kind=solo", "cwd=/w", "owner=codex:solo-thread", env=env)
-        self.set("owner-repo-17", "owner=claude-code:new-chief", env=env)
+        self.set("owner-repo-17", "owner=claude-code:new-owner", env=env)
         solo = self.entry(PR, "--all")
         self.assertEqual(solo["owner"]["role"], "solo")
-        self.assertEqual(solo["owner"]["conversation"], {"harness": "claude-code", "id": "new-chief"})
+        self.assertEqual(solo["owner"]["conversation"], {"harness": "claude-code", "id": "new-owner"})
         self.assertIn({"harness": "codex", "id": "solo-thread"}, [a["conversation"] for a in solo["history"]])
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")
@@ -364,7 +334,6 @@ print(dest)
         self.assertIn("  owner · claude-code:new-lead · active", text)
         self.assertNotIn("No tasks or working PRs match.", text)
         self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["restate"]["prs"]), 3)
-        self.assertEqual(json.loads(self.run_cos("directory", "--json", "chief"))["restate"]["prs"], [])
         self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["restate"]["prs"], [])
 
     def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):

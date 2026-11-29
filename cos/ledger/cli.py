@@ -19,7 +19,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 IN = re.compile(r"^([1-9][0-9]{0,4})([mh])$")
 VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
-AGENT_MARKERS = ("LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID")
+AGENT_MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 
 

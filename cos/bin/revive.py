@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
 
-import json
 import os
 import shlex
 import sys
-from collections import Counter
 from pathlib import Path
 
 import effects
 import leadpane
 from identities import as_conversation, owner_hash
-from leases import lease_status
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
-SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
         '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
@@ -27,7 +23,7 @@ def husk(w):
     if proc is None or records is None:
         return None
     name = str((proc.get("foreground") or {}).get("name") or "").lstrip("-")
-    return name in SHELLS and not records
+    return name in leadpane.SHELLS and not records
 
 
 def revive_ledger(ledger, live, dry):
@@ -38,11 +34,8 @@ def revive_ledger(ledger, live, dry):
         print(f"{label}: ledger read failed")
         return 1
     failed = 0
-    repos = Counter()
     for t in board["tasks"]:
         task, lead, f = t.get("id"), t.get("lead") or t.get("id"), t.get("fields") or {}
-        if f.get("repo"):
-            repos[f["repo"]] += 1
         if t.get("state") not in ("active", "review", "blocked"):
             continue
         say = lambda msg: print(f"{label}/{task}: {msg}")
@@ -80,7 +73,8 @@ def revive_ledger(ledger, live, dry):
                     return None, f"closing its husk: {err.strip()}"
             return effects.run(*argv, env=as_conversation(owner, env))[::2]
         try:
-            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None)
+            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None,
+                                   beside=f.get("parent_pane"))
         except (leadpane.Error, OSError) as exc:
             say(f"failed: no pane to open it beside: {exc}")
             failed += 1
@@ -93,22 +87,11 @@ def revive_ledger(ledger, live, dry):
         if ok:
             say("resumed")
         elif any(s in err for s in LOST):
-            say(f"failed: conversation lost; from its chief run: LEDGER_DIR={shlex.quote(ledger)} cos start --recover {lead}")
+            say(f"failed: conversation lost; recover it from its parent: LEDGER_DIR={shlex.quote(ledger)} cos start --recover {lead}")
             failed += 1
         else:
             say(f"failed: {err}")
             failed += 1
-    held, _ = lease_status(Path(ledger) / "chief.lock")
-    try:
-        rec = json.loads((Path(ledger) / "chief-address.json").read_text())
-    except (OSError, ValueError):
-        rec = {}
-    conv = rec.get("session_id") if isinstance(rec, dict) else None
-    if not held and conv:
-        # shortcut: the chief's cwd is not recorded, so the repo most tasks name stands in for it;
-        # record the cwd in chief-address.json if chiefs run elsewhere.
-        cd = f"cd {shlex.quote(repos.most_common(1)[0][0])} && " if repos else ""
-        print(f"{label}: chief: {cd}LEDGER_DIR={shlex.quote(ledger)} cos chief --resume {conv}")
     return failed
 
 

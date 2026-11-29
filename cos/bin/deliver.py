@@ -33,7 +33,6 @@ import identities
 import leadpane
 import machine
 from claim import state_root
-from revive import SHELLS
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -62,26 +61,11 @@ def pane_runs(pane):
     # `rex block call` finds a block only in the session it is scoped to; `session inspect` finds it anywhere.
     try:
         found = leadpane.view(pane)
+        if found is None:
+            return False
+        return leadpane.runs(found["session_id"], pane) if isinstance(found.get("session_id"), str) else None
     except leadpane.Error:
         return None
-    if found is None:
-        return False
-    if not isinstance(found.get("session_id"), str):
-        return None
-    got = {}
-    for method in ("process", "program_status"):
-        ok, out, _ = effects.run("rex", "--autostart=false", "block", "call", "-s", found["session_id"], "-b", pane,
-                                 method, timeout=effects.PANE_READ_S)
-        if not ok:
-            return None
-        try:
-            got[method] = json.loads(out)
-        except ValueError:
-            return None
-        if not isinstance(got[method], dict):
-            return None
-    name = str((got["process"].get("foreground") or {}).get("name") or "").lstrip("-")
-    return not (name in SHELLS and not got["program_status"].get("records"))
 
 
 # rex-agents resume's bound: deliveries run one at a time, so a hung resume must not stall the next.

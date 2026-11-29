@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
 ingress=
-trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -125,7 +125,12 @@ case $1 in
     echo '{"block_ids": ["block:scratch"]}' ;;
   new) edit --arg l "$2" '. + [{session_id: "session:\($l)", label: $l, windows: [{layers: [{blocks: [{block_id: "block:scratch-\($l)", label: "shell"}]}]}]}]'
     echo "{\"session_id\": \"session:$2\", \"initial_windows\": [{\"block_ids\": [\"block:scratch-$2\"]}]}" ;;
-  block) edit --arg b "$4" '(.[].windows[].layers[].blocks) |= map(select(.block_id != $b))' ;;
+  block) if [ "$2" = call ]; then
+      [ "$7" = process ] || { echo '{"records": []}'; exit; }
+      grep -qxF -- "$6" "$STUB/parent-shell" 2>/dev/null && echo '{"foreground": {"name": "-zsh"}}' || echo '{"foreground": {"name": "claude"}}'
+      exit
+    fi
+    edit --arg b "$4" '(.[].windows[].layers[].blocks) |= map(select(.block_id != $b))' ;;
   api) cat >>"$STUB/rex-api" ;;
   *) exit 2 ;;
 esac
@@ -146,15 +151,17 @@ fi
 SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh
-[ "$1 $2" = "who --json" ] && echo '{"sessions": [{"address": "me/other"},
-  {"address": "me/cos-chief-home", "is_me": true}]}'
+[ "$1 $2" = "who --json" ] || exit 0
+[ -e "$STUB/no-reason" ] && exit 1
+[ "${CLAUDE_CODE_SESSION_ID:-}" = sid-b ] && me=me/second || me=me/cos-chief-home
+echo "{\"sessions\": [{\"address\": \"me/other\"}, {\"address\": \"$me\", \"is_me\": true}]}"
 SH
 chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_CHIEF_TOKEN COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
-export CLAUDE_CODE_SESSION_ID=chief-conv
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
+export CLAUDE_CODE_SESSION_ID=chief-conv REX_BLOCK=block:chief
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -232,8 +239,6 @@ COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"
 rm "$tmp/query.json"
 rm "$tmp/board"
 
-# The chief's pane, as cos chief records it in chief.lock, on the left of its tab with any extra panes in a
-# column on its right; a background process holds the lease, as a live chief does.
 chief_tab() { jq -n --argjson extra "${1:-[]}" '
   def col: if length == 1 then {block_id: .[0].block_id}
     else {split: {direction: "vertical", ratio: 0.5, before: {block_id: .[0].block_id}, after: (.[1:] | col)}} end;
@@ -241,11 +246,6 @@ chief_tab() { jq -n --argjson extra "${1:-[]}" '
     layout: (if ($extra | length) == 0 then {block_id: "block:chief"}
       else {split: {direction: "horizontal", ratio: 0.67, before: {block_id: "block:chief"}, after: ($extra | col)}} end)}]}]}]' >"$tmp/rex.json"; }
 chief_tab
-echo '{"pid": 1, "session": null, "block": "block:chief"}' >"$LEDGER_DIR/chief.lock"
-python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3600)' \
-  "$LEDGER_DIR/chief.lock" &
-lease=$!
-trap 'kill $lease "$ingress" 2>/dev/null; wait $lease "$ingress" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 touch "$tmp/launch-down"
 rm -f "$tmp/log"
@@ -253,7 +253,7 @@ status=0
 err=$(start a 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 ]] || fail "launch down: exited $status"
 [[ $err == "cos-start: launch failed: rex-agents: error: Rex is down"* ]] || fail "launch down: stderr '$err'"
-[[ $err == *"cos-start: command: python3 "*"/leadpane.py rex-agents launch "* ]] || fail "launch down: no command in '$err'"
+[[ $err == *"cos-start: command: python3 "*"/leadpane.py --beside block:chief rex-agents launch "* ]] || fail "launch down: no command in '$err'"
 [[ $err == *"cos-start: rerun: $root/bin/cos-start a --repo "* ]] || fail "launch down: no rerun in '$err'"
 err=$(COS_INVOKED_AS="cos start" start a 2>&1 >/dev/null) && fail "launch down via cos start: exited 0"
 [[ $err == *"cos-start: rerun: cos start a --repo "* ]] || fail "launch down via cos start: no rerun in '$err'"
@@ -267,19 +267,18 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv
+ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv parent=me/cos-chief-home parent_pane=block:chief
 rex-agents launch --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:c --block block:chief launch --name a "*" SendFeedback" ]] ||
-  fail "rerun: not beside the chief's pane: $(tail -n 1 "$tmp/argv")"
+  fail "rerun: not beside the parent's pane: $(tail -n 1 "$tmp/argv")"
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
 no_sentinel "lessons: another task's lesson in a fresh lead's terms or brief" "$tmp/brief a.md" "$tmp/brief a.terms.md"
 cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
-[[ $(jq -c '[.session_id, .address]' "$LEDGER_DIR/chief-address.json") == '["chief-conv","me/cos-chief-home"]' ]] ||
-  fail "start: chief address $(cat "$LEDGER_DIR/chief-address.json")"
+[[ ! -e $LEDGER_DIR/chief-address.json && ! -e $LEDGER_DIR/chief.lock ]] || fail "start: wrote a chief record"
 
 lead_path=$(sed -n 's/^PATH=//p' "$tmp/env" | tail -n 1)
 [[ -n $lead_path ]] || fail "lead git: no PATH in the launch: $(cat "$tmp/env")"
@@ -340,39 +339,45 @@ echo active >"$tmp/tasks/a"
 refuses "no worker" "cos-start: task a is active with no live worker: cos start --recover a" a "${ok_args[@]}"
 
 export COS_LEAD_CONFIG="$tmp/work config"
-# The chief's pane is gone: the lead opens in a tab of its own in Rex session cos-chief-leads.
-echo '{"block": "block:gone"}' >"$LEDGER_DIR/chief.lock"
 rm -f "$tmp/log" "$tmp/rex-log"
 : >"$tmp/ingress.log"
-dry=$(CLAUDE_CODE_SESSION_ID=sid-b start b --dry-run) || fail "dry run: exited $?"
+dry=$(CLAUDE_CODE_SESSION_ID=sid-b REX_BLOCK=block:gone start b --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/rex-log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
 cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
 [[ ! -s $tmp/ingress.log ]] || fail "dry run: sent $(cat "$tmp/ingress.log")"
-out=$(CLAUDE_CODE_SESSION_ID=sid-b COS_CHIEF_TOKEN=tok-b start b) || fail "start b: exited $?"
+out=$(CLAUDE_CODE_SESSION_ID=sid-b REX_BLOCK=block:gone start b) || fail "start b: exited $?"
 [[ ! -s $tmp/ingress.log ]] || fail "start b: sent $(cat "$tmp/ingress.log")"
-[[ $(jq -c '[.session_id, .token]' "$LEDGER_DIR/chief-address.json") == '["sid-b","tok-b"]' ]] ||
-  fail "start b: chief session and lease token not recorded"
+grep -qF -- "owner=claude-code:sid-b parent=me/second parent_pane=block:gone" "$tmp/log" ||
+  fail "start b: the second parent not recorded: $(cat "$tmp/log")"
+cmp -s "$tmp/brief b.terms.md" <(sed 's#CHIEF#me/second#g' "$root/agents/lead.md") ||
+  fail "start b: CHIEF is not its parent's address: $(head -c 300 "$tmp/brief b.terms.md")"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
 but the start ran
 $out"
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file in $dry"
-[[ $(grep -c '^' <<<"$dry") == 6 ]] || fail "dry run: want 6 commands, got $dry"
+[[ $(grep -c "^" <<<"$dry") == 5 ]] || fail "dry run: want 5 commands, got $dry"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
-  fail "no chief pane: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
-grep -qv -e '^session inspect' -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "no chief pane: changed Rex: $(cat "$tmp/rex-log")"
+  fail "no parent pane: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
+grep -qv -e '^session inspect' -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "no parent pane: changed Rex: $(cat "$tmp/rex-log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
+printf 'Do s2.\n' >"$tmp/brief s2.md"
+touch "$tmp/launch-down"
+start s2 >/dev/null 2>&1 && fail "rerun parent: the launch did not fail"
+rm "$tmp/launch-down"
+CLAUDE_CODE_SESSION_ID=sid-b start s2 >/dev/null || fail "rerun parent: exited $?"
+cmp -s "$tmp/brief s2.terms.md" <(sed 's#CHIEF#me/second#g' "$root/agents/lead.md") ||
+  fail "rerun parent: CHIEF is not the new parent's: $(head -c 300 "$tmp/brief s2.terms.md")"
 placed() { # lead, then the pane and placement its launch must get
   printf 'Do %s.\n' "$1" >"$tmp/brief $1.md"
   start "$1" >/dev/null || fail "placement $1: exited $?"
   [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session $2 --block $3 launch --name $1 "*"$4" ]] ||
     fail "placement $1: $(tail -n 1 "$tmp/argv")"
 }
-echo '{"block": "block:chief"}' >"$LEDGER_DIR/chief.lock"
 chief_tab '[{"block_id": "block:other", "label": "shell"}]'
 placed p3 session:c block:chief "SendFeedback --tab"
 me=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
@@ -381,7 +386,7 @@ chief_tab "$(workers_of "$me" 5)"
 rm -f "$tmp/rex-api"
 placed p4 session:c block:chief SendFeedback
 grep -q '"session.move_block"\|move_block' "$tmp/rex-log" && grep -q '"block_id": *"block:w' "$tmp/rex-api" ||
-  fail "placement p4: the leads beside the chief not rebalanced: $(cat "$tmp/rex-api" 2>/dev/null)"
+  fail "placement p4: the leads beside the parent not rebalanced: $(cat "$tmp/rex-api" 2>/dev/null)"
 chief_tab "$(workers_of "$me" 6)"
 placed p5 session:c block:chief "SendFeedback --tab"
 chief_tab "$(workers_of 0123456789abcdef 1)"
@@ -392,20 +397,30 @@ echo '{"kind": "claude", "id": "x", "beside": "w0"}' >"$tmp/home/.local/state/re
 chief_tab "$(workers_of "$me" 6)"
 placed p7 session:c block:chief SendFeedback
 rm "$tmp/home/.local/state/rex-agents/workers/$me/w5.json"
-# rex-agents grids only the area right of its driver: a chief with a lead on its left splits again.
+# rex-agents grids only the area right of its driver: a parent with a lead on its left splits again.
 chief_tab "$(workers_of "$me" 1)"
 jq '.[0].windows[0].layers[0].layout |= {split: (.split + {before: .split.after, after: .split.before})}' "$tmp/rex.json" >"$tmp/rex.new" &&
   mv "$tmp/rex.new" "$tmp/rex.json"
 placed p8 session:c block:chief "SendFeedback --tab"
-# A chief that quit holds no lease: its pane, which another chief may hold by now, is no anchor.
-kill $lease; wait $lease 2>/dev/null || true
 chief_tab
+echo block:chief >"$tmp/parent-shell"
 printf 'Do p9.\n' >"$tmp/brief p9.md"
-start p9 >/dev/null || fail "placement p9: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p9 "* ]] || fail "placement p9: $(tail -n 1 "$tmp/argv")"
-python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3600)' \
-  "$LEDGER_DIR/chief.lock" &
-lease=$!
+start p9 >/dev/null || fail "quit parent: exited $?"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p9 "* ]] || fail "quit parent: $(tail -n 1 "$tmp/argv")"
+rm "$tmp/parent-shell"
+touch "$tmp/no-reason"
+printf 'Do p10.\n' >"$tmp/brief p10.md"
+rm -f "$tmp/log"
+err=$(REX_BLOCK= start p10 2>&1 >/dev/null) || fail "no parent: exited $?: $err"
+rm "$tmp/no-reason"
+[[ $err == "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" ]] ||
+  fail "no parent: stderr '$err'"
+grep -qF -- "owner=claude-code:chief-conv parent= parent_pane=" "$tmp/log" || fail "no parent: fields $(cat "$tmp/log")"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p10 "* ]] || fail "no parent: $(tail -n 1 "$tmp/argv")"
+grep -qF 'is at the Reason address `none`' "$tmp/brief p10.terms.md" &&
+  grep -qF 'Your parent is gone when its address is `none`' "$tmp/brief p10.terms.md" &&
+  grep -qF 'ledger ask - "$LEDGER_AS: <the full message>" --to driver' "$tmp/brief p10.terms.md" ||
+  fail "no parent: terms do not send to the inbox: $(head -c 600 "$tmp/brief p10.terms.md")"
 # cos revive replaces a husk: the husk's pane does not count against the six.
 [[ $(cd "$root/bin" && python3 - "$me" <<'PY'
 import leadpane, sys
@@ -446,7 +461,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv parent=me/cos-chief-home parent_pane=block:chief" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -486,7 +501,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv parent=me/cos-chief-home parent_pane=block:chief" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
@@ -627,11 +642,11 @@ echo wip >"$rwt/wip.txt"
 rbrief="$tmp/brief r.md"
 { printf 'Ship r.\n\n'; sed 's#CHIEF#me/old-chief#g' "$root/agents/lead.md"; } >"$rbrief"
 jq -n --arg b "$rbrief" --arg w "$rwt" --arg r "$repo" '{id: "r", state: "review", fields: {repo: $r, brief: $b, worktree: $w,
-  branch: "feat-r", pr: "https://github.com/o/r/pull/7", done: "PR green, 0 threads"}, history: [
+  branch: "feat-r", pr: "https://github.com/o/r/pull/7", done: "PR green, 0 threads", parent_pane: "block:chief"}, history: [
   {kind: "say", seq: 3, at: "T1", actor: "r", text: "lesson: x was wrong -> y; f.py:3"},
   {kind: "set", seq: 4, at: "T2", actor: "r", fields: {state: "review"}},
   {kind: "say", seq: 5, at: "T3", actor: "driver", text: "decision: keep z\nnot w"},
-  {kind: "say", seq: 6, at: "T4", actor: "r", text: "quoting: You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `x`"}]}' >"$tmp/tasks/r.json"
+  {kind: "say", seq: 6, at: "T4", actor: "r", text: "quoting: You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `x`"}]}' >"$tmp/tasks/r.json"
 cp "$tmp/tasks/r.json" "$tmp/r.before"
 recover() { "$root/bin/cos-start" --recover r "$@"; }
 new1="$rbrief.recover-1.md"
@@ -654,32 +669,30 @@ out=$(recover) || fail "recover resumable: exited $?"
 [[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-4) == "rex-agents resume --name r" && ! -e $new1 ]] ||
   fail "recover resumable: ran $(cat "$tmp/log")"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:c --block block:chief resume --name r --task "* ]] ||
-  fail "recover resumable: not beside the chief's pane: $(tail -n 1 "$tmp/argv")"
+  fail "recover resumable: not beside the parent's pane: $(tail -n 1 "$tmp/argv")"
 chief_tab '[{"block_id": "block:other", "label": "shell"}]'
 : >"$tmp/workers"
-recover >/dev/null || fail "recover, chief's tab full: exited $?"
+recover >/dev/null || fail "recover, parent's tab full: exited $?"
 # A resume replays its launch's placement, so it opens beside a shell in a new tab of cos-chief-leads,
 # closed once it returns.
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch-cos-chief-leads resume --name r --task "* ]] ||
-  fail "recover, chief's tab full: not beside a scratch tab: $(tail -n 1 "$tmp/argv")"
+  fail "recover, parent's tab full: not beside a scratch tab: $(tail -n 1 "$tmp/argv")"
 [[ $(jq -c '[.[] | select(.label == "cos-chief-leads") | .windows[].layers[].blocks[]]' "$tmp/rex.json") == '[]' ]] ||
-  fail "recover, chief's tab full: the scratch shell stays: $(cat "$tmp/rex.json")"
+  fail "recover, parent's tab full: the scratch shell stays: $(cat "$tmp/rex.json")"
 chief_tab
 echo '{"kind": "claude", "id": "conv-r", "new_session": "cos-chief"}' >"$tmp/home/.local/state/rex-agents/workers/$me/r.json"
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, an older lead: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r --task "* ]] || fail "recover, an older lead: placed $(tail -n 1 "$tmp/argv")"
 rm "$tmp/home/.local/state/rex-agents/workers/$me/r.json"
-# An earlier chief's lead (owner old-chief) never takes the chief's tab.
 old_me=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
 mkdir -p "$tmp/home/.local/state/rex-agents/workers/$old_me"
 echo '{"kind": "claude", "id": "conv-r"}' >"$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
-jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
-[[ $(jq -r .session_id "$LEDGER_DIR/chief-address.json") == chief-conv ]] || fail "earlier chief: chief address $(cat "$LEDGER_DIR/chief-address.json")"
+jq '.fields.owner = "claude-code:old-chief" | .fields.parent_pane = "block:old"' "$tmp/r.before" >"$tmp/tasks/r.json"
 : >"$tmp/workers"
-recover >/dev/null || fail "recover, an earlier chief's lead: exited $?"
+recover >/dev/null || fail "recover, an earlier parent's lead: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch-cos-chief-leads resume --name r "* ]] ||
-  fail "recover, an earlier chief's lead: $(tail -n 1 "$tmp/argv")"
+  fail "recover, an earlier parent's lead: $(tail -n 1 "$tmp/argv")"
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, cos-chief-leads there: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents --session session:cos-chief-leads --block block:scratch resume --name r "* &&
