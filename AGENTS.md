@@ -2,9 +2,22 @@
 
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
 The tools are Bash scripts in `cos/bin/`, and two Python ones, `distill.py` and `revive.py`, all shipped as package data and run by `cos/cli.py`; prompts live in `cos/agents/`.
-Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`, `identities.py`, `ingress.py`, `watches.py`, `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`), `cos claim-hook` runs `claim.py` (which imports `ingress.py`), `cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it too), `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too), `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`), `distill.py` imports `actions.py`, and `cos teammate host` imports `deliver.py` (its deliver action, which imports `effects.py`, `machine.py` and `leadpane.py`).
+Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`,
+`identities.py`,
+`ingress.py`,
+`watches.py`,
+`machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
+`cos claim-hook` runs `claim.py` (which imports `ingress.py`),
+`cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it too),
+`cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
+`cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
+`distill.py` imports `actions.py`,
+and `cos teammate host` imports `deliver.py` (its deliver action, which imports `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
-`cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls, and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`, `cos doctor --alert` and the weekend `cos distill`; `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
+`cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
+and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
+`cos doctor --alert` and the weekend `cos distill`;
+`cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 Moved from `~/.utils` at 5cda6bf.
 
 ## Commands
@@ -14,7 +27,8 @@ Moved from `~/.utils` at 5cda6bf.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
-- By hand only, since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
+- By hand only,
+  since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude make install`: a trial install that leaves PATH alone.
   Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links `~/.claude/skills/teammates`.
 
@@ -22,7 +36,10 @@ Moved from `~/.utils` at 5cda6bf.
 
 - `cos` and `ledger` are the installed commands, from one wheel: the scripts in `cos/bin/` run through `cos`'s subcommands, and `ledger` runs `cos/ledger` (so does `cos ledger`).
   Scripts, prompts and docs call ledger as `ledger <verb>` from PATH; write everything else with the `cos` subcommands.
-- Never point a test or a `cos serve` or `cos durable serve` of your own at the real ledgers under `~/.local/state/cos/` or at this machine's restate-server, and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): the `PR` and `Owner` objects there wake real sessions, leads included, and re-request reviewers on real PRs.
+- Never point a test or a `cos serve` or `cos durable serve` of your own at the real ledgers under `~/.local/state/cos/` or at this machine's restate-server,
+  and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): the `PR` and `Owner` objects there wake real sessions,
+  leads included,
+  and re-request reviewers on real PRs.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
@@ -31,7 +48,7 @@ Moved from `~/.utils` at 5cda6bf.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
-- Markdown prose in `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` puts each sentence on its own line, so two PRs that edit one paragraph touch different lines.
+- Markdown prose in `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` puts each sentence on its own line, and a sentence over 300 characters breaks again after each semicolon, else each comma, so two PRs that edit one paragraph touch different lines.
   `make test` fails on a file that does not, and `python3.13 scripts/reflow.py <file>` rewrites it.
 - A PR's changelog entry is a new file, `changes/<slug>.md` with a slug no other PR uses (its branch name, say), holding the entry's prose without a leading `- `; never edit `CHANGELOG.md` in a PR.
   At release, `sh scripts/changelog.sh X.Y.Z` folds the fragments into `## X.Y.Z`, newest first, and deletes them; `make release` refuses while one is left.

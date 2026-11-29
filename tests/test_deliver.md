@@ -1,1 +1,29 @@
-`tests/test_deliver.py`: `cos teammate host`'s deliver action (`cos/bin/deliver.py`) through `teammate.actions`, its `cos-actions` listener, against stub `rex`, `rex-agents`, `ledger`, `claude` and `reason-network` reading one world file: each liveness row (a pane running a program, found through `session inspect` and read scoped to its session, with a live Reason session `delivered` with one send to its address looked up as its own conversation, and failed with no Reason session or a failed send; no pane, or a bare shell with no status records, and no Reason session resumed with `claude --resume <id> -- <packet>` in a new tab of the Rex session `cos-sessions` (the session made once, then a tab in it), with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claude-*` directory, failed with no transcript or `resume: false`; a live Reason session with no pane here `failed` (elsewhere); Rex or Reason unread `unknown`, nothing done); a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain; each reply resolving the request's awakeable at a stub ingress and none sent over Reason; a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`; a request with no awakeable `failed` with nothing done; a crash while acting `unknown` at once; a failed resolve one stderr line, the host going on; a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply; a bad request `failed` with nothing done; `cos teammate host` listening as `teammates` and `cos-actions` at once; and `cos machine --write --orchestrator <person>`, `--notify <person>` and `--stop-gate block|off` recorded with this machine's Reason person (`stop_gate` null until set), each kept by a later `--write` that names only another, bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`) refused with nothing changed.
+`tests/test_deliver.py`: `cos teammate host`'s deliver action (`cos/bin/deliver.py`) through `teammate.actions`,
+its `cos-actions` listener,
+against stub `rex`,
+`rex-agents`,
+`ledger`,
+`claude` and `reason-network` reading one world file: each liveness row (a pane running a program,
+found through `session inspect` and read scoped to its session,
+with a live Reason session `delivered` with one send to its address looked up as its own conversation,
+and failed with no Reason session or a failed send;
+no pane,
+or a bare shell with no status records,
+and no Reason session resumed with `claude --resume <id> -- <packet>` in a new tab of the Rex session `cos-sessions` (the session made once, then a tab in it),
+with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claude-*` directory,
+failed with no transcript or `resume: false`;
+a live Reason session with no pane here `failed` (elsewhere);
+Rex or Reason unread `unknown`, nothing done);
+a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain;
+each reply resolving the request's awakeable at a stub ingress and none sent over Reason;
+a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`;
+a request with no awakeable `failed` with nothing done;
+a crash while acting `unknown` at once;
+a failed resolve one stderr line, the host going on;
+a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
+a bad request `failed` with nothing done;
+`cos teammate host` listening as `teammates` and `cos-actions` at once;
+and `cos machine --write --orchestrator <person>`,
+`--notify <person>` and `--stop-gate block|off` recorded with this machine's Reason person (`stop_gate` null until set),
+each kept by a later `--write` that names only another,
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`) refused with nothing changed.

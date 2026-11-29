@@ -82,6 +82,15 @@ class ReflowTests(unittest.TestCase):
         self.assertEqual((self.reflow().stdout, self.reflow("--check").returncode), ("", 0))
         self.assertEqual(self.doc.read_text(), AFTER)
 
+    def test_a_long_sentence_breaks_at_its_outermost_clauses(self):
+        words = " ".join(["word"] * 40)
+        self.doc.write_text(f"First {words}; second (inner, pair) and `code, here`, third {words} {words}.\n"
+                            "Short one, stays; whole.\n")
+        self.assertEqual(self.reflow().returncode, 0)
+        self.assertEqual(self.doc.read_text(), f"First {words};\nsecond (inner, pair) and `code, here`,\n"
+                                               f"third {words} {words}.\nShort one, stays; whole.\n")
+        self.assertEqual(self.reflow("--check").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
