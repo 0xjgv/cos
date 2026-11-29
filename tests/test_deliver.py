@@ -121,13 +121,13 @@ class Deliver(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{}\n")
 
-    def deliver(self, sender=f"{ME}/cos-orchestrator", **fields):
+    def deliver(self, sender=f"{ME}/cos-wake-0123456789ab", raw=None, **fields):
         """One message to cos-actions; (the reply sent back or None, the calls other than that reply, stderr)."""
         (self.box / "calls.jsonl").unlink(missing_ok=True)
         body = {"id": "d-1", "conv": CONV, "pane": PANE, "cwd": str(self.cwd), "packet": "WAKE ci-failed · PR #7",
                 "resume": True, **fields}
         (self.box / "inbox-cos-actions").write_text(
-            f'<reason-message from="{sender}" agent="cli" repo="r" id="M1">\n{json.dumps(body)}\n</reason-message>\n')
+            f'<reason-message from="{sender}" agent="cli" repo="r" id="M1">\n{raw or json.dumps(body)}\n</reason-message>\n')
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.actions(once=True), 0)
         calls = [json.loads(line) for line in (self.box / "calls.jsonl").read_text().splitlines()]
@@ -277,6 +277,20 @@ class Deliver(unittest.TestCase):
             self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), fields)
 
 
+    def test_a_pop_up_text_from_the_orchestrator_is_logged_with_no_reply_and_acts_on_nothing(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        reply, calls, err = self.deliver(sender=f"{ME}/terminal", raw="cos doctor: restate admin is down")
+        self.assertEqual((reply, self.acts(calls), err.count("\n")), (None, [], 1))
+        self.assertIn("a notice, no reply: cos doctor: restate admin is down", err)
+
+    def test_a_pop_up_for_another_person_goes_to_its_cos_actions_and_ones_own_stays_bare(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+        import machine
+        for notify, want in (("laptop-person", None), ("phone", "phone/cos-actions"), (None, None)):
+            (self.state / "machine.json").write_text(json.dumps({"reason": "laptop", "person": "laptop-person",
+                                                                 "orchestrator": ME, "notify": notify}))
+            self.assertEqual(machine.notify_to(), want, notify)
+
     def test_the_host_runs_deliver_on_its_own_listener_beside_the_teammates_one(self):
         heard, both = [], threading.Event()
 
@@ -291,16 +305,23 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_its_person_and_the_orchestrator_and_a_later_write_keeps_it(self):
+    def test_cos_machine_records_its_person_the_orchestrator_and_notify_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME}
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None}
         self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
         self.assertEqual((run("--write").returncode, json.loads((self.state / "machine.json").read_text())), (0, want))
-        for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"]):
+        self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
+        want["notify"] = "phone"
+        self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
+        self.assertEqual(run("--write", "--orchestrator", "boss").returncode, 0)
+        self.assertEqual(json.loads((self.state / "machine.json").read_text()), dict(want, orchestrator="boss"))
+        for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
+                     ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
+                     ["--write", "--bogus", "x"]):
             self.assertEqual(run(*args).returncode, 2, args)
 
 

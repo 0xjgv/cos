@@ -18,6 +18,7 @@ from ..teammate import received
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
+import machine
 
 RETENTION = timedelta(days=8)
 PRUNE = timedelta(days=7)
@@ -184,7 +185,6 @@ def send(address: str, text: str) -> bool:
 
 
 def my_person() -> str:
-    """This machine's Reason person (the human's pop-ups go to it), or "" when Reason cannot be read."""
     who = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
                             effects.REASON, "who", "--json", timeout=60)
     me = who and who.get("person")
@@ -192,8 +192,8 @@ def my_person() -> str:
 
 
 def popup(text: str) -> bool:
-    me = my_person()
-    return bool(me) and effects.run(effects.REASON, "send", "--notify", me, text, timeout=60)[0]
+    to = machine.notify_to() or my_person()
+    return bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
 
 
 def ask_reviewers(url: str, number: int, who: list) -> bool:

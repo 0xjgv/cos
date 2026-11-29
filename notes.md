@@ -21,3 +21,10 @@
 
 - make sure our WAKE events are not forcing the agent to act on the feedback without thinking about the ask first (check how the "pr-comments" skill works; maybe we should use the skill on WAKE PR events instead?)
 
+- study this session 16aef68. should we have a command for ack messages so that we don't get messaged again for the same thing?
+- introduce something like https://github.com/stagewise-io/klex#klex-bots-learn-and-self-improve-and-keep-their-learnings-organized
+
+- move to opus - high for cos profile and poteto
+- success story session ~/.claude-work 0ad6101
+
+- this PR in http://0xjgv-mini.tailee4231.ts.net:19070/ui/state/Owner https://github.com/0xjgv/cos/pull/104 shows up as ready but it has conflicts

@@ -40,8 +40,8 @@ When I ask for status, give me the `cos board` lines: one per lead, every PR a M
 
 ## Shared blockers and dependent branches
 
-`cos doctor` shows whether `cos durable serve` and restate-server answer; `cos durable serve` logs to
-`~/.local/state/cos/durable-launchd.log`. Every chief on this machine depends on it:
+`cos doctor` shows whether the Restate endpoint and restate-server answer; `cos serve`, which runs the endpoint on
+the orchestrator, logs to `~/.local/state/cos/cos-launchd.log`. Every chief depends on it:
 never stop it or restate-server.
 
 When several PRs fail for the same reason, give the cause one owner. Record the failing check, base SHA, evidence and fix task in that task's ledger; do not ask each lead to diagnose it again. Matching check names alone are not evidence of the same failure. Each affected lead verifies that the recorded failure matches its own log, then keeps doing independent work.

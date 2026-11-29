@@ -2,7 +2,9 @@ import json
 import os
 import platform
 import plistlib
+import pwd
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -13,6 +15,7 @@ import webbrowser
 from pathlib import Path
 
 from . import __commit__, __version__
+from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import chiefaddr, ingress, prstate
 from .bin import profiles as profile_config
@@ -26,17 +29,17 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "claim-hook": "claim.py", "machine": "machine.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
-LAUNCHD_LABEL = "com.0xjgv.distill"
 RESTATE_LABEL = "com.0xjgv.restate-server"
-DURABLE_LABEL = "com.0xjgv.cos-durable"
-DOCTOR_LABEL = "com.0xjgv.cos-doctor"
-TEAMMATES_LABEL = "com.0xjgv.cos-teammates"
+COS_LABEL = "com.0xjgv.cos"
+JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
+                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and distill")),
+        "other": ((COS_LABEL, "cos serve --host-only: the host and doctor"),)}
+LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
-# Launchd jobs cos no longer ships: `cos doctor` reports one still loaded, and `cos install-launchd`
-# removes any job that runs this cos and is not in its list.
-RETIRED_LABELS = ("com.0xjgv.cos-heartbeat",)
+RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-doctor",
+                  "com.0xjgv.cos-durable")
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
@@ -44,34 +47,46 @@ HELP = (
     ("SET UP", (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
-            "exits 1 on a problem: a missing rex, reason-network, restate-server or gh login, an unloaded job, "
-            "a Restate admin API or a `cos durable serve` that does not answer, a paused or backing-off Restate "
-            "invocation, more Claude Code or Codex sessions running here than `reason-network who` lists on this "
-            "machine",
+            "exits 1 on a problem: a missing rex, reason-network or gh login, an unloaded or retired job, more "
+            "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
+            "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, a "
+            "paused or backing-off Restate invocation",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
-            "`--alert`, the launchd doctor job's run, checks Restate (the admin API, the endpoint, paused "
-            "invocations) and the sessions missing from Reason, and pops you up once per problem, again only "
-            "once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator <person>]]", "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>]]",), (
+            "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
+            "the endpoint, paused invocations) and, everywhere, the sessions missing from Reason, and pops you up "
+            "once per problem, again only once it has cleared and come back")),
+        ("machine", "[--write [--orchestrator <person>] [--notify <person>]]",
+         "print this machine's name and Rex address", "w",
+         ("machine [--write [--orchestrator <person>] [--notify <person>]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
-            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: distill, restate-server, durable, doctor",
+            "mini's); a later `--write` keeps it. With none named, the host refuses every deliver",
+            "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
+            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own")),
+        ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
-            "macOS only: distill on Saturday and Sunday at 10:00, restate-server and `cos durable serve` kept "
-            "running, `cos doctor --alert` at login and every 15 minutes",
-            "run it again when PATH or REX_SERVER changes: the durable and doctor jobs keep this shell's values",
-            "first stops this install's heartbeat loops and retired commands and removes its retired jobs, "
-            "the heartbeat's among them; a job already loaded with the same file is left running",
-            "`--refresh` (run by every install and update) reloads only the jobs this cos already has, "
-            "with their PATH, REX_SERVER and restate-server state dir, and restarts `cos durable serve` on the new code")),
+            "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
+            "machine's person as orchestrator), and on the orchestrator com.0xjgv.restate-server keeps restate-server",
+            "run it again when PATH or REX_SERVER changes: com.0xjgv.cos keeps this shell's values",
+            "first stops this install's heartbeat loops and retired commands and removes its retired jobs "
+            "(distill, cos-durable, cos-doctor, cos-teammates, heartbeat); a job loaded with the same file keeps running",
+            "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
+            "installs this role's jobs with their PATH, REX_SERVER and restate-server state dir, and restarts "
+            "`cos serve` on the new code",
+            "with no screen login (no gui domain) it writes the jobs as LaunchDaemons that run as you to "
+            "<state root>/boot/ and prints the commands an admin runs once; after that, `--refresh` restarts "
+            "`cos serve` with no sudo while its daemon file is unchanged")),
+        ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
+         ("serve [--host-only]",), (
+            "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
+            "at start and every 15 minutes, and `cos distill` on Saturday and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host and the doctor",
+            "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
-            "launchd runs `cos durable serve` on 127.0.0.1:19080 beside restate-server: `cos install-launchd` "
-            "installs both",
+            "`cos serve` runs the endpoint on the orchestrator, on 127.0.0.1:19080 beside restate-server",
             "`serve` registers itself with the admin API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) "
             "on start; `register` does only that",
             "`status` prints whether restate-server answers, the deployment, and how many PR, Branch and Poller "
@@ -120,7 +135,7 @@ HELP = (
             "`tidy`, from any directory, has the teammate check its lessons and tidy memory/",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
-            "`host` answers those questions on the teammate's machine; its launchd job (cos install-launchd) runs it")),
+            "`host` answers those questions on the teammate's machine; `cos serve` runs it")),
         ("teammates", "[--json|--all|--report]", "list the teammates you can ask from here", "r",
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "each teammate in teammates/ at or above this repo (or dir), nearest first, then the global ones; "
@@ -203,7 +218,8 @@ HELP = (
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
             "`cos distill --dry-run` previews the run and opens nothing",
-            "launchd runs it at the weekend; it needs the cos source repo at COS_SRC (~/Code/cos)")),
+            "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
+            "(~/Code/cos)")),
     )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
@@ -229,7 +245,7 @@ ENV = """the environment cos reads
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
-  REX_SERVER              `cos install-launchd` copies it, with PATH, into the durable and doctor jobs
+  REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080)
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
@@ -630,15 +646,15 @@ def _restate_problems(alert=False):
         return {"admin": f"restate admin: {e}"}
     problems = {}
     # --alert calls no launchctl, so the hint names both domains: a LaunchAgent, or an admin's LaunchDaemon.
-    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{DURABLE_LABEL}` "
-            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{DURABLE_LABEL}`)")
+    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
+            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{COS_LABEL}`)")
     # restate-server calls the endpoint it registered; while that is down, no handler runs.
     for d in served:
         uri = str(d.get("uri") or "").rstrip("/")
         try:
             ingress.request(f"{uri}/health", method="GET", timeout=5)
         except ingress.Error as e:
-            problems["endpoint"] = f"cos durable serve does not answer ({e}): no Restate handler runs: {kick}"
+            problems["endpoint"] = f"the Restate endpoint does not answer ({e}): no Restate handler runs: {kick}"
     if not served:
         problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
     inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
@@ -700,37 +716,52 @@ def _session_problems(procs):
                                "the daemon"}
 
 
+def _machine():
+    sys.path.append(str(PKG / "bin"))
+    import machine
+    return machine.read() or {}
+
+
+def _notify_to():
+    sys.path.append(str(PKG / "bin"))
+    import machine
+    return machine.notify_to()
+
+
+def _role():
+    m = _machine()
+    return "orchestrator" if m.get("person") and m["person"] == m.get("orchestrator") else "other"
+
+
 def _machine_problems(procs):
     """What keeps the orchestrator's wakes from this machine's sessions, as {key: text}. Each wake comes through
     `cos teammate host`'s cos-actions Reason session, which serves only machine.json's orchestrator: machine.json
     naming none, and no `reason-network listen --as cos-actions` running."""
     problems = {}
-    try:
-        boss = json.loads((profile_config.state_root() / "machine.json").read_text()).get("orchestrator")
-    except (OSError, ValueError, AttributeError):
-        boss = None
-    if not (isinstance(boss, str) and boss):
+    if not _machine().get("orchestrator"):
         problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
                                "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
     if not any(Path(argv[0]).name == "reason-network" and argv[1:4] == ["listen", "--as", "cos-actions"]
                for _, _, argv in procs):
         problems["cos-actions"] = ("no `reason-network listen --as cos-actions` runs here, so this machine's sessions "
-                                   "get no WAKE: cos teammate host runs it; `cos install-launchd` loads its job, and "
-                                   f"`launchctl kickstart -k gui/{os.getuid()}/{TEAMMATES_LABEL}` restarts it")
+                                   "get no WAKE: `cos serve` runs it; `cos install-launchd` loads its job, and "
+                                   f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` restarts it")
     return problems
 
 
 def _alert(problems):
-    """One line per problem, and one pop-up to the human for each problem not popped up yet. .doctor-alerted.json
-    under the state root keeps the keys popped up: a problem that clears leaves it, so its return pops up again,
-    and a failed pop-up is never kept, so the next run sends it again."""
+    """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
+    machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
+    keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
+    so the next run sends it again."""
     record = profile_config.state_root() / ".doctor-alerted.json"
     try:
         alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
     except (OSError, ValueError, TypeError):
         alerted = set()
     try:
-        person = json.loads(_reason("who", "--json")).get("person") if set(problems) - alerted else None
+        person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
+            if set(problems) - alerted else None
     except (TypeError, ValueError, AttributeError):
         person = None
     kept = alerted & set(problems)
@@ -767,9 +798,11 @@ def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
         return 2
+    orchestrator = _role() == "orchestrator"
     if args:
         procs = _processes()
-        return _alert({**_restate_problems(alert=True), **_session_problems(procs), **_machine_problems(procs)})
+        return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
+                       **_machine_problems(procs)})
     problems = []
 
     def line(text, problem=False):
@@ -815,7 +848,7 @@ def doctor(args):
     accounts = re.findall(r"account (\S+)", gh)
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
     if shutil.which("launchctl"):
-        for label in (RESTATE_LABEL, DURABLE_LABEL, DOCTOR_LABEL):
+        for label, _ in JOBS["orchestrator" if orchestrator else "other"]:
             domain = _launchd_domain(label)
             line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
                  f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
@@ -828,14 +861,15 @@ def doctor(args):
                 line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
                      f"`sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist",
                      problem=True)
-        restate = shutil.which("restate-server")
-        line(f"restate-server: {restate}" if restate else
-             "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
-        found = _restate_problems()
-        if "admin" not in found:
-            line(f"restate admin {ingress.admin_url()}: up")
-        for text in found.values():
-            line(text, problem=True)
+        if orchestrator:
+            restate = shutil.which("restate-server")
+            line(f"restate-server: {restate}" if restate else
+                 "restate-server: not on PATH; brew install restatedev/tap/restate-server", problem=not restate)
+            found = _restate_problems()
+            if "admin" not in found:
+                line(f"restate admin {ingress.admin_url()}: up")
+            for text in found.values():
+                line(text, problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -906,6 +940,21 @@ def _cos_job(agent, cos):
     return job if any(a == str(cos) or f"'{cos}'" in a for a in argv if isinstance(a, str)) else None
 
 
+def _plist(path):
+    try:
+        return plistlib.loads(path.read_bytes())
+    except (OSError, plistlib.InvalidFileException):
+        return None
+
+
+def _daemon(text, home):
+    user = pwd.getpwuid(os.getuid()).pw_name
+    job = plistlib.loads(text.encode())
+    job["UserName"] = user
+    job.setdefault("EnvironmentVariables", {}).update(HOME=str(home), USER=user, LOGNAME=user)
+    return job
+
+
 def install_launchd(args):
     if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
@@ -925,39 +974,44 @@ def install_launchd(args):
         return 1
     home = Path.home()
     cos = Path(sys.argv[0]).absolute()
-    domain = f"gui/{os.getuid()}"
     agents = home / "Library/LaunchAgents"
-    jobs = ((LAUNCHD_LABEL, "cos distill: Saturday and Sunday 10:00"),
-            (RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
-            (DURABLE_LABEL, "cos durable serve: kept running on 127.0.0.1:19080"),
-            (DOCTOR_LABEL, "cos doctor --alert: at login and every 15 minutes"),
-            (TEAMMATES_LABEL, "cos teammate host: answers this machine's teammates over Reason Network"))
-    labels = {label for label, _ in jobs}
-    for agent in sorted(agents.glob("*.plist")):
-        if agent.stem not in labels and _cos_job(agent, cos):
+    daemons = any(_cos_job(path, cos) for path in LAUNCH_DAEMONS.glob("*.plist"))
+    if refresh and not daemons and not any(_cos_job(path, cos) for path in agents.glob("*.plist")):
+        return int(failed)
+    # With no screen login (the mini: FileVault on, no auto-login) there is no gui domain and no LaunchAgent loads:
+    # the jobs are LaunchDaemons that run as this user, which only an admin installs. A machine whose daemons run
+    # this cos keeps them when someone logs in at its screen.
+    gui = not daemons and \
+        subprocess.run(["launchctl", "print", f"gui/{os.getuid()}"], capture_output=True).returncode == 0
+    domain, folder = (f"gui/{os.getuid()}", agents) if gui else ("system", LAUNCH_DAEMONS)
+    role = _role()
+    labels = {label for label, _ in JOBS[role]}
+    mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
+    # The jobs get this shell's PATH, REX_SERVER and SSH_AUTH_SOCK: launchd's own PATH finds neither rex nor rex-agents, ledger,
+    # gh or reason-network where this shell does.
+    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
+    if refresh:
+        for label in (*RETIRED_LABELS, COS_LABEL):
+            env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
+    try:
+        state = Path((_plist(folder / f"{RESTATE_LABEL}.plist") or {})["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
+    except (KeyError, TypeError):
+        state = profile_config.state_root()
+    retired = sorted(set(mine) - labels)
+    if gui:
+        for label in retired:
+            agent = folder / f"{label}.plist"
             subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
-    # The durable and doctor jobs get this shell's PATH and REX_SERVER: launchd's own PATH finds
-    # neither rex nor rex-agents, ledger, gh or reason-network where this shell does.
-    # A refresh runs from an installer whose shell may not be that one, so it keeps the jobs' own.
-    env = {"PATH": os.environ.get("PATH", ""), "REX_SERVER": os.environ.get("REX_SERVER", "")}
-    state = profile_config.state_root()
-    if refresh:
-        for label in (DOCTOR_LABEL, DURABLE_LABEL):
-            env.update((_cos_job(agents / f"{label}.plist", cos) or {}).get("EnvironmentVariables", {}))
-        try:
-            server = plistlib.loads((agents / f"{RESTATE_LABEL}.plist").read_bytes())
-            state = Path(server["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
-        except (OSError, plistlib.InvalidFileException, KeyError, TypeError):
-            pass
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
               "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(state),
-              "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or ""}
-    for label, what in jobs:
-        agent = agents / f"{label}.plist"
-        if refresh and not _cos_job(agents / f"{DURABLE_LABEL}.plist" if label == RESTATE_LABEL else agent, cos):
-            continue
+              "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or "",
+              "__HOST_ONLY__": "" if role == "orchestrator" else "\n    <string>--host-only</string>"}
+    boot = profile_config.state_root() / "boot"
+    admin = []
+    (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
+    for label, what in JOBS[role]:
         if label == RESTATE_LABEL and not values["__RESTATE_SERVER__"]:
             print("cos install-launchd: restate-server is not on PATH: brew install restatedev/tap/restate-server",
                   file=sys.stderr)
@@ -967,36 +1021,79 @@ def install_launchd(args):
         if f'"{label}" => disabled' in disabled:
             print(f"Skipped {label}: disabled in launchd (`launchctl enable {domain}/{label}` to run it)")
             continue
-        agent.parent.mkdir(parents=True, exist_ok=True)
         text = (PKG / "launchd" / f"{label}.plist").read_text()
         for key, value in values.items():
             text = text.replace(key, value)
-        loaded = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True).returncode == 0
-        if loaded and agent.exists() and agent.read_text() == text:
-            if not (refresh and label == DURABLE_LABEL):
-                print(f"Unchanged {agent} ({what})")
+        shown = _output("launchctl", "print", f"{domain}/{label}")
+        job = folder / f"{label}.plist"
+        if label == RESTATE_LABEL:
+            (state / ".restate").mkdir(parents=True, exist_ok=True)
+        if not gui:
+            daemon = _daemon(text, home)
+            # A daemon starts outside any login, so no ssh agent reaches git over ssh but the one this shell names.
+            if label == COS_LABEL and env["SSH_AUTH_SOCK"]:
+                daemon["EnvironmentVariables"]["SSH_AUTH_SOCK"] = env["SSH_AUTH_SOCK"]
+            boot.mkdir(parents=True, exist_ok=True)
+            (boot / f"{label}.plist").write_bytes(plistlib.dumps(daemon))
+            if shown is None or _plist(job) != daemon:
+                admin.append((label, shown is not None))
+            elif not (refresh and label == COS_LABEL):
+                print(f"Unchanged {job} ({what})")
+            else:
+                pid = re.search(r"^\s*pid = (\d+)$", shown, re.M)
+                try:
+                    if pid:
+                        os.kill(int(pid[1]), signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    print(f"cos install-launchd: pid {pid[1]} of system/{label} is not yours: as an admin, run "
+                          f"`sudo launchctl kickstart -k system/{label}`", file=sys.stderr)
+                    failed = True
+                    continue
+                print(f"Restarted {job} ({what})" + (f": stopped pid {pid[1]}" if pid else ""))
+            continue
+        if shown is not None and job.exists() and job.read_text() == text:
+            if not (refresh and label == COS_LABEL):
+                print(f"Unchanged {job} ({what})")
             elif subprocess.run(["launchctl", "kickstart", "-k", f"{domain}/{label}"]).returncode:
                 print(f"cos install-launchd: launchctl kickstart -k {domain}/{label} failed", file=sys.stderr)
                 failed = True
             else:
-                print(f"Restarted {agent} ({what})")
+                print(f"Restarted {job} ({what})")
             continue
-        (home / ".local/state/cos/distill").mkdir(parents=True, exist_ok=True)
-        (Path(values["__STATE__"]) / ".restate").mkdir(parents=True, exist_ok=True)
-        agent.write_text(text)
-        subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
-        if subprocess.run(["launchctl", "bootstrap", domain, str(agent)]).returncode:
-            print(f"cos install-launchd: launchctl bootstrap {domain} {agent} failed", file=sys.stderr)
+        job.parent.mkdir(parents=True, exist_ok=True)
+        job.write_text(text)
+        subprocess.run(["launchctl", "bootout", domain, str(job)], capture_output=True)
+        if subprocess.run(["launchctl", "bootstrap", domain, str(job)]).returncode:
+            print(f"cos install-launchd: launchctl bootstrap {domain} {job} failed", file=sys.stderr)
             failed = True
             continue
-        print(f"Loaded {agent} ({what})")
+        print(f"Loaded {job} ({what})")
+    if gui:
+        return int(failed)
+    for label in RETIRED_LABELS:
+        (boot / f"{label}.plist").unlink(missing_ok=True)
+    if retired or admin:
+        print("No screen login here, so the jobs are LaunchDaemons; as an admin, run once:")
+        for label in retired:
+            if _output("launchctl", "print", f"system/{label}") is not None:
+                print(f"  sudo launchctl bootout system/{label}")
+            print(f"  sudo rm {shlex.quote(str(folder / f'{label}.plist'))}")
+        for label, loaded in admin:
+            staged, daemon = shlex.quote(str(boot / f"{label}.plist")), shlex.quote(str(folder / f"{label}.plist"))
+            if loaded:
+                print(f"  sudo launchctl bootout system/{label}")
+            print(f"  sudo install -m 644 -o root -g wheel {staged} {daemon}")
+            print(f"  sudo launchctl bootstrap system {daemon}")
     return int(failed)
 
 
 HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
-            "install-launchd": install_launchd, "durable": durable, "ledger": ledger_main, "update": update}
+            "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
+            "update": update}
 
 
 def main(argv=None):

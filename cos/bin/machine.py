@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """This machine's identity, {"reason": <its Reason machine name>, "person": <its Reason person, or null>,
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
-runs here, or null>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network
-call.
+runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
+machine's own>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
 
-usage: cos machine [--write [--orchestrator <person>]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>]]
 """
 import json
 import os
@@ -15,7 +15,8 @@ from pathlib import Path
 import effects
 from claim import state_root
 
-USAGE = "usage: cos machine [--write [--orchestrator <person>]]"
+USAGE = "usage: cos machine [--write [--orchestrator <person>] [--notify <person>]]"
+NAMED = ("orchestrator", "notify")
 
 
 def path():
@@ -24,16 +25,24 @@ def path():
 
 def valid(m):
     return isinstance(m, dict) and isinstance(m.get("reason"), str) and bool(m["reason"]) \
-        and all(m.get(k) is None or isinstance(m[k], str) and bool(m[k]) for k in ("person", "rex", "orchestrator"))
+        and all(m.get(k) is None or isinstance(m[k], str) and bool(m[k]) for k in ("person", "rex", *NAMED))
 
 
 def read():
-    """machine.json as {reason, person, rex, orchestrator}, or None when it is missing or malformed."""
+    """machine.json as {reason, person, rex, orchestrator, notify}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
         return None
-    return {k: m.get(k) for k in ("reason", "person", "rex", "orchestrator")} if valid(m) else None
+    return {k: m.get(k) for k in ("reason", "person", "rex", *NAMED)} if valid(m) else None
+
+
+def notify_to():
+    """Where the human's pop-ups go: the notify person's cos-actions session, or None for this machine's own person.
+    Reason takes a bare person only as your own name, so another person's pop-up rides to a session it runs."""
+    m = read() or {}
+    other = m.get("notify")
+    return f"{other}/cos-actions" if other and other != m.get("person") else None
 
 
 def probe():
@@ -61,8 +70,10 @@ def write(m):
 
 
 def main(args):
-    if args not in ([], ["--write"]) and not (len(args) == 3 and args[:2] == ["--write", "--orchestrator"]
-                                              and args[2] and not args[2].startswith("-") and "/" not in args[2]):
+    named = dict(zip(args[1::2], args[2::2]))
+    if args and not (args[0] == "--write" and len(args) % 2 and len(named) == len(args) // 2
+                     and set(named) <= {f"--{k}" for k in NAMED}
+                     and all(v and not v.startswith("-") and "/" not in v for v in named.values())):
         print(USAGE, file=sys.stderr)
         return 2
     m = (probe() if args else read() or probe())
@@ -70,7 +81,8 @@ def main(args):
         print("cos machine: reason-network who --json names no machine", file=sys.stderr)
         return 1
     if args:
-        m["orchestrator"] = args[2] if len(args) == 3 else (read() or {}).get("orchestrator")
+        kept = read() or {}
+        m.update({k: named.get(f"--{k}", kept.get(k)) for k in NAMED})
         write(m)
     print(json.dumps(m, sort_keys=True))
     return 0
