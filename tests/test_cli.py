@@ -508,8 +508,9 @@ class DoctorTests(unittest.TestCase):
         self.up = f"http://127.0.0.1:{server.server_port}"
         # The registered endpoint: the stub answers its /health too.
         self.replies["/deployments"] = {"deployments": [{"uri": self.up + "/", "id": "dp_1", "services": [{"name": "PR"}]}]}
+        self.replies["/restate/health"] = {}
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
-                        COS_RESTATE_ADMIN=self.up)
+                        COS_RESTATE_ADMIN=self.up, COS_RESTATE_INGRESS=self.up)
         self.env.pop("REASON_NETWORK", None)
         self.env.pop("CLAUDE_CONFIG_DIR", None)
 
@@ -587,6 +588,23 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")],
                          ["PROBLEM launchd com.0xjgv.cos-teammates: loaded, but cos no longer ships it; "
                           "run `cos install-launchd --refresh`"])
+
+    def test_another_machine_whose_orchestrator_ingress_does_not_answer_is_a_problem_popped_up_once(self):
+        (self.state / "machine.json").write_text(LAPTOP)
+        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos) echo loaded;; *) exit 113;; esac')
+        self.env["COS_RESTATE_INGRESS"] = url = closed_port()
+        want = f"PROBLEM the orchestrator's Restate ingress does not answer (GET {url}/restate/health: "
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1)
+        [line] = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
+        self.assertTrue(line.startswith(want), line)
+        self.assertTrue(line.endswith("set COS_RESTATE_INGRESS to the orchestrator's ingress in the shell profile, "
+                                      "then run `cos install-launchd`"), line)
+        self.assertEqual((self.doctor("--alert").stdout, self.pops()), (line + "\n", ["cos doctor: " + line[8:]]))
+        self.doctor("--alert")
+        self.assertEqual((len(self.pops()), self.alerted()), (1, ["ingress"]))
+        (self.state / "machine.json").write_text(MINI)
+        self.assertNotIn("ingress does not answer", self.doctor().stdout)
 
     def test_old_names_warn_without_failing(self):
         self.ps.write_text("   24 ?? bash /u/.local/bin/cos-start a\n"
