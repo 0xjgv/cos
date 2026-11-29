@@ -1,6 +1,6 @@
 # One orchestrator on the mini
 
-One Restate on the mini runs cos for every machine. It reads each PR that a session pushed or watched. For each change the PR needs, it sends one message to the session that owns the PR. The other machines run only hooks, CLIs and `cos teammate host`.
+One Restate on the mini runs cos for every machine. It reads each PR that a session pushed or watched. For each change the PR needs, it sends one message to the session that owns the PR. The other machines run only hooks, CLIs and `cos serve --host-only`.
 
 This page describes what shipped in #123, #124, #125 and #126 (main @ df533ab). The exact wake rules are in the README paragraph **Who gets a WAKE**, and the delivery table is in [`cos/bin/deliver.py`](../cos/bin/deliver.py).
 
@@ -8,8 +8,8 @@ This page describes what shipped in #123, #124, #125 and #126 (main @ df533ab). 
 
 | Machine | Runs | launchd |
 |---|---|---|
-| the mini, `0xjgv-mini` | `restate-server` 1.8.1, `cos durable serve`, `cos doctor --alert`, `cos distill`, and `cos teammate host` once its daemon is installed | LaunchDaemons with `UserName juan` |
-| every other machine | the hooks, the CLIs, `cos teammate host` | LaunchAgents, only `com.0xjgv.cos-teammates` loaded |
+| the mini, `0xjgv-mini` | `restate-server` 1.8.1, and `cos serve`: the endpoint, the host, `cos doctor --alert` every 900 s and the weekend `cos distill` | two LaunchDaemons with `UserName juan`: `com.0xjgv.restate-server`, `com.0xjgv.cos` |
+| every other machine | the hooks, the CLIs, `cos serve --host-only`: the host and the doctor | one LaunchAgent, `com.0xjgv.cos` |
 
 `cos durable serve` listens on `127.0.0.1:19080` on the mini, and only restate-server calls it. It serves four objects:
 
@@ -35,7 +35,7 @@ This page describes what shipped in #123, #124, #125 and #126 (main @ df533ab). 
   SessionStart, SessionEnd --------> PR.session
                                      Poller reads GitHub
                                      PR.observe: a settled wake key
-                                     Owner.offer ---- Reason ------->  cos teammate host, session cos-actions
+                                     Owner.offer ---- Reason ------->  cos serve's host, session cos-actions
                                                      deliver           deliver.py reads local Rex and Reason
                                                                        live: reason-network send -> session
                                                                        gone: resume the session with the packet
@@ -82,8 +82,8 @@ The host serves only the Reason person that `machine.json` names as `orchestrato
 |---|---|---|
 | WAKE packet | the owner | Once per settled wake key. From the second failed CI round, it carries `round <k>`. |
 | End notice | each subscriber that did not decline | Once, when the PR merges or closes. |
-| Missed pop-up | the mini's Reason person | Once per head, when no subscriber can take the wake. It lists each subscriber's resume line. |
-| Ready-to-merge pop-up | the mini's Reason person | Once per head, for a PR that a `cos watch` session holds. `cos queue` lists it as `watch:ready:`. |
+| Missed pop-up | the `notify` person in `machine.json` | Once per head, when no subscriber can take the wake. It lists each subscriber's resume line. |
+| Ready-to-merge pop-up | the `notify` person in `machine.json` | Once per head, for a PR that a `cos watch` session holds. `cos queue` lists it as `watch:ready:`. |
 | Reviewer re-request | GitHub | Once per sha and reviewer, for a human who commented or requested changes on an older commit. A failed call costs one pop-up. |
 | Reject | the owner | When the human runs `cos decide <id> reject`. |
 
@@ -97,15 +97,13 @@ On every machine, the mini included, name the orchestrator:
 
 Install the hooks in `~/.claude/settings.json` as the README shows under **Who gets a WAKE**.
 
-On the mini, the jobs are LaunchDaemons. The mini runs headless with FileVault on and no GUI login, so a LaunchAgent never loads there. `cos install-launchd` writes only LaunchAgents, so an admin installs the daemons by hand, and `--refresh` leaves them alone. After `cos update` on the mini, restart the endpoint. It registers itself again on start.
+Run `cos install-launchd` on each machine. It installs the jobs for the machine's role: `machine.json` names the mini as `orchestrator`.
 
-	sudo launchctl kickstart -k system/com.0xjgv.cos-durable
+On the mini, the jobs are LaunchDaemons. The mini runs headless with FileVault on and no GUI login, so a LaunchAgent never loads there. With no GUI login, `cos install-launchd` stages the two daemons in `~/.local/state/cos/boot/` and prints the `sudo` commands an admin runs once. After that, `cos update` (or `make install`) restarts `cos serve` with no `sudo`: it stops the process, and launchd's `KeepAlive` starts the new code.
 
-On the laptop, run `cos install-launchd`, then disable the three jobs that run only on the mini. `cos install-launchd` skips a disabled job.
+On the mini, name the laptop's person as `notify`, so pop-ups reach a screen:
 
-	launchctl disable gui/$(id -u)/com.0xjgv.restate-server
-	launchctl disable gui/$(id -u)/com.0xjgv.cos-durable
-	launchctl disable gui/$(id -u)/com.0xjgv.cos-doctor
+	cos machine --write --notify juans-gaitan-0xjgv-2
 
 Then set `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` in the shell profile.
 
@@ -116,13 +114,12 @@ Then set `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` in the shell profile.
 - `cos pr <url>`: one PR, read from GitHub. It reads no Restate.
 - `cos doctor`: the launchd jobs, the admin API, the endpoint's `/health`, paused invocations, the `orchestrator` in `machine.json`, the `cos-actions` listener, and sessions that Reason does not list.
 - `cos durable ui`: the Restate UI. An `Owner`'s state holds the last reply for each PR as `prs[<pr>].delivery`. The `deliver` step in its journal holds the same reply.
-- The host's log on each machine, `~/.local/state/cos/teammates-launchd.log`, has one `cos deliver: <id> <conv>: <result>: <why>` line per request. The endpoint's log on the mini is `~/.local/state/cos/durable-launchd.log`.
+- `cos serve`'s log on each machine, `~/.local/state/cos/cos-launchd.log`, has one `cos deliver: <id> <conv>: <result>: <why>` line per request, and on the mini the endpoint's requests too.
 
 ## Known limits
 
 - Each delivery attempt leaves one idle `cos-wake-*` Reason session. Nothing removes them.
 - A machine that never replies holds its sessions' wakes. Each read retries with a new id. The wake does not pass to the next candidate, and the human gets no pop-up.
 - The end notice and the reject go from the mini to a Reason address. The mini can resolve only its own sessions, so a session on another machine that only pushed gets neither. A `cos watch` session stored its address and gets both.
-- Every pop-up goes to the mini's own Reason person (`popup()` in `cos/durable/objects.py`), so `--notify` shows it on the mini's screen. The mini has no GUI login.
-- `cos doctor` on the laptop reports the restate-server, cos-durable and cos-doctor jobs as not loaded, and the endpoint's `/health` as down. Those jobs run only on the mini.
+- `cos serve` runs the doctor. If the process hangs without exiting, nothing reports it.
 - Nothing writes `<ledger>/wakes.jsonl` now. `cos retro`, `cos distill` and `cos watches` read only its history.
