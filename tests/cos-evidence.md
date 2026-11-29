@@ -1,0 +1,1 @@
+`tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head, printing its review places and open risks one line each, and refuses a stale SHA, a failing criterion, no review place (none, missing, four, an empty `why`), a missing file, malformed JSON, a schema gap and another PR.

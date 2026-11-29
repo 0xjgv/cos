@@ -1,0 +1,90 @@
+`tests/test_cli.py`: the dispatcher,
+`cos help` (the index by stage with every dispatched command and its tags, `cos help <command>` with its usage and at least two hints, a script's usage line matching the script's own, `cos help env`),
+`cos` and `ledger` as the installed commands,
+`cos ledger` running ledger's `main`,
+`cos board` running `board.py`,
+`cos pr` from one GraphQL call and no Restate read (a lead, a number, a PR URL, and a PR URL with no ledger),
+`cos prompt`,
+`cos profiles` (each packaged and user profile with its harness and when to use it, a user profile winning a clash, a missing description reported, `--json`),
+`cos doctor` (this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
+`com.0xjgv.cos` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
+a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
+for a LaunchDaemon,
+its `sudo launchctl bootout`;
+on the orchestrator alone `restate-server` on PATH,
+the Restate admin API answering,
+each registered endpoint answering its `/health` (a down one, or no deployment serving `PR`, a problem line),
+each `paused` or `backing-off` invocation from a stub admin `/query` a problem line naming its `restate inv resume` and `kill` commands,
+more interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
+equal counts none,
+`-p`,
+`--print`,
+`claude mcp`,
+`codex exec`,
+`codex app-server` and a process with no terminal not counted and no `who` read with none left,
+a failed `who` its own line,
+a `machine.json` with no orchestrator or none at all and no `reason-network listen --as cos-actions` process each a problem line,
+on another machine an orchestrator ingress (`COS_RESTATE_INGRESS`) not answering `/restate/health` a problem line,
+popped up once by `--alert`,
+and none on the orchestrator,
+`ledger` on PATH the one installed beside `cos`),
+`cos doctor --alert` (on the orchestrator the same Restate problems but a backing-off invocation,
+none on another machine with the admin API down,
+and the sessions missing from Reason and those two machine problems popped up once and again after they clear,
+one line each and exit 1,
+one `reason-network send --notify` per problem to `machine.json`'s notify person's `cos-actions` session (no `who` read),
+else to `who`'s: a problem that persists not sent again,
+one that cleared and came back sent again,
+a failed send or `who` sent again next run;
+only `.doctor-alerted.json` written, no `gh` or `launchctl` call),
+`cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),
+`cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server and `cos serve` jobs,
+every other machine's `cos serve --host-only` alone,
+`machine.json` missing included,
+`com.0xjgv.cos` with PATH,
+REX_SERVER and COS_RESTATE_INGRESS,
+restate-server's binary,
+ports and state dir;
+restate-server missing from PATH failing only its job;
+a loaded job with the same file not reloaded, an unloaded one reloaded, and `--refresh` restarting `com.0xjgv.cos` with `launchctl kickstart -k`;
+a disabled job skipped and a failed bootstrap not stopping the next;
+a laptop's `--refresh` removing the retired distill,
+heartbeat,
+teammate host,
+doctor and durable jobs and one this cos never shipped,
+keeping restate-server and another program's,
+and installing `com.0xjgv.cos` with PATH,
+REX_SERVER and COS_RESTATE_INGRESS from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the doctor's);
+another cos's refresh calling no `launchctl`;
+with no gui domain the role's jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
+USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone, beside its COS_RESTATE_INGRESS),
+the restate-server daemon's state dir kept,
+a staged retired job removed,
+nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
+and the admin's commands printed in order (bootout and rm of each loaded retired daemon, then bootout of a loaded changed one, install and bootstrap);
+a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
+this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
+`cos watch` against a stub ingress (`PR.get`,
+then `PR.subscribe` with the session's conversation,
+Reason address,
+cwd as its worktree,
+`person` (its address's first part),
+`pane` (`REX_BLOCK`) and real `cwd`,
+keyed `watch:<url>:<conv>:<take>:<id>` with a fresh id per run,
+then `PR.get`: this session first,
+another session first naming it,
+`--take`;
+a session that declined refused with exit 1;
+a failed call exit 1 with the reason;
+refusals with no conversation or Reason session sending nothing) and `cos unwatch` (`PR.decline` of this session keyed `decline:<url>:<conv>:<id>`,
+of everyone keyed `decline:<url>:*:<id>` outside a session,
+after each subscriber still on the PR's branch (read with one `gh` call) by conversation,
+already declined,
+nobody active,
+a failed call or `gh` read exit 1 with nothing declined),
+`cos ack` (`PR.ack` with the session's conversation, the reason as every word after the URL and `ask`, keyed `ack:<url>:<conv>:<id>` with a fresh id per run;
+its line for an ack, and for `--ask` before or after the reason with the pop-up sent or failed, a `/files` URL sent as the PR's;
+exit 1 with nothing on stdout when nothing was acked (its line naming the usual cause, a newer state of the PR that replaced the wake), on HTTP 500, and with no conversation id, then sending nothing;
+usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue URL),
+`cos update` running the bundled installer with `COS_VERSION`,
+every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
