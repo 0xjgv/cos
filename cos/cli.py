@@ -50,11 +50,13 @@ HELP = (
             "reason-network MCP server, an unloaded or retired job, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, a "
-            "paused or backing-off Restate invocation",
+            "paused or backing-off Restate invocation; on every other machine an orchestrator ingress "
+            "(COS_RESTATE_INGRESS) that does not answer",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint, paused invocations) and, everywhere, the sessions missing from Reason, and pops you up "
+            "the endpoint, paused invocations), elsewhere the orchestrator's ingress, and, everywhere, the sessions "
+            "missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
          "print this machine's name and Rex address", "w",
@@ -775,8 +777,16 @@ def _role():
 def _machine_problems(procs):
     """What keeps the orchestrator's wakes from this machine's sessions, as {key: text}. Each wake comes through
     `cos teammate host`'s cos-actions Reason session, which serves only machine.json's orchestrator: machine.json
-    naming none, and no `reason-network listen --as cos-actions` running."""
+    naming none, no `reason-network listen --as cos-actions` running, and, on another machine than the
+    orchestrator, the orchestrator's ingress not answering: the host resolves each reply there."""
     problems = {}
+    if _role() != "orchestrator":
+        try:
+            ingress.request(ingress.ingress_url() + "/restate/health", method="GET", timeout=5)
+        except ingress.Error as e:
+            problems["ingress"] = (f"the orchestrator's Restate ingress does not answer ({e}), so the host's replies "
+                                   "and the hooks' subscribes fail and wakes repeat: set COS_RESTATE_INGRESS to the "
+                                   "orchestrator's ingress in the shell profile, then run `cos install-launchd`")
     if not _machine().get("orchestrator"):
         problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
                                "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
