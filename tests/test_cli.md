@@ -27,6 +27,10 @@ a `machine.json` with no orchestrator or none at all and no `reason-network list
 on another machine an orchestrator ingress (`COS_RESTATE_INGRESS`) not answering `/restate/health` a problem line,
 popped up once by `--alert`,
 and none on the orchestrator,
+the build the stub ingress's `/restate/call/Cos/version` returns compared by commit with this cos's (the same commit no line on either machine;
+another commit a problem line and a pop-up, on another machine naming both builds and on the orchestrator naming `cos install-launchd --refresh`;
+a 404 on the orchestrator an endpoint older than the version probe;
+a reply that is not an object, or an ingress that does not answer, no line),
 `ledger` on PATH the one installed beside `cos`),
 `cos doctor --alert` (on the orchestrator the same Restate problems but a backing-off invocation,
 none on another machine with the admin API down,
@@ -93,3 +97,4 @@ every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
 at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and the restart made;
 an admin API that does not answer restarting with no drain after the cap;
 and on another machine no read at all.
+One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.

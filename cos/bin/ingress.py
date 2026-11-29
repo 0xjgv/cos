@@ -12,7 +12,9 @@ PORT = 19080
 
 
 class Error(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def ingress_url():
@@ -42,7 +44,7 @@ def request(url, body=None, headers=None, method="POST", timeout=5):
                                     timeout=timeout) as done:
             text = done.read().decode()
     except urllib.error.HTTPError as e:
-        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}")
+        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")
     try:
@@ -65,6 +67,21 @@ def send(obj, key, handler, arg=None, idem=None, delay=None, timeout=5):
 def call(obj, key, handler, arg=None, idem=None, timeout=30):
     return request(target("call", obj, key, handler), arg, {"idempotency-key": idem} if idem else None,
                    timeout=timeout)
+
+
+def build(timeout=5):
+    """{version, commit} of the cos the endpoint behind the ingress runs (its Cos.version handler), or None for a build
+    older than that handler, which the ingress answers with 404."""
+    url = f"{ingress_url()}/restate/call/Cos/version"
+    try:
+        found = request(url, timeout=timeout)
+    except Error as e:
+        if e.status == 404:
+            return None
+        raise
+    if not isinstance(found, dict):
+        raise Error(f"POST {url}: no build in {str(found)[:300]}")
+    return found
 
 
 def resolve_awakeable(name, value, timeout=10):

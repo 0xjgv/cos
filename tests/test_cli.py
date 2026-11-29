@@ -29,7 +29,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cos import __version__, cli  # noqa: E402
+from cos import __commit__, __version__, cli  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -449,9 +449,11 @@ class PrTests(unittest.TestCase):
 
 
 class DoctorAdmin(Admin):
-    """The admin stub answering /query from replies[<the table the query reads>]."""
+    """The admin stub answering /query from replies[<the table the query reads>], and any other POST by its path."""
 
     def do_POST(self):
+        if self.path != "/query":
+            return super().do_POST()
         sql = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))["query"]
         self.reply(self.server.replies.get(re.search(r"FROM (\w+)", sql).group(1), {"rows": []}))
 
@@ -511,6 +513,7 @@ class DoctorTests(unittest.TestCase):
         # The registered endpoint: the stub answers its /health too.
         self.replies["/deployments"] = {"deployments": [{"uri": self.up + "/", "id": "dp_1", "services": [{"name": "PR"}]}]}
         self.replies["/restate/health"] = {}
+        self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": __commit__}
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up, COS_RESTATE_INGRESS=self.up)
         self.env.pop("REASON_NETWORK", None)
@@ -607,6 +610,53 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual((len(self.pops()), self.alerted()), (1, ["ingress"]))
         (self.state / "machine.json").write_text(MINI)
         self.assertNotIn("ingress does not answer", self.doctor().stdout)
+
+    def problems(self, got):
+        return [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
+
+    def test_a_machine_on_another_commit_than_the_orchestrator_is_a_problem_popped_up(self):
+        (self.state / "machine.json").write_text(LAPTOP)
+        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos) echo loaded;; *) exit 113;; esac')
+        got = self.doctor()
+        self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
+        self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": "f0f0f0f"}
+        here = cos(["version"]).stdout.strip()
+        want = (f"PROBLEM this machine runs cos {here} and the orchestrator cos {__version__} (f0f0f0f): a deliver "
+                "request or reply that changed between two builds can fail with no error, so wakes stop; install one "
+                "build on both, the orchestrator first")
+        got = self.doctor()
+        self.assertEqual((got.returncode, self.problems(got)), (1, [want]), got.stdout)
+        self.assertEqual((self.doctor("--alert").stdout, self.pops()), (want + "\n", ["cos doctor: " + want[8:]]))
+
+    def test_an_orchestrator_whose_endpoint_runs_another_commit_than_the_installed_cos_is_a_problem(self):
+        here = cos(["version"]).stdout.strip()
+        tail = (f", but cos {here} is installed: cos serve kept the code it started with; run "
+                "`cos install-launchd --refresh` and any admin commands it prints")
+        self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": "f0f0f0f"}
+        got = self.doctor()
+        want = f"PROBLEM the Restate endpoint runs cos {__version__} (f0f0f0f)" + tail
+        self.assertEqual((got.returncode, self.problems(got)), (1, [want]), got.stdout)
+        self.assertEqual((self.doctor("--alert").stdout, self.pops()), (want + "\n", ["cos doctor: " + want[8:]]))
+        del self.replies["/restate/call/Cos/version"]  # a build with no Cos service: the ingress answers 404
+        self.assertEqual(self.problems(self.doctor()),
+                         ["PROBLEM the Restate endpoint runs a cos older than the version probe" + tail])
+
+    def test_one_commit_abbreviated_to_two_lengths_is_no_skew(self):
+        same = [("f8069d9", "f8069d9"), ("f8069d9", "f8069d9a1"), ("f8069d9a1-dirty", "f8069d9-dirty"), ("", "")]
+        other = [("f8069d9", "f8069da"), ("f8069d9", "f8069d9-dirty"), ("f8069d9", ""), ("", "f8069d9")]
+        self.assertEqual(([cli._same_commit(a, b) for a, b in same], [cli._same_commit(a, b) for a, b in other]),
+                         ([True] * 4, [False] * 4))
+
+    def test_a_probe_that_gets_no_build_back_is_no_skew(self):
+        self.replies["/restate/call/Cos/version"] = "not a build"
+        for machine in (MINI, LAPTOP):
+            (self.state / "machine.json").write_text(machine)
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout), (0, ""), machine)
+        self.env["COS_RESTATE_INGRESS"] = closed_port()  # the orchestrator's: its admin API and endpoint still answer
+        (self.state / "machine.json").write_text(MINI)
+        got = self.doctor()
+        self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
 
     def test_old_names_warn_without_failing(self):
         self.ps.write_text("   24 ?? bash /u/.local/bin/cos-start a\n"
