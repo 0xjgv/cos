@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import time
 
-# SessionEnd's budget counts from here, before the imports: on a loaded machine
+# SessionEnd's and Stop's budgets count from here, before the imports: on a loaded machine
 # the hook took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
@@ -25,6 +25,7 @@ except ImportError:
 
 FRESH_S = 600
 END_S = 0.8
+STOP_S = 1.5
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -193,6 +194,24 @@ def ended(conv):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
 
 
+def stopped(conv):
+    """Owner.stop names each wake the session leaves unanswered: one stops.jsonl row each, and with its reason the
+    stop is refused."""
+    got = ingress.call("Owner", conv, "stop", timeout=max(STARTED + STOP_S - time.monotonic(), 0.01))
+    owed = got.get("owed") if isinstance(got, dict) else None
+    if not isinstance(owed, list):
+        raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
+    reason = got["reason"] if isinstance(got.get("reason"), str) else None
+    if owed:
+        path = Path(state_root()) / ".sessions" / "stops.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a") as f:
+            f.write("".join(json.dumps({"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"],
+                                        "flags": o["flags"], "blocked": bool(reason)}) + "\n" for o in owed))
+    if reason:
+        print(json.dumps({"decision": "block", "reason": reason}))
+
+
 def resumed(conv, cwd):
     at = where(cwd)
     for key in subscribed(conv, ("active", "offline"), 5):
@@ -205,10 +224,18 @@ def main():
     hook = json.load(sys.stdin)
     conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
     event = hook.get("hook_event_name")
-    if event in ("SessionStart", "SessionEnd"):
-        if conversation(conv) and (event == "SessionEnd" or hook.get("source") == "resume"):
+    if event in ("SessionStart", "SessionEnd", "Stop"):
+        # A stop the gate refused comes back with stop_hook_active: it stands.
+        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
+                  "Stop": not hook.get("stop_hook_active")}[event]
+        if conversation(conv) and wanted:
             try:
-                ended(conv) if event == "SessionEnd" else resumed(conv, hook.get("cwd") or os.getcwd())
+                if event == "Stop":
+                    stopped(conv)
+                elif event == "SessionEnd":
+                    ended(conv)
+                else:
+                    resumed(conv, hook.get("cwd") or os.getcwd())
             except ingress.Error as e:
                 log(f"{conv} {event}: {e}")
         return

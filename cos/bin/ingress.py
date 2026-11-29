@@ -77,7 +77,7 @@ def lit(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs")
+KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs", "acks")
 
 
 def objects(*names):

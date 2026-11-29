@@ -250,4 +250,55 @@ hooklog=$COS_STATE/.sessions/hook.log
   sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionStart: POST $COS_RESTATE_ADMIN/query: HTTP 500: " &&
   sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: " ||
   fail "session hooks with restate-server down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+
+log=$tmp/stop.log
+export COS_STATE=$tmp/stop-state
+stops=$COS_STATE/.sessions/stops.jsonl hooklog=$COS_STATE/.sessions/hook.log
+reason=$'cos: the WAKE packet above is not answered.\nIf you already handled it, stop again.'
+jq -n --arg r "$reason" --arg u https://github.com/o/r/pull/ '
+  def stop(s): "/restate/call/Owner/" + ("claude-code:" + s | @uri) + "/stop";
+  {(stop("s-1")): {owed: [{pr: ($u + "1"), key: "k1", flags: ["ci-failed"]}], reason: $r},
+   (stop("s-2")): {owed: [{pr: ($u + "1"), key: "k1", flags: ["ci-failed"]},
+                          {pr: ($u + "2"), key: "k2", flags: ["review-threads", "conflict"]}], reason: null},
+   (stop("s-3")): {owed: [], reason: null}}' >"$log.replies"
+serve "$log"
+payload() { printf '{"hook_event_name": "Stop", "session_id": "%s", "stop_hook_active": %s, "cwd": "/w"}' "$1" "${2:-false}"; }
+# rows <label> <conv> <want>: the session's rows in stops.jsonl, each with an ISO `at`, are <want> without it.
+rows() {
+  jq -se --arg c "claude-code:$2" --argjson want "$3" 'map(select(.conv == $c))
+    | all(.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and map(del(.at)) == $want' "$stops" >/dev/null ||
+    fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
+}
+row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
+out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
+jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
+  fail "Stop with a reason: printed '$out', not one block decision"
+rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 1 1 '["ci-failed"]' true)]"
+[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: null}' "$log" >/dev/null ||
+  fail "Stop: sent $(cat "$log")"
+session "Stop owing two wakes, no reason" "$(payload s-2)" ""
+rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
+  "[$(row s-2 1 1 '["ci-failed"]' false), $(row s-2 2 2 '["review-threads", "conflict"]' false)]"
+session "Stop owing nothing" "$(payload s-3)" ""
+[[ $(grep -c . "$stops") == 3 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
+: >"$log"
+session "Stop with stop_hook_active" "$(payload s-1 true)" ""
+session "Stop, a bad session id" "$(payload "bad id")" ""
+[[ ! -s $log && $(grep -c . "$stops") == 3 && ! -e $hooklog ]] ||
+  fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
+printf %s /restate/call/ >"$log.hang"
+session "Stop, restate-server hangs" "$(payload s-1)" ""
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 2.0) }' ||
+  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 2.0 s"
+rm "$log.hang"
+touch "$log.down"
+session "Stop, restate-server refuses" "$(payload s-1)" ""
+rm "$log.down"
+kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
+session "Stop, restate-server down" "$(payload s-1)" ""
+[[ $(grep -c . "$hooklog") == 3 && $(grep -c . "$stops") == 3 ]] &&
+  sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" &&
+  sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
+  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
+  fail "Stop with restate-server slow, refusing or down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
 echo "cos-claim: ok"

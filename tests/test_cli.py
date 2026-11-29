@@ -511,6 +511,7 @@ class DoctorTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up)
         self.env.pop("REASON_NETWORK", None)
+        self.env.pop("CLAUDE_CONFIG_DIR", None)
 
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
@@ -538,6 +539,22 @@ class DoctorTests(unittest.TestCase):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
+
+    def test_claude_code_off_reason_network_is_a_problem(self):
+        # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.
+        config = self.dir / "claude-work"
+        config.mkdir()
+        (config / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
+        self.env["CLAUDE_CONFIG_DIR"] = str(config)
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server, so cos cannot wake its "
+            "sessions; run `reason-network setup` from this shell"], got.stdout)
+        (config / ".claude.json").write_text('{"mcpServers": {"reason-network": {"command": "reason-network"}}}')
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertIn(f"claude code {config}/.claude.json: on Reason Network", got.stdout)
 
     def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
         stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server|'
@@ -1282,12 +1299,49 @@ class WatchTests(unittest.TestCase):
         self.assertIn(f"cos unwatch: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/decline: HTTP 500",
                       got.stderr)
 
+    def test_ack_answers_this_sessions_wake_and_asks_the_human_with_ask(self):
+        acked = f"acked the wake on {self.URL}: the same state does not wake this session again"
+        why = "the bot's review found nothing to fix"
+        got = self.run_cos("ack", self.URL, why, replies={"ack": [(200, {"acked": True, "key": "k", "popped": None})]})
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, acked + "\n", ""))
+        self.assertEqual([(k, h, b) for k, h, _, b in self.server.seen],
+                         [(self.KEY, "ack", {"conv": "claude-code:conv-1", "reason": why, "ask": False})])
+        first = self.key(0, f"ack:{self.URL}:claude-code:conv-1")
+        got = self.run_cos("ack", "--ask", "https://github.com/O/R/pull/7/files", "merge", "now?",
+                           replies={"ack": [(200, {"acked": True, "key": "k", "popped": True})]})
+        self.assertEqual((got.returncode, got.stdout), (0, acked + "; your human got the question\n"))
+        self.assertEqual(self.server.seen[0][3], {"conv": "claude-code:conv-1", "reason": "merge now?", "ask": True})
+        self.assertNotEqual(self.key(0, f"ack:{self.URL}:claude-code:conv-1"), first)
+        got = self.run_cos("ack", self.URL, "merge now?", "--ask",
+                           replies={"ack": [(200, {"acked": True, "key": "k", "popped": False})]})
+        self.assertEqual((got.returncode, got.stdout),
+                         (0, acked + "; the pop-up to your human failed, so ask them another way\n"))
+        self.assertEqual(self.server.seen[0][3]["ask"], True)
+
+    def test_ack_exits_1_when_nothing_is_acked_restate_fails_or_no_session_runs_it(self):
+        got = self.run_cos("ack", self.URL, "why", replies={"ack": [(200, {"acked": False})]})
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn(f"cos ack: this session holds no delivered wake on {self.URL}, so nothing was acked; most often a "
+                      "newer state of the PR replaced that wake, and a new WAKE follows if it needs this session",
+                      got.stderr)
+        got = self.run_cos("ack", self.URL, "why", replies={"ack": [(500, {"message": "down"})]})
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn(f"cos ack: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/ack: HTTP 500",
+                      got.stderr)
+        got = self.run_cos("ack", self.URL, "why", env=dict(self.env, CLAUDE_CODE_SESSION_ID=""), replies={})
+        self.assertEqual((got.returncode, got.stdout, self.server.seen), (1, "", []))
+        self.assertIn("cos ack: no conversation id for this shell", got.stderr)
+
     def test_refusals(self):
         bad = cos(["watch", "https://github.com/o/r/issues/7"], env=self.env)
         self.assertEqual(bad.returncode, 2)
         self.assertIn("usage: cos watch <PR url>", bad.stderr)
         self.assertEqual(cos(["watch", self.URL, "--bogus"], env=self.env).returncode, 2)
         self.assertEqual(cos(["unwatch"], env=self.env).returncode, 2)
+        for args in ([], [self.URL], [self.URL, " "], ["--ask", self.URL], ["https://github.com/o/r/issues/7", "why"]):
+            bad = cos(["ack", *args], env=self.env)
+            self.assertEqual(bad.returncode, 2, args)
+            self.assertIn("usage: cos ack [--ask] <PR url> <reason>", bad.stderr)
         lost = cos(["watch", self.URL], env=dict(self.env, CLAUDE_CODE_SESSION_ID=""))
         self.assertEqual(lost.returncode, 1)
         self.assertIn("no Reason session or conversation id", lost.stderr)
