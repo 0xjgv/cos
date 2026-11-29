@@ -30,5 +30,8 @@ Moved from `~/.utils` at 5cda6bf.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
+  A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
+- Markdown prose in `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` puts each sentence on its own line, so two PRs that edit one paragraph touch different lines.
+  `make test` fails on a file that does not, and `python3.13 scripts/reflow.py <file>` rewrites it.
 - The release tag is the version: `make release` tags `vX.Y.Z` with no version commit, and `scripts/package.sh` stamps the latest reachable tag into the wheel's `__version__` (`0.0.0` in the source tree).
   `cos start` records it as the task's `sha`.
