@@ -321,8 +321,8 @@ class Harness:
 class Machine:
     """A machine of the harness's team other than the orchestrator me: its own state root, machine.json (its Reason
     person, me as orchestrator), HOME, stub rex, rex-agents, claude and reason-network first on PATH, and a real
-    `cos teammate host` whose environment is that and the harness's two Restate URLs alone, so each reply resolves
-    at the harness's ingress. Its sessions are files in stubs, as REASON and REX read them."""
+    `cos teammate host` run with env, which holds that and the harness's two Restate URLs alone, so each reply
+    resolves at the harness's ingress. Its sessions are files in stubs, as REASON and REX read them."""
 
     def __init__(self, h, person, machine="laptop"):
         root = h.dir / person
@@ -336,10 +336,10 @@ class Machine:
         (self.stubs / "team.json").write_text(json.dumps({"machine": machine, "members": []}))
         (state / "machine.json").write_text(json.dumps({"reason": machine, "person": person, "rex": None,
                                                         "orchestrator": "me"}))
-        host = h.spawn(f"host-{person}", [sys.executable, "-m", "cos.cli", "teammate", "host"], {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(self.home),
-            "XDG_STATE_HOME": str(root / "xdg"), "COS_STATE": str(state),
-            "REASON_NETWORK": str(bin_dir / "reason-network"), **h.urls}, cwd=ROOT)
+        self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(self.home),
+                    "XDG_STATE_HOME": str(root / "xdg"), "COS_STATE": str(state),
+                    "REASON_NETWORK": str(bin_dir / "reason-network"), **h.urls}
+        host = h.spawn(f"host-{person}", [sys.executable, "-m", "cos.cli", "teammate", "host"], self.env, cwd=ROOT)
         log = self.stubs / "reason-network.log"
         wait_until(lambda: host.poll() is not None or log.exists() and "listen --as cos-actions" in log.read_text())
         if host.poll() is not None:

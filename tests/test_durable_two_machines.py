@@ -2,14 +2,17 @@
 real `cos teammate host`, joined by the harness's stub reason-network (tests/test_durable_two_machines.md)."""
 import json
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
-from durable_harness import arrived, wait_until
+from durable_harness import ROOT, arrived, ingress, wait_until
 from test_durable_pr import URL, Wakes, conv, footer
+
+import cos
 
 AGENT = {"process": {"foreground": {"name": "2.1.332"}},
          "program_status": {"records": [{"state": "idle", "updated_at": "2026-11-28T14:45:00+01:00"}]}}
@@ -113,6 +116,29 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual((got["to"], got["result"]), ("far", "delivered"), got)
         self.assertEqual(len(self.arrived("far", 705)), 1)
         self.assertEqual(self.delivery(705), got)
+
+    def doctor_on_far(self, commit):
+        """`cos doctor --alert` on far, as its `cos serve --host-only` runs it, from a build stamped with commit. Its
+        ps lists far's cos-actions listener alone, so a build that differs is the one problem left to find."""
+        ps = self.h.dir / "far-ps" / "ps"
+        ps.parent.mkdir(exist_ok=True)
+        ps.write_text('#!/bin/sh\necho "9 ?? /far/.reason/bin/reason-network listen --as cos-actions --wait 60"\n')
+        ps.chmod(0o755)
+        code = (f"import sys, cos; cos.__commit__ = {commit!r}; from cos import cli; "
+                "sys.exit(cli.main(['doctor', '--alert']))")
+        return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                              env=dict(self.far.env, PATH=f"{ps.parent}:{self.far.env['PATH']}"))
+
+    def test_far_on_another_commit_than_the_orchestrators_endpoint_says_so(self):
+        self.assertEqual(ingress.build(), {"version": cos.__version__, "commit": cos.__commit__})
+        same = self.doctor_on_far(cos.__commit__)
+        self.assertEqual((same.returncode, same.stdout, same.stderr), (0, "", ""))
+        other = self.doctor_on_far("f0f0f0f")
+        want = (f"this machine runs cos {cos.__version__} (f0f0f0f) and the orchestrator cos {cos.__version__}: a "
+                "deliver request or reply that changed between two builds can fail with no error, so wakes stop; "
+                "install one build on both, the orchestrator first")
+        self.assertEqual((other.returncode, other.stdout, other.stderr), (1, f"PROBLEM {want}\n", ""))
+        self.assertIn(f"send --notify far cos doctor: {want}", (self.far.stubs / "reason-network.log").read_text())
 
 
 if __name__ == "__main__":
