@@ -290,8 +290,6 @@ class DurableTests(unittest.TestCase):
 
     def test_status_counts_the_stored_values_each_upgrade_rule_still_reads(self):
         before = self.stale()
-        # An earlier build's: an entry with no owner, person or cwd, a lead's entry, a ledger's binding with no
-        # conversation, a pending with no phase or tried offered to a lead Owner, and the PR's own marks.
         old = {"conv": "claude-code:conv-1", "address": "far/s1", "worktree": "/w/1", "via": "watch", "status": "active",
                "since": "2026-11-01T00:00:00Z", "push": None, "offline": None}
         lead, binding = dict(old, owner="cos-x/t", conv="claude-code:conv-2"), dict(old, owner="cos-x/u", conv=None)

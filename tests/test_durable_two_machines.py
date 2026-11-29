@@ -1,5 +1,3 @@
-"""A wake's whole path across two machines: the orchestrator's real PR and Owner objects, and the session's machine's
-real `cos teammate host`, joined by the harness's stub reason-network (tests/test_durable_two_machines.md)."""
 import json
 import re
 import subprocess
@@ -20,8 +18,6 @@ AGENT = {"process": {"foreground": {"name": "2.1.332"}},
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class TwoMachineTests(Wakes, unittest.TestCase):
-    """me runs the objects and far runs the session c<n>-1 of PR n, which subscribed by its push."""
-
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -35,7 +31,7 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         (self.far.stubs / f"who-c{n}-1.json").write_text(json.dumps({"person": "far", "sessions": [
             {"is_me": True, "status": "online", "address": f"far/s{n}", "since": 1}]}))
         if pane:
-            (self.far.stubs / f"pane-far-{n}.json").write_text(json.dumps(AGENT))
+            self.far.rex_shows(f"far-{n}", AGENT)
 
     def gone_on_far(self, n):
         transcript = self.far.home / ".claude" / "projects" / "-wt" / f"c{n}-1.jsonl"
@@ -50,7 +46,6 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         return self.owner(n, 1)["delivery"]
 
     def arrived(self, machine, n):
-        """(to, text) of each packet for PR n that reached a session on machine: far, or the orchestrator me."""
         stubs = self.far.stubs if machine == "far" else self.h.stubs
         return [(to, text) for to, text in arrived(stubs) if re.search(re.escape(URL.format(n)) + r"(?!\d)", text)]
 
@@ -106,9 +101,8 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual((list(st["told"]), "ended" in st), ([conv(704, 1)], True))
 
     def test_a_request_handed_to_fars_host_twice_acts_once(self):
-        # As a retried deliver run sends it: the same id and awakeable.
         self.live_on_far(705)
-        self.flag("twice-far_cos-actions")
+        self.flag(self.far.hands_each_request_twice)
         self.subscribe_on_far(705)
         self.observe(705)
         got = self.delivery(705)
@@ -118,8 +112,6 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual(self.delivery(705), got)
 
     def doctor_on_far(self, commit):
-        """`cos doctor --alert` on far, as its `cos serve --host-only` runs it, from a build stamped with commit. Its
-        ps lists far's cos-actions listener alone, so a build that differs is the one problem left to find."""
         ps = self.h.dir / "far-ps" / "ps"
         ps.parent.mkdir(exist_ok=True)
         ps.write_text('#!/bin/sh\necho "9 ?? /far/.reason/bin/reason-network listen --as cos-actions --wait 60"\n')

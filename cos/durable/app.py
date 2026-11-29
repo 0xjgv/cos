@@ -11,17 +11,16 @@ from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
-# One attempt: with the endpoint down, the default retries keep a probe in flight, which holds the refresh's drain.
-build = restate.Service("Cos", invocation_retry_policy=restate.InvocationRetryPolicy(max_attempts=1,
-                                                                                     on_max_attempts="kill"))
+ONE_ATTEMPT = restate.InvocationRetryPolicy(max_attempts=1, on_max_attempts="kill")
+version_probe = restate.Service("Cos", invocation_retry_policy=ONE_ATTEMPT)
 
 
-@build.handler()
+@version_probe.handler()
 async def version(ctx: restate.Context) -> dict:
     return {"version": __version__, "commit": __commit__}
 
 
-app = restate.app([pr, branch, poller, owner, build])
+app = restate.app([pr, branch, poller, owner, version_probe])
 
 
 def serve(port):

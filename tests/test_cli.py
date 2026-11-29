@@ -449,8 +449,6 @@ class PrTests(unittest.TestCase):
 
 
 class DoctorAdmin(Admin):
-    """The admin stub answering /query from replies[<the table the query reads>], and any other POST by its path."""
-
     def do_POST(self):
         if self.path != "/query":
             return super().do_POST()
@@ -637,7 +635,7 @@ class DoctorTests(unittest.TestCase):
         want = f"PROBLEM the Restate endpoint runs cos {__version__} (f0f0f0f)" + tail
         self.assertEqual((got.returncode, self.problems(got)), (1, [want]), got.stdout)
         self.assertEqual((self.doctor("--alert").stdout, self.pops()), (want + "\n", ["cos doctor: " + want[8:]]))
-        del self.replies["/restate/call/Cos/version"]  # a build with no Cos service: the ingress answers 404
+        del self.replies["/restate/call/Cos/version"]
         self.assertEqual(self.problems(self.doctor()),
                          ["PROBLEM the Restate endpoint runs a cos older than the version probe" + tail])
 
@@ -653,7 +651,7 @@ class DoctorTests(unittest.TestCase):
             (self.state / "machine.json").write_text(machine)
             got = self.doctor("--alert")
             self.assertEqual((got.returncode, got.stdout), (0, ""), machine)
-        self.env["COS_RESTATE_INGRESS"] = closed_port()  # the orchestrator's: its admin API and endpoint still answer
+        self.env["COS_RESTATE_INGRESS"] = closed_port()
         (self.state / "machine.json").write_text(MINI)
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
@@ -1009,8 +1007,6 @@ class LaunchdTests(unittest.TestCase):
         (self.root / "state/machine.json").write_text(machine)
 
     def answer(self):
-        """The stub admin's /query: the next rows of self.invocations, the last again and again; it notes whether
-        launchctl had kickstarted cos serve before the read."""
         self.kicked.append(any(c.startswith("kickstart") for c in self.calls()))
         return {"rows": self.invocations.pop(0) if len(self.invocations) > 1 else self.invocations[0]}
 

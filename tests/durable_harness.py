@@ -27,10 +27,6 @@ STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # unknown); fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
 # reply, which resolves the awakeable the request names at the ingress the file ingress names; the rest is logged
 # to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
-# A Machine's real host serves <person>/cos-actions instead when host-<person> names its stub directory: the send
-# goes to that directory's inbox-cos-actions/ (twice with twice-<to>), which its `listen --as cos-actions` prints.
-# person names this machine's person (me without it), team.json is `team --json`, and each packet sent to a
-# session here goes to sessions.jsonl as {to, text}.
 REASON = r"""#!/usr/bin/env python3
 import json, pathlib, os, sys, time, urllib.request
 d, args = pathlib.Path(STUB), sys.argv[1:]
@@ -115,8 +111,6 @@ if cmd == "who":
     print(f.read_text() if here else json.dumps({"person": me, "sessions": []}))
 sys.exit(0)
 """
-# rex on a Machine: pane-<id>.json what Rex runs in the pane block:<id> ({process, program_status}), with no such
-# file a pane Rex does not have; new and run run their command, as the tab would.
 REX = r"""#!/usr/bin/env python3
 import json, pathlib, subprocess, sys
 d, args = pathlib.Path(STUB), sys.argv[1:]
@@ -137,7 +131,6 @@ elif args[:1] in (["new"], ["run"]):
 else:
     sys.exit(print(f"stub rex: {args}", file=sys.stderr) or 1)
 """
-# claude on a Machine: `claude <options> -- <prompt>` is the prompt reaching that session, in sessions.jsonl.
 CLAUDE = r"""#!/usr/bin/env python3
 import json, pathlib, sys
 args = sys.argv[1:]
@@ -157,7 +150,6 @@ def script(path, text, stubs):
 
 
 def arrived(stubs):
-    """(to, text) of each packet that reached a session on the machine whose stub directory is stubs."""
     try:
         return [(r["to"], r["text"]) for r in map(json.loads, (stubs / "sessions.jsonl").read_text().splitlines())]
     except OSError:
@@ -319,11 +311,6 @@ class Harness:
 
 
 class Machine:
-    """A machine of the harness's team other than the orchestrator me: its own state root, machine.json (its Reason
-    person, me as orchestrator), HOME, stub rex, rex-agents, claude and reason-network first on PATH, and a real
-    `cos teammate host` run with env, which holds that and the harness's two Restate URLs alone, so each reply
-    resolves at the harness's ingress. Its sessions are files in stubs, as REASON and REX read them."""
-
     def __init__(self, h, person, machine="laptop"):
         root = h.dir / person
         self.stubs, self.home, self.cwd = root / "stub", root / "home", root / "wt"
@@ -345,3 +332,7 @@ class Machine:
         if host.poll() is not None:
             raise AssertionError(f"cos teammate host exited {host.returncode}:\n{h.log(f'host-{person}')}")
         (h.stubs / f"host-{person}").write_text(str(self.stubs))
+        self.hands_each_request_twice = f"twice-{person}_cos-actions"
+
+    def rex_shows(self, block, pane):
+        (self.stubs / f"pane-{block}.json").write_text(json.dumps(pane))
