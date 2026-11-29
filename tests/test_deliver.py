@@ -305,24 +305,35 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_its_person_the_orchestrator_and_notify_and_a_later_write_keeps_them(self):
+    def test_cos_machine_records_its_person_the_orchestrator_notify_and_stop_gate_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
+        written = lambda: json.loads((self.state / "machine.json").read_text())
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None}
-        self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
-        self.assertEqual((run("--write").returncode, json.loads((self.state / "machine.json").read_text())), (0, want))
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
+                "stop_gate": None}
+        self.assertEqual(written(), want)
+        self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
         want["notify"] = "phone"
-        self.assertEqual(json.loads((self.state / "machine.json").read_text()), want)
+        self.assertEqual(written(), want)
         self.assertEqual(run("--write", "--orchestrator", "boss").returncode, 0)
-        self.assertEqual(json.loads((self.state / "machine.json").read_text()), dict(want, orchestrator="boss"))
+        want["orchestrator"] = "boss"
+        self.assertEqual(written(), want)
+        self.assertEqual(run("--write", "--stop-gate", "block").returncode, 0)
+        want["stop_gate"] = "block"
+        self.assertEqual(written(), want)
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()), (0, dict(want, notify="tablet")))
+        self.assertEqual((run("--write", "--stop-gate", "off").returncode, written()),
+                         (0, dict(want, notify="tablet", stop_gate="off")))
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
-                     ["--write", "--bogus", "x"]):
+                     ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
+                     ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"]):
             self.assertEqual(run(*args).returncode, 2, args)
+        self.assertEqual(written()["stop_gate"], "off", "a refused write changes nothing")
 
 
 if __name__ == "__main__":

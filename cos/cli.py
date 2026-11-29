@@ -26,7 +26,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py", "machine": "machine.py"}
+           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -56,15 +56,18 @@ HELP = (
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint, paused invocations) and, everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator <person>] [--notify <person>]]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
          "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>] [--notify <person>]]",), (
+         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
             "mini's); a later `--write` keeps it. With none named, the host refuses every deliver",
             "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
-            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own")),
+            "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own",
+            "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
+            "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
+            "`--write` keeps it, and the next stop reads it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
@@ -190,11 +193,21 @@ HELP = (
         ("unwatch", "<PR url>", "decline the PR's wakes for this session", "w", ("unwatch <PR url>",), (
             "for good: this session's later pushes and watches leave it declined, until `cos watch --take`",
             "outside an agent session it declines every subscriber")),
+        ("ack", "[--ask] <PR url> <reason>", "answer this session's wake with no push", "w",
+         ("ack [--ask] <PR url> <reason>",), (
+            "run it from the session a WAKE reached when the wake needs no push: a review with nothing to fix, a check "
+            "main fails too, a thread that waits on your human",
+            "the ack timer then marks no session `no ack` and pops nobody up; the same state does not wake it again, "
+            "a new one does",
+            "`--ask` also pops your human up once with the reason as its question",
+            "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
         ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
             "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
             "as a SessionStart resume hook it puts it back and prints a wake it missed",
+            "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
+            "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
     )),
     ("FINISH", (
@@ -218,6 +231,13 @@ HELP = (
             "`cos distill --dry-run` previews the run and opens nothing",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
             "(~/Code/cos)")),
+        ("cost", "[--since <YYYY-MM-DD>] [--json]", "tokens and your touches per PR, from this machine's transcripts",
+         "r", ("cost [--since <YYYY-MM-DD>] [--json]",), (
+            "charges each API call to the PR of the worktree and branch it ran in; the cohort line counts the calls "
+            "on no PR's branch",
+            "the summary covers the PRs merged since the date (default 7 days ago): median and p90 units, human "
+            "prompts and decisions per PR, and the share spent in wake windows",
+            "exits 1 when the Restate admin API or a gh read fails, still printing the rest; it writes nothing")),
     )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
@@ -542,6 +562,33 @@ def unwatch(args):
           f"declined until cos watch {url} --take" if any(changed) else
           f"cos unwatch: this session already declined {url}" if conv else
           f"cos unwatch: {url} has no active subscriber to decline")
+    return 0
+
+
+def ack(args):
+    rest = [a for a in args if a != "--ask"]
+    url, reason = (_pr(rest[0]), " ".join(rest[1:]).strip()) if len(rest) > 1 else (None, "")
+    if not (url and reason):
+        print(usage("ack"), file=sys.stderr)
+        return 2
+    conv = _conv()
+    if not conv:
+        print("cos ack: no conversation id for this shell; run it from the agent session the WAKE reached",
+              file=sys.stderr)
+        return 1
+    try:
+        got = ingress.call("PR", url, "ack", {"conv": conv, "reason": reason, "ask": "--ask" in args},
+                           idem=f"ack:{url}:{conv}:{uuid.uuid4().hex[:12]}", timeout=300)
+    except ingress.Error as e:
+        print(f"cos ack: {e}", file=sys.stderr)
+        return 1
+    if not got.get("acked"):
+        print(f"cos ack: this session holds no delivered wake on {url}, so nothing was acked; most often a newer state "
+              "of the PR replaced that wake, and a new WAKE follows if it needs this session", file=sys.stderr)
+        return 1
+    asked = {True: "; your human got the question",
+             False: "; the pop-up to your human failed, so ask them another way"}.get(got.get("popped"), "")
+    print(f"acked the wake on {url}: the same state does not wake this session again{asked}")
     return 0
 
 
@@ -1078,7 +1125,7 @@ def install_launchd(args):
 
 
 HANDLERS = {"chief": launch_chief, "directory": directory, "pr": pr,
-            "watch": watch, "unwatch": unwatch, "prompt": prompt, "profile": launch_profile,
+            "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
             "update": update}

@@ -323,12 +323,17 @@ def window(recs, w, nth, close):
     return status, end, labels, version
 
 
+def homes():
+    """The Claude Code config homes that hold transcripts: CLAUDE_CONFIG_DIR (else ~/.claude) and COS_LEAD_CONFIG."""
+    found = {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), os.environ.get("COS_LEAD_CONFIG")}
+    return sorted(x for x in found if x)
+
+
 def transcript(conv):
     m = CONV.fullmatch(conv)
     if not m:
         return None
-    homes = {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), os.environ.get("COS_LEAD_CONFIG")}
-    found = [f for h in sorted(x for x in homes if x)
+    found = [f for h in homes()
              for f in glob.glob(os.path.join(glob.escape(h), "projects", "*", m.group(1) + ".jsonl"))]
     return max(found, key=os.path.getmtime) if found else None
 

@@ -186,6 +186,13 @@ def first_line(text):
     return (text or "").strip().split("\n")[0][:200]
 
 
+def own(nodes, repo):
+    """The PRs of a `pullRequests(headRefName:)` read whose head is in repo: a fork's PR from a branch of the same
+    name (or a deleted fork's) is not one."""
+    return [n for n in nodes if isinstance(n, dict) and
+            str((n.get("headRepository") or {}).get("nameWithOwner")).lower() == repo.lower()]
+
+
 def states(urls):
     found = dict.fromkeys(urls)
     owners = {}
@@ -222,10 +229,8 @@ def states(urls):
             for i, (url, m) in enumerate(batch):
                 try:
                     repo = data[f"p{i}"]
-                    if m.re is TREE:  # a fork's PR from a branch of the same name (or a deleted fork's) is not this one
-                        pr = next((n for n in repo["pullRequests"]["nodes"] if isinstance(n, dict) and
-                                   str((n.get("headRepository") or {}).get("nameWithOwner")).lower()
-                                   == f"{m[1]}/{m[2]}".lower()), None)
+                    if m.re is TREE:
+                        pr = next(iter(own(repo["pullRequests"]["nodes"], f"{m[1]}/{m[2]}")), None)
                     else:
                         pr = repo["pullRequest"]
                 except (TypeError, KeyError):
