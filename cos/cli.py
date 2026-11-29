@@ -19,6 +19,7 @@ from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
+from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
@@ -80,6 +81,9 @@ HELP = (
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
             "installs this role's jobs with their PATH, REX_SERVER, COS_RESTATE_INGRESS and restate-server state dir, "
             "and restarts `cos serve` on the new code",
+            "on the orchestrator `--refresh` first waits, at most 2 x COS_DELIVER_S (180 s), until no Restate "
+            "invocation is running, ready or suspended, so none replays on the new code; it names each paused or "
+            "backing-off one, which never drains, and at the cap says what is still in flight",
             "with no screen login (no gui domain) it writes the jobs as LaunchDaemons that run as you to "
             "<state root>/boot/ and prints the commands an admin runs once; after that, `--refresh` restarts "
             "`cos serve` with no sudo while its daemon file is unchanged")),
@@ -96,6 +100,8 @@ HELP = (
             "on start; `register` does only that",
             "`status` prints whether restate-server answers, the deployment, and how many PR, Branch and Poller "
             "objects hold state; exits 1 on a problem",
+            "it also prints, per rule cos reads an earlier build's stored values through, how many values still need "
+            "it (`stale <rule>: <count>`); a rule at 0 on the orchestrator can be deleted",
             "`ui` opens the Restate UI (the admin URL) in the browser and prints the URL; each PR's invocation "
             "timeline is there, linked from `cos watches`; exits 1 when the admin API does not answer, "
             "opening nothing")),
@@ -606,6 +612,25 @@ def update(args):
     return subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
 
 
+def _stale(objects):
+    """(rule, why, count) for each rule an earlier build's stored values read through: how many still need it."""
+    subs = [s for st in objects.values() if isinstance(st.get("subscribers"), list) for s in st["subscribers"]]
+    kept = sum(len(ingress.subscribers(st)) for st in objects.values())
+    read = [s for s in subs if isinstance(s, dict) and s.get("conv")]
+    prs = [st for (kind, _), st in objects.items() if kind == "PR"]
+    pendings = [st["pending"] for st in prs if isinstance(st.get("pending"), dict)]
+    return [*((f"subscriber {field}", why, sum(ingress.upgrade(s)[field] != s.get(field) for s in read))
+              for field, why, _ in ingress.UPGRADES),
+            ("subscriber dropped", "no conversation, a ledger's binding before 8f4de3c, or a conversation's second "
+                                   "entry", len(subs) - kept),
+            *((f"PR {mark}", "kept on PR before 3a9ba54: its duty Owner's at the next read", sum(mark in st for st in prs))
+              for mark in ("popped", "rerequested")),
+            ("pending phase", "none before 3a9ba54: delivered", sum("phase" not in p for p in pendings)),
+            ("pending tried", "none before 3a9ba54: nobody tried", sum("tried" not in p for p in pendings)),
+            ("pending to", "a lead Owner's <ledger>/<task>, before 8f4de3c: offered again at the next read",
+             sum(not conversation(p.get("to")) for p in pendings))]
+
+
 def durable(args):
     sub, rest = (args[0], args[1:]) if args else ("", [])
     port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
@@ -642,6 +667,7 @@ def durable(args):
         served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
         rows = ingress.query("SELECT service_name, COUNT(DISTINCT service_key) AS n FROM state "
                              "WHERE service_name IN ('PR', 'Branch', 'Poller') GROUP BY service_name")
+        stale = _stale(ingress.objects("PR", "Branch", keys=("subscribers", "pending", "popped", "rerequested")))
     except ingress.Error as e:
         print(f"PROBLEM {e}")
         return 1
@@ -652,6 +678,8 @@ def durable(args):
     counts = {row.get("service_name"): row.get("n") for row in rows}
     for name in ("PR", "Branch", "Poller"):
         print(f"{name} objects: {counts.get(name, 0)}")
+    for rule, why, n in stale:
+        print(f"stale {rule}: {n} ({why})")
     return 0 if served else 1
 
 
@@ -1009,6 +1037,42 @@ def _daemon(text, home):
     return job
 
 
+IN_FLIGHT = ("running", "ready", "suspended", "backing-off")
+NEVER_DRAINS = ("paused",)
+
+
+def _drain():
+    """Before `cos serve` restarts on new code: wait, at most 2 x COS_DELIVER_S, until no Restate invocation is in
+    flight, since one replayed on code whose handler changed its ctx calls meets other commands in its journal and
+    holds its object (#133). A backing-off one retries by itself, so it counts as in flight. A paused one never
+    drains, so it is named and not waited for."""
+    cap, start, slept = 2 * ingress.deliver_s(), time.monotonic(), False
+    sql = ("SELECT id, target, status FROM sys_invocation WHERE status IN ("
+           + ", ".join(ingress.lit(s) for s in (*IN_FLIGHT, *NEVER_DRAINS)) + ")")
+    while True:
+        try:
+            rows, error = ingress.query(sql), None
+        except ingress.Error as e:
+            rows, error = [], e
+        flight = [r for r in rows if r.get("status") in IN_FLIGHT]
+        if not (error or flight) or time.monotonic() - start >= cap:
+            break
+        time.sleep(1)
+        slept = True
+    for r in rows:
+        if r.get("status") in NEVER_DRAINS:
+            print(f"cos install-launchd: Restate invocation {r.get('id')} {r.get('target')} is {r.get('status')} and "
+                  "never drains; `cos doctor` names its resume and kill commands", file=sys.stderr)
+    if error:
+        print(f"cos install-launchd: {error} for {cap} s; restarting cos serve with no drain", file=sys.stderr)
+    elif flight:
+        print(f"cos install-launchd: after {cap} s, still in flight: "
+              + "; ".join(f"{r.get('id')} {r.get('target')} {r.get('status')}" for r in flight)
+              + "; restarting cos serve, which replays them on the new code", file=sys.stderr)
+    elif slept:
+        print(f"Waited {time.monotonic() - start:.0f} s for the Restate invocations in flight to finish")
+
+
 def install_launchd(args):
     if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
@@ -1095,6 +1159,8 @@ def install_launchd(args):
             elif not (refresh and label == COS_LABEL):
                 print(f"Unchanged {job} ({what})")
             else:
+                if role == "orchestrator":
+                    _drain()
                 pid = re.search(r"^\s*pid = (\d+)$", shown, re.M)
                 try:
                     if pid:
@@ -1108,6 +1174,8 @@ def install_launchd(args):
                     continue
                 print(f"Restarted {job} ({what})" + (f": stopped pid {pid[1]}" if pid else ""))
             continue
+        if refresh and label == COS_LABEL and role == "orchestrator" and shown is not None:
+            _drain()
         if shown is not None and job.exists() and job.read_text() == text:
             if not (refresh and label == COS_LABEL):
                 print(f"Unchanged {job} ({what})")

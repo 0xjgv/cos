@@ -181,8 +181,7 @@ def subscribed(conv, statuses, timeout):
             subs = json.loads(row["value_utf8"])
         except (KeyError, TypeError, ValueError):
             continue
-        if isinstance(subs, list) and any(isinstance(s, dict) and s.get("conv") == conv and s.get("status") in statuses
-                                          for s in subs):
+        if any(s["conv"] == conv and s["status"] in statuses for s in ingress.subscribers({"subscribers": subs})):
             found.append(row["service_key"])
     return found
 

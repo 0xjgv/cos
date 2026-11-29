@@ -18,3 +18,11 @@ a pushed branch's subscriber declined outside a session before the poller promot
 no send for a healthy PR);
 a merged PR kept in the poller, so its reopening wakes the owner again.
 Skipped without `restate-server` on PATH.
+With its own harness (`COS_DELIVER_S=5`, one poll an hour),
+on macOS: a wake whose host never replies leaves `Owner.offer` running on its deliver wait,
+and `cos install-launchd --refresh` as the orchestrator,
+with a stub `launchctl`,
+waits for it: the stub's `kickstart`,
+the restart,
+reads the offer `completed`,
+and the refresh prints `Waited <n> s`.

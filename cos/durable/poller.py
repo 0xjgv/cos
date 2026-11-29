@@ -6,6 +6,7 @@ from pathlib import Path
 import restate
 
 from ..bin import prstate
+from ..bin.ingress import subscribers
 from ..bin.prstate import pr_key
 from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove, pr,
                       subscribe, as_sub)
@@ -77,7 +78,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             continue
         repo = f"{m[1]}/{m[2]}".lower()
         name = f"{repo} {m[3]}"
-        subs = (await ctx.object_call(branch_get, key=name, arg=None)).get("subscribers") or []
+        subs = subscribers(await ctx.object_call(branch_get, key=name, arg=None))
         last = max((x["push"] for x in subs if x.get("push")), key=lambda p: p["at"], default=None)
         pushed = max(pushed, last["at"] if last else 0)
         if not s and not any(p.get("branch") == m[3] for p in prs):

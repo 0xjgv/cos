@@ -11,7 +11,7 @@ import restate
 from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
-from ..bin.ingress import subscribers, walk, watched
+from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -68,7 +68,7 @@ def iso(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
-def subscriber(sub, since):
+def subscriber(sub, since) -> Subscriber:
     push = sub.get("push") if isinstance(sub, dict) else None
     if not isinstance(sub, dict) or not conversation(sub.get("conv")) or not (
             push is None or isinstance(push, dict) and isinstance(push.get("sha"), str) and push["sha"]
@@ -85,12 +85,9 @@ def as_sub(s):
     return {k: s[k] for k in ("conv", "address", "worktree", "via", "push", *WHERE) if k in s}
 
 
-def location(sub):
+def location(sub: Subscriber):
     """Where deliver finds the subscriber's session: its machine's Reason person, its pane and its cwd."""
-    # shortcut: an entry an earlier build wrote has no person or cwd, so its address's person and its worktree stand
-    # in; goes with owner.to_session's.
-    return {"person": sub.get("person") or sub["address"].partition("/")[0], "pane": sub.get("pane") or "",
-            "cwd": sub.get("cwd") or sub["worktree"]}
+    return {name: sub[name] for name in WHERE}
 
 
 def where(new, old):
@@ -134,10 +131,6 @@ def login_of(key):
 
 def watch_key(ctx, key):
     ctx.object_send(poller_add, key=login_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
-
-
-def deliver_s():
-    return int(os.environ.get("COS_DELIVER_S") or 90)
 
 
 def ack_delay():
@@ -509,7 +502,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
-    # again; goes with ingress.subscribers()'s shortcut.
+    # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
         return
     ctx.clear("pending")
@@ -726,7 +719,7 @@ def prune_later(ctx, push):
 
 @branch.handler(name="prune")
 async def branch_prune(ctx: restate.ObjectContext) -> None:
-    subs = await ctx.get("subscribers", type_hint=list) or []
+    subs = await entries_of(ctx)
     promoted = await ctx.get("pr", type_hint=dict)
     last = max([s["push"]["at"] for s in subs if s.get("push")] + ([promoted["at"]] if promoted else []), default=None)
     if last is None or await ctx.time() < last + PRUNE.total_seconds():

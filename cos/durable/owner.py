@@ -46,8 +46,7 @@ def with_round(packet, ci):
 async def to_session(ctx, arg, packet, resume):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
     packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
-    # shortcut: an entry an earlier build wrote names no machine, and PR passes its address's person; one with no
-    # address either is delivered here; drop this once no PR's subscribers lack "person" on the mini.
+    # An entry whose hook named no machine and whose address names none either (ingress.upgrade) is delivered here.
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": packet, "resume": resume}
@@ -80,7 +79,8 @@ async def session_read(ctx, arg):
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = dict(prs.get(url) or {})
-    # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with ingress.subscribers().
+    # shortcut: the marks PR kept before its duty Owner did, merged in once; delete it once `cos durable status`
+    # on the orchestrator counts no `PR popped` or `PR rerequested`.
     for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
         if isinstance(old, dict):
             e[mark] = {**old, **(e.get(mark) or {})}

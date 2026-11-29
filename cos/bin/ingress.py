@@ -4,6 +4,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import List, Literal, Optional, TypedDict
 
 INGRESS = "http://127.0.0.1:18080"
 ADMIN = "http://127.0.0.1:19070"
@@ -20,6 +21,11 @@ def ingress_url():
 
 def admin_url():
     return (os.environ.get("COS_RESTATE_ADMIN") or ADMIN).rstrip("/")
+
+
+def deliver_s():
+    """How long an Owner.offer waits for its deliver reply (COS_DELIVER_S)."""
+    return int(os.environ.get("COS_DELIVER_S") or 90)
 
 
 def endpoint(port=PORT):
@@ -80,9 +86,9 @@ def lit(text):
 KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs", "acks")
 
 
-def objects(*names):
+def objects(*names, keys=KEYS):
     quoted = ", ".join(lit(n) for n in names)
-    keys = ", ".join(lit(k) for k in KEYS)
+    keys = ", ".join(lit(k) for k in keys)
     out = {}
     for row in query("SELECT service_name, service_key, key, value_utf8 FROM state "
                      f"WHERE service_name IN ({quoted}) AND key IN ({keys})"):
@@ -98,19 +104,62 @@ BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
 REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
 
 
-def subscribers(state):
-    """Each entry, its owner its conversation, the first entry of a conversation alone.
-    shortcut: an entry an earlier build wrote with no owner, or with a lead's <ledger>/<task> owner, is read as its
-    conversation's, and one with no conversation (a ledger's binding) is dropped; the PR marks owner.session_read
-    merges in go with it. Delete them once this returns 0 on the mini: SELECT COUNT(*) FROM state WHERE service_name
-    = 'PR' AND key = 'subscribers' AND (strpos(value_utf8, '"owner"') = 0 OR strpos(value_utf8, '"via": "ledger"') > 0
-    OR value_utf8 ~ '"owner": "[^":]*/')"""
+class Push(TypedDict):
+    sha: str
+    at: int
+
+
+class Offline(TypedDict):
+    why: str
+    at: str
+
+
+class Subscriber(TypedDict):
+    """A session subscribed to a PR or a branch: what objects.subscriber() writes and subscribers() reads."""
+    owner: str
+    conv: str
+    address: str
+    worktree: str
+    via: str
+    person: str
+    pane: str
+    cwd: str
+    status: Literal["active", "offline", "declined"]
+    since: str
+    push: Optional[Push]
+    offline: Optional[Offline]
+
+
+# The writer's own value for a field every build wrote, for an entry that lacks it.
+DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
+            "offline": None}
+# A field an earlier build wrote otherwise, or not at all: (field, what it wrote and reads as, the reading).
+# Delete a rule once `cos durable status` on the orchestrator counts no entry that needs it.
+UPGRADES = (
+    ("owner", "none, or a lead's <ledger>/<task>, before 8f4de3c: its conversation", lambda s: s["conv"]),
+    ("person", "none before e05414d: its address's machine, as #137 fixed",
+     lambda s: s.get("person") or s["address"].partition("/")[0]),
+    ("cwd", "none before e05414d: its worktree", lambda s: s.get("cwd") or s["worktree"]),
+)
+
+
+def upgrade(raw) -> Subscriber:
+    s = {**DEFAULTS, **raw}
+    for field, _, value in UPGRADES:
+        s[field] = value(s)
+    return s
+
+
+def subscribers(state) -> List[Subscriber]:
+    """Each stored entry as a Subscriber (upgrade()), the first entry of a conversation alone.
+    shortcut: one with no conversation (an earlier build's ledger binding) is dropped; the PR marks
+    owner.session_read merges in go with it. Delete it once `cos durable status` on the orchestrator counts none."""
     subs, seen, out = state.get("subscribers"), set(), []
     for s in subs if isinstance(subs, list) else []:
         conv = s.get("conv") if isinstance(s, dict) else None
         if isinstance(conv, str) and conv and conv not in seen:
             seen.add(conv)
-            out.append(dict(s, owner=conv))
+            out.append(upgrade(s))
     return out
 
 
