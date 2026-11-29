@@ -169,9 +169,9 @@ Written at the end of the run, 2026-11-29. Nothing is pushed, installed or deplo
 | 1 | Met. | `make test` at the branch head: 372 tests, exit 0. The base passed too. |
 | 2 | Met. | `tests.test_cost` holds hand-computed fixtures. On a copy of the real week, `cos cost` read 35,696 calls and 978,966,038 units. A recount written separately, run seconds later, read 35,698 and 978,992,778. Two sessions were still writing. |
 | 3 | Met. | `tests.test_durable_pr` `StopGateTests` and `StopRecordTests`, and the Stop cases in `tests/claim.sh`. |
-| 4 | Met once, on haiku. | `tests/live_autonomy.py`, scenario `asks-the-human`, second try: refused once, then the second stop stood. |
+| 4 | Met once, on haiku, by a refusal that was itself wrong. | `tests/live_autonomy.py`, scenario `asks-the-human`, second try: refused once, then the second stop stood. The session had resolved its thread one second earlier, so nothing was owed. No session was seen refused and then answering with `cos ack` or a push. The run scored 3 scenarios pass and 4 inconclusive, so the script exits 1. |
 | 5 | Met. | `tests.test_durable_pr` `PRAckTests` and `AckTests`. The live run also showed the old path: a session that could not ack went `no ack` and the "reopen one" pop-up fired. |
-| 6 | Not met. | One request from a mock session's `cos ack` reached the mini's ingress during a debug run. The mini answered 404, and a read-only query found no state and no invocation for that key. `~/.zshenv` exports the mini's addresses and the Bash tool runs zsh. The rig now redirects `ZDOTDIR`. |
+| 6 | Not met. | One request from a mock session's `cos ack` reached the mini's ingress during a debug run. The mini answered 404, and a read-only query found no state and no invocation for that key. That query proves nothing was left under that PR key. It cannot count the requests sent, and the 404 held only because the mini does not have the `ack` handler yet. `~/.zshenv` exports the mini's addresses and the Bash tool runs zsh. The rig now redirects `ZDOTDIR`. |
 
 ### The two numbers, for 2026-11-21 to 2026-11-28
 
@@ -182,7 +182,7 @@ From `cos cost --since 2026-11-21` on the MacBook, with a copied state root.
 | PRs merged in the window | 90 |
 | Units per merged PR | median 1.65M, p90 7.94M |
 | Typed prompts per merged PR | median 1.5, p90 6 |
-| Merged PRs with no typed prompt at all | 23 of 91 rows |
+| Merged PRs with no typed prompt at all | 22 of 90 |
 | Decisions recorded per merged PR | median 0 |
 | Share of a merged PR's units spent before it opened | 42.8% |
 | Share spent inside wake windows | 18.9% |
@@ -195,14 +195,17 @@ A unit is one input token. Cache writes weigh 1.25, cache reads 0.1 and output 5
 
 ### What the evidence says about each change
 
-- `cos cost` works and is cheap: about 15 seconds and under 10 GraphQL points a run.
+- `cos cost` works and is cheap: about 15 seconds and 5 GraphQL calls a run. The head and the commit before its last refactor gave the same 106 rows on 2026-11-29. The recount checks total units, not which PR a call is charged to. Only the fixtures in `tests.test_cost` check placement.
 - `cos ack` is the change that matters. In the live run a haiku session answered every clean no-op wake with `cos ack` on its own, from the footer line alone, and stayed active with no pop-up.
 - The stop gate should stay off. The replay found 1 abandoned stop in 32, and the live run refused a session one second after it had resolved its thread. Its record, `stops.jsonl`, is still useful as a count.
 - `--ask` was never used in three live tries. The session answered the human's question itself and resolved the thread. That was haiku without the lead prompt, so it is not settled.
-- The review round rule was dropped. A study of 77 review items found real defects at about 1 in 6 in early and late rounds alike.
+- The review round rule was dropped. A study of 77 review items from ten sampled PRs found real defects in 5 of 29 early items and 8 of 48 late ones. That sample cannot show a difference and cannot rule one out.
 
 ### What stays open
 
+- `cos ack` can hide a wake the human needed. The live sessions answered the human's question themselves and never used `--ask`, and an ack clears the wake with no pop-up. Nothing measures how often an ack is wrong. Read the `acks` reasons for a week before trusting it.
+- Neither the stop gate nor `cos ack` has a measured saving. The replay that motivated `cos ack` classified 32 of 42 candidate wakes by text and command patterns.
+- `cos cost` does not say why GitHub refused a read. On 2026-11-29 three runs started within a minute lost 19, 62 and 119 of 171 reads. Two runs a few minutes later read everything, with quota left on both accounts.
 - No lead on Opus has run any of this. The live run used haiku, a stub for Reason and a stub for GitHub.
 - A wake that arrives while a session is mid-turn may be counted as owed at the end of that turn. A reviewer suspected it and nobody proved it.
 - GitHub refused the work account's GraphQL calls on this MacBook twice during the run. A poller-style read costs 42 points per 20 PRs. What used the quota is unknown, and the mini's own reads were fresh.
