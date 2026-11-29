@@ -752,7 +752,7 @@ class SessionTests(Wakes, unittest.TestCase):
             self.call(210, "report", dict(base, result="failed"))
 
     def test_a_session_owner_holding_two_prs_keeps_each_prs_wake_and_marks_apart(self):
-        chief = {"conv": "claude-code:chief", "address": "a/chief", "worktree": "/w/chief", "via": "push"}
+        chief = {"conv": "claude-code:chief", "address": "a/chief", "worktree": "/w/chief", "via": "push", "person": "me"}
         (self.h.stubs / "who-chief.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "a/chief", "since": 1}]}))
         for n in (211, 212):
@@ -786,7 +786,7 @@ class SessionTests(Wakes, unittest.TestCase):
 
     def test_legacy_entries_pending_and_marks_read_as_before_and_are_rewritten(self):
         url, s = URL.format(214), pr_state(214, ready=True, rerequest=["alice"])
-        old = [{"conv": conv(214, k), "address": f"a214/s{k}", "worktree": f"/w/214/{k}", "via": "watch",
+        old = [{"conv": conv(214, k), "address": f"me/s214-{k}", "worktree": f"/w/214/{k}", "via": "watch",
                 "status": "active", "since": "2026-11-01T00:00:00Z", "push": None, "offline": None} for k in (1, 2)]
         pending = {"key": s["wake_key"], "to": conv(214, 1), "at": "2026-11-01T00:00:00Z", "gen": "inv_old"}
         state = {"subscribers": old, "owner": conv(214, 1), "pending": pending, "delivered": {s["wake_key"]: conv(214, 1)},
@@ -814,7 +814,7 @@ class SessionTests(Wakes, unittest.TestCase):
         url, s = URL.format(215), pr_state(215)
         # An earlier build's state: the lead's push-made entry, its ledger's binding with no conversation, and an
         # offer its lead Owner held and never answered.
-        pushed = {"owner": "cos-x/t", "conv": conv(215, 1), "address": "a215/s1", "worktree": "/w/215/1", "via": "push",
+        pushed = {"owner": "cos-x/t", "conv": conv(215, 1), "address": "me/s215-1", "worktree": "/w/215/1", "via": "push",
                   "status": "active", "since": "2026-11-01T00:00:00Z", "push": {"sha": "s0", "at": 5}, "offline": None}
         bound = dict(pushed, owner="cos-x/u", conv=None, address="", worktree="", via="ledger", push=None)
         state = {"subscribers": [pushed, bound], "owner": "cos-x/t", "wake": {"key": s["wake_key"], "packet": "WAKE old"},
@@ -958,6 +958,19 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.observe(411, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.deliveries(411)), 2)
 
+    def test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine(self):
+        (self.h.stubs / "who-c412-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(412, "subscribe", {"sub": sub(412, 1, person="", pane="", cwd="", address="far/s1")})
+        self.observe(412)
+        [got] = self.deliveries(412)
+        self.assertEqual((got["to"], got["request"]["cwd"], got["reply"]["result"]),
+                         ("far/cos-actions", "/w/412/1", "delivered"))
+        self.assertEqual(self.state(412)["owner"], conv(412, 1))
+        self.observe(412, "c2", state="MERGED", flags=())
+        self.assertEqual([(r["to"], r["reply"]["result"]) for r in self.deliveries(412)][1:],
+                         [("far/cos-actions", "delivered")], "its end notice too")
+
 
 NOTHING = {"owed": [], "reason": None}
 STOP_AGAIN = ('If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> '
@@ -1058,7 +1071,7 @@ class StopGateTests(Stops, unittest.TestCase):
         self.assertEqual(self.stop(507, 1), NOTHING)
 
     def test_two_owed_prs_come_back_in_one_reply(self):
-        both = {"conv": "claude-code:both", "address": "a/both", "worktree": "/w/both", "via": "push"}
+        both = {"conv": "claude-code:both", "address": "a/both", "worktree": "/w/both", "via": "push", "person": "me"}
         (self.h.stubs / "who-both.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "a/both", "since": 1}]}))
         for n in (508, 509):

@@ -87,8 +87,10 @@ def as_sub(s):
 
 def location(sub):
     """Where deliver finds the subscriber's session: its machine's Reason person, its pane and its cwd."""
-    # shortcut: an entry an earlier build wrote has no cwd, so its worktree stands in; goes with owner.to_session's.
-    return {"person": sub.get("person") or "", "pane": sub.get("pane") or "", "cwd": sub.get("cwd") or sub["worktree"]}
+    # shortcut: an entry an earlier build wrote has no person or cwd, so its address's person and its worktree stand
+    # in; goes with owner.to_session's.
+    return {"person": sub.get("person") or sub["address"].partition("/")[0], "pane": sub.get("pane") or "",
+            "cwd": sub.get("cwd") or sub["worktree"]}
 
 
 def where(new, old):

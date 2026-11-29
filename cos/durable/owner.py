@@ -46,8 +46,8 @@ def with_round(packet, ci):
 async def to_session(ctx, arg, packet, resume):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
     packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
-    # shortcut: an entry an earlier build wrote names no machine. This build's predecessor reached a session only on
-    # this machine, so it is delivered here; drop this once no PR's subscribers lack "person" on the mini.
+    # shortcut: an entry an earlier build wrote names no machine, and PR passes its address's person; one with no
+    # address either is delivered here; drop this once no PR's subscribers lack "person" on the mini.
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": packet, "resume": resume}
