@@ -81,9 +81,9 @@ def lit(text):
 KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs", "acks")
 
 
-def objects(*names):
+def objects(*names, keys=KEYS):
     quoted = ", ".join(lit(n) for n in names)
-    keys = ", ".join(lit(k) for k in KEYS)
+    keys = ", ".join(lit(k) for k in keys)
     out = {}
     for row in query("SELECT service_name, service_key, key, value_utf8 FROM state "
                      f"WHERE service_name IN ({quoted}) AND key IN ({keys})"):

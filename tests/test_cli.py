@@ -879,8 +879,14 @@ class DurableCommandTests(unittest.TestCase):
                            "/query": {"rows": [{"service_name": "PR", "n": 2}, {"service_name": "Branch", "n": 1}]}})
         got = self.durable(["status"], url)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, f"restate admin {url}: up\ndeployment http://127.0.0.1:19080/: dp_1\n"
-                                     "PR objects: 2\nBranch objects: 1\nPoller objects: 0\n")
+        head = (f"restate admin {url}: up\ndeployment http://127.0.0.1:19080/: dp_1\n"
+                "PR objects: 2\nBranch objects: 1\nPoller objects: 0\n")
+        self.assertEqual(got.stdout[:len(head)], head)
+        self.assertEqual([re.fullmatch(r"stale (.+): (\d+) \(.+\)", line).groups()
+                          for line in got.stdout[len(head):].splitlines()],
+                         [(rule, "0") for rule in ("subscriber owner", "subscriber person", "subscriber cwd",
+                                                   "subscriber dropped", "PR popped", "PR rerequested", "pending phase",
+                                                   "pending tried", "pending to")])
 
     def test_status_problems_exit_1(self):
         got = self.durable(["status"], admin(self, {"/deployments": {"deployments": []}, "/query": {"rows": []}}))

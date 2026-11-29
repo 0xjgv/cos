@@ -19,6 +19,7 @@ from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
+from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
@@ -96,6 +97,8 @@ HELP = (
             "on start; `register` does only that",
             "`status` prints whether restate-server answers, the deployment, and how many PR, Branch and Poller "
             "objects hold state; exits 1 on a problem",
+            "it also prints, per rule cos reads an earlier build's stored values through, how many values still need "
+            "it (`stale <rule>: <count>`); a rule at 0 on the orchestrator can be deleted",
             "`ui` opens the Restate UI (the admin URL) in the browser and prints the URL; each PR's invocation "
             "timeline is there, linked from `cos watches`; exits 1 when the admin API does not answer, "
             "opening nothing")),
@@ -606,6 +609,26 @@ def update(args):
     return subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
 
 
+def _stale(objects):
+    """(rule, why, count) for each rule an earlier build's stored values read through: how many still need it."""
+    subs = [s for st in objects.values() if isinstance(st.get("subscribers"), list) for s in st["subscribers"]]
+    kept = sum(len(ingress.subscribers(st)) for st in objects.values())
+    read = [s for s in subs if isinstance(s, dict) and s.get("conv")]
+    prs = [st for (kind, _), st in objects.items() if kind == "PR"]
+    pendings = [st["pending"] for st in prs if isinstance(st.get("pending"), dict)]
+    return [*((f"subscriber {field}", why, sum(ingress.upgrade(s)[field] != s.get(field) for s in read))
+              for field, why, _ in ingress.UPGRADES),
+            ("subscriber dropped", "no conversation, a ledger's binding before 8f4de3c, or a conversation's second "
+                                   "entry", len(subs) - kept),
+            ("PR popped", "kept on PR before 3a9ba54: its duty Owner's at the next read", sum("popped" in st for st in prs)),
+            ("PR rerequested", "kept on PR before 3a9ba54: its duty Owner's at the next read",
+             sum("rerequested" in st for st in prs)),
+            ("pending phase", "none before 3a9ba54: delivered", sum("phase" not in p for p in pendings)),
+            ("pending tried", "none before 3a9ba54: nobody tried", sum("tried" not in p for p in pendings)),
+            ("pending to", "a lead Owner's <ledger>/<task>, before 8f4de3c: offered again at the next read",
+             sum(not conversation(p.get("to")) for p in pendings))]
+
+
 def durable(args):
     sub, rest = (args[0], args[1:]) if args else ("", [])
     port = rest[1] if len(rest) == 2 and rest[0] == "--port" and rest[1].isdigit() and 0 < int(rest[1]) < 65536 \
@@ -642,6 +665,7 @@ def durable(args):
         served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
         rows = ingress.query("SELECT service_name, COUNT(DISTINCT service_key) AS n FROM state "
                              "WHERE service_name IN ('PR', 'Branch', 'Poller') GROUP BY service_name")
+        stale = _stale(ingress.objects("PR", "Branch", keys=("subscribers", "pending", "popped", "rerequested")))
     except ingress.Error as e:
         print(f"PROBLEM {e}")
         return 1
@@ -652,6 +676,8 @@ def durable(args):
     counts = {row.get("service_name"): row.get("n") for row in rows}
     for name in ("PR", "Branch", "Poller"):
         print(f"{name} objects: {counts.get(name, 0)}")
+    for rule, why, n in stale:
+        print(f"stale {rule}: {n} ({why})")
     return 0 if served else 1
 
 

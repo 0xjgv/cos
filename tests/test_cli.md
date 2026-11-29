@@ -88,3 +88,4 @@ exit 1 with nothing on stdout when nothing was acked (its line naming the usual 
 usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue URL),
 `cos update` running the bundled installer with `COS_VERSION`,
 every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
+`cos durable status` printing one `stale <rule>: <count>` line per upgrade rule, each 0 when the stub admin `/query` holds no state rows.

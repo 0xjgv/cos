@@ -506,7 +506,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
-    # again; goes with ingress.subscribers()'s shortcut.
+    # again; delete it once `cos durable status` on the orchestrator counts no stale pending to.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
         return
     ctx.clear("pending")

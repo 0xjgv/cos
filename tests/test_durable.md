@@ -29,3 +29,11 @@ and `cos watches --json`,
 `cos directory --all --json` (with no `LEDGER_DIR`) and `cos durable ui` (a `BROWSER` stub) against the real server showing a subscribed PR,
 its timeline URL serving the UI.
 Skipped without `restate-server` on PATH.
+`cos durable status` against the real server,
+with an earlier build's rows written through the admin state API (an entry with no owner,
+person or cwd on a `PR` and a `Branch`,
+a lead's entry,
+a ledger's binding with no conversation,
+a pending with no `phase` or `tried` offered to a lead `Owner`,
+and the `PR`'s own `popped` and `rerequested` marks) beside a current build's: each `stale` count rising by exactly the values that still need its rule,
+and the current build's adding none.

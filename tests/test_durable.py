@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -276,6 +277,35 @@ class DurableTests(unittest.TestCase):
         return subprocess.run([*durable_harness.python_argv(), "-m", "cos.cli", *args], cwd=durable_harness.ROOT,
                               env={k: v for k, v in dict(self.h.env, **env).items() if v is not None},
                               capture_output=True, text=True, timeout=120)
+
+    def seed(self, obj, key, state):
+        ingress.request(ingress.admin_url() + f"/services/{obj}/state", {"object_key": key, "new_state": {
+            k: list(json.dumps(v).encode()) for k, v in state.items()}}, method="POST", timeout=10)
+        wait_until(lambda: self.h.state(obj, key) == state)
+
+    def stale(self):
+        got = self.cos("durable", "status")
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        return {m[1]: int(m[2]) for m in re.finditer(r"^stale (.+): (\d+) \(", got.stdout, re.M)}
+
+    def test_status_counts_the_stored_values_each_upgrade_rule_still_reads(self):
+        before = self.stale()
+        # An earlier build's: an entry with no owner, person or cwd, a lead's entry, a ledger's binding with no
+        # conversation, a pending with no phase or tried offered to a lead Owner, and the PR's own marks.
+        old = {"conv": "claude-code:conv-1", "address": "far/s1", "worktree": "/w/1", "via": "watch", "status": "active",
+               "since": "2026-11-01T00:00:00Z", "push": None, "offline": None}
+        lead, binding = dict(old, owner="cos-x/t", conv="claude-code:conv-2"), dict(old, owner="cos-x/u", conv=None)
+        now = dict(old, owner="claude-code:conv-3", conv="claude-code:conv-3", person="far", pane="", cwd="/w/1")
+        self.seed("PR", URL.format(30), {"subscribers": [old, lead, binding, now], "popped": {"aaaaaaa1": "t"},
+                                         "rerequested": {"alice": "aaaaaaa1"},
+                                         "pending": {"key": "s/f/k", "to": "cos-x/t", "at": "t", "gen": "inv_old"}})
+        self.seed("Branch", "o/r stale", {"subscribers": [old]})
+        self.seed("PR", URL.format(31), {"subscribers": [now], "pending": {
+            "key": "s/f/k", "to": now["conv"], "at": "t", "gen": "inv_new", "phase": "delivered", "tried": []}})
+        after = self.stale()
+        self.assertEqual({rule: n - before[rule] for rule, n in after.items()},
+                         {"subscriber owner": 3, "subscriber person": 3, "subscriber cwd": 3, "subscriber dropped": 1,
+                          "PR popped": 1, "PR rerequested": 1, "pending phase": 1, "pending tried": 1, "pending to": 1})
 
     def test_cos_watches_and_directory_show_a_subscriber_and_ui_opens_the_ui(self):
         url = URL.format(20)

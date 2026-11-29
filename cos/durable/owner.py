@@ -79,7 +79,8 @@ async def session_read(ctx, arg):
         return
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = dict(prs.get(url) or {})
-    # shortcut: the marks PR kept before its duty Owner did, merged in once; goes with ingress.subscribers().
+    # shortcut: the marks PR kept before its duty Owner did, merged in once; delete it once `cos durable status`
+    # on the orchestrator counts no stale PR popped or rerequested.
     for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
         if isinstance(old, dict):
             e[mark] = {**old, **(e.get(mark) or {})}
