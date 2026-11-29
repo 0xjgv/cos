@@ -10,6 +10,7 @@ if [ "$(git rev-list -n1 "$current")" = "$(git rev-parse HEAD)" ]; then
 fi
 version=$(echo "${current#v}" | awk -F. -v bump="${BUMP:-patch}" '{
     if (bump == "major") print $1 + 1 ".0.0"; else if (bump == "minor") print $1 "." $2 + 1 ".0"; else print $1 "." $2 "." $3 + 1 }')
+! ls changes/*.md >/dev/null 2>&1 || { echo "release: changes/ holds entries CHANGELOG.md lacks; run sh scripts/changelog.sh $version and commit it first" >&2; exit 1; }
 make test
 git tag "v$version"
 git push --atomic origin main "v$version"

@@ -33,5 +33,7 @@ Moved from `~/.utils` at 5cda6bf.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
 - Markdown prose in `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` puts each sentence on its own line, so two PRs that edit one paragraph touch different lines.
   `make test` fails on a file that does not, and `python3.13 scripts/reflow.py <file>` rewrites it.
+- A PR's changelog entry is a new file, `changes/<slug>.md` with a slug no other PR uses (its branch name, say), holding the entry's prose without a leading `- `; never edit `CHANGELOG.md` in a PR.
+  At release, `sh scripts/changelog.sh X.Y.Z` folds the fragments into `## X.Y.Z`, newest first, and deletes them; `make release` refuses while one is left.
 - The release tag is the version: `make release` tags `vX.Y.Z` with no version commit, and `scripts/package.sh` stamps the latest reachable tag into the wheel's `__version__` (`0.0.0` in the source tree).
   `cos start` records it as the task's `sha`.
