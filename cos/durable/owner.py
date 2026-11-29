@@ -127,7 +127,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     request = {"id": ctx.request().id, "conv": me, "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": wake_text(url, with_round(packet, ci), nxt), "resume": True}
     if person:
-        reply = await ctx.run_typed("deliver", deliver, RUN, person, request)
+        reply = await deliver(ctx, person, request)
     else:
         reply = {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
     result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")

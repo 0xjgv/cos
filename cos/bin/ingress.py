@@ -61,6 +61,11 @@ def call(obj, key, handler, arg=None, idem=None, timeout=30):
                    timeout=timeout)
 
 
+def resolve_awakeable(name, value, timeout=10):
+    return request(f"{ingress_url()}/restate/awakeables/{urllib.parse.quote(name, safe='')}/resolve", value,
+                   timeout=timeout)
+
+
 def query(sql, timeout=5):
     found = request(admin_url() + "/query", {"query": sql}, {"accept": "application/json"}, timeout=timeout)
     if not isinstance(found, dict) or not isinstance(found.get("rows"), list):

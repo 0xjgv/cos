@@ -1,6 +1,7 @@
 """`cos teammate host`'s deliver action (cos/bin/deliver.py) through the cos-actions listener, against stub rex,
 rex-agents, ledger, claude and reason-network that read one world file and log every call."""
 import hashlib
+import http.server
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import effects  # noqa: E402
@@ -107,6 +109,23 @@ class Deliver(unittest.TestCase):
         for key in ("LEDGER_DIR", "LEDGER_AS", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "CLAUDE_CODE_SESSION_ID",
                     "CODEX_THREAD_ID", "CLAUDECODE"):
             os.environ.pop(key, None)
+        self.resolved, self.ingress_code = [], 202
+        test = self
+
+        class Ingress(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["content-length"]))
+                test.resolved.append((self.path, json.loads(body)))
+                self.send_response(test.ingress_code)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        os.environ["COS_RESTATE_INGRESS"] = f"http://127.0.0.1:{server.server_port}"
         reason = mock.patch.object(effects, "REASON", str(self.box / "reason-network"))
         reason.start()
         self.addCleanup(reason.stop)
@@ -121,22 +140,21 @@ class Deliver(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{}\n")
 
-    def deliver(self, sender=f"{ME}/cos-wake-0123456789ab", raw=None, **fields):
-        """One message to cos-actions; (the reply sent back or None, the calls other than that reply, stderr)."""
+    def deliver(self, sender=f"{ME}/terminal", raw=None, **fields):
         (self.box / "calls.jsonl").unlink(missing_ok=True)
+        self.resolved.clear()
         body = {"id": "d-1", "conv": CONV, "pane": PANE, "cwd": str(self.cwd), "packet": "WAKE ci-failed · PR #7",
-                "resume": True, **fields}
+                "resume": True, "reply": "sign_1a/b", **fields}
         (self.box / "inbox-cos-actions").write_text(
             f'<reason-message from="{sender}" agent="cli" repo="r" id="M1">\n{raw or json.dumps(body)}\n</reason-message>\n')
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.actions(once=True), 0)
         calls = [json.loads(line) for line in (self.box / "calls.jsonl").read_text().splitlines()]
-        replies = [c for c in calls if c["argv"][:1] == ["send"] and "--reply-to" in c["argv"]]
-        self.assertLessEqual(len(replies), 1)
-        for r in replies:
-            self.assertEqual(r["argv"][:6], ["send", sender, "--from", "cos-actions", "--reply-to", "M1"])
-        rest = [c for c in calls if c not in replies and c["argv"][:1] != ["listen"]]
-        return (json.loads(replies[0]["argv"][-1]) if replies else None, rest,
+        self.assertEqual([c for c in calls if "--reply-to" in c["argv"]], [], "no reply goes back over Reason")
+        self.assertLessEqual(len(self.resolved), 1)
+        for path, _ in self.resolved:
+            self.assertEqual(path, f"/restate/awakeables/{quote(body['reply'], safe='')}/resolve")
+        return (self.resolved[0][1] if self.resolved else None, [c for c in calls if c["argv"][:1] != ["listen"]],
                 "".join(c.args[0] for c in err.write.call_args_list))
 
     def acts(self, calls):
@@ -249,8 +267,8 @@ class Deliver(unittest.TestCase):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
         first, calls, _ = self.deliver()
         self.assertEqual(len(self.acts(calls)), 1)
-        again, calls, _ = self.deliver()
-        self.assertEqual((again, self.acts(calls)), (first, []))
+        again, calls, _ = self.deliver(reply="sign_2")
+        self.assertEqual((again, self.acts(calls)), (first, []), "the stored reply goes to the repeat's awakeable")
         # An attempt cut short between its mark and its reply acts no more.
         seen = json.loads((self.state / "deliveries.json").read_text())
         seen["d-9"] = {"at": seen["d-1"]["at"], "reply": None}
@@ -275,6 +293,28 @@ class Deliver(unittest.TestCase):
                                     {"pane": 7}, {"id": ""})):
             reply, calls, _ = self.deliver(**{"id": f"bad-{i}", **fields})
             self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), fields)
+
+    def test_a_request_with_no_awakeable_is_failed_and_acts_on_nothing(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        for i, reply_to in enumerate((None, "", 7)):
+            reply, calls, err = self.deliver(id=f"r-{i}", reply=reply_to)
+            self.assertEqual((reply, self.acts(calls)), (None, []), reply_to)
+            self.assertIn(f"r-{i} {CONV}: failed: bad request: reply must be an awakeable id", err)
+
+    def test_a_crash_while_acting_replies_unknown_at_once(self):
+        import deliver
+        with mock.patch.object(deliver, "act", side_effect=RuntimeError("boom")):
+            reply, _, _ = self.deliver()
+        self.assertEqual(reply, {"id": "d-1", "result": "unknown", "why": "deliver failed here: RuntimeError: boom"})
+
+    def test_a_failed_resolve_is_one_line_and_the_host_goes_on(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        self.ingress_code = 500
+        reply, calls, err = self.deliver()
+        self.assertEqual((reply["result"], len(self.acts(calls))), ("delivered", 1))
+        self.assertEqual(err.count("\n"), 2, err)
+        self.assertIn("d-1: reply failed: POST ", err)
+        self.assertIn("HTTP 500", err)
 
 
     def test_a_pop_up_text_from_the_orchestrator_is_logged_with_no_reply_and_acts_on_nothing(self):

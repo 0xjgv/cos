@@ -906,7 +906,8 @@ class LaunchdTests(unittest.TestCase):
              f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
         stub(root / "bin", "restate-server", "exit 0")
         self.env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
-                        REX_SERVER="unix:///rex/server.sock", COS_STATE=str(root / "state"))
+                        REX_SERVER="unix:///rex/server.sock", COS_RESTATE_INGRESS="http://mini.ts.net:18080",
+                        COS_STATE=str(root / "state"))
         self.agents, self.daemons, self.boot = root / "home/Library/LaunchAgents", root / "daemons", root / "state/boot"
         self.role(MINI)
 
@@ -952,6 +953,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>serve</string>\n  </array>", serve_text)
         self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", serve_text)
         self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", serve_text)
+        self.assertIn("<key>COS_RESTATE_INGRESS</key>\n    <string>http://mini.ts.net:18080</string>", serve_text)
         self.assertEqual(serve_text.count(f"<string>{root}/home/.local/state/cos/cos-launchd.log</string>"), 2)
         for path, body in ((server, server_text), (serve, serve_text)):
             self.assertIn("<key>KeepAlive</key>\n  <true/>", body)
@@ -1018,7 +1020,8 @@ class LaunchdTests(unittest.TestCase):
     def test_refresh_moves_a_laptop_from_the_retired_jobs_to_cos_serve(self):
         self.role(LAPTOP)
         cos_path, uid = str(self.root / "tools/cos"), os.getuid()
-        shell_env = {"PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "REX_SERVER": "unix:///rex"}
+        shell_env = {"PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "REX_SERVER": "unix:///rex",
+                     "COS_RESTATE_INGRESS": "http://mini:18080"}
         retired = [self.old_job(self.agents, "distill", ["/bin/bash", "-lc", f"exec '{cos_path}' distill"],
                                 {"PATH": "/usr/bin:/bin"}),
                    self.old_job(self.agents, "cos-heartbeat", [cos_path, "heartbeat", "--once", "--all"]),
@@ -1029,7 +1032,8 @@ class LaunchdTests(unittest.TestCase):
         server = self.old_job(self.agents, "restate-server", ["/opt/homebrew/bin/restate-server"],
                               {"RESTATE_BASE_DIR": f"{self.root}/state/.restate"})
         other = self.old_job(self.agents, "ssh-keys", ["/usr/bin/ssh-add"])
-        shell = dict(self.env, PATH=f"{self.root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere")
+        shell = dict(self.env, PATH=f"{self.root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere",
+                     COS_RESTATE_INGRESS="http://127.0.0.1:18080")
         got = self.install("--refresh", env=shell)
         self.assertEqual(got.returncode, 0, got.stderr)
         for job in retired:
@@ -1039,6 +1043,7 @@ class LaunchdTests(unittest.TestCase):
         serve = (self.agents / "com.0xjgv.cos.plist").read_text()
         self.assertIn(f"<string>{self.root / 'bin'}:/usr/bin:/bin</string>", serve)
         self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex</string>", serve)
+        self.assertIn("<key>COS_RESTATE_INGRESS</key>\n    <string>http://mini:18080</string>", serve)
         self.assertIn("<string>--host-only</string>", serve)
         self.assertNotIn("No screen login", got.stdout)
         self.assertEqual([c for c in self.calls() if c.startswith("boot")],
@@ -1074,6 +1079,7 @@ class LaunchdTests(unittest.TestCase):
         serve = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(serve["ProgramArguments"], [cos_path, "serve"])
         self.assertEqual(serve["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
+        self.assertEqual(serve["EnvironmentVariables"]["COS_RESTATE_INGRESS"], "http://mini.ts.net:18080")
         self.assertNotIn("SSH_AUTH_SOCK", plistlib.loads((self.boot / "com.0xjgv.restate-server.plist").read_bytes())
                          ["EnvironmentVariables"])
         server = plistlib.loads((self.boot / "com.0xjgv.restate-server.plist").read_bytes())

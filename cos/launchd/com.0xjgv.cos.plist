@@ -21,6 +21,8 @@
     <string>__PATH__</string>
     <key>REX_SERVER</key>
     <string>__REX_SERVER__</string>
+    <key>COS_RESTATE_INGRESS</key>
+    <string>__RESTATE_INGRESS__</string>
   </dict>
   <key>StandardOutPath</key>
   <string>__HOME__/.local/state/cos/cos-launchd.log</string>

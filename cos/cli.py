@@ -68,12 +68,12 @@ HELP = (
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
             "machine's person as orchestrator), and on the orchestrator com.0xjgv.restate-server keeps restate-server",
-            "run it again when PATH or REX_SERVER changes: com.0xjgv.cos keeps this shell's values",
+            "run it again when PATH, REX_SERVER or COS_RESTATE_INGRESS changes: com.0xjgv.cos keeps this shell's values",
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs "
             "(distill, cos-durable, cos-doctor, cos-teammates, heartbeat); a job loaded with the same file keeps running",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
-            "installs this role's jobs with their PATH, REX_SERVER and restate-server state dir, and restarts "
-            "`cos serve` on the new code",
+            "installs this role's jobs with their PATH, REX_SERVER, COS_RESTATE_INGRESS and restate-server state dir, "
+            "and restarts `cos serve` on the new code",
             "with no screen login (no gui domain) it writes the jobs as LaunchDaemons that run as you to "
             "<state root>/boot/ and prints the commands an admin runs once; after that, `--refresh` restarts "
             "`cos serve` with no sudo while its daemon file is unchanged")),
@@ -243,7 +243,8 @@ ENV = """the environment cos reads
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
-  COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080)
+  COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
+                          copies it into com.0xjgv.cos, whose host replies to the orchestrator's there
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
   COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
@@ -963,9 +964,9 @@ def install_launchd(args):
     role = _role()
     labels = {label for label, _ in JOBS[role]}
     mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
-    # The jobs get this shell's PATH, REX_SERVER and SSH_AUTH_SOCK: launchd's own PATH finds neither rex nor rex-agents, ledger,
-    # gh or reason-network where this shell does.
-    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
+    # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
+    # job reads ~/.zshenv.
+    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "COS_RESTATE_INGRESS", "SSH_AUTH_SOCK")}
     if refresh:
         for label in (*RETIRED_LABELS, COS_LABEL):
             env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
@@ -981,7 +982,8 @@ def install_launchd(args):
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
-              "__REX_SERVER__": env["REX_SERVER"], "__STATE__": str(state),
+              "__REX_SERVER__": env["REX_SERVER"], "__RESTATE_INGRESS__": env["COS_RESTATE_INGRESS"],
+              "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or "",
               "__HOST_ONLY__": "" if role == "orchestrator" else "\n    <string>--host-only</string>"}
     boot = profile_config.state_root() / "boot"
