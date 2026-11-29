@@ -1,0 +1,63 @@
+# test_durable_two_machines.py
+
+`tests/test_durable_two_machines.py` runs a wake's whole path across two machines in `make test`.
+`tests/test_durable_pr.py` drives the real `PR` and `Owner` objects against a stub host, and `tests/test_deliver.py` drives the real host against a fake ingress.
+Neither joins the two, and the bugs behind PRs #134, #137 and #138 lived in that join, so the Mac mini found each of them first.
+
+## The two machines
+
+`me` is the orchestrator.
+It runs the real `cos durable serve` objects on the test `restate-server` that `durable_harness.Harness` starts, as every durable test does.
+
+`far` is the session's machine, a `durable_harness.Machine`.
+It has its own state root (`COS_STATE`), its own `machine.json` (person `far`, orchestrator `me`), its own `HOME`, and its own stub `rex`, `rex-agents`, `claude` and `reason-network` first on its `PATH`.
+It runs a real `cos teammate host`.
+The host's environment holds those paths and the test server's `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN`, and nothing from the shell that runs the test.
+
+## Reason between them
+
+The stub `reason-network` on `me` hands each send to `far/cos-actions` to the inbox in `far`'s stub directory, because `me`'s stub directory holds `host-far`.
+`far`'s stub `reason-network listen --as cos-actions` prints each message from that inbox, and the real host serves it with `cos/bin/deliver.py`.
+The host reads `far`'s Rex and Reason stubs, delivers or resumes on `far`, and resolves the request's awakeable at the test server's ingress.
+The `Owner` on `me` reads that reply as it does in production.
+
+A person with no `host-<person>` file still gets the stub's own answer, so `tests/test_durable_pr.py` runs unchanged.
+
+Each machine's stubs add a line to that machine's `sessions.jsonl` for each packet that reaches one of its sessions.
+A Reason send to a session address adds one, and so does the prompt of a `claude --resume`.
+Each test checks that the packet reached `far`'s log and not `me`'s.
+
+## Tests
+
+| Test | What a user sees | Fails without |
+| --- | --- | --- |
+| `test_a_live_session_on_far_gets_its_wake_from_fars_host` | The `Owner` records `delivered` from `far`, and the WAKE reaches `far/s701`. | #134 (`a5b04d1`): with the host half reverted, the `Owner` reads `unknown` after `COS_DELIVER_S`. |
+| `test_a_gone_session_on_far_is_resumed_there_with_its_wake` | A gone session whose transcript is in `far`'s `~/.claude` resumes with the WAKE as its prompt, and the `Owner` records `resumed`. | |
+| `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
+| `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
+| `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
+
+## Run it
+
+The test needs what `tests/durable_harness.py` needs: `restate-server` on `PATH`, and `restate-sdk` or `uv`.
+Without them it is skipped.
+
+```sh
+COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 python3.13 -m unittest tests.test_durable_two_machines
+```
+
+`make test` sets those two variables to the same dead addresses, so a shell that exports the production ones reaches nothing real.
+
+## Cost
+
+Three runs took 4.91 s to 4.97 s.
+Starting `restate-server` and the endpoint takes 1.4 s, starting `far`'s host takes 0.5 s, and each test takes 0.35 s to 1.0 s.
+A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails in seconds.
+
+## Not covered
+
+- The stub routes only sends to `<person>/cos-actions` between machines.
+  A plain send from `me` to a session address on `far` lands in `me`'s `sessions.jsonl`, where real Reason would route it to `far`.
+- `me` runs no real host.
+  A request sent to `me/cos-actions` gets the stub's answer.
+- A lead resumed with `rex-agents resume` is not exercised on `far`.

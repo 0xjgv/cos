@@ -27,10 +27,15 @@ STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # unknown); fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
 # reply, which resolves the awakeable the request names at the ingress the file ingress names; the rest is logged
 # to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
+# A Machine's real host serves <person>/cos-actions instead when host-<person> names its stub directory: the send
+# goes to that directory's inbox-cos-actions/ (twice with twice-<to>), which its `listen --as cos-actions` prints.
+# person names this machine's person (me without it), team.json is `team --json`, and each packet sent to a
+# session here goes to sessions.jsonl as {to, text}.
 REASON = r"""#!/usr/bin/env python3
 import json, pathlib, os, sys, time, urllib.request
 d, args = pathlib.Path(STUB), sys.argv[1:]
 on = lambda name: (d / name).exists()
+me = (d / "person").read_text() if on("person") else "me"
 cmd = args[0] if args else ""
 def log(line):
     with (d / "reason-network.log").open("a") as f:
@@ -40,6 +45,18 @@ def send(to, line):
     if on("slow-" + to.replace("/", "_")):
         time.sleep(3)
     return not on("fail-" + to.replace("/", "_"))
+def arrive(to, text):
+    with (d / "sessions.jsonl").open("a") as f:
+        f.write(json.dumps({"to": to, "text": text}) + "\n")
+if cmd == "send" and args[1].endswith("/cos-actions") and on("host-" + args[1].split("/")[0]):
+    log(" ".join(args))
+    inbox = pathlib.Path((d / ("host-" + args[1].split("/")[0])).read_text()) / "inbox-cos-actions"
+    inbox.mkdir(exist_ok=True)
+    for i in range(2 if on("twice-" + args[1].replace("/", "_")) else 1):
+        tmp = inbox / f".{time.time_ns()}-{i}"
+        tmp.write_text(json.dumps({"from": me + "/terminal", "body": args[-1]}))
+        tmp.rename(inbox / (tmp.name[1:] + ".json"))
+    sys.exit(0)
 if cmd == "send" and args[1].endswith("/cos-actions"):
     to, req = args[1], json.loads(args[-1])
     native = req["conv"].split(":", 1)[1]
@@ -52,6 +69,8 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
     elif live and live.get("person") == to.split("/")[0]:
         address = live["sessions"][0]["address"]
         sent = send(address, f"send {address} {req['packet']}")
+        if sent:
+            arrive(address, req["packet"])
         result, why = ("delivered", f"sent to {address}") if sent else ("failed", "send failed")
     elif live:
         result, why = "failed", "a live Reason session, but not here"
@@ -71,16 +90,78 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
             {"content-type": "application/json"}), timeout=10).close()
     sys.exit(0)
 if cmd == "send":
-    sys.exit(0 if send(args[1], " ".join(args)) else 1)
+    sent = send(args[1], " ".join(args))
+    if sent and args[1] != "--notify":
+        arrive(args[1], args[-1])
+    sys.exit(0 if sent else 1)
 log(" ".join(args))
+if cmd == "listen":
+    inbox, parent = d / ("inbox-" + args[args.index("--as") + 1]), os.getppid()
+    until = time.monotonic() + float(args[args.index("--wait") + 1])
+    while os.getppid() == parent and time.monotonic() < until:
+        for m in sorted(inbox.glob("*.json")):
+            msg = json.loads(m.read_text())
+            m.unlink()
+            print(f'<reason-message from="{msg["from"]}" agent="cli" repo="r" id="{m.stem}">\n{msg["body"]}\n</reason-message>')
+            sys.exit(0)
+        time.sleep(0.05)
+if cmd == "team":
+    print((d / "team.json").read_text())
 if cmd == "who":
     if on("who-down"):
         sys.exit(1)
     f = d / f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json"
-    here = f.exists() and json.loads(f.read_text()).get("person") == "me"
-    print(f.read_text() if here else '{"person": "me", "sessions": []}')
+    here = f.exists() and json.loads(f.read_text()).get("person") == me
+    print(f.read_text() if here else json.dumps({"person": me, "sessions": []}))
 sys.exit(0)
 """
+# rex on a Machine: pane-<id>.json what Rex runs in the pane block:<id> ({process, program_status}), with no such
+# file a pane Rex does not have; new and run run their command, as the tab would.
+REX = r"""#!/usr/bin/env python3
+import json, pathlib, subprocess, sys
+d, args = pathlib.Path(STUB), sys.argv[1:]
+if args[:3] == ["--autostart=false", "--timeout", "8s"]:
+    args = args[3:]
+pane = lambda block: d / f"pane-{block.split(':', 1)[-1]}.json"
+if args[:2] == ["session", "inspect"]:
+    if not pane(args[2]).exists():
+        sys.exit(print(f'Error: session target "{args[2]}" not found', file=sys.stderr) or 3)
+    print(json.dumps({"session_id": "session:p"}))
+elif args[:2] == ["block", "call"]:
+    print(json.dumps(json.loads(pane(args[args.index("-b") + 1]).read_text())[args[-1]]))
+elif args[:2] == ["ls", "--json"]:
+    print(json.dumps({"sessions": []}))
+elif args[:1] in (["new"], ["run"]):
+    subprocess.run(args[args.index("--") + 1:], check=True)
+    print(json.dumps({"session_id": "session:new"}))
+else:
+    sys.exit(print(f"stub rex: {args}", file=sys.stderr) or 1)
+"""
+# claude on a Machine: `claude <options> -- <prompt>` is the prompt reaching that session, in sessions.jsonl.
+CLAUDE = r"""#!/usr/bin/env python3
+import json, pathlib, sys
+args = sys.argv[1:]
+with (pathlib.Path(STUB) / "sessions.jsonl").open("a") as f:
+    f.write(json.dumps({"to": " ".join(["claude", *args[:args.index("--")]]), "text": args[-1]}) + "\n")
+"""
+LOGGED = r"""#!/usr/bin/env python3
+import pathlib, sys
+with (pathlib.Path(STUB) / (pathlib.Path(sys.argv[0]).name + ".log")).open("a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+"""
+
+
+def script(path, text, stubs):
+    path.write_text(text.replace("STUB", repr(str(stubs)), 1))
+    path.chmod(0o755)
+
+
+def arrived(stubs):
+    """(to, text) of each packet that reached a session on the machine whose stub directory is stubs."""
+    try:
+        return [(r["to"], r["text"]) for r in map(json.loads, (stubs / "sessions.jsonl").read_text().splitlines())]
+    except OSError:
+        return []
 
 
 def free_port():
@@ -131,8 +212,7 @@ class Harness:
         for name in STUBS:
             self.stub(name, f'echo "$*" >>"$STUB/{name}.log"\n[ -e "$STUB/{name}-down" ] && exit 1\n'
                             f'cat "$STUB/{name}.out" 2>/dev/null\nexit 0')
-        (self.bin / "reason-network").write_text(REASON.replace("STUB", repr(str(self.stubs)), 1))
-        (self.bin / "reason-network").chmod(0o755)
+        script(self.bin / "reason-network", REASON, self.stubs)
         ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
         self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
@@ -236,3 +316,32 @@ class Harness:
                     proc.wait()
         self.patch.stop()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class Machine:
+    """A machine of the harness's team other than the orchestrator me: its own state root, machine.json (its Reason
+    person, me as orchestrator), HOME, stub rex, rex-agents, claude and reason-network first on PATH, and a real
+    `cos teammate host` whose environment is that and the harness's two Restate URLs alone, so each reply resolves
+    at the harness's ingress. Its sessions are files in stubs, as REASON and REX read them."""
+
+    def __init__(self, h, person, machine="laptop"):
+        root = h.dir / person
+        self.stubs, self.home, self.cwd = root / "stub", root / "home", root / "wt"
+        bin_dir, state = root / "bin", root / "state"
+        for d in (self.stubs, self.home, self.cwd, bin_dir, state):
+            d.mkdir(parents=True)
+        for cmd, text in (("reason-network", REASON), ("rex", REX), ("claude", CLAUDE), ("rex-agents", LOGGED)):
+            script(bin_dir / cmd, text, self.stubs)
+        (self.stubs / "person").write_text(person)
+        (self.stubs / "team.json").write_text(json.dumps({"machine": machine, "members": []}))
+        (state / "machine.json").write_text(json.dumps({"reason": machine, "person": person, "rex": None,
+                                                        "orchestrator": "me"}))
+        host = h.spawn(f"host-{person}", [sys.executable, "-m", "cos.cli", "teammate", "host"], {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(self.home),
+            "XDG_STATE_HOME": str(root / "xdg"), "COS_STATE": str(state),
+            "REASON_NETWORK": str(bin_dir / "reason-network"), **h.urls}, cwd=ROOT)
+        log = self.stubs / "reason-network.log"
+        wait_until(lambda: host.poll() is not None or log.exists() and "listen --as cos-actions" in log.read_text())
+        if host.poll() is not None:
+            raise AssertionError(f"cos teammate host exited {host.returncode}:\n{h.log(f'host-{person}')}")
+        (h.stubs / f"host-{person}").write_text(str(self.stubs))
