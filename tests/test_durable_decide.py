@@ -164,7 +164,7 @@ class DecideTests(unittest.TestCase):
         self.cos("watch", key, sid="t-5")
         pops = lambda: [e for e in self.sends(key) if e.startswith("send --notify ")]
         wait_until(pops)
-        self.assertEqual(pops(), [f"send --notify phone cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
+        self.assertEqual(pops(), [f"send --notify phone/cos-actions cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
                                   "checks green); cos queue lists it"])
 
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):

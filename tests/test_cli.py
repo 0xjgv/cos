@@ -712,7 +712,7 @@ class DoctorTests(unittest.TestCase):
         self.env["COS_RESTATE_ADMIN"] = closed_port()
         self.assertEqual(self.doctor("--alert").returncode, 1)
         calls = (self.logs / "reason.log").read_text().splitlines()
-        self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone"]])
+        self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone/cos-actions"]])
 
     def test_alert_writes_only_its_record_and_calls_no_gh_or_launchctl(self):
         stub(self.bin, "gh", f'echo "$*" >>"{self.logs}/gh.log"')
