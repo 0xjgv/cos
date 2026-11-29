@@ -24,7 +24,8 @@ bad keys and input (a non-string address, worktree or via included) failing term
 a restarted endpoint sending `Poller.start` to each known owner,
 a forced register at the URI of a deployment that served `Ledger` dropping that service (a call to it a 404) and keeping one deployment that serves `PR`,
 `Branch`,
-`Poller` and `Owner` alone,
+`Poller`,
+`Owner` and `Cos` alone,
 and `cos watches --json`,
 `cos directory --all --json` (with no `LEDGER_DIR`) and `cos durable ui` (a `BROWSER` stub) against the real server showing a subscribed PR,
 its timeline URL serving the UI.

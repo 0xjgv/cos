@@ -266,7 +266,7 @@ class DurableTests(unittest.TestCase):
         old.wait(10)
         self.h.restart_endpoint()
         self.assertEqual(len(ingress.deployments()), 1)
-        self.assertEqual(self.services(), {"PR", "Branch", "Poller", "Owner"})
+        self.assertEqual(self.services(), {"PR", "Branch", "Poller", "Owner", "Cos"})
         with self.assertRaisesRegex(ingress.Error, "HTTP 404: .*service 'Ledger' not found"):
             self.h.send("Ledger", "cos-x", "start")
 

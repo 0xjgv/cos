@@ -4,13 +4,24 @@ import time
 
 import restate
 
+from .. import __commit__, __version__
 from ..bin import ingress
 from .owner import owner
 from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
-app = restate.app([pr, branch, poller, owner])
+# One attempt: with the endpoint down, the default retries keep a probe in flight, which holds the refresh's drain.
+build = restate.Service("Cos", invocation_retry_policy=restate.InvocationRetryPolicy(max_attempts=1,
+                                                                                     on_max_attempts="kill"))
+
+
+@build.handler()
+async def version(ctx: restate.Context) -> dict:
+    return {"version": __version__, "commit": __commit__}
+
+
+app = restate.app([pr, branch, poller, owner, build])
 
 
 def serve(port):
