@@ -7,8 +7,8 @@ import restate
 from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.prstate import pr_key
-from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, held, iso, keep, lookup, my_person,
-                      popup, pr_label, send, wake_text)
+from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, held, iso, keep, my_person, popup,
+                      pr_label, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
 
@@ -43,25 +43,36 @@ def with_round(packet, ci):
     return "\n".join([head, prstate.round_line(ci["round"]), *([rest] if rest else [])])
 
 
+async def to_session(ctx, arg, packet, resume):
+    """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
+    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
+    # shortcut: an entry an earlier build wrote names no machine, and PR passes its address's person; one with no
+    # address either is delivered here; drop this once no PR's subscribers lack "person" on the mini.
+    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
+    request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
+               "packet": packet, "resume": resume}
+    if not person:
+        return person, {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
+    return person, await deliver(ctx, person, request)
+
+
 async def session_read(ctx, arg):
+    """A read of the PR, from PR.observe. A merged or closed PR's end notice ({s, cycle, pr, end, person, pane, cwd})
+    goes to the session through its machine's cos-actions, never resuming it. Its report is ok unless that machine
+    replied unknown or not at all, which PR tells again at the next read; failed (gone or elsewhere) is given up.
+    Else, for the PR's duty Owner, its reviewers re-requested and its ready pop-up."""
     s, cycle = read_arg(arg)
-    duty, watched, address, legacy, end = (arg.get(k) for k in ("duty", "watched", "address", "legacy", "end"))
-    if not isinstance(watched or False, bool) or not isinstance(address or "", str) \
-            or not isinstance(legacy or {}, dict) or not isinstance(end or "", str) \
+    duty, watched, legacy, end = (arg.get(k) for k in ("duty", "watched", "legacy", "end"))
+    if not isinstance(watched or False, bool) or not isinstance(legacy or {}, dict) or not isinstance(end or "", str) \
+            or not all(isinstance(arg.get(k) or "", str) for k in WHERE) \
             or s["state"] in ("MERGED", "CLOSED") and not end:
-        raise restate.TerminalError(f"Owner.observe: {arg!r} has a bad watched, address, legacy or end")
+        raise restate.TerminalError(f"Owner.observe: {arg!r} has a bad watched, legacy, end, person, pane or cwd")
     me, url = ctx.key(), s["key"]
     if s["state"] in ("MERGED", "CLOSED"):
-        looked = await ctx.run_typed("addr:end", lookup, RUN, me)
-        to = looked["address"] or address or ""
         text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
-        if to:
-            ok = await ctx.run_typed("end", send, RUN, to, text)
-        else:
-            nobody_to_tell = looked["read"]
-            ok = nobody_to_tell
-        told: EndReport = {"owner": me, "end": end, "ok": ok}
+        _, reply = await to_session(ctx, arg, text, resume=False)
+        told: EndReport = {"owner": me, "end": end, "ok": reply["result"] != "unknown"}
         ctx.object_send(pr_report, key=url, arg=told,
                         idempotency_key=f"report:{url}:end:{me}:{cycle}:{end}")
         return
@@ -123,15 +134,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
     ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
-    # shortcut: an entry an earlier build wrote names no machine, and PR passes its address's person; one with no
-    # address either is delivered here; drop this once no PR's subscribers lack "person" on the mini.
-    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
-    request = {"id": ctx.request().id, "conv": me, "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
-               "packet": wake_text(url, with_round(packet, ci), nxt), "resume": True}
-    if person:
-        reply = await deliver(ctx, person, request)
-    else:
-        reply = {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
+    person, reply = await to_session(ctx, arg, wake_text(url, with_round(packet, ci), nxt), resume=True)
     result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")
     if result == "delivered":
         e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))

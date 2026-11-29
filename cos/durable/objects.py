@@ -47,8 +47,10 @@ class EndNotice(TypedDict):
     s: dict
     cycle: str
     pr: str
-    address: str
     end: str
+    person: str
+    pane: str
+    cwd: str
 
 
 class EndReport(TypedDict):
@@ -81,6 +83,14 @@ def subscriber(sub, since):
 
 def as_sub(s):
     return {k: s[k] for k in ("conv", "address", "worktree", "via", "push", *WHERE) if k in s}
+
+
+def location(sub):
+    """Where deliver finds the subscriber's session: its machine's Reason person, its pane and its cwd."""
+    # shortcut: an entry an earlier build wrote has no person or cwd, so its address's person and its worktree stand
+    # in; goes with owner.to_session's.
+    return {"person": sub.get("person") or sub["address"].partition("/")[0], "pane": sub.get("pane") or "",
+            "cwd": sub.get("cwd") or sub["worktree"]}
 
 
 def where(new, old):
@@ -267,13 +277,9 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
                         "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})}
     ctx.set("pending", pending)
     last = await ctx.get("last", type_hint=dict) or {}
-    # shortcut: an entry an earlier build wrote has no person or cwd, so its address's person and its worktree stand
-    # in; goes with Owner.offer's.
-    at = {"person": target.get("person") or target["address"].partition("/")[0], "pane": target.get("pane") or "",
-          "cwd": target.get("cwd") or target["worktree"]}
     ctx.object_send(owner_offer, key=target["owner"], arg={
         "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),
-        "s": last if last.get("wake_key") == wake["key"] else None, **at},
+        "s": last if last.get("wake_key") == wake["key"] else None, **location(target)},
         idempotency_key=f"offer:{key}:{wake['key']}:{target['owner']}:{gen}")
     return True
 
@@ -359,7 +365,7 @@ async def end(ctx, s, cycle):
     for sub in subs:
         if sub["status"] == "declined" or sub["owner"] in told or sub["owner"] in telling:
             continue
-        notice: EndNotice = {"s": s, "cycle": cycle, "pr": key, "address": sub["address"], "end": now}
+        notice: EndNotice = {"s": s, "cycle": cycle, "pr": key, "end": now, **location(sub)}
         ctx.object_send(owner_observe, key=sub["owner"], arg=notice,
                         idempotency_key=f"oobserve:{sub['owner']}:{cycle}:{key}")
         telling = {**telling, sub["owner"]: notice["end"]}
