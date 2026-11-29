@@ -511,6 +511,7 @@ class DoctorTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up)
         self.env.pop("REASON_NETWORK", None)
+        self.env.pop("CLAUDE_CONFIG_DIR", None)
 
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
@@ -538,6 +539,22 @@ class DoctorTests(unittest.TestCase):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
+
+    def test_claude_code_off_reason_network_is_a_problem(self):
+        # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.
+        config = self.dir / "claude-work"
+        config.mkdir()
+        (config / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
+        self.env["CLAUDE_CONFIG_DIR"] = str(config)
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server, so cos cannot wake its "
+            "sessions; run `reason-network setup` from this shell"], got.stdout)
+        (config / ".claude.json").write_text('{"mcpServers": {"reason-network": {"command": "reason-network"}}}')
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertIn(f"claude code {config}/.claude.json: on Reason Network", got.stdout)
 
     def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
         stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server|'
