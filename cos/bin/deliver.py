@@ -230,7 +230,9 @@ def serve(sender, body):
     try:
         r = json.loads(body)
     except ValueError:
-        r = None
+        # The human's pop-up rides here when notify names this machine's person (machine.notify_to): Reason showed it.
+        say(f"{sender}: a notice, no reply: {' '.join(body.split())[:120]}")
+        return None
     if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"]:
         say(f"{sender}: not a deliver request")
         return {"id": None, "result": "failed", "why": "not a deliver request: it needs an id"}
