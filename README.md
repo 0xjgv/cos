@@ -51,12 +51,13 @@ A job loaded with the same file keeps running, and a job disabled in launchd sta
 On the orchestrator the refresh first waits,
 at most 2 × `COS_DELIVER_S` (180 s),
 until restate-server shows no invocation `running`,
-`ready` or `suspended`: one in flight at the restart replays on the new code,
+`ready`,
+`suspended` or `backing-off`: one in flight at the restart replays on the new code,
 and a handler whose Restate operations changed jams it,
 holding its PR,
 branch or session until killed (#133).
 It prints `Waited <n> s for the Restate invocations in flight to finish` when it waited, and nothing when nothing was in flight.
-A `paused` or `backing-off` invocation never drains by itself, so the refresh names it and does not wait; `cos doctor` prints its `restate inv resume` and `kill` lines.
+A `paused` invocation never drains by itself, so the refresh names it and does not wait; `cos doctor` prints its `restate inv resume` and `kill` lines.
 At the cap the refresh names what is still in flight and restarts anyway, and an admin API that does not answer for the whole cap means a restart with no drain.
 A LaunchDaemon whose file changed waits for the admin's commands, which restart `cos serve` with no drain.
 A refresh does nothing on a machine where no job runs this cos.
