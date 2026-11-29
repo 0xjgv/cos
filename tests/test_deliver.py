@@ -207,6 +207,13 @@ class Deliver(unittest.TestCase):
         self.assertEqual(self.acts(calls)[0]["argv"][7:10],
                          ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={lead}"])
 
+    def test_a_transcript_in_a_claude_dash_dir_in_home_resumes_with_that_dir(self):
+        work = self.home / ".claude-work"
+        self.transcript(work)
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(reply["result"], "resumed")
+        self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
+
     def test_a_gone_session_with_no_transcript_or_no_resume_asked_is_failed(self):
         reply, calls, _ = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))

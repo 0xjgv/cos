@@ -115,9 +115,12 @@ def lead_of(conv):
 
 
 def transcript_home(native):
-    """The Claude config directory holding the transcript of native, or None."""
+    """The Claude config directory holding the transcript of native, or None: ~/.claude, CLAUDE_CONFIG_DIR,
+    COS_LEAD_CONFIG, then each ~/.claude-* directory (a session started with its own CLAUDE_CONFIG_DIR, such as
+    ~/.claude-work, which this process's environment does not name)."""
     homes = dict.fromkeys(h for h in (str(Path.home() / ".claude"), os.environ.get("CLAUDE_CONFIG_DIR"),
-                                      os.environ.get("COS_LEAD_CONFIG")) if h)
+                                      os.environ.get("COS_LEAD_CONFIG"),
+                                      *sorted(str(d) for d in Path.home().glob(".claude-*") if d.is_dir())) if h)
     return next((h for h in homes if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
 
 
