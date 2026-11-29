@@ -241,6 +241,14 @@ class CadenceTests(unittest.TestCase):
         time.sleep(4)
         self.assertEqual(self.ticks("idle"), 1)
 
+    def test_a_branch_with_no_pr_reads_at_the_hot_delay_only_while_its_push_is_fresh(self):
+        now = int(time.time())
+        for owner, at in (("fresh", now), ("stale", now - 31 * 60)):
+            self.send("Branch", f"{owner}/r feat", "subscribe", {"sub": sub(1, "a", at)})
+            self.addCleanup(self.send, "Poller", owner, "remove", {"key": f"https://github.com/{owner}/r/tree/feat"})
+        wait_until(lambda: self.ticked("fresh", 3) and self.ticked("stale", 1), timeout=10)
+        self.assertEqual(self.ticks("stale"), 1)
+
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
         (self.h.stubs / "who-c1-1.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "a1/s1", "since": 1}]}))

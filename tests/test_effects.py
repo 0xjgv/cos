@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -206,6 +207,27 @@ class PrState(unittest.TestCase):
         self.assertEqual((asked["flags"], asked["ready"]), (["pr-comments"], False))
         conflict = prstate.derive(node(mergeable="CONFLICTING"))
         self.assertEqual((conflict["flags"], conflict["ready"]), (["conflict"], False))
+
+    def test_a_branch_read_asks_for_its_prs_heads_alone(self):
+        tree, sent = "https://github.com/o/r/tree/feat", []
+        pr = {"state": "OPEN", "number": 7, "url": "https://github.com/o/r/pull/7", "headRefName": "feat",
+              "headRefOid": "s1", "headRepository": {"nameWithOwner": "o/r"}}
+
+        def gh(url, *args, **kwargs):
+            sent.append(args[-1])
+            return json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequests": {"nodes": [pr]}},
+                                        "p1": {"pullRequest": node(url=pr["url"])}}})
+        with mock.patch.object(prstate, "gh", gh):
+            got = prstate.states([tree, pr["url"]])
+        self.assertEqual(got[tree], {"state": "OPEN", "number": 7, "url": pr["url"], "branch": "feat", "sha": "s1",
+                                     "head_repo": "o/r", "viewer": "me"})
+        self.assertEqual(got[pr["url"]]["checks"]["rollup"], "SUCCESS")
+        branch, one = sent[0].split("p0:")[1].split("p1:")
+        self.assertNotIn("...pr", branch, "ten PRs of a branch at the full fragment cost 21 points a read")
+        self.assertIn("...pr", one)
+        with mock.patch.object(prstate, "gh", gh):
+            prstate.states([tree])
+        self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
 
     def test_the_base_sha_is_in_a_conflicts_wake_key_alone(self):
         key = lambda **more: prstate.derive(node(**more))["wake_key"]
