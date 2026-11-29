@@ -84,7 +84,7 @@ class Board(unittest.TestCase):
         stub(bin_, "rex-agents", f'echo "rex-agents $*" >>{t}/calls; cat {t}/workers.json')
         stub(bin_, "rex", f'echo "rex $*" >>{t}/calls; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         self.env = {k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         self.ledger = self.make("cos-x", [

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset COS_CHIEF_TOKEN LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/retro-test.XXXXXX")
