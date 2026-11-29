@@ -114,3 +114,7 @@ a new key held to settle retiring the pending wake so its ack timer fails nobody
 and the read after a failed send due at once (the settle kept until delivery).
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 The rest is skipped without `restate-server` on PATH.
+
+An unreachable Herdr core leaves the wake unread and makes no Reason delivery.
+A resume refreshes the Herdr route before or after branch promotion.
+Late exits and failed delivery reports from the previous terminal leave its replacement active.

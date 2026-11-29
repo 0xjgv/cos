@@ -26,6 +26,10 @@ def sub(n, k, **more):
             "pane": f"block:{n}-{k}", "cwd": f"/w/{n}/{k}", **more}
 
 
+def hc_route(terminal="t1", launch="a"):
+    return {"hc_machine": "d" * 32, "hc_terminal": terminal, "hc_launch": launch * 32, "hc_name": "terra-lead"}
+
+
 def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
     s = {"state": state, "number": n, "title": "t", "url": URL.format(n), "branch": "feat", "base": "main",
          "base_sha": "b" * 40, "sha": sha, "flags": list(flags), "checks": {"failed": [{"name": "unit", "url": ""}]},
@@ -679,6 +683,48 @@ class SessionTests(Wakes, unittest.TestCase):
         [got] = self.deliveries(216)
         self.assertEqual((got["request"]["pane"], got["request"]["cwd"]), ("block:new", "/w/216/new"))
 
+    def test_herdr_session_resume_refreshes_its_route_and_ignores_the_previous_launchs_exit(self):
+        n = 217
+        initial, changed = hc_route(), hc_route("t2", "b")
+        self.subscribe(n, 1, person="", address="", pane="terra-lead", **initial)
+        self.assertEqual(self.call(n, "session", {"conv": conv(n, 1), "live": True, "pane": "terra-lead",
+                                                  "cwd": "/w/217/new", **changed}),
+                         {"changed": True, "packet": None})
+        self.assertEqual(self.call(n, "session", {"conv": conv(n, 1), "live": False, **initial}),
+                         {"changed": False, "packet": None})
+        entry = self.state(n)["subscribers"][0]
+        self.assertEqual({k: entry[k] for k in changed}, changed)
+        self.assertEqual((entry["status"], entry["pane"], entry["cwd"]), ("active", "terra-lead", "/w/217/new"))
+        self.assertEqual(self.call(n, "session", {"conv": conv(n, 1), "live": False, **changed}),
+                         {"changed": True, "packet": None})
+
+    def test_a_legacy_resume_replaces_the_herdr_route(self):
+        n = 218
+        self.subscribe(n, 1, person="", address="", pane="terra-lead", **hc_route())
+        self.call(n, "session", {"conv": conv(n, 1), "live": True, "person": "me", "pane": "block:n218"})
+        entry = self.state(n)["subscribers"][0]
+        self.assertEqual({k: entry[k] for k in hc_route()}, dict.fromkeys(hc_route(), ""))
+        self.observe(n)
+        [got] = self.deliveries(n)
+        self.assertEqual(got["request"]["pane"], "block:n218")
+
+    def test_a_failure_from_an_old_herdr_terminal_does_not_mark_its_replacement_offline(self):
+        n = 219
+        self.subscribe(n, 1, person="", address="", pane="terra-lead", **hc_route())
+        state = self.observe(n)
+        before = self.owner(n, 1)["delivery"]["id"]
+        pending = {"key": state["wake_key"], "to": conv(n, 1), "gen": "old-offer", "at": prstate.now_iso(),
+                   "phase": "offered", "tried": []}
+        self.put(n, lambda current: current.update(pending=pending, missed=current["wake"]))
+        self.assertEqual(self.call(n, "session", {"conv": conv(n, 1), "live": True, "pane": "terra-lead",
+                                                  **hc_route("t2", "b")}),
+                         {"changed": True, "packet": None}, "the active offer owns delivery while a lead resumes")
+        self.call(n, "report", {"owner": conv(n, 1), "key": pending["key"], "gen": pending["gen"],
+                                "result": "failed", "why": "deliver failed", "address": "", "hc_launch": "a" * 32})
+        self.assertEqual(self.statuses(n), [("1", "active", None)])
+        self.assertNotEqual(self.owner(n, 1)["delivery"]["id"], before)
+        self.assertEqual((self.sends(n), self.deliveries(n)), ([], []))
+
     def test_a_resume_leaves_a_live_owner_its_pr(self):
         self.subscribe(204, 1, 2)
         self.observe(204)
@@ -842,6 +888,14 @@ class DeliverTests(Wakes, unittest.TestCase):
     def reply(self, n, k, result):
         path = self.h.stubs / f"reply-c{n}-{k}"
         path.write_text(result) if result else path.unlink()
+
+    def test_an_unreachable_herdr_core_leaves_the_wake_unread_without_reason_delivery(self):
+        n = 419
+        self.subscribe(n, 1, person="", address="", pane="terra-lead", **hc_route())
+        self.observe(n)
+        self.assertEqual(self.owner(n, 1)["delivery"]["result"], "unknown")
+        self.assertEqual((self.sends(n), self.deliveries(n)), ([], []))
+        self.assertNotIn("pending", self.state(n))
 
     def test_a_live_session_gets_its_wake_from_its_machines_host(self):
         self.subscribe(401, 1, 2)
@@ -1229,6 +1283,20 @@ class BranchPushTests(Wakes, unittest.TestCase):
 
     def promote(self, n, branch="feat"):
         self.h.call("Branch", f"o/r {branch}", "promote", {"url": URL.format(n)})
+
+    def test_a_promoted_branch_retains_the_herdr_route(self):
+        n, branch, route = 307, "herdr", hc_route()
+        self.live(n, 1)
+        self.h.call("Branch", f"o/r {branch}", "subscribe", {
+            "sub": sub(n, 1, via="push", push={"sha": "p1", "at": int(time.time())},
+                       person="", address="", pane="terra-lead", **route)})
+        route = hc_route("t2", "b")
+        self.h.call("Branch", f"o/r {branch}", "session",
+                    {"conv": conv(n, 1), "live": True, "pane": "terra-lead", **route})
+        self.promote(n, branch=branch)
+        entry = wait_until(lambda: (self.state(n).get("subscribers") or [None])[0])
+        self.assertEqual({k: entry[k] for k in route}, route)
+        self.assertEqual(entry["pane"], "terra-lead")
 
     def test_the_owners_push_on_a_promoted_branch_acks_its_wake_with_no_tick(self):
         self.push(301, 1, "p1", 10)

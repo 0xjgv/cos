@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, wait_until
+from herdr_harness import herdr_server
 from test_durable_poller import GH, node
 
 MERGE = r'''
@@ -132,6 +133,52 @@ class DecideTests(unittest.TestCase):
         self.assertEqual([s["via"] for s in self.h.state("PR", key)["subscribers"]], ["watch"])
         wait_until(lambda: self.popups(key))
         self.assertEqual(self.queue(key), [("watch:ready:dc/r#3", "f1")])
+
+    def test_herdr_rejection_waits_for_the_owner_while_its_stop_hook_can_read_the_pr(self):
+        key, blocker, conv = url(6), url(7), "codex:decide-hc"
+        endpoint, herdr = herdr_server(self)
+        socket = Path(self.h.env["HC_SOCKET"])
+        socket.symlink_to(endpoint)
+        self.addCleanup(socket.unlink)
+        route = {"hc_name": "decide-lead", "hc_terminal": "t1", "hc_machine": "a" * 32, "hc_launch": "b" * 32}
+        herdr.results.update({
+            "server.status": {"core": {"id": route["hc_machine"]}},
+            "terminal.get": {"address": "t1", "state": "live", "name": route["hc_name"], "keep": False, "pid": 123,
+                             "labels": {"cos.launch": route["hc_launch"], "cos.conv": conv},
+                             "foreground": {"name": "codex", "pid": 123}, "status": {"state": "idle", "app": "codex"}},
+            "terminal.send": {"started": True, "turn": 7},
+        })
+        self.h.call("PR", key, "subscribe", {"sub": {"conv": conv, **route}})
+        self.h.call("Owner", conv, "offer",
+                    {"pr": key, "key": "d6/ci-failed/0", "gen": "", "packet": "", "next": "", "delivered": True})
+        no_reply = self.h.stubs / "reply-decide-hc"
+        no_reply.write_text("none")
+        self.addCleanup(no_reply.unlink)
+        hold = self.h.send("Owner", conv, "observe", {"pr": blocker, "cycle": "hold", "end": "hold", "person": "me",
+                           "s": {"state": "MERGED", "flags": [], "wake_key": "", "sha": "d7"}})
+
+        deliveries = self.h.stubs / "deliver.jsonl"
+
+        def awakeable():
+            if deliveries.exists():
+                return next((json.loads(line)["request"]["reply"] for line in deliveries.read_text().splitlines()
+                             if blocker in line), None)
+
+        reply = wait_until(awakeable)
+        stop = self.h.send("Owner", conv, "stop")
+        wait_until(lambda: self.h.invocations(f"Owner/{conv}/stop"))
+        decide = self.h.send("PR", key, "decide", {"sha": "d6", "verdict": "reject", "reason": "split it"})
+        wait_until(lambda: self.h.invocations(f"Owner/{conv}/reject"))
+        ingress.resolve_awakeable(reply, {})
+        for invocation in (hold, stop, decide):
+            self.h.wait_completed(invocation)
+
+        self.assertTrue(self.h.invocations(f"PR/{key}/get"), "the Stop hook read the PR during PR.decide")
+        self.assertEqual(self.decisions(key), [("d6", "reject", "split it", route["hc_name"])])
+        [sent] = [r["params"] for r in herdr.requests if r["method"] == "terminal.send"]
+        self.assertEqual(sent["terminal"], "t1")
+        self.assertIn(f"the human rejected your PR {key} @ d6: split it", sent["text"])
+        self.assertEqual(self.sends(key), [])
 
     def test_a_pr_with_no_checks_is_ready_after_the_grace_once_per_head(self):
         key = url(4)

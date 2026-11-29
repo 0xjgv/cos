@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
+from herdr_harness import herdr_server
 from durable_harness import ROOT, arrived, ingress, wait_until
 from test_durable_pr import URL, Wakes, conv, footer
 
@@ -111,7 +112,7 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.arrived("far", 705)), 1)
         self.assertEqual(self.delivery(705), got)
 
-    def doctor_on_far(self, commit):
+    def doctor_on_far(self, commit, socket):
         ps = self.h.dir / "far-ps" / "ps"
         ps.parent.mkdir(exist_ok=True)
         ps.write_text('#!/bin/sh\necho "9 ?? /far/.reason/bin/reason-network listen --as cos-actions --wait 60"\n')
@@ -119,13 +120,14 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         code = (f"import sys, cos; cos.__commit__ = {commit!r}; from cos import cli; "
                 "sys.exit(cli.main(['doctor', '--alert']))")
         return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
-                              env=dict(self.far.env, PATH=f"{ps.parent}:{self.far.env['PATH']}"))
+                              env=dict(self.far.env, HC_SOCKET=socket, PATH=f"{ps.parent}:{self.far.env['PATH']}"))
 
     def test_far_on_another_commit_than_the_orchestrators_endpoint_says_so(self):
         self.assertEqual(ingress.build(), {"version": cos.__version__, "commit": cos.__commit__})
-        same = self.doctor_on_far(cos.__commit__)
+        socket, _ = herdr_server(self)
+        same = self.doctor_on_far(cos.__commit__, socket)
         self.assertEqual((same.returncode, same.stdout, same.stderr), (0, "", ""))
-        other = self.doctor_on_far("f0f0f0f")
+        other = self.doctor_on_far("f0f0f0f", socket)
         want = (f"this machine runs cos {cos.__version__} (f0f0f0f) and the orchestrator cos {cos.__version__}: a "
                 "deliver request or reply that changed between two builds can fail with no error, so wakes stop; "
                 "install one build on both, the orchestrator first")

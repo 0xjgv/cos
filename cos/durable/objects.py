@@ -10,6 +10,7 @@ from typing import Literal, NotRequired, TypedDict
 import restate
 from restate.serde import BytesSerde
 
+from ..bin.herdr import HC_LOCATION, valid_hc_location
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
@@ -26,8 +27,7 @@ BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
 REPLIES = ("delivered", "resumed", "failed", "unknown")
-# Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane and its cwd.
-WHERE = ("person", "pane", "cwd")
+WHERE = ("person", "pane", "cwd", *HC_LOCATION)
 VERDICTS = ("approve", "reject", "note")
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
@@ -51,6 +51,10 @@ class EndNotice(TypedDict):
     person: str
     pane: str
     cwd: str
+    hc_name: str
+    hc_terminal: str
+    hc_machine: str
+    hc_launch: str
 
 
 class EndReport(TypedDict):
@@ -68,12 +72,18 @@ def iso(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
+def valid_location(route):
+    return (all(isinstance(route.get(key) or "", str) for key in ("person", "pane", "cwd"))
+            and all(isinstance(route.get(key, ""), str) for key in HC_LOCATION)
+            and (not any(route.get(key) for key in HC_LOCATION) or valid_hc_location(route)))
+
+
 def subscriber(sub, since) -> Subscriber:
     push = sub.get("push") if isinstance(sub, dict) else None
     if not isinstance(sub, dict) or not conversation(sub.get("conv")) or not (
             push is None or isinstance(push, dict) and isinstance(push.get("sha"), str) and push["sha"]
             and isinstance(push.get("at"), int)) or not all(
-            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via", *WHERE)):
+            isinstance(sub.get(name) or "", str) for name in ("address", "worktree", "via")) or not valid_location(sub):
         raise restate.TerminalError(f"not a subscriber: {sub!r}")
     return {"owner": sub["conv"], "conv": sub["conv"],
             "address": sub.get("address") or "", "worktree": sub.get("worktree") or "", "via": sub.get("via") or "",
@@ -86,13 +96,14 @@ def as_sub(s):
 
 
 def location(sub: Subscriber):
-    """Where deliver finds the subscriber's session: its machine's Reason person, its pane and its cwd."""
+    """Where the Owner reaches the session, as recorded by its hook."""
     return {name: sub[name] for name in WHERE}
 
 
 def where(new, old):
-    """The session's machine, pane and cwd: new's when its hook read them (it names a person), else old's."""
-    return {name: (new if new.get("person") else old).get(name) or "" for name in WHERE}
+    """Replace the whole route when the session reports its current location."""
+    source = new if new.get("hc_name") or new.get("person") or (old.get("hc_name") and new.get("pane")) else old
+    return {name: source.get(name) or "" for name in WHERE}
 
 
 async def entries_of(ctx):
@@ -108,8 +119,9 @@ def merge(subs, new, take=False):
         push = new["push"] if new["push"] and (old.get("push") or {}).get("at", -1) <= new["push"]["at"] \
             else old.get("push")
         declined = old["status"] == "declined" and not take
-        entry = dict(old, conv=new["conv"], address=new["address"] or old["address"],
-                     worktree=new["worktree"] or old["worktree"], **where(new, old), push=push,
+        route = where(new, old)
+        entry = dict(old, conv=new["conv"], address="" if route["hc_name"] else new["address"] or old["address"],
+                     worktree=new["worktree"] or old["worktree"], **route, push=push,
                      status="declined" if declined else "active",
                      via="watch" if new["via"] == "watch" else old["via"], offline=old.get("offline") if declined else None)
     if i is not None and not take:
@@ -229,7 +241,7 @@ def offline(subs, owner, why, at):
 
 
 def footer_next(rest):
-    return (rest[0]["address"] or rest[0]["owner"]) if rest else "none"
+    return (rest[0]["hc_name"] or rest[0]["address"] or rest[0]["owner"]) if rest else "none"
 
 
 def wake_text(key, base, nxt):
@@ -339,8 +351,14 @@ async def duty(ctx, s, cycle):
 
 
 async def reach(ctx, sha, text):
+    from .owner import reject as owner_reject
+
     subs = await entries_of(ctx)
     for target in candidates(subs, await ctx.get("owner", type_hint=str)):
+        if target["hc_name"]:
+            if await ctx.object_call(owner_reject, key=target["owner"], arg={"packet": text, **location(target)}):
+                return target["hc_name"]
+            continue
         looked = await ctx.run_typed(f"addr:decide:{sha}:{target['owner']}", lookup, RUN, target["conv"]) \
             if target["conv"] else {"address": ""}
         address = looked["address"] or target["address"]
@@ -542,9 +560,11 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         await close(ctx, await entries_of(ctx), told, telling, now)
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))
+    launch = arg.get("hc_launch", "")
     if not isinstance(key, str) or not isinstance(gen, str) or result not in RESULTS \
-            or not isinstance(why, str) or result == "failed" and not why or not isinstance(address, str):
-        raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address}}")
+            or not isinstance(why, str) or result == "failed" and not why or not isinstance(address, str) \
+            or not isinstance(launch, str) or launch and not HC_LOCATION["hc_launch"].fullmatch(launch):
+        raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address[, hc_launch]}}")
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
     if not pending or (pending["key"], pending["gen"], pending["to"], pending.get("phase")) != (key, gen, who, "offered") \
@@ -558,6 +578,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
         await assign(ctx, who, dict(pending, phase="delivered"))
+    elif launch and launch != entry["hc_launch"]:
+        await offer(ctx, wake, pending.get("tried", []), failover, first=who)
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(await ctx.time())))
         await offer(ctx, wake, tried, failover)
@@ -592,21 +614,22 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     """A session's hook, {conv, live}. live: false (SessionEnd) marks its entry offline and hands a wake it holds to
-    the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd, records
+    the next candidate at once. live: true (SessionStart resume), with the session's location, records
     them, marks an offline entry active and, with missed and no owner, gives it the missed wake: the hook prints the
     packet this returns, which is the delivery."""
     conv = arg.get("conv") if isinstance(arg, dict) else None
     live = arg.get("live") if isinstance(arg, dict) else None
     extra = set(arg) - {"conv", "live"} if isinstance(arg, dict) else set()
-    if not isinstance(live, bool) or not conversation(conv) or extra - set(WHERE if live else ()) \
-            or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
+    if not isinstance(live, bool) or not conversation(conv) or extra - set(WHERE if live else HC_LOCATION) \
+            or not valid_location(arg):
         raise restate.TerminalError(f"PR.session: {arg!r} is not {{\"conv\": <conversation>, \"live\": <bool>}}, "
-                                    "with its person, pane and cwd when live")
+                                    "with an optional session location")
     key, now = ctx.key(), iso(await ctx.time())
     subs = await entries_of(ctx)
     owner = await ctx.get("owner", type_hint=str)
     if not live:
-        mine = {s["owner"] for s in subs if s["conv"] == conv and s["status"] != "declined"}
+        mine = {s["owner"] for s in subs if s["conv"] == conv and s["status"] != "declined"
+                and all(s.get(field, "") == arg.get(field, "") for field in HC_LOCATION)}
         pending = await ctx.get("pending", type_hint=dict)
         wake = await ctx.get("wake", type_hint=dict)
         hands_off = bool(pending) and pending["to"] in mine and bool(wake) and wake["key"] == pending["key"]
@@ -628,10 +651,10 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:
-        subs = mark(subs, me, status="active", offline=None, **at)
+        subs = mark(subs, me, status="active", offline=None, address="" if at["hc_name"] else entry["address"], **at)
         ctx.set("subscribers", subs)
     missed = await ctx.get("missed", type_hint=dict)
-    if not missed or owner:
+    if not missed or owner or await ctx.get("pending", type_hint=dict):
         return {"changed": status == "offline" or moved, "packet": None}
     gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
     ctx.set("wake", missed)
@@ -710,6 +733,25 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     prune_later(ctx, push)
     watch_key(ctx, f"https://github.com/{key[1]}/tree/{key[2]}")
     return {"changed": True}
+
+
+@branch.handler(name="session")
+async def branch_session(ctx: restate.ObjectContext, arg: dict) -> dict:
+    """Refresh a Herdr location while a push waits to be promoted."""
+    conv = arg.get("conv") if isinstance(arg, dict) else None
+    if not conversation(conv) or arg.get("live") is not True or not valid_location(arg) or not arg.get("hc_name"):
+        raise restate.TerminalError("Branch.session requires a live Herdr session location")
+    subs = await entries_of(ctx)
+    entry = next((s for s in subs if s["conv"] == conv and s["status"] != "declined"), None)
+    if entry:
+        at = where(arg, entry)
+        if at != location(entry):
+            ctx.set("subscribers", mark(subs, conv, address="", **at))
+    promoted = await ctx.get("pr", type_hint=dict)
+    if promoted:
+        url = promoted["url"]
+        return {"pr": url, **await ctx.object_call(session, key=url, arg=arg)}
+    return {"packet": None}
 
 
 def prune_later(ctx, push):

@@ -18,7 +18,7 @@ from cos.bin.ingress import lit
 
 # rex and rex-agents too: the endpoint's effects open, read and resume real panes otherwise. On 2026-11-28 a run
 # over a copied ledger resumed a real lead through the unstubbed rex-agents.
-STUBS = ("gh", "cos-gh", "rex", "rex-agents")
+STUBS = ("gh", "cos-gh", "rex", "rex-agents", "hc")
 # reason-network as one team's Reason and each machine's `cos teammate host`, from files in the stub directory:
 # who-<id>.json the conversation's live session, on the machine of its person (a who read for it here, on the
 # orchestrator me, finds it only when that person is me, as Reason resolves a session only on its own machine);
@@ -209,7 +209,9 @@ class Harness:
         self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
                      "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
         (self.stubs / "ingress").write_text(self.urls["COS_RESTATE_INGRESS"])
-        self.env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_DIR"},
+        session_keys = {"LEDGER_DIR", "HC_TERMINAL_ID", "COS_HC_NAME", "COS_HC_LAUNCH", "COS_HC_MACHINE"}
+        self.env = dict({k: v for k, v in os.environ.items() if k not in session_keys},
+                        HC_SOCKET=str(self.dir / "hc.sock"),
                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
                         **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
@@ -317,14 +319,15 @@ class Machine:
         bin_dir, state = root / "bin", root / "state"
         for d in (self.stubs, self.home, self.cwd, bin_dir, state):
             d.mkdir(parents=True)
-        for cmd, text in (("reason-network", REASON), ("rex", REX), ("claude", CLAUDE), ("rex-agents", LOGGED)):
+        for cmd, text in (("reason-network", REASON), ("rex", REX), ("hc", LOGGED),
+                          ("claude", CLAUDE), ("rex-agents", LOGGED)):
             script(bin_dir / cmd, text, self.stubs)
         (self.stubs / "person").write_text(person)
         (self.stubs / "team.json").write_text(json.dumps({"machine": machine, "members": []}))
         (state / "machine.json").write_text(json.dumps({"reason": machine, "person": person, "rex": None,
                                                         "orchestrator": "me"}))
         self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(self.home),
-                    "XDG_STATE_HOME": str(root / "xdg"), "COS_STATE": str(state),
+                    "XDG_STATE_HOME": str(root / "xdg"), "COS_STATE": str(state), "HC_SOCKET": str(root / "hc.sock"),
                     "REASON_NETWORK": str(bin_dir / "reason-network"), **h.urls}
         host = h.spawn(f"host-{person}", [sys.executable, "-m", "cos.cli", "teammate", "host"], self.env, cwd=ROOT)
         log = self.stubs / "reason-network.log"

@@ -6,6 +6,11 @@ import urllib.parse
 import urllib.request
 from typing import Callable, List, Literal, NamedTuple, Optional, TypedDict
 
+if __package__:
+    from .herdr import HC_LOCATION
+else:
+    from herdr import HC_LOCATION
+
 INGRESS = "http://127.0.0.1:18080"
 ADMIN = "http://127.0.0.1:19070"
 PORT = 19080
@@ -43,7 +48,8 @@ def request(url, body=None, headers=None, method="POST", timeout=5):
                                     timeout=timeout) as done:
             text = done.read().decode()
     except urllib.error.HTTPError as e:
-        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
+        with e:
+            raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")
     try:
@@ -132,13 +138,18 @@ class Subscriber(TypedDict):
     person: str
     pane: str
     cwd: str
+    hc_name: str
+    hc_terminal: str
+    hc_machine: str
+    hc_launch: str
     status: Literal["active", "offline", "declined"]
     since: str
     push: Optional[Push]
     offline: Optional[Offline]
 
 
-DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
+DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", **dict.fromkeys(HC_LOCATION, ""),
+            "status": "active", "since": "", "push": None,
             "offline": None}
 # Delete a rule once `cos durable status` on the orchestrator counts no entry that needs it.
 class Upgrade(NamedTuple):

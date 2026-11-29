@@ -400,7 +400,12 @@ def board(prs, live, rows, inbox=None, activity=None):
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
         gone = f" {t['id']} " not in live
         state, prompt = (activity or {}).get(t["id"], ("unknown", ""))
-        worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else state
+        if fields.get("runner") == "hc":
+            worker = state if t["id"] in (activity or {}) else "gone (no Herdr terminal)"
+            resume = "check Herdr" if worker in ("unknown", "conflict") else "resume"
+        else:
+            worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else state
+            resume = "resume"
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")
         url = fields.get("pr") or ""
@@ -409,10 +414,10 @@ def board(prs, live, rows, inbox=None, activity=None):
         if not url:
             if not nxt and not gone:
                 group = "leads working"
-            nxt = nxt or ("resume" if gone else "human answers" if state == "waiting_input" else "lead working")
+            nxt = nxt or (resume if gone else "human answers" if state == "waiting_input" else "lead working")
             line = f"{head} no PR worker={worker} next: {nxt}"
         elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:
-            nxt = nxt or ("resume" if gone else "-")
+            nxt = nxt or (resume if gone else "-")
             why = "gh read failed" if s and s.get("read_failed") and s.get("task_url", url) == url \
                 else "not read yet"
             line = f"{head} {url} ({why}) worker={worker} next: {nxt}"
@@ -422,7 +427,7 @@ def board(prs, live, rows, inbox=None, activity=None):
             elif nxt:
                 pass
             elif gone:
-                nxt = "resume"
+                nxt = resume
             else:
                 nxt = s["next"]
                 group = "leads working" if nxt in ("lead fixing", "CI running") else "needs the human"

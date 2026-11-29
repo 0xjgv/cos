@@ -7,12 +7,12 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
   cos decide <id> approve|reject|note [--reason <text>]
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
-${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
-from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
+${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, the leads' terminals
+from Herdr or Rex, and in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
 last read it (PR.last), and the cos watch PRs' PR objects. When
 Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
 No gh call and no write. Ranked:
-  1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
+  1. prompt   a lead whose terminal reports it is blocked on input, oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
               nothing open), oldest head first; one held by its after field is not listed; a cos watch
@@ -67,18 +67,21 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sys
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
+import herdr
 import ingress
 import prstate
 from effects import read_json, run
-from identities import owner_hash, worker_conversation
+from identities import herdr_route, owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 VERDICTS = ("approve", "reject", "note")
@@ -100,31 +103,43 @@ def lead_pane(t, live, reads, env=None):
     return mine, reads[mine[0]["block"]]
 
 
+def herdr_state(ledger, task, reads):
+    key = (ledger, task["id"], task["fields"].get("lead_launch"))
+    if key not in reads:
+        reads[key] = effects.herdr_lead(ledger, task)
+    return reads[key]
+
+
 def reach(ledger, t, text, key, live):
     owner = (t.get("fields") or {}).get("owner") or ""
     where = "unread"
-    if live is not None and owner_hash(owner) is not None:
+    if (t.get("fields") or {}).get("runner") == "hc":
+        where, _ = effects.herdr_lead(ledger, t)
+        if where == "live":
+            reply = herdr.deliver_hc(dict(herdr_route(t), id=key, packet=text))
+            if reply["result"] == "delivered":
+                return True, "sent to its Herdr terminal"
+    elif live is not None and owner_hash(owner) is not None:
         named, mine = effects.lead_panes(t, live)
         if len(mine) <= 1 and not (named and not mine):
             where = "live" if mine else "gone"
-    if where == "live":
-        conv = worker_conversation(owner, t.get("lead") or t["id"])
-        to = effects.conversation_address(conv) if conv else None
-        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
-            return True, "sent to its session"
+            if where == "live":
+                conv = worker_conversation(owner, t.get("lead") or t["id"])
+                to = effects.conversation_address(conv) if conv else None
+                if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+                    return True, "sent to its session"
     if where == "gone" and effects.resume_lead(ledger, t, text):
         return True, "reopened with it"
     n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
     return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
 
 
-def ledger_items(ledger, live, reads, objects, claimed=None):
+def ledger_items(ledger, found, live, reads, objects, claimed, problems):
     """The ledger's queue items; claimed, when given, gains the PR of each open task, so its cos watch item
     does not bypass the task's after hold and decisions."""
     env = dict(os.environ, LEDGER_DIR=ledger)
-    found = effects.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
-    if found is None or inbox is None:
+    if inbox is None:
         return None
     name, items = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
@@ -142,9 +157,20 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
     for t, after, _, _ in effects.open_rows(found):
         try:
             f = t.get("fields") or {}
-            if claimed is not None and prstate.pr_key(f.get("pr")):
-                claimed.add(prstate.pr_key(f.get("pr")))
-            if live is not None:
+            if url_key := prstate.pr_key(f.get("pr")):
+                claimed.add(url_key)
+            if f.get("runner") == "hc":
+                where, terminal = herdr_state(ledger, t, reads)
+                if where in ("conflict", "unknown"):
+                    problems.append(f"{name}/{t['id']}: Herdr terminal is {where}")
+                if where == "live":
+                    state, message = effects.herdr_activity(terminal)
+                    if state == "waiting_input":
+                        ms = terminal.get("status_ms")
+                        at = datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat() if isinstance(ms, int) else ""
+                        add("prompt", t["id"], t, at, f"prompt: {message or '-'}",
+                            terminal=terminal["routed_address"])
+            elif live is not None:
                 mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
                     r = effects.root(records)
@@ -244,7 +270,10 @@ def ledger_cards(ledger, live, reads, needs, objects):
             url = f.get("pr") or ""
             s = matched(prs.get(t["id"]), url)
             worker = "unknown"
-            if live is not None:
+            if f.get("runner") == "hc":
+                where, terminal = herdr_state(ledger, t, reads)
+                worker = effects.herdr_activity(terminal)[0] if where == "live" else where
+            elif live is not None:
                 mine, records = lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else effects.classify(records, time.time()) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
@@ -297,7 +326,10 @@ def queue(only=None, reads=None):
     """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None)."""
     found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = effects.live_workers() if found else []
+    boards = {ledger: effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) for ledger in found}
+    legacy = any((t.get("fields") or {}).get("runner") != "hc"
+                 for b in boards.values() if b is not None for t, *_ in effects.open_rows(b))
+    live = effects.live_workers() if legacy else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
@@ -306,8 +338,8 @@ def queue(only=None, reads=None):
         objects = None
         problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
     claimed = set()
-    for ledger in found:
-        got = ledger_items(ledger, live, reads, objects, claimed)
+    for ledger, found_board in boards.items():
+        got = ledger_items(ledger, found_board, live, reads, objects, claimed, problems) if found_board is not None else None
         if got is None:
             problems.append(f"{ledger}: ledger read failed")
         items += got or []
@@ -423,8 +455,9 @@ def act(item, qid, verdict, reason, live):
             return 1, "\n".join(lines + [f"cos decide: {item['lead']} was not reached ({how}); tell it yourself: {reason}"])
         lines.append(f"told {item['lead']}: {how}")
     elif kind == "prompt":
-        lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
-                     f"rex block focus -s {item['session']} -b {item['block']}")
+        view = (f"terminal: hc attach {shlex.quote(item['terminal'])}" if item.get("terminal")
+                else f"pane: rex block focus -s {item['session']} -b {item['block']}")
+        lines.append(f"{item['lead']} waits on a prompt; answer it in its {view}")
     return 0, "\n".join(lines)
 
 

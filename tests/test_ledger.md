@@ -18,3 +18,5 @@ an event that is not v3 refused with its line and seq,
 `remind` (open reminders on the board, dropped when the task ends, bad input refused),
 `decide` (a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker refused with nothing written, `show` rendering it),
 and and `ledger update` pointing at cos.
+
+Reassigning a lead clears the previous terminal identity and viewer.

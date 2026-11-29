@@ -15,7 +15,11 @@ on the orchestrator alone `restate-server` on PATH,
 the Restate admin API answering,
 each registered endpoint answering its `/health` (a down one, or no deployment serving `PR`, a problem line),
 each `paused` or `backing-off` invocation from a stub admin `/query` a problem line naming its `restate inv resume` and `kill` commands,
-more interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
+Herdr's terminal list read through a fixture Unix socket and an unavailable core reported without running `hc`,
+a live local terminal with the registered conversation and matching foreground PID exempt from Reason coverage,
+a missing conversation on a managed terminal reported as a hook problem,
+an overlapping Reason registration counted once and a remote terminal's PID ignored,
+more remaining interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
 equal counts none,
 `-p`,
 `--print`,
@@ -34,7 +38,8 @@ a reply that is not an object, or an ingress that does not answer, no line),
 `ledger` on PATH the one installed beside `cos`),
 `cos doctor --alert` (on the orchestrator the same Restate problems but a backing-off invocation,
 none on another machine with the admin API down,
-and the sessions missing from Reason and those two machine problems popped up once and again after they clear,
+and an unavailable Herdr core,
+legacy sessions missing from Reason and those two machine problems popped up once and again after they clear,
 one line each and exit 1,
 one `reason-network send --notify` per problem to `machine.json`'s notify person's `cos-actions` session (no `who` read),
 else to `who`'s: a problem that persists not sent again,
@@ -100,3 +105,6 @@ at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and 
 an admin API that does not answer restarting with no drain after the cap;
 and on another machine no read at all.
 One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.
+
+A managed watch registers its Herdr terminal without calling Reason and detects an orchestrator that discarded the route.
+The launchd fixture checks that the installed endpoint retains the selected core socket and session.

@@ -1,4 +1,4 @@
-"""Read task assignments, each PR's last GitHub state and subscribers in Restate, and current Reason addresses."""
+"""Read task assignments, Restate subscribers and current agent addresses."""
 import argparse
 import json
 import os
@@ -7,7 +7,7 @@ import time
 from functools import cache
 from pathlib import Path
 
-from .bin import identities, ingress, prstate
+from .bin import herdr, identities, ingress, prstate
 from .ledger import model
 from .ledger.cli import Refuse, open_store
 from .ledger.store import Corrupt, Store
@@ -40,6 +40,37 @@ def resolve(value):
     if live or any(s.get("status") != "offline" for s in matches):
         return {"status": "unknown", "address": None, "detail": "Reason address unverified"}
     return {"status": "offline", "address": None}
+
+
+@cache
+def resolve_herdr(conv, machine, terminal, name, launch):
+    route = {"conv": conv, "hc_machine": machine, "hc_terminal": terminal,
+             "hc_name": name, "hc_launch": launch}
+    try:
+        row = herdr.read_terminal(route)
+    except herdr.HerdrError as error:
+        if error.kind in herdr.GONE:
+            return {"status": "offline", "address": None, "detail": "Herdr terminal no longer matches"}
+        return {"status": "unknown", "address": None, "detail": "Herdr read unavailable"}
+    return {"status": "live", "address": row["address"]}
+
+
+def herdr_contact(route):
+    machine, terminal, name, launch, pane = (route.get(key) for key in
+                                             ("hc_machine", "hc_terminal", "hc_name", "hc_launch", "pane"))
+    conv = route.get("conv")
+    if identities.conversation(conv) and herdr.valid_hc_location(route):
+        contact = resolve_herdr(conv, machine, terminal, name, launch)
+    else:
+        contact = {"status": "unknown", "address": None, "detail": "Herdr route unrecorded"}
+    return dict(contact, herdr={"machine": machine, "terminal": terminal, "name": name, "pane": pane or None})
+
+
+def assignment_contact(task, conv, state):
+    if task["fields"].get("runner") == "hc" and task["fields"].get("lead_conversation") == conv:
+        return herdr_contact(identities.herdr_route(task))
+    subscribed = next((s for s in ingress.subscribers(state) if s["conv"] == conv and s.get("hc_name")), None)
+    return herdr_contact(subscribed) if subscribed else resolve(conv)
 
 
 class Assignments:
@@ -128,7 +159,8 @@ def ledger_section(ledger, target, archive, objects):
                 continue
             current = history[-1]
             conv = current["conversation"]
-            contact = resolve(f"{conv['harness']}:{conv['id']}" if conv else None)
+            state = (objects or {}).get(("PR", url), {})
+            contact = assignment_contact(task, f"{conv['harness']}:{conv['id']}" if conv else None, state)
             section["entries"].append({
                 "task": task_id, "task_state": task["state"], "pr": pr,
                 "owner": dict(current, **contact), "history": history,
@@ -153,12 +185,15 @@ def restate_section(sections, objects, error, target, archive):
             continue
         people = []
         for s in subs:
-            contact = resolve(s["conv"])
-            people.append({"conversation": native(s["conv"]), "owner": s["owner"] == state.get("owner"),
-                           "status": s.get("status"), "reason": contact["status"], "address": contact["address"],
-                           "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
-                           "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),
-                           "offline": s.get("offline"), "detail": contact.get("detail")})
+            contact = herdr_contact(s) if s.get("hc_name") else resolve(s["conv"])
+            person = {"conversation": native(s["conv"]), "owner": s["owner"] == state.get("owner"),
+                      "status": s.get("status"), "reason": contact["status"], "address": contact["address"],
+                      "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
+                      "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),
+                      "offline": s.get("offline"), "detail": contact.get("detail")}
+            if "herdr" in contact:
+                person.update(reason=None, herdr=dict(contact["herdr"], status=contact["status"]))
+            people.append(person)
         out["prs"].append(dict({k: state[k] for k in ("pending", "ended", "missed") if k in state}, object=kind,
                                key=key, timeline=ingress.timeline(kind, key), subscribers=people))
     return out
@@ -197,7 +232,9 @@ def person_line(person):
         parts.append(f"assigned by {assigned['harness']}:{assigned['id']}")
     if person.get("profile"):
         parts.append(f"profile {person['profile']}")
-    if person.get("status"):
+    if person.get("herdr"):
+        parts += herdr_line(person["herdr"], person["status"])
+    elif person.get("status"):
         parts.append(person["status"])
     if person.get("address"):
         parts.append(person["address"])
@@ -206,10 +243,20 @@ def person_line(person):
     return " · ".join(parts)
 
 
+def herdr_line(route, status):
+    parts = [f"Herdr {route['name'] or 'unrecorded'} ({status})"]
+    if route["pane"]:
+        parts.append(f"recorded pane {route['pane']}")
+    return parts
+
+
 def subscriber_line(person):
     conv = person["conversation"]
-    parts = ["owner" if person["owner"] else "subscriber", f"{conv['harness']}:{conv['id']}", person["status"] or "-",
-             person["reason"]]
+    parts = ["owner" if person["owner"] else "subscriber", f"{conv['harness']}:{conv['id']}", person["status"] or "-"]
+    if person.get("herdr"):
+        parts += herdr_line(person["herdr"], person["herdr"]["status"])
+    else:
+        parts.append(person["reason"])
     parts += [person["address"]] if person["address"] else []
     parts += [f"via {person['via']}"] if person["via"] else []
     parts += [person["worktree"]] if person["worktree"] else []
@@ -255,6 +302,7 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
+    resolve_herdr.cache_clear()
     try:
         objects, error = ingress.objects("PR", "Branch"), None
     except ingress.Error as exc:

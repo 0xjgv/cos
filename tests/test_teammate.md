@@ -52,3 +52,4 @@ bad usage) and `--report` (the window's counts, cost with tidy runs, median turn
 a teammate with no log;
 all entries without `--since`;
 bad usage).
+A headless teammate starts without its caller's Herdr identity.

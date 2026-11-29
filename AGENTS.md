@@ -6,9 +6,10 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `identities.py`,
 `ingress.py`,
 `watches.py`,
-`machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
+`machine.py` and `effects.py` (the subprocess, git, ledger, Herdr, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`),
-`cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it too),
+`cos start` uses `leadpane.py` to start the agent on the Herdr core and open its Rex viewer beside the parent or in the ledger's leads session,
+and `revive.py` uses the same module to resume a lead with its recorded runner,
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `distill.py` imports `actions.py`,
@@ -36,13 +37,16 @@ Moved from `~/.utils` at 5cda6bf.
 
 - `cos` and `ledger` are the installed commands, from one wheel: the scripts in `cos/bin/` run through `cos`'s subcommands, and `ledger` runs `cos/ledger` (so does `cos ledger`).
   Scripts, prompts and docs call ledger as `ledger <verb>` from PATH; write everything else with the `cos` subcommands.
-- Never point a test or a `cos serve` or `cos durable serve` of your own at the real ledgers under `~/.local/state/cos/` or at this machine's restate-server,
+- Keep Herdr tests on private sockets with stubbed Rex commands.
+  Never point a test or a `cos serve` or `cos durable serve` of your own at the real ledgers under `~/.local/state/cos/` or at this machine's restate-server,
   and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): the `PR` and `Owner` objects there wake real sessions,
   leads included,
   and re-request reviewers on real PRs.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
+  For Herdr agents, use the registered core, terminal and launch identity for delivery.
+  The Rex pane has the terminal’s name and can close while the agent remains subscribed.
   Nothing supervises a lead, so the chief runs `cos revive`, `cos evidence` and `cos close` by hand.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).

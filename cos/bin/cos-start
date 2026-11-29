@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -u
 
+hc_locked=0
+if [[ ${1-} == --hc-locked ]]; then hc_locked=1; shift; fi
 argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
@@ -62,6 +64,7 @@ fi
 terms=$pkg/agents/lead.md
 marker=$(grep -m 1 CHIEF "$terms" 2>/dev/null) || die "no CHIEF line in $terms"
 marker=${marker%%CHIEF*}
+legacy_marker='You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `'
 codemode_terms=$pkg/agents/lead-codemode.md
 codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 [[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
@@ -93,11 +96,25 @@ fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
-parent=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
-  jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
-[[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
-  { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
+owner=""
+if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
+elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
+fi
+parent_location=""
+if [[ -n ${COS_HC_NAME-} ]]; then
+  parent_location=$(python3 "$pkg/bin/tell.py" --parent-route "$owner") || die "cannot verify the Herdr parent"
+  owner=$(jq -er .conv <<<"$parent_location") || die "the Herdr parent has no conversation"
+  parent=hc:$(jq -er .hc_name <<<"$parent_location") || die "the Herdr parent has no terminal name"
+else
+  parent=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
+    jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
+  [[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
+    { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
+fi
 parent_pane=${REX_BLOCK-}
+if [[ -z $parent_pane && -n $parent_location ]] && (( ! dry && hc_locked )); then
+  parent_pane=$(python3 "$pkg/bin/leadpane.py" hc-pane "${parent#hc:}" 2>/dev/null) || parent_pane=""
+fi
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
@@ -106,28 +123,57 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-owner=""
-if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
-elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
+parent_fields=("parent=$parent" "parent_pane=$parent_pane")
+for key in hc_name hc_terminal hc_machine hc_launch; do
+  if [[ -n $parent_location ]]; then
+    parent_fields+=("parent_$key=$(jq -r --arg key "$key" '.[$key]' <<<"$parent_location")")
+  elif jq -e --arg key "parent_$key" '.fields[$key]' <<<"$shown" >/dev/null 2>&1; then
+    parent_fields+=("parent_$key=")
+  fi
+done
+runner=$(jq -r '.fields.runner // ""' <<<"$shown" 2>/dev/null)
+if [[ -z $runner ]]; then
+  if (( recover )) || [[ -n $(jq -r '.fields.worktree // ""' <<<"$shown" 2>/dev/null) ]]; then
+    runner=rex-agents
+  else
+    runner=${COS_RUNNER:-hc}
+  fi
 fi
+[[ $runner == hc || $runner == rex-agents ]] || die "unknown lead runner: $runner"
+if [[ $runner == hc ]] && (( ! dry && ! hc_locked )); then
+  exec python3 "$pkg/bin/leadpane.py" hc-lock "$0" "${argv[@]}"
+fi
+(( ! hc_locked )) || [[ $runner == hc ]] || die "$lead: runner changed while waiting to start"
 remember_launch() {
   local task
   [[ -n $1 ]] || return 0
   task=$(ledger show --json "$lead") || return 1
   python3 "$pkg/bin/identities.py" "$1" <<<"$task"
 }
-workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
-  die "rex-agents status --all failed"
-if [[ $workers != "[]" ]]; then
-  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation"
-  task_owner=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
-  task_owner=${task_owner:-$owner}
-  if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
-    echo "cos-start: $lead already has a live worker"
-    (( dry )) || remember_launch "$task_owner" || exit 1
+if [[ $runner == hc ]]; then
+  action=open
+  (( ! dry )) || action=read
+  (( ! recover )) || action=recover
+  checked=$(python3 "$pkg/bin/leadpane.py" hc-check "$lead" "$action" "$owner" <<<"$shown") && {
+    echo "cos-start: $checked"
     exit 0
+  }
+  rc=$?
+  [[ $rc == 3 ]] || exit "$rc"
+else
+  workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
+    die "rex-agents status --all failed"
+  if [[ $workers != "[]" ]]; then
+    (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation"
+    task_owner=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
+    task_owner=${task_owner:-$owner}
+    if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
+      echo "cos-start: $lead already has a live worker"
+      (( dry )) || remember_launch "$task_owner" || exit 1
+      exit 0
+    fi
+    die "a live worker named $lead belongs to another conversation: choose another lead name"
   fi
-  die "a live worker named $lead belongs to another conversation: choose another lead name"
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: cos start --recover $lead"
@@ -146,6 +192,10 @@ fi
 
 set_sysprompt() {
   local help
+  if [[ $runner == hc ]]; then
+    sysprompt=1 settings=1
+    return
+  fi
   help=$(rex-agents launch --help 2>/dev/null)
   settings=0
   [[ $help == *--settings* ]] && settings=1
@@ -190,16 +240,22 @@ fail() {
   exit 1
 }
 terms_steps() {
-  local dest=$1 op='>>' had=0
+  local dest=$1 op='>>' had=0 updated=0
   terms_file=""
   if (( sysprompt )) && { (( recover || durable_terms )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
     terms_file=${1%.md}.terms.md dest=${1%.md}.terms.md op='>'
   fi
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   [[ -z $terms_file ]] || grep -qF -- "$marker${parent:-none}\`" "$dest" 2>/dev/null || had=0
+  if (( !had && !recover && !durable_terms )) && [[ -z $terms_file ]] && grep -qF -- "$legacy_marker" "$dest"; then
+    local parent_line
+    parent_line=$(grep -m 1 CHIEF "$terms" | sed "s#CHIEF#${parent:-none}#g")
+    step parent "OLD=$(q "$legacy_marker") NEW=$(q "$parent_line") perl -pi -e $(q 's/^\Q$ENV{OLD}\E.*$/$ENV{NEW}/') $(q "$dest")"
+    had=1 updated=1
+  fi
   (( had )) || step terms "sed $(q "s#CHIEF#${parent:-none}#g" "$terms") $op $(q "$dest")"
   # Terms already at the end of the brief (an old rex-agents) name the parent of the run that wrote them.
-  if (( had )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
+  if (( had && !updated )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
     local old
     old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
@@ -215,6 +271,11 @@ terms_steps() {
     step codemode-terms "sed $(q "s#CHIEF#${parent:-none}#g" "$codemode_terms") >> $(q "$dest")"
 }
 launch_steps() {
+  if [[ $runner == hc ]]; then
+    step launch "$(q python3 "$pkg/bin/leadpane.py" hc-start "$lead" "$2" "$terms_file" "$parent_pane")"
+    (( dry )) || [[ ! -s $errf ]] || cat "$errf" >&2
+    return
+  fi
   local launch=(python3 "$pkg/bin/leadpane.py" --beside "$parent_pane" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
@@ -272,18 +333,34 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
-  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" --beside "$(field parent_pane)" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
-  q "${resume[@]}"; echo
-  if (( ! dry )); then
-    if "${resume[@]}" >/dev/null 2>"$errf"; then
-      remember_launch "$prev" || exit 1
-      echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
-      exit 0
+  resume_text='cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.'
+  if [[ $runner == hc ]]; then
+    resume=(python3 "$pkg/bin/leadpane.py" hc-resume "$lead" "$resume_text")
+    q "${resume[@]}"; echo
+    if (( ! dry )); then
+      "${resume[@]}" >/dev/null 2>"$errf"
+      rc=$?
+      if (( rc == 0 )); then
+        [[ ! -s $errf ]] || cat "$errf" >&2
+        echo "cos-start: Herdr resumed $lead: nothing to recover"
+        exit 0
+      fi
+      (( rc == 4 )) || fail resume "$(tail -n 1 "$errf")" "$(q "${resume[@]}")"
     fi
-    err=$(tail -n 1 "$errf")
-    # shortcut: matches rex-agents' wording for a lost conversation; update if it rewords them.
-    [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
-      fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
+  else
+    resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" --beside "$(field parent_pane)" rex-agents resume --name "$lead" --task "$resume_text")
+    q "${resume[@]}"; echo
+    if (( ! dry )); then
+      if "${resume[@]}" >/dev/null 2>"$errf"; then
+        remember_launch "$prev" || exit 1
+        echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
+        exit 0
+      fi
+      err=$(tail -n 1 "$errf")
+      # shortcut: matches rex-agents' wording for a lost conversation; update if it rewords them.
+      [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
+        fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
+    fi
   fi
   set_profile "$wt"
   set_sysprompt
@@ -341,7 +418,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "${parent_fields[@]}")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -367,8 +444,9 @@ fi
 # Claude Code skills come from the worktree the lead launches in.
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
-[[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")
+[[ $runner != hc && -z $profile$harness ]] || harness_field=$harness_spec
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "${parent_fields[@]}")
+[[ $runner != hc ]] || fields+=(runner=hc)
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

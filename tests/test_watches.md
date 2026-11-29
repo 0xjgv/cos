@@ -21,3 +21,4 @@ events newest first;
 no `gh` call or Reason write;
 `--serve` refusing a request with no or a wrong token or a foreign Host and any POST.
 Stubbed rex-agents and reason-network, temp state roots.
+A Herdr subscriber is live through its registered terminal after its Rex view closes, with no Reason lookup for that conversation.

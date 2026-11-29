@@ -9,6 +9,9 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from herdr_harness import herdr_server
+
 ROOT = Path(__file__).resolve().parents[1]
 PR = "https://github.com/Owner/Repo/pull/17"
 
@@ -58,6 +61,7 @@ class DirectoryTests(unittest.TestCase):
                         LEDGER_DIR=str(self.ledger), COS_STATE=str(self.root), PYTHONPATH=str(ROOT),
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL="/dev/null",
                         GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
+                        HC_SOCKET=str(self.root / "no-core.sock"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         for key in ("LEDGER_AS", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "REX_BLOCK",
                     "GIT_DIR", "GIT_WORK_TREE"):
@@ -183,7 +187,7 @@ print(dest)
                         "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
         brief = self.root / "brief.md"
         brief.write_text("Fixture task\n")
-        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter")
+        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter", COS_RUNNER="rex-agents")
         self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture",
                      "--title", "Fixture", "--brief", str(brief), "--done", "Fixture done", env=start_env)
         self.set("same", f"pr={PR}", "state=active")
@@ -335,6 +339,63 @@ print(dest)
         self.assertNotIn("No tasks or working PRs match.", text)
         self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["restate"]["prs"]), 3)
         self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["restate"]["prs"], [])
+
+    def test_herdr_owner_and_subscriber_share_a_verified_address_and_keep_their_recorded_pane(self):
+        machine, launch, conv = "a" * 32, "b" * 32, "codex:terra"
+        self.new_task("task")
+        self.set("task", f"pr={PR}", "runner=hc", f"lead_machine={machine}", f"lead_launch={launch}",
+                 f"lead_conversation={conv}", "lead_terminal=t1", "lead_pane=block:current")
+        row = dict(subscriber(conv), address="", hc_machine=machine, hc_launch=launch,
+                   hc_name="same", hc_terminal="t1", pane="block:recorded")
+        self.admin.rows = state_rows("PR", PR.lower(), owner=conv, subscribers=[row])
+        self.env["HC_SOCKET"], core = herdr_server(self)
+        process = {"address": "t1", "name": "same", "state": "live", "keep": False,
+                   "labels": {"cos.launch": launch, "cos.conv": conv}}
+        core.results.update({"server.status": {"core": {"id": machine}}, "terminal.get": process})
+        (self.root / "reason-down").touch()
+
+        def owner_and_subscriber():
+            view = json.loads(self.run_cos("directory", "--json", PR))
+            return view["ledgers"][0]["entries"][0]["owner"], view["restate"]["prs"][0]["subscribers"][0]
+
+        owner, watch = owner_and_subscriber()
+        self.assertEqual((owner["status"], owner["address"], owner["herdr"]["pane"]), ("live", "t1", "block:current"))
+        self.assertEqual(watch["herdr"], {"status": "live", "machine": machine, "terminal": "t1",
+                                         "name": "same", "pane": "block:recorded"})
+        self.assertEqual(watch["address"], "t1")
+        self.assertIsNone(watch["reason"])
+        self.assertEqual([r["method"] for r in core.requests], ["server.status", "terminal.get"])
+        self.assertIn("Herdr same (live) · recorded pane block:recorded · t1", self.run_cos("directory", PR))
+
+        process["labels"]["cos.launch"] = "c" * 32
+        owner, watch = owner_and_subscriber()
+        self.assertEqual((owner["status"], watch["herdr"]["status"]), ("offline", "offline"))
+        self.assertIsNone(owner["address"])
+        self.assertIsNone(watch["address"])
+        self.assertEqual(watch["herdr"]["pane"], "block:recorded")
+
+    def test_disconnected_herdr_branch_subscriber_keeps_location_but_has_no_live_address(self):
+        conv = "claude-code:remote"
+        machine = "a" * 32
+        self.admin.rows = state_rows("Branch", "owner/repo feature", subscribers=[
+            dict(subscriber(conv), address="", hc_machine=machine, hc_launch="b" * 32,
+                 hc_name="remote", hc_terminal="t1", pane="remote")])
+        self.env["HC_SOCKET"], core = herdr_server(self)
+        connection = {"id": machine, "state": "disconnected", "name": "mini"}
+        core.results.update({"server.status": {"core": {"id": "c" * 32}}, "machine.list": {"machines": [connection]},
+                             "terminal.get": {"name": "remote", "state": "live", "keep": False, "address": "mini/t1",
+                                              "labels": {"cos.launch": "b" * 32, "cos.conv": conv}}})
+
+        def watch():
+            view = json.loads(self.run_cos("directory", "--json"))
+            return view["restate"]["prs"][0]["subscribers"][0]
+
+        row = watch()
+        self.assertEqual((row["herdr"]["status"], row["herdr"]["machine"], row["address"]), ("unknown", machine, None))
+        self.assertEqual([r["method"] for r in core.requests], ["server.status", "machine.list"])
+        connection["state"] = "connected"
+        self.assertEqual(watch()["address"], "mini/t1")
+        self.assertEqual(core.requests[-1]["params"], {"terminal": f"{machine}/t1"})
 
     def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):
         merged, closed = "https://github.com/owner/repo/pull/17", "https://github.com/owner/repo/pull/18"

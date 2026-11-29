@@ -63,3 +63,5 @@ A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails
 - `me` runs no real host.
   A request sent to `me/cos-actions` gets the stub's answer.
 - A lead resumed with `rex-agents resume` is not exercised on `far`.
+
+The remote doctor fixture reads a private Herdr socket when comparing cos builds.

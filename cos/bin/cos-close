@@ -2,13 +2,24 @@
 set -u
 
 die() { echo "cos-close: $*" >&2; exit 1; }
-[[ $# -eq 1 ]] || die "usage: cos close <task>"
+hc_locked=0
+if [[ ${COS_HC_CLOSE_LOCK_PID-} == "$PPID" ]]; then hc_locked=1; fi
+args=("$@")
+drop=0
+if [[ ${1-} == --drop ]]; then drop=1; shift; fi
+[[ $# -eq 1 ]] || die "usage: cos close [--drop] <task>"
 id=$1
+bin=$(dirname "$(realpath "$0")")
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
   die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 lead=$(field '.lead // .id')
+runner=$(field .fields.runner)
+if [[ $runner == hc ]] && (( ! hc_locked )); then
+  exec python3 "$bin/effects.py" with-close-lock "${args[@]}"
+fi
+(( ! hc_locked )) || [[ $runner == hc ]] || die "$id: runner changed while waiting to close"
 pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree) owner=$(field .fields.owner)
 # rex-agents closes only the panes of the conversation that launched them.
 # shortcut: acts as that conversation through its id variable; switch to
@@ -19,8 +30,13 @@ if [[ $owner =~ ^claude-code:[^[:space:]:]+$ ]]; then
 elif [[ $owner =~ ^codex:[^[:space:]:]+$ ]]; then
   as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${owner#codex:}")
 fi
-[[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
-[[ -n ${as_owner[*]-} ]] ||
+if (( drop )); then
+  [[ -z $pr ]] || die "$id: has recorded PR $pr; close it on GitHub and run cos close $id"
+  [[ -n $branch && -n $wt ]] || die "$id: needs fields branch and worktree"
+else
+  [[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
+fi
+[[ $runner == hc || -n ${as_owner[*]-} ]] ||
   die "$id: no owner field; record the conversation that launched $lead: ledger set $id owner=claude-code:<id>"
 rex_owner=$(printf '%s' "$owner" | shasum -a 256 | cut -c 1-16)
 worker_owners() {
@@ -58,36 +74,65 @@ stop_processes() {
   [[ -z $pids ]] || die "$id: processes $(echo $pids) still run in $wt; its worktree stays"
 }
 
-found=$(worker_owners) || die "$id: rex-agents status --all failed"
-others=$(grep -vxF "$rex_owner" <<<"$found")
-[[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
-[[ $(grep -cxF "$rex_owner" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
+if [[ $runner != hc ]]; then
+  found=$(worker_owners) || die "$id: rex-agents status --all failed"
+  others=$(grep -vxF "$rex_owner" <<<"$found")
+  [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
+  [[ $(grep -cxF "$rex_owner" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
+fi
 
-pr_state=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
-  die "$id: gh pr view $pr failed"
-case $pr_state in
-  MERGED) to=done ;;
-  CLOSED) to=dropped ;;
-  *) die "$id: PR $pr is $pr_state" ;;
-esac
+if (( drop )); then
+  result="no PR"
+  to=dropped
+else
+  pr_state=$("$bin/cos-gh" "$pr" pr view "$pr" --json state -q .state 2>/dev/null) && [[ -n $pr_state ]] ||
+    die "$id: gh pr view $pr failed"
+  case $pr_state in
+    MERGED) to=done ;;
+    CLOSED) to=dropped ;;
+    *) die "$id: PR $pr is $pr_state" ;;
+  esac
+  result="$pr $pr_state"
+fi
 if [[ -d $wt ]]; then
   dirty=$(git -C "$wt" status --porcelain 2>/dev/null) || die "$id: git status failed in $wt"
   [[ -z $dirty ]] || die "$id: worktree $wt has uncommitted changes"
   repo=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
     die "$id: no repo for $wt"
+  if (( drop )); then
+    worktree=$(cd "$wt" && pwd -P) || die "$id: cannot resolve worktree $wt"
+    top=$(git -C "$wt" rev-parse --show-toplevel) || die "$id: cannot read worktree $wt"
+    head=$(git -C "$wt" branch --show-current) || die "$id: cannot read branch in $wt"
+    [[ $worktree == "$top" && $worktree != "$(dirname "$repo")" && $head == "$branch" ]] ||
+      die "$id: $wt is not the linked worktree for $branch"
+  fi
 fi
 
-if [[ -n $found ]]; then
-  python3 "$(dirname "$(realpath "$0")")/identities.py" "$owner" <<<"$t" ||
-    die "$id: could not preserve the lead identity before cleanup"
+if [[ $runner == hc ]]; then
+  python3 "$bin/effects.py" close-herdr <<<"$t" || exit 1
+else
+  if [[ -n $found ]]; then
+    python3 "$bin/identities.py" "$owner" <<<"$t" ||
+      die "$id: could not preserve the lead identity before cleanup"
+  fi
+  "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
+  left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
+  [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
 fi
-"${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
-left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
-[[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
 stopped=""
+if (( drop )); then
+  current=$(ledger show --json "$id") && jq -e --arg branch "$branch" --arg wt "$wt" \
+    '(.fields.pr // "") == "" and .fields.branch == $branch and .fields.worktree == $wt' <<<"$current" >/dev/null ||
+    die "$id: PR or worktree changed during close; its worktree stays"
+fi
 if [[ -d $wt ]]; then
   stop_processes
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi
-ledger set "$id" state=$to >/dev/null 2>&1 || die "$id: ledger set state=$to failed"
-echo "closed $id: $pr $pr_state, state=$to${stopped:+, stopped processes: $stopped}"
+if (( drop )); then
+  ledger set "$id" --if pr= --if "branch=$branch" --if "worktree=$wt" state=dropped >/dev/null 2>&1 ||
+    die "$id: ledger set state=dropped failed"
+else
+  ledger set "$id" state=$to >/dev/null 2>&1 || die "$id: ledger set state=$to failed"
+fi
+echo "closed $id: $result, state=$to${stopped:+, stopped processes: $stopped}"

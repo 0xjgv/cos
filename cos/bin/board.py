@@ -4,8 +4,8 @@ the last 24h.
 
   cos board [--live] [--all]
 
-It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
-pane) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
+It reads the ledger (ledger board --all), the leads' terminals from Herdr or Rex,
+and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
 (PR.last). No gh call and no write; when Restate does not answer it prints one line and exits 1. --live reads the
 open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
 exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
@@ -57,6 +57,8 @@ def from_rex(rows, workers, env):
     """The same from Rex now: rex-agents status --all, then each lead's own pane."""
     up, activity = [], {}
     for t, *_ in rows:
+        if (t.get("fields") or {}).get("runner") == "hc":
+            continue
         _, mine = effects.lead_panes(t, workers)
         records = effects.pane_records(mine[0], env) if len(mine) == 1 else None
         if records is not None:
@@ -84,10 +86,14 @@ def show(ledger, objects, live, one_line):
         return 0
     # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])
-    workers = effects.live_workers(env)
+    legacy = any((t.get("fields") or {}).get("runner") != "hc" for t, *_ in rows)
+    workers = effects.live_workers(env) if legacy else []
+    status = 0
     if workers is None:
         print("cos board: Rex read failed", file=sys.stderr)
-        return 1
+        if all((t.get("fields") or {}).get("runner") != "hc" for t, *_ in rows):
+            return 1
+        workers, status = [], 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
         read, now = prstate.states([u for _, u in urls]) if urls else {}, prstate.now_iso()
@@ -104,8 +110,19 @@ def show(ledger, objects, live, one_line):
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}")
     up, activity = from_rex(rows, workers, env)
+    for t, *_ in rows:
+        if (t.get("fields") or {}).get("runner") != "hc":
+            continue
+        state, terminal = effects.herdr_lead(ledger, t)
+        if state == "live":
+            up.append(t["id"])
+            activity[t["id"]] = effects.herdr_activity(terminal)
+        elif state != "gone":
+            print(f"cos board: Herdr terminal for {t['id']} is {state}", file=sys.stderr)
+            activity[t["id"]] = (state, "")
+            status = 1
     print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity))
-    return 0
+    return status
 
 
 def main(argv):

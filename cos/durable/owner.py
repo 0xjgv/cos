@@ -5,10 +5,11 @@ from pathlib import Path
 import restate
 
 from ..bin import prstate
+from ..bin.herdr import HC_LOCATION, deliver_hc
 from ..bin.identities import conversation
 from ..bin.prstate import pr_key
-from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, held, iso, keep, my_person, popup,
-                      pr_label, wake_text)
+from .objects import (RETENTION, RUN, EndReport, ask_reviewers, deliver, held, iso, keep, my_person, popup,
+                      pr_label, valid_location, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
 
@@ -44,27 +45,31 @@ def with_round(packet, ci):
 
 
 async def to_session(ctx, arg, packet, resume):
-    """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
-    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
-    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
-    request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
+    """Send a packet to the session location recorded with its subscription."""
+    request = {"id": ctx.request().id, "conv": ctx.key(),
+               "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": packet, "resume": resume}
+    if arg.get("hc_name"):
+        request.update({key: arg[key] for key in HC_LOCATION})
+        request["id"] = f"{request['id']}:{request['conv']}"
+        send = effects.deliver_herdr_wake if resume else deliver_hc
+        reply = await ctx.run_typed(f"hc-deliver:{request['conv']}", send, RUN, request)
+        return f"{arg['hc_machine']}/{arg['hc_name']}", reply
+    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     if not person:
         return person, {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
     return person, await deliver(ctx, person, request)
 
 
 async def session_read(ctx, arg):
-    """A read of the PR, from PR.observe. A merged or closed PR's end notice ({s, cycle, pr, end, person, pane, cwd})
-    goes to the session through its machine's cos-actions, never resuming it. Its report is ok unless that machine
-    replied unknown or not at all, which PR tells again at the next read; failed (gone or elsewhere) is given up.
-    Else, for the PR's duty Owner, its reviewers re-requested and its ready pop-up."""
+    """Handle an observation from a PR. Its end notice uses the session's location without resuming it.
+    The PR retries an unknown result at its next read. The duty Owner handles review requests and ready pop-ups."""
     s, cycle = read_arg(arg)
     duty, watched, legacy, end = (arg.get(k) for k in ("duty", "watched", "legacy", "end"))
     if not isinstance(watched or False, bool) or not isinstance(legacy or {}, dict) or not isinstance(end or "", str) \
-            or not all(isinstance(arg.get(k) or "", str) for k in WHERE) \
+            or not valid_location(arg) \
             or s["state"] in ("MERGED", "CLOSED") and not end:
-        raise restate.TerminalError(f"Owner.observe: {arg!r} has a bad watched, legacy, end, person, pane or cwd")
+        raise restate.TerminalError(f"Owner.observe: {arg!r} has a bad watched, legacy, end or session location")
     me, url = ctx.key(), s["key"]
     if s["state"] in ("MERGED", "CLOSED"):
         text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
@@ -110,9 +115,8 @@ async def session_read(ctx, arg):
 
 @owner.handler()
 async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner asks the
-    cos-actions session of the session's machine (person) to deliver the packet (with its CI round from 2, and the
-    footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
+    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, ...location}. The Owner sends the packet
+    with its CI round from 2 and a footer naming the next candidate. It reports the reply: delivered
     or resumed as delivered, failed as failed (deliver failed), unknown or none as unread. Its last reply is kept as
     delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and nothing is sent or
     reported."""
@@ -122,9 +126,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
             or not all(isinstance(v, str) for v in (gen, packet, nxt)) or not (s is None or isinstance(s, dict)) \
             or not isinstance(arg.get("delivered", False), bool) \
-            or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
-        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered, person, "
-                                    "pane, cwd}")
+            or not valid_location(arg):
+        raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered, ...location}}")
     me, now = ctx.key(), int(await ctx.time())
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = {k: v for k, v in (prs.get(url) or {}).items() if k != "offer"}
@@ -139,7 +142,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
     ctx.set("prs", {**prs, url: dict(e, delivery=dict(reply, to=person, at=now))})
     ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result,
-                                             "why": "deliver failed" if result == "failed" else "", "address": ""},
+                                             "why": "deliver failed" if result == "failed" else "", "address": "",
+                                             **({"hc_launch": arg["hc_launch"]} if arg.get("hc_launch") else {})},
                     idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
 
 
@@ -147,6 +151,16 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     session_key(ctx.key(), "observe")
     await session_read(ctx, arg)
+
+
+@owner.handler()
+async def reject(ctx: restate.ObjectContext, arg: dict) -> bool:
+    """Send the human's rejection to an existing Herdr session."""
+    session_key(ctx.key(), "reject")
+    packet = arg.get("packet") if isinstance(arg, dict) else None
+    if not isinstance(packet, str) or not packet.strip() or not arg.get("hc_name") or not valid_location(arg):
+        raise restate.TerminalError("Owner.reject requires a packet and a Herdr session location")
+    return (await to_session(ctx, arg, packet, resume=False))[1]["result"] == "delivered"
 
 
 @owner.handler()

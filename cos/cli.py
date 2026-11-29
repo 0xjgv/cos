@@ -12,22 +12,24 @@ import sys
 import time
 import uuid
 import webbrowser
+from xml.sax.saxutils import escape
 from pathlib import Path
 
 from . import __commit__, __version__
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import ingress, prstate
+from .bin import claim, herdr, ingress, prstate
 from .bin import profiles as profile_config
 from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
+from .directory import resolve as reason_contact
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
+           "tell": "tell.py", "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -47,18 +49,18 @@ HELP = (
     ("SET UP", (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
-            "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
-            "reason-network MCP server, an unloaded or retired job, more "
-            "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
+            "exits 1 on a problem: missing rex, hc, reason-network or gh login, a Herdr core that does not answer, "
+            "a Claude Code config with no reason-network MCP server, an unloaded or retired job, or legacy "
+            "Claude Code or Codex sessions that are missing from Reason Network; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
-            "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
+            "a legacy session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
-            "everywhere, the sessions missing from Reason, and pops you up "
+            "everywhere, the Herdr core and legacy sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
          "print this machine's name and Rex address", "w",
@@ -115,8 +117,9 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
-         ("chief [<claude args>]",), (
+        ("chief", "[--hc] [<claude args>]", "open a chief of staff session on this repo's ledger", "w",
+         ("chief [--hc] [<claude args>]",), (
+            "`--hc` starts the interactive chief in a Herdr terminal for direct messages from its leads",
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "any number of sessions may share a ledger: each lead's parent is the session that ran its `cos start`",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
@@ -164,9 +167,8 @@ HELP = (
     ("OBSERVE", (
         ("board", "[--live] [--all]", "print the board from Restate's last reads", "rL",
          ("board [--live] [--all]",), (
-            "no GitHub or Rex call: each PR and lead pane as Restate last read it; exits 1 when Restate does not "
-            "answer",
-            "`--live` reads GitHub and Rex now instead, and writes nothing",
+            "reads each PR from Restate and checks each lead through its recorded runner",
+            "`--live` reads GitHub for the current PR state and writes nothing",
             "`--all` prints one board section per ledger and needs no LEDGER_DIR")),
         ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",
          ("queue [--json]", "queue --serve [--port N]"), (
@@ -187,6 +189,7 @@ HELP = (
         ("directory", "[target]", "find a task, PR or lead from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
             "`cos directory <PR url>` names its owner; the target is a task ID, a lead name or a PR URL",
+            "shows current agent addresses and the Rex pane recorded for Herdr sessions",
             "`--all` searches every ledger; `--archive` shows only PRs last confirmed closed or merged")),
     )),
     ("STEER", (
@@ -194,6 +197,10 @@ HELP = (
          ("decide <id> approve|reject|note [--reason <text>]",), (
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`',
             "an ask is answered, a ready PR's approve merges it at the head you saw, and a rejected PR's lead is told")),
+        ("tell", "<lead|--parent> <message>", "send a message to a managed Herdr agent", "wL",
+         ("tell <lead|--parent> <message>",), (
+            "use a task ID for a lead or --parent for the session that launched this lead",
+            "pass the entire message as one argument")),
         ("watch", "<PR url> [--take]", "have Restate wake this session for its PR", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
@@ -210,7 +217,7 @@ HELP = (
             "a new one does",
             "`--ask` also pops your human up once with the reason as its question",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
-        ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
+        ("claim-hook", "[codex]", "subscribe this session to each branch it pushes", "w", ("claim-hook [codex]",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
             "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
@@ -224,10 +231,11 @@ HELP = (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
-        ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
+        ("close", "[--drop] <task>", "close a lead and clean up its worktree", "wL", ("close [--drop] <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
+            "use --drop to stop a lead before it has a recorded PR",
             "safe to run again after a close that failed halfway")),
-        ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
+        ("revive", "[--all] [--dry-run]", "reopen departed leads from their recorded conversations", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
             "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads")),
@@ -271,6 +279,8 @@ ENV = """the environment cos reads
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
+  HC_SOCKET, HC_SESSION   the Herdr core socket or named session used by this shell and cos service
+  COS_RUNNER              runner for new leads (hc by default, or rex-agents)
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
@@ -358,7 +368,8 @@ def launch_profile(args):
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
-        for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
+        for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD",
+                    "COS_HC_NAME", "COS_HC_MACHINE", "COS_HC_LAUNCH", "HC_TERMINAL_ID"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE=name)
         if "PATH" in env:
@@ -516,19 +527,29 @@ def watch(args):
         print(usage("watch"), file=sys.stderr)
         return 2
     conv, take = _conv(), "--take" in args
-    reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
-    try:
-        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
-        address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
-        address = ""
-    if not (conv and isinstance(address, str) and address):
-        print("cos watch: no Reason session or conversation id for this shell; "
-              "run it from the agent session that owns the PR", file=sys.stderr)
-        return 1
-    # Where the session runs: cos-actions on its machine (person, its address's first part) delivers each wake to it.
-    sub = {"conv": conv, "address": address, "worktree": os.getcwd(), "via": "watch", "person": address.split("/")[0],
-           "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(os.getcwd())}
+    cwd = os.getcwd()
+    address = ""
+    if os.environ.get("COS_HC_NAME"):
+        try:
+            at = claim.where(cwd, conv) if conversation(conv) else {}
+        except ingress.Error as e:
+            print(f"cos watch: {e}", file=sys.stderr)
+            return 1
+        if not herdr.valid_hc_location(at):
+            print("cos watch: could not verify this conversation's Herdr terminal", file=sys.stderr)
+            return 1
+    else:
+        try:
+            who = json.loads(_reason("who", "--json"))
+            address = next(s["address"] for s in who["sessions"] if s.get("is_me"))
+        except (ValueError, KeyError, TypeError, StopIteration):
+            address = ""
+        if not (conversation(conv) and isinstance(address, str) and address):
+            print("cos watch: no Reason session or conversation id for this shell; "
+                  "run it from the agent session that owns the PR", file=sys.stderr)
+            return 1
+        at = {"person": address.split("/")[0], "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd)}
+    sub = {"conv": conv, "address": address, "worktree": cwd, "via": "watch", **at}
     try:
         ingress.call("PR", url, "subscribe", {"sub": sub, "take": take},
                      idem=f"watch:{url}:{conv}:{str(take).lower()}:{uuid.uuid4().hex[:12]}", timeout=300)
@@ -539,6 +560,11 @@ def watch(args):
     subs = ingress.subscribers(state)
     if any(s["owner"] == conv and s.get("status") == "declined" for s in subs):
         print(f"cos watch: this session declined {url} with cos unwatch; cos watch {url} --take watches it again",
+              file=sys.stderr)
+        return 1
+    if at.get("hc_name") and not any(s["owner"] == conv and all(s.get(k) == at[k] for k in ingress.HC_LOCATION)
+                                     for s in subs):
+        print("cos watch: Restate did not retain this Herdr route; check the orchestrator version and re-register",
               file=sys.stderr)
         return 1
     first = next(iter(ingress.walk(subs, state.get("owner"))), {"owner": conv})
@@ -782,34 +808,84 @@ AGENTS = {"claude": ("claude-code", {"mcp"}, {"-p", "--print"}),
           "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"}, set())}
 
 
-def _session_problems(procs):
-    """Interactive Claude Code and Codex sessions on this machine beyond those Reason Network lists here, as
-    {key: text}: cos sends every WAKE over Reason, so a session it does not list cannot be woken."""
-    running = {"claude-code": 0, "codex": 0}
-    for _, tty, argv in procs:
-        kind, subcommands, batch = AGENTS.get(Path(argv[0]).name, (None, set(), set()))
-        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not batch & set(argv):
-            running[kind] += 1
-    if not any(running.values()):
+def _herdr_inventory(executable):
+    if not executable:
+        return None, {"herdr-cli": "hc: not on PATH, so cos cannot start or attach Herdr terminals"}
+    try:
+        terminals = herdr.rpc("terminal.list")["terminals"]
+        if isinstance(terminals, list) and all(isinstance(row, dict) for row in terminals):
+            return terminals, {}
+    except (herdr.HerdrError, KeyError):
+        pass
+    return None, {"herdr-core": "herdr-core: cannot read the terminal list; check the core on this machine"}
+
+
+def _managed_herdr_sessions(terminals):
+    managed = {}
+    for row in terminals:
+        address, label, foreground = row.get("address"), row.get("labels"), row.get("foreground")
+        launch = label.get("cos.launch") if isinstance(label, dict) else None
+        if row.get("state") != "live" or not isinstance(address, str) or not herdr.TERMINAL_ID.fullmatch(address) \
+                or not isinstance(launch, str) or not herdr.LAUNCH.fullmatch(launch) \
+                or not isinstance(foreground, dict):
+            continue
+        pid = foreground.get("pid")
+        if isinstance(pid, int) and pid == row.get("pid") and row.get("keep") is False:
+            managed[pid] = row
+    return managed
+
+
+def _session_problems(procs, terminals):
+    """Check interactive sessions for registration with their wake transport."""
+    if terminals is None:
         return {}
+    managed = _managed_herdr_sessions(terminals)
+    problems = {}
+    herdr_convs = set()
+    running = {"claude-code": 0, "codex": 0}
+    for pid, tty, argv in procs:
+        kind, subcommands, batch = AGENTS.get(Path(argv[0]).name, (None, set(), set()))
+        if not kind or tty.startswith("?") or set(argv[1:2]) & subcommands or batch & set(argv):
+            continue
+        row = managed.get(pid)
+        if row is None:
+            running[kind] += 1
+            continue
+        conv = row["labels"].get("cos.conv")
+        match = conversation(conv)
+        if match and match[1] == kind:
+            herdr_convs.add(conv)
+        else:
+            address = row["address"]
+            problems[f"herdr-session:{address}"] = (
+                f"Herdr terminal {row.get('name') or address} ({address}) has no registered {kind} conversation; "
+                "check its `cos claim-hook` registration")
+    if not any(running.values()):
+        return problems
     try:
         who = json.loads(_reason("who", "--json"))
         sessions = [s for s in who["sessions"] if isinstance(s, dict)]
         here = next((s.get("machine") for s in sessions if s.get("is_me") is True), who.get("machine"))
     except (TypeError, ValueError, KeyError, AttributeError):
-        return {"reason-who": "reason-network who --json failed, so no agent session here is known to be on "
-                              "Reason Network; `reason-network doctor` checks the daemon"}
+        problems["reason-who"] = ("reason-network who --json failed, so no agent session here is known to be on "
+                                  "Reason Network; `reason-network doctor` checks the daemon")
+        return problems
+    local = [s for s in sessions if s.get("machine") == here and s.get("status") != "offline"]
+    kinds = {s["agent"] for s in local if s.get("address") and isinstance(s.get("agent"), str)}
+    # A managed agent may also be on Reason. Count it once so it cannot hide a legacy session.
+    on_both = {reason_contact(conv)["address"] for conv in herdr_convs if conv.partition(":")[0] in kinds}
     short = []
     for kind, count in running.items():
-        listed = sum(s.get("machine") == here and s.get("agent") == kind for s in sessions)
+        listed = sum(s.get("agent") == kind and (not s.get("address") or s["address"] not in on_both)
+                     for s in local)
         if count > listed:
             short.append(f"{count} {kind} running, {listed} on Reason")
-    if not short:
-        return {}
-    return {"reason-sessions": f"agent sessions here missing from Reason Network ({'; '.join(short)}): cos sends "
-                               "every WAKE over Reason, so they cannot be woken; in each session run `/mcp` and "
-                               "reconnect reason-network, or restart the session; `reason-network doctor` checks "
-                               "the daemon"}
+    if short:
+        problems["reason-sessions"] = (
+            f"legacy agent sessions here missing from Reason Network ({'; '.join(short)}): "
+            "in each session run `/mcp` and reconnect reason-network, or restart the session; "
+            "`reason-network doctor` checks the daemon")
+    return problems
 
 
 def _machine():
@@ -907,10 +983,12 @@ def doctor(args):
         print(usage("doctor"), file=sys.stderr)
         return 2
     orchestrator = _role() == "orchestrator"
+    procs = _processes()
+    hc_executable = shutil.which("hc")
+    terminals, hc_problems = _herdr_inventory(hc_executable)
     if args:
-        procs = _processes()
-        return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs)})
+        return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **hc_problems,
+                       **_session_problems(procs, terminals), **_machine_problems(procs)})
     problems = []
 
     def line(text, problem=False):
@@ -932,7 +1010,6 @@ def doctor(args):
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
     names = set(SCRIPTS.values()) | {"distill"}
-    procs = _processes()
     for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
         if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
@@ -966,10 +1043,14 @@ def doctor(args):
                 line(text, problem=True)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
+    if hc_executable:
+        line(f"hc: {hc_executable}")
+    if not hc_problems:
+        line("herdr-core: terminal list available")
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
-    # A session gets a Reason address, which every WAKE is sent to, only from the MCP server in its config.
+    # Legacy sessions use the Reason MCP server in Claude's config.
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
     try:
         servers = json.loads(claude.read_text()).get("mcpServers") or {}
@@ -978,9 +1059,9 @@ def doctor(args):
     if servers is not None:
         on = isinstance(servers, dict) and "reason-network" in servers
         line(f"claude code {claude}: on Reason Network" if on else
-             f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
+             f"claude code {claude}: no reason-network MCP server to wake legacy sessions; "
              "run `reason-network setup` from this shell", problem=not on)
-    for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
+    for text in {**hc_problems, **_session_problems(procs, terminals), **_machine_problems(procs)}.values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")
@@ -1138,7 +1219,7 @@ def install_launchd(args):
     mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
-    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "COS_RESTATE_INGRESS", "SSH_AUTH_SOCK")}
+    env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "HC_SOCKET", "HC_SESSION", "COS_RESTATE_INGRESS", "SSH_AUTH_SOCK")}
     if refresh:
         for label in (*RETIRED_LABELS, COS_LABEL):
             env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
@@ -1154,6 +1235,7 @@ def install_launchd(args):
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
+              "__HC_SOCKET__": escape(env["HC_SOCKET"]), "__HC_SESSION__": escape(env["HC_SESSION"]),
               "__REX_SERVER__": env["REX_SERVER"], "__RESTATE_INGRESS__": env["COS_RESTATE_INGRESS"],
               "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or "",
@@ -1255,6 +1337,11 @@ def main(argv=None):
     command, rest = (args[0], args[1:]) if args else ("", [])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
+    if command == "herdr-resume-wake":
+        if rest:
+            return 2
+        path = PKG / "bin" / "effects.py"
+        os.execv(sys.executable, [sys.executable, str(path), "resume-herdr-wake"])
     if command == "board":
         run("board.py", rest, "cos board")
     if command in ("queue", "decide"):

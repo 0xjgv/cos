@@ -19,6 +19,10 @@
   <dict>
     <key>PATH</key>
     <string>__PATH__</string>
+    <key>HC_SOCKET</key>
+    <string>__HC_SOCKET__</string>
+    <key>HC_SESSION</key>
+    <string>__HC_SESSION__</string>
     <key>REX_SERVER</key>
     <string>__REX_SERVER__</string>
     <key>COS_RESTATE_INGRESS</key>

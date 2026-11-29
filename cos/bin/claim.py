@@ -14,14 +14,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-try:
-    import ingress
-    from identities import conversation
-    from prstate import now_iso
-except ImportError:
+if __package__:
     from . import ingress
+    from .herdr import HC_LOCATION, HerdrError, label_conversation, valid_hc_location
     from .identities import conversation
     from .prstate import now_iso
+else:
+    import ingress
+    from herdr import HC_LOCATION, HerdrError, label_conversation, valid_hc_location
+    from identities import conversation
+    from prstate import now_iso
 
 FRESH_S = 600
 END_S = 0.8
@@ -155,9 +157,56 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def where(cwd):
-    """This session's machine (its Reason person: machine.json's, else reason-network who's), its Rex pane (REX_BLOCK)
-    and its real cwd, for its PR entries: the orchestrator delivers each wake through that machine's cos-actions."""
+def hc_where():
+    route = {"hc_name": os.environ.get("COS_HC_NAME", ""), "hc_terminal": os.environ.get("HC_TERMINAL_ID", ""),
+             "hc_machine": os.environ.get("COS_HC_MACHINE", ""), "hc_launch": os.environ.get("COS_HC_LAUNCH", "")}
+    return dict(route, person="", pane=route["hc_name"]) if valid_hc_location(route) else None
+
+
+def rex_block(value):
+    return isinstance(value, str) and re.fullmatch(r"block:[a-zA-Z0-9_-]+", value)
+
+
+def hc_pane(route):
+    """The verified launch's recorded Rex viewer, or the shared name when headless."""
+    task = os.environ.get("LEDGER_AS")
+    if os.environ.get("COS_ROLE") == "lead" and task and os.environ.get("LEDGER_DIR"):
+        try:
+            result = subprocess.run(["ledger", "show", "--json", task], capture_output=True, text=True,
+                                    timeout=2, stdin=subprocess.DEVNULL)
+            entry = json.loads(result.stdout) if result.returncode == 0 else {}
+            fields = entry.get("fields") or {}
+            if (entry.get("id"), entry.get("lead") or entry.get("id")) == (task, route["hc_name"]) \
+                    and fields.get("runner") == "hc" \
+                    and all(fields.get(f"lead_{key}") == route[f"hc_{key}"] for key in ("machine", "terminal", "launch")):
+                pane = fields.get("lead_pane")
+                if rex_block(pane):
+                    return pane
+        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+            pass
+    block = os.environ.get("REX_BLOCK")
+    if os.environ.get("COS_ROLE") == "chief" and rex_block(block):
+        try:
+            result = subprocess.run(["rex", "--autostart=false", "block", "inspect", block, "--json"],
+                                    capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
+            if result.returncode == 0 and json.loads(result.stdout).get("block", {}).get("label") == route["hc_name"]:
+                return block
+        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+            pass
+    return route["hc_name"]
+
+
+def where(cwd, conv=None, *, session_start=False):
+    """The session location used to deliver PR events."""
+    if os.environ.get("COS_HC_NAME"):
+        if not (route := hc_where()):
+            raise ingress.Error("incomplete Herdr session location")
+        if conv:
+            try:
+                label_conversation(route, conv, session_start=session_start)
+            except HerdrError as exc:
+                raise ingress.Error(f"Herdr did not register {conv}: {exc}") from exc
+        return dict(route, cwd=os.path.realpath(cwd), pane=hc_pane(route))
     try:
         person = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
     except (OSError, ValueError, AttributeError):
@@ -173,9 +222,25 @@ def where(cwd):
             "cwd": os.path.realpath(cwd)}
 
 
-def subscribed(conv, statuses, timeout):
+def remember_conversation(route, conv):
+    task = os.environ.get("LEDGER_AS")
+    if os.environ.get("COS_ROLE") != "lead" or not task or not os.environ.get("LEDGER_DIR"):
+        return
+    try:
+        result = subprocess.run(["ledger", "set", task, "--as", "directory", "--if", "runner=hc",
+                                 "--if", f"lead_launch={route['hc_launch']}", f"lead_conversation={conv}"],
+                                capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"could not record {conv} on {task}: {exc}")
+        return
+    if result.returncode:
+        log(f"could not record {conv} on {task}: {result.stderr.strip()}")
+
+
+def subscribed(conv, statuses, timeout, obj="PR"):
     found = []
-    for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
+    for row in ingress.query(f"SELECT service_key, value_utf8 FROM state WHERE service_name = {ingress.lit(obj)} "
+                             "AND key = 'subscribers' "
                              f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
         try:
             subs = json.loads(row["value_utf8"])
@@ -189,8 +254,12 @@ def subscribed(conv, statuses, timeout):
 def ended(conv):
     stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
+    route = hc_where()
+    if os.environ.get("COS_HC_NAME") and not route:
+        return
+    ended_at = {key: route[key] for key in HC_LOCATION} if route else {}
     for key in subscribed(conv, ("active",), left()):
-        ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
+        ingress.send("PR", key, "session", {"conv": conv, "live": False, **ended_at}, timeout=left())
 
 
 def stopped(conv):
@@ -212,20 +281,31 @@ def stopped(conv):
 
 
 def resumed(conv, cwd):
-    at = where(cwd)
+    at = where(cwd, conv, session_start=True)
+    request = {"conv": conv, "live": True, **at}
+    if at.get("hc_name"):
+        remember_conversation(at, conv)
+        for branch in subscribed(conv, ("active", "offline"), 5, "Branch"):
+            got = ingress.call("Branch", branch, "session", request)
+            if isinstance(got, dict) and isinstance(got.get("packet"), str):
+                print(f"cos: a WAKE for {got['pr']} came while this session was closed:\n{got['packet']}")
     for key in subscribed(conv, ("active", "offline"), 5):
-        got = ingress.call("PR", key, "session", {"conv": conv, "live": True, **at})
+        got = ingress.call("PR", key, "session", request)
         if isinstance(got, dict) and isinstance(got.get("packet"), str):
             print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
 
 
-def main():
+def main(kind="claude-code"):
     hook = json.load(sys.stdin)
-    conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
+    managed = bool(os.environ.get("COS_HC_NAME"))
+    if managed and hook.get("agent_id"):
+        return
+    env_id = "CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"
+    conv = f"{kind}:{hook.get('session_id') or os.environ.get(env_id) or ''}"
     event = hook.get("hook_event_name")
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands.
-        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
+        wanted = {"SessionStart": managed or hook.get("source") == "resume", "SessionEnd": True,
                   "Stop": not hook.get("stop_hook_active")}[event]
         if conversation(conv) and wanted:
             try:
@@ -238,7 +318,9 @@ def main():
             except ingress.Error as e:
                 log(f"{conv} {event}: {e}")
         return
-    command, cwd = hook["tool_input"]["command"], hook["cwd"]
+    tool = hook.get("tool_input") or {}
+    command = tool.get("command") or (tool.get("cmd") if kind == "codex" else None)
+    cwd = (tool.get("workdir") if kind == "codex" else None) or hook.get("cwd")
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
         return
     if not conversation(conv):
@@ -247,14 +329,17 @@ def main():
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
         for repo, branch, sha, pushed in proven(here, remote, refspecs) if worktree else []:
-            # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
-            # its push to the next session that runs `git push` here within FRESH_S; snapshot the
-            # reflog in a PreToolUse hook if that happens.
-            if not first(root, repo, branch, sha, pushed):
-                continue
-            at = at or where(cwd)
-            sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}, **at}
             try:
+                if managed and at is None:
+                    at = where(cwd, conv)
+                    remember_conversation(at, conv)
+                # shortcut: the first hook to see a push owns it, so a pusher with no hook installed loses
+                # its push to the next session that runs `git push` here within FRESH_S; snapshot the
+                # reflog in a PreToolUse hook if that happens.
+                if not first(root, repo, branch, sha, pushed):
+                    continue
+                at = at or where(cwd, conv)
+                sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}, **at}
                 ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
                              idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
             except ingress.Error as e:
@@ -262,11 +347,11 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:]:
-        print("usage: cos claim-hook", file=sys.stderr)
+    if sys.argv[1:] not in ([], ["codex"]):
+        print("usage: cos claim-hook [codex]", file=sys.stderr)
         sys.exit(2)
     try:
-        main()
+        main("codex" if sys.argv[1:] else "claude-code")
     except Exception:
         pass
     sys.exit(0)

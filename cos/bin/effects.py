@@ -1,5 +1,6 @@
-"""Subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, shared by
+"""Subprocess, git, ledger, Herdr, Rex and Reason helpers and the WAKE packet's fallback, shared by
 cos/durable and the CLI's scripts; it imports neither."""
+import base64
 import fcntl
 import json
 import os
@@ -10,10 +11,12 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+import herdr
 import leadpane
+import profiles
 import prstate
 from claim import state_root
-from identities import OWNER, as_conversation, owner_hash
+from identities import OWNER, as_conversation, conversation, current_ledger, herdr_route, owner_hash
 
 REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
 
@@ -25,6 +28,8 @@ def minutes(name, default):
 HUNG_S = minutes("COS_HUNG_MIN", 30)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 PANE_READ_S = 10
+# machine.exec gives its program 60 seconds by default. Leave time for the result to cross the connection.
+REMOTE_RESUME_S = 70
 
 
 def run(*command, env=None, timeout=None):
@@ -207,8 +212,96 @@ def lead_panes(t, workers):
     return named, [w for w in named if h and w["owner"] == h]
 
 
+def read_herdr_lead(ledger, t, call):
+    route = herdr_route(t)
+    if not all(route[k] for k in ("hc_machine", "hc_terminal", "hc_launch")):
+        return "unknown", None
+    try:
+        if t["fields"].get("lead_resume"):
+            if herdr.core_id(call=call) != route["hc_machine"]:
+                return "unknown", None
+            staged = leadpane.resumed_terminal(ledger, t, call=call)
+            if not staged:
+                return "unknown", None
+            if staged["state"] == "live":
+                if type(staged.get("pid")) is not int:
+                    return "unknown", None
+                return "live", dict(staged, routed_address=staged["address"])
+        address = herdr.terminal_address(route["hc_machine"], route["hc_terminal"], call=call)
+        try:
+            row = call("terminal.get", terminal=address, timeout=PANE_READ_S)
+        except herdr.HerdrError as exc:
+            if exc.kind not in ("not_found", "finished"):
+                raise
+            row = {}
+        if row:
+            labels = leadpane.launch_labels(ledger, t, route["hc_launch"])
+            if str(row.get("address") or "").rsplit("/", 1)[-1] != route["hc_terminal"] \
+                    or row.get("name") != route["hc_name"] or any((row.get("labels") or {}).get(k) != v
+                                                                 for k, v in labels.items()):
+                return "conflict", None
+            if row.get("state") == "live":
+                return "live", dict(row, routed_address=address)
+            if row.get("state") != "finished":
+                return "unknown", None
+        prefix, sep, _ = address.rpartition("/")
+        try:
+            same_name = call("terminal.get", terminal=prefix + sep + route["hc_name"], timeout=PANE_READ_S)
+        except herdr.HerdrError as exc:
+            if exc.kind not in ("not_found", "finished"):
+                raise
+        else:
+            if same_name.get("state") == "live":
+                return "conflict", None
+            if same_name.get("state") != "finished":
+                return "unknown", None
+        return "gone", None
+    except (herdr.HerdrError, leadpane.Error, AttributeError, TypeError, LookupError):
+        return "unknown", None
+
+
+def herdr_lead(ledger, t):
+    """(state, terminal): verify the stored launch against the runtime, including a reused name."""
+    try:
+        with herdr.client() as call:
+            return read_herdr_lead(ledger, t, call)
+    except herdr.HerdrError:
+        return "unknown", None
+
+
+def herdr_activity(row):
+    status = row.get("status")
+    status = status if isinstance(status, dict) else {}
+    state = {"blocked": "waiting_input", "done": "idle"}.get(status.get("state"), status.get("state"))
+    return state or "live", status.get("message") or status.get("msg")
+
+
+def close_herdr(ledger, task):
+    with herdr.client() as call:
+        if herdr.core_id(call=call) != task["fields"].get("lead_machine"):
+            raise leadpane.Error("close this Herdr lead on the machine that hosts it")
+        state, row = read_herdr_lead(ledger, task, call)
+        if state == "live":
+            call("terminal.kill", terminal=row["routed_address"])
+            state, _ = read_herdr_lead(ledger, task, call)
+    if state != "gone":
+        raise leadpane.Error(f"Herdr terminal for {task['id']} is {state}. Its worktree stays")
+
+
 def resume_lead(ledger, t, text, timeout=None):
     """Refreshes the lead's include files, then reopens its conversation beside its parent as the task's owner."""
+    if (t.get("fields") or {}).get("runner") == "hc":
+        try:
+            fields = t["fields"]
+            if herdr.core_id() != fields.get("lead_machine"):
+                return False
+            if not fields.get("lead_resume") and herdr_lead(ledger, t)[0] != "gone":
+                return False
+            refresh_includes(t)
+            return bool(leadpane.resume_hc(ledger, t, text))
+        except (herdr.HerdrError, leadpane.Error, profiles.Error, OSError, subprocess.SubprocessError) as exc:
+            print(f"cos: {t['id']}: Herdr resume failed: {exc}", file=sys.stderr)
+            return False
     refresh_includes(t)
     owner, beside = t["fields"]["owner"], t["fields"].get("parent_pane")
     resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
@@ -218,6 +311,92 @@ def resume_lead(ledger, t, text, timeout=None):
     except (leadpane.Error, OSError) as exc:
         print(f"cos: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
         return False
+
+
+def matching_assignment(task, request):
+    if not isinstance(task, dict) or task.get("state") not in ("active", "review", "blocked", "todo") \
+            or (task.get("fields") or {}).get("runner") != "hc":
+        return False
+    route = herdr_route(task)
+    return all(route[key] == request[key] for key in ("conv", *herdr.HC_LOCATION))
+
+
+def resume_herdr_assignment(request):
+    """Reopen an exact, gone lead on this core using its local worktree and saved conversation."""
+    try:
+        if request["hc_machine"] != herdr.core_id():
+            return "failed", "the WAKE belongs to another Herdr core", "identity"
+        assignments = []
+        for ledger in ledgers()[1]:
+            board = read_board(dict(os.environ, LEDGER_DIR=ledger))
+            if board is None:
+                return "unknown", "a ledger could not be read for Herdr recovery", None
+            assignments.extend((ledger, t["id"]) for t in board["tasks"] if matching_assignment(t, request))
+        if not assignments:
+            return "failed", "no open Herdr lead matches the departed terminal", "not_found"
+        if len(assignments) != 1:
+            return "unknown", "more than one lead matches the departed Herdr terminal", None
+        ledger, task_id = assignments[0]
+        with leadpane.lock(ledger, wait=8):
+            task = json.loads(leadpane.ledger_call(ledger, "show", "--json", task_id))
+            if not matching_assignment(task, request):
+                return "failed", "the lead's recorded Herdr launch changed before recovery", "identity"
+            if not task["fields"].get("lead_resume"):
+                with herdr.client() as call:
+                    state, _ = read_herdr_lead(ledger, task, call)
+                    if state == "unknown":
+                        return "unknown", "the departed Herdr lead could not be verified", None
+                    if state != "gone":
+                        return "failed", f"the recorded Herdr lead is {state}", "identity"
+                    terminals = call("terminal.list", labels={"cos.conv": request["conv"]}).get("terminals")
+                    if not isinstance(terminals, list) or any(not isinstance(row, dict)
+                                                               or row.get("state") not in ("live", "finished")
+                                                               for row in terminals):
+                        return "unknown", "Herdr could not establish whether the conversation is active", None
+                    if any(row.get("state") == "live" for row in terminals):
+                        return "failed", "the conversation already has a live Herdr terminal", "identity"
+            packet = herdr.CONTROL.sub(lambda m: repr(m[0])[1:-1], request["packet"])
+            recovered = leadpane.resume_hc(ledger, task, packet, locked=True)
+        return "resumed", f"reopened {request['hc_name']} at {recovered['hc_terminal']}", None
+    except (leadpane.MissingConversation, leadpane.ResumeEnded, profiles.Error) as exc:
+        return "failed", str(exc), None
+    except (herdr.HerdrError, leadpane.Error, LookupError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        return "unknown", f"Herdr recovery did not confirm launch: {exc}", None
+
+
+def resume_herdr_wake(request):
+    key = request.get("id") if isinstance(request, dict) else None
+    if not isinstance(key, str) or not key or request.get("resume") is not True \
+            or not herdr.valid_hc_location(request) or not conversation(request.get("conv")) \
+            or not isinstance(request.get("packet"), str) or not request["packet"].startswith("WAKE "):
+        return {"id": key, "result": "failed", "why": "invalid Herdr recovery request"}
+    return herdr.once(request, resume_herdr_assignment, operation="resume")
+
+
+def deliver_herdr_wake(request):
+    reply = herdr.deliver_hc(request)
+    if request.get("resume") is not True or reply["result"] != "failed" \
+            or reply.get("kind") not in ("not_found", "finished"):
+        return reply
+    try:
+        with herdr.client() as call:
+            target = herdr.terminal_address(request["hc_machine"], request["hc_terminal"], call=call)
+            if "/" in target:
+                payload = base64.b64encode(json.dumps(request).encode()).decode("ascii")
+                out = call("machine.exec", on=target.split("/")[0], argv=["cos", "herdr-resume-wake"],
+                           input=payload, timeout=REMOTE_RESUME_S)
+        if "/" not in target:
+            return resume_herdr_wake(request)
+        if out.get("code") != 0 or out.get("timed_out") is not False or out.get("truncated") is not False:
+            raise ValueError("the remote cos recovery command did not finish successfully")
+        recovered = json.loads(base64.b64decode(out["stdout"], validate=True))
+        if not isinstance(recovered, dict) or recovered.get("id") != request["id"] \
+                or recovered.get("result") not in ("resumed", "failed", "unknown") \
+                or not isinstance(recovered.get("why"), str):
+            raise ValueError("the remote cos recovery command did not return a matching reply")
+        return recovered
+    except (herdr.HerdrError, LookupError, TypeError, ValueError) as exc:
+        return dict(reply, result="unknown", why=f"Herdr recovery is unconfirmed: {exc}", kind="unavailable")
 
 
 READ_FAILED = object()
@@ -245,3 +424,30 @@ def packet(s, ci=None):
         return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
                 + (prstate.round_line(k) + "\n" if k >= 2 else "")
                 + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["resume-herdr-wake"]:
+            # A remote core's launching shell may have carried a different agent's ledger context.
+            os.environ.pop("LEDGER_DIR", None)
+            try:
+                request = json.load(sys.stdin)
+            except ValueError:
+                request = None
+            print(json.dumps(resume_herdr_wake(request)))
+            sys.exit(0)
+        ledger = current_ledger()
+        if not ledger:
+            raise leadpane.Error("cannot locate the ledger")
+        if sys.argv[1] == "with-close-lock":
+            with leadpane.lock(ledger):
+                env = dict(os.environ, COS_HC_CLOSE_LOCK_PID=str(os.getpid()))
+                sys.exit(subprocess.call([str(Path(__file__).with_name("cos-close")), *sys.argv[2:]], env=env))
+        if sys.argv[1] == "close-herdr":
+            close_herdr(ledger, json.load(sys.stdin))
+        else:
+            sys.exit(2)
+    except (herdr.HerdrError, leadpane.Error, OSError) as exc:
+        print(f"cos-close: {exc}", file=sys.stderr)
+        sys.exit(1)

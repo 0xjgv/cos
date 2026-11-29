@@ -29,7 +29,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 from cos import __commit__, __version__, cli  # noqa: E402
+from herdr_harness import herdr_server  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -270,7 +272,7 @@ class ProfileLaunchTests(unittest.TestCase):
                         "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
                         "        print(plugins.read())\n"
                         "    sys.exit(0)\n"
-                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD')\n"
+                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD', 'COS_HC_NAME', 'COS_HC_MACHINE', 'COS_HC_LAUNCH', 'HC_TERMINAL_ID')\n"
                         "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
                         " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
                         " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
@@ -297,7 +299,8 @@ class ProfileLaunchTests(unittest.TestCase):
         profile_dir = self.profile("poteto", "harness: claude:sonnet:high\nplugins: trial@sample\n"
                                    "skills: craft\nmemory: ./memory\ninline: PLUGIN/SKILL.md\n", "- Read `PLUGIN/SKILL.md`.")
         (profile_dir / "LEAD.md").write_text("Report to CHIEF.\n")
-        for key in ("LEDGER_DIR", "LEDGER_AS", "REX_AGENTS_RECORD"):
+        for key in ("LEDGER_DIR", "LEDGER_AS", "REX_AGENTS_RECORD",
+                    "COS_HC_NAME", "COS_HC_MACHINE", "COS_HC_LAUNCH", "HC_TERMINAL_ID"):
             self.env[key] = "inherited"
         self.env["PATH"] = f"{ROOT / 'cos/shims'}:{self.env['PATH']}"
 
@@ -475,6 +478,9 @@ class DoctorTests(unittest.TestCase):
         (self.bin / "ledger").symlink_to(self.tool / "ledger")
         stub(self.bin, "s1r", 'echo 0.3.0')
         stub(self.bin, "rex", 'exit 0')
+        self.hc_calls = self.dir / "hc-calls"
+        stub(self.bin, "hc", f'echo "$*" >>"{self.hc_calls}"; exit 99')
+        endpoint, self.herdr = herdr_server(self)
         stub(self.bin, "restate-server", 'exit 0')
         stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos|*/com.0xjgv.restate-server) [ -e "{self.dir}/unloaded" ] '
                                     f'&& exit 113;; *) [ -e "{self.dir}/${{2##*/}}-loaded" ] || exit 113;; esac; echo loaded')
@@ -513,7 +519,7 @@ class DoctorTests(unittest.TestCase):
         self.replies["/restate/health"] = {}
         self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": __commit__}
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
-                        COS_RESTATE_ADMIN=self.up, COS_RESTATE_INGRESS=self.up)
+                        COS_RESTATE_ADMIN=self.up, COS_RESTATE_INGRESS=self.up, HC_SOCKET=endpoint)
         self.env.pop("REASON_NETWORK", None)
         self.env.pop("CLAUDE_CONFIG_DIR", None)
 
@@ -539,13 +545,16 @@ class DoctorTests(unittest.TestCase):
         for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
                      "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.cos: loaded",
                      f"restate-server: {self.bin}/restate-server", f"restate admin {self.env['COS_RESTATE_ADMIN']}: up",
-                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos"):
+                     "rex: ", f"hc: {self.bin}/hc", "herdr-core: terminal list available",
+                     "reason-network: ", f"cos: {self.bin}/cos"):
             self.assertIn(want, got.stdout)
+        self.assertEqual([r["method"] for r in self.herdr.requests], ["terminal.list"])
+        self.assertFalse(self.hc_calls.exists())
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
 
     def test_claude_code_off_reason_network_is_a_problem(self):
-        # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.
+        # The legacy wake path requires the Reason MCP server.
         config = self.dir / "claude-work"
         config.mkdir()
         (config / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
@@ -553,8 +562,8 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 1, got.stdout)
         self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
-            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server, so cos cannot wake its "
-            "sessions; run `reason-network setup` from this shell"], got.stdout)
+            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server to wake legacy sessions; "
+            "run `reason-network setup` from this shell"], got.stdout)
         (config / ".claude.json").write_text('{"mcpServers": {"reason-network": {"command": "reason-network"}}}')
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
@@ -821,9 +830,64 @@ class DoctorTests(unittest.TestCase):
         (self.logs / "who.json").write_text(json.dumps({"person": "the-human", "machine": machine, "sessions": [
             *rows, {"agent": "claude-code", "machine": "air", "is_me": False}]}))
 
-    MISSING = ("agent sessions here missing from Reason Network ({}): cos sends every WAKE over Reason, so they cannot "
-               "be woken; in each session run `/mcp` and reconnect reason-network, or restart the session; "
+    MISSING = ("legacy agent sessions here missing from Reason Network ({}): "
+               "in each session run `/mcp` and reconnect reason-network, or restart the session; "
                "`reason-network doctor` checks the daemon")
+
+    def set_herdr_session(self, pid, *, address="t1", conv="codex:terra"):
+        self.herdr.results["terminal.list"]["terminals"] = [
+            {"state": "live", "address": address, "pid": pid, "foreground": {"pid": pid}, "keep": False,
+             "labels": {"cos.conv": conv, "cos.launch": "a" * 32}}]
+
+    def test_herdr_session_is_reachable_without_reason_registration(self):
+        self.ps.write_text("  31 ttys001 codex\n")
+        self.set_herdr_session(31)
+        (self.logs / "who.json").unlink()
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertFalse((self.logs / "reason.log").exists())
+        self.assertEqual([r["method"] for r in self.herdr.requests], ["terminal.list"])
+
+    def test_unregistered_herdr_session_identifies_its_hook_instead_of_reason(self):
+        self.ps.write_text("  31 ttys001 codex\n")
+        self.set_herdr_session(31, conv=None)
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM Herdr terminal t1 (t1) has no registered codex conversation", got.stdout)
+        self.assertFalse((self.logs / "reason.log").exists())
+
+    def test_herdr_reason_overlap_cannot_hide_a_missing_legacy_session(self):
+        self.ps.write_text("  31 ttys001 codex\n  32 ttys002 codex\n")
+        self.set_herdr_session(31)
+        (self.logs / "who.json").write_text(json.dumps({"machine": "mini", "sessions": [
+            {"agent": "codex", "machine": "mini", "is_me": True, "status": "idle", "address": "me/terra"}]}))
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("1 codex running, 0 on Reason"), got.stdout)
+
+    def test_remote_herdr_pid_cannot_hide_a_local_legacy_session(self):
+        self.ps.write_text("  31 ttys001 codex\n")
+        self.set_herdr_session(31, address="air/t1")
+        self.sessions()
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("1 codex running, 0 on Reason"), got.stdout)
+
+    def test_a_stopped_herdr_core_is_reported_without_starting_it(self):
+        self.env["HC_SOCKET"] = str(self.dir / "absent.sock")
+        want = "PROBLEM herdr-core: cannot read the terminal list; check the core on this machine"
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn(want, got.stdout)
+        self.assertEqual(self.doctor("--alert").stdout, want + "\n")
+        self.assertFalse(self.hc_calls.exists())
+        self.assertEqual(self.herdr.requests, [])
+
+    def test_hc_is_required_to_launch_and_attach(self):
+        (self.bin / "hc").unlink()
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM hc: not on PATH, so cos cannot start or attach Herdr terminals", got.stdout)
 
     def test_agent_sessions_missing_from_reason_are_a_problem(self):
         self.ps.write_text("  31 ttys001 /u/.local/bin/claude --resume a\n  32 ttys002 claude\n"
@@ -998,7 +1062,8 @@ class LaunchdTests(unittest.TestCase):
         stub(root / "bin", "restate-server", "exit 0")
         self.invocations, self.kicked = [[]], []
         self.env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
-                        REX_SERVER="unix:///rex/server.sock", COS_RESTATE_INGRESS="http://mini.ts.net:18080",
+                        REX_SERVER="unix:///rex/server.sock", HC_SOCKET="/tmp/test & only/hc.sock", HC_SESSION="launch-test",
+                        COS_RESTATE_INGRESS="http://mini.ts.net:18080",
                         COS_STATE=str(root / "state"), COS_RESTATE_ADMIN=admin(self, {"/query": self.answer}))
         self.agents, self.daemons, self.boot = root / "home/Library/LaunchAgents", root / "daemons", root / "state/boot"
         self.role(MINI)
@@ -1048,6 +1113,9 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"<key>{key}</key>\n    <string>{value}</string>", server_text)
         self.assertIn(f"<string>{root}/tools/cos</string>\n    <string>serve</string>\n  </array>", serve_text)
         self.assertIn(f"<key>PATH</key>\n    <string>{root / 'bin'}:/usr/bin:/bin</string>", serve_text)
+        installed_env = plistlib.loads(serve.read_bytes())["EnvironmentVariables"]
+        self.assertEqual((installed_env["HC_SOCKET"], installed_env["HC_SESSION"]),
+                         ("/tmp/test & only/hc.sock", "launch-test"))
         self.assertIn("<key>REX_SERVER</key>\n    <string>unix:///rex/server.sock</string>", serve_text)
         self.assertIn("<key>COS_RESTATE_INGRESS</key>\n    <string>http://mini.ts.net:18080</string>", serve_text)
         self.assertEqual(serve_text.count(f"<string>{root}/home/.local/state/cos/cos-launchd.log</string>"), 2)
@@ -1376,6 +1444,30 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(got.stdout, f"watching {self.URL}: this session gets its wakes\n")
         self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
         self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
+
+    def test_watch_registers_a_herdr_route_without_reason_and_checks_the_read_back(self):
+        endpoint, hc = herdr_server(self)
+        route = {"hc_name": "review", "hc_machine": "a" * 32, "hc_launch": "b" * 32, "hc_terminal": "t2"}
+        env = dict(self.env, HC_SOCKET=endpoint, HC_TERMINAL_ID="t2", COS_HC_NAME="review",
+                   COS_HC_MACHINE=route["hc_machine"], COS_HC_LAUNCH=route["hc_launch"])
+        called = self.root / "reason-called"
+        stub(self.root / "bin", "reason-network", f'touch "{called}"; exit 1')
+        hc.results.update({"server.status": {"core": {"id": route["hc_machine"]}},
+                           "terminal.get": {"name": "review", "address": "t2", "state": "live", "keep": False,
+                                            "labels": {"cos.launch": route["hc_launch"], "cos.conv": self.ME["conv"]},
+                                            "pid": 1, "foreground": {"pid": 1, "name": "claude", "argv": ["claude"]},
+                                            "status": {"app": "claude-code", "state": "idle"}}})
+        replies = lambda entry: {"subscribe": [(200, {})], "get": [(200, {"subscribers": [entry]})]}
+        got = self.run_cos("watch", self.URL, env=env, replies=replies(dict(self.ME, **route)))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        sub = self.server.seen[0][3]["sub"]
+        self.assertEqual({k: sub[k] for k in route}, route)
+        self.assertEqual((sub["pane"], sub["address"]), ("review", ""))
+        got = self.run_cos("watch", self.URL, env=env, replies=replies(self.ME))
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("did not retain this Herdr route", got.stderr)
+        got = self.run_cos("watch", self.URL, env=dict(env, HC_TERMINAL_ID=""), replies={})
+        self.assertEqual((got.returncode, self.server.seen, called.exists()), (1, [], False))
 
     def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
         declined = dict(self.ME, status="declined")

@@ -18,6 +18,13 @@ def owner_hash(owner):
     return hashlib.sha256(owner.encode()).hexdigest()[:16] if conversation(owner) else None
 
 
+def herdr_route(task):
+    fields = task.get("fields") or {}
+    return {"hc_machine": fields.get("lead_machine"), "hc_terminal": fields.get("lead_terminal"),
+            "hc_name": task.get("lead") or task["id"], "hc_launch": fields.get("lead_launch"),
+            "conv": fields.get("lead_conversation"), "pane": fields.get("lead_pane")}
+
+
 def as_conversation(owner, base=None):
     # shortcut: pass the native id until rex-agents has --owner.
     kind, conv = OWNER.fullmatch(owner).groups()

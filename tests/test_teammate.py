@@ -83,9 +83,11 @@ class AnswerTest(StateTest):
     def test_run_is_fenced_to_its_memory_directory_with_the_profiles_harness_and_terms(self):
         home = Path("/x/teammates/data-scientist")
         with mock.patch.dict(os.environ, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="s", LEDGER_AS="lead-x",
-                             CLAUDE_CONFIG_DIR="/cfg"):
+                             CLAUDE_CONFIG_DIR="/cfg", COS_HC_NAME="parent", COS_HC_MACHINE="core",
+                             COS_HC_LAUNCH="nonce", HC_TERMINAL_ID="t1"):
             args, kwargs = self.run_answer(home)
-        self.assertFalse({"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "LEDGER_AS"} & set(kwargs["env"]))
+        self.assertFalse({"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "LEDGER_AS", "COS_HC_NAME",
+                          "COS_HC_MACHINE", "COS_HC_LAUNCH", "HC_TERMINAL_ID"} & set(kwargs["env"]))
         self.assertEqual((kwargs["env"]["CLAUDE_CONFIG_DIR"], kwargs["env"]["COS_STATE"]),
                          ("/cfg", os.environ["COS_STATE"]))
         flag = lambda name: args[args.index(name) + 1]

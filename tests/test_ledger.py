@@ -53,6 +53,15 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("board")["tasks"], [])
         self.assertEqual(len(self.json("board", "--all")["tasks"]), 1)
 
+    def test_reassignment_clears_the_previous_terminal_binding(self):
+        self.run_l("new", "x", "X", "--lead", "review")
+        self.run_l("set", "x", "owner=codex:old", "runner=hc", "lead_conversation=codex:lead",
+                   "lead_launch=nonce", "lead_terminal=t1", "lead_pane=block:1", "lead_machine=core",
+                   "lead_home=/accounts/lead", "lead_terms=/old/terms.md", "lead_resume=pending", "parent_hc_name=first",
+                   "parent_hc_terminal=t2", "parent_hc_machine=core", "parent_hc_launch=launch")
+        self.run_l("set", "x", "owner=codex:new")
+        self.assertEqual(self.json("show", "x")["fields"], {"owner": "codex:new", "runner": "hc"})
+
     def test_transitions_are_checked(self):
         self.run_l("new", "x", "X")
         r = self.run_l("set", "x", "state=done", ok=False)

@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import io
 import json
@@ -185,6 +186,159 @@ class LeadRules(unittest.TestCase):
         vague = effects.ci_round(None, "pr", "o", red("s1", "checks failed"))
         self.assertEqual(effects.ci_round(vague, "pr", "o", red("s2", "checks failed"))["round"], 1)
         self.assertIsNone(effects.ci_round(first, "pr", "o", red("s2", flags=("conflict",))), "a conflict wake")
+
+
+class HerdrLead(unittest.TestCase):
+    def setUp(self):
+        self.ledger = "/tmp/ledger"
+        self.core = "a" * 32
+        self.nonce = "b" * 32
+        self.task = task("lead-a", fields={"runner": "hc", "lead_machine": self.core, "lead_terminal": "t4",
+                                           "lead_launch": self.nonce, "lead_conversation": "codex:conversation-1"})
+        self.terminal = {"address": "t4", "name": "lead-a", "state": "live",
+                         "labels": effects.leadpane.launch_labels(self.ledger, self.task, self.nonce),
+                         "status": {"state": "working"}}
+        address = mock.patch.object(effects.herdr, "terminal_address", return_value="t4")
+        self.rpc = mock.Mock(return_value=self.terminal)
+        client = mock.patch.object(effects.herdr, "client", side_effect=lambda: contextlib.nullcontext(self.rpc))
+        self.address = address.start()
+        client.start()
+        self.addCleanup(address.stop)
+        self.addCleanup(client.stop)
+
+    def test_a_live_agent_does_not_need_a_rex_view(self):
+        got, row = effects.herdr_lead(self.ledger, self.task)
+        self.assertEqual((got, row["routed_address"], effects.herdr_activity(row)), ("live", "t4", ("working", None)))
+        self.address.assert_called_once_with(self.core, "t4", call=self.rpc)
+        self.rpc.assert_called_once_with("terminal.get", terminal="t4", timeout=effects.PANE_READ_S)
+
+    def test_a_reused_name_is_a_conflict_and_an_unreadable_core_is_unknown(self):
+        missing = effects.herdr.HerdrError("not_found", "no such terminal")
+        self.rpc.side_effect = [missing, dict(self.terminal, address="t5")]
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("conflict", None))
+        self.rpc.side_effect = [missing, missing]
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("gone", None))
+        self.rpc.side_effect = effects.herdr.HerdrError("unavailable", "offline")
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("unknown", None))
+
+    def test_close_kills_only_the_verified_id_and_requires_the_terminal_to_be_gone(self):
+        with mock.patch.object(effects.herdr, "core_id", return_value=self.core):
+            self.rpc.side_effect = [dict(self.terminal, labels={})]
+            with self.assertRaisesRegex(effects.leadpane.Error, "is conflict"):
+                effects.close_herdr(self.ledger, self.task)
+            self.assertEqual(self.rpc.call_count, 1)
+            self.rpc.reset_mock()
+            ended = dict(self.terminal, state="finished")
+            self.rpc.side_effect = [self.terminal, ended, ended, ended]
+            effects.close_herdr(self.ledger, self.task)
+            self.assertEqual(self.rpc.call_args_list[1], mock.call("terminal.kill", terminal="t4"))
+            self.assertEqual(self.rpc.call_args_list[3].kwargs["terminal"], "lead-a")
+
+    def test_resume_uses_the_owning_core_after_a_confirmed_exit(self):
+        with mock.patch.object(effects.herdr, "core_id", return_value=self.core), \
+                mock.patch.object(effects, "refresh_includes") as refresh, \
+                mock.patch.object(effects.leadpane, "resume_hc", return_value={"hc_terminal": "t5"}) as resume:
+            self.assertFalse(effects.resume_lead(self.ledger, self.task, "reopen"))
+            resume.assert_not_called()
+            self.rpc.side_effect = effects.herdr.HerdrError("not_found", "no such terminal")
+            self.assertTrue(effects.resume_lead(self.ledger, self.task, "reopen"))
+            resume.assert_called_once_with(self.ledger, self.task, "reopen")
+            refresh.assert_called_once_with(self.task)
+
+    def test_recovery_in_progress_counts_as_live_only_after_its_own_verified_spawn(self):
+        nonce = "f" * 32
+        self.task["fields"]["lead_resume"] = json.dumps(
+            {"launch": nonce, "prompt": effects.leadpane.prompt_digest("reopen")})
+        labels = dict(effects.leadpane.launch_labels(self.ledger, self.task, nonce),
+                      **{"cos.conv": self.task["fields"]["lead_conversation"]})
+        new = dict(self.terminal, address="t5", pid=101, labels=labels)
+        core_info = {"core": {"id": self.core}}
+        self.rpc.side_effect = [core_info, {"terminals": []}, core_info, {"terminals": [new]}]
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("unknown", None))
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("live", dict(new, routed_address="t5")))
+
+
+class HerdrWake(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.ledger = str(Path(self.home.name) / "ledger")
+        patcher = mock.patch.dict(os.environ, {"LEDGER_DIR": self.ledger})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.task = task("lead-a", fields={"runner": "hc", "lead_machine": "a" * 32, "lead_terminal": "t4",
+                                           "lead_launch": "b" * 32, "lead_conversation": "codex:thread-1"})
+        self.request = dict(effects.herdr_route(self.task), id="wake-1", packet="WAKE ci-failed\nFix the check",
+                            resume=True)
+        self.call = mock.Mock(return_value={"terminals": []})
+        self.patch(effects.herdr, "client", side_effect=lambda: contextlib.nullcontext(self.call))
+
+    def patch(self, module, name, **values):
+        patcher = mock.patch.object(module, name, **values)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def test_only_a_confirmed_ended_terminal_triggers_recovery(self):
+        send = self.patch(effects.herdr, "deliver_hc")
+        core = self.patch(effects.herdr, "terminal_address", return_value="t4")
+        reopen = self.patch(effects, "resume_herdr_wake", return_value={"id": "wake-1", "result": "resumed"})
+        for state, kind in (("unknown", "unavailable"), ("failed", "identity"), ("delivered", None)):
+            send.return_value = {"id": "wake-1", "result": state, "why": "observed", "kind": kind}
+            self.assertEqual(effects.deliver_herdr_wake(self.request), send.return_value)
+        send.return_value = {"id": "wake-1", "result": "failed", "why": "gone", "kind": "finished"}
+        self.assertEqual(effects.deliver_herdr_wake(dict(self.request, resume=False)), send.return_value)
+        core.assert_not_called()
+        reopen.assert_not_called()
+        self.assertEqual(effects.deliver_herdr_wake(self.request)["result"], "resumed")
+        reopen.assert_called_once_with(self.request)
+
+    def test_recovery_matches_the_old_assignment_under_lock_and_replays_the_reply(self):
+        self.patch(effects.herdr, "core_id", return_value=self.request["hc_machine"])
+        self.patch(effects, "ledgers", return_value=(self.home.name, [self.ledger]))
+        self.patch(effects, "read_board", return_value={"tasks": [self.task]})
+        self.patch(effects, "read_herdr_lead", return_value=("gone", None))
+        lock = self.patch(effects.leadpane, "lock", side_effect=lambda *args, **kw: contextlib.nullcontext())
+        reread = self.patch(effects.leadpane, "ledger_call", return_value=json.dumps(self.task))
+        reopen = self.patch(effects.leadpane, "resume_hc", return_value={"hc_terminal": "t5"})
+        first = effects.resume_herdr_wake(self.request)
+        self.assertEqual(first, {"id": "wake-1", "result": "resumed", "why": "reopened lead-a at t5"})
+        self.assertEqual(effects.resume_herdr_wake(self.request), first)
+        lock.assert_called_once_with(self.ledger, wait=8)
+        self.call.assert_called_once_with("terminal.list", labels={"cos.conv": "codex:thread-1"})
+        reopen.assert_called_once_with(self.ledger, self.task, self.request["packet"], locked=True)
+        reread.return_value = json.dumps(dict(self.task, fields=dict(self.task["fields"], lead_terminal="t5")))
+        self.assertEqual(effects.resume_herdr_wake(dict(self.request, id="wake-2"))["kind"], "identity")
+        self.assertEqual(reopen.call_count, 1)
+
+    def test_wake_recovery_reconciles_a_staged_launch_before_checking_the_old_terminal(self):
+        self.task["fields"]["lead_resume"] = "staged"
+        self.patch(effects.herdr, "core_id", return_value=self.request["hc_machine"])
+        self.patch(effects, "ledgers", return_value=(self.home.name, [self.ledger]))
+        self.patch(effects, "read_board", return_value={"tasks": [self.task]})
+        check = self.patch(effects, "read_herdr_lead", return_value=("live", None))
+        self.patch(effects.leadpane, "lock", side_effect=lambda *args, **kw: contextlib.nullcontext())
+        self.patch(effects.leadpane, "ledger_call", return_value=json.dumps(self.task))
+        reopen = self.patch(effects.leadpane, "resume_hc", return_value={"hc_terminal": "t5"})
+        self.assertEqual(effects.resume_herdr_wake(self.request)["result"], "resumed")
+        check.assert_not_called()
+        reopen.assert_called_once_with(self.ledger, self.task, self.request["packet"], locked=True)
+
+    def test_remote_recovery_uses_fixed_argv_and_checks_the_receipt(self):
+        self.patch(effects.herdr, "deliver_hc", return_value={"id": "wake-1", "result": "failed",
+                                                              "why": "gone", "kind": "not_found"})
+        core = self.request["hc_machine"]
+        self.patch(effects.herdr, "terminal_address", return_value=f"{core}/t4")
+        got = {"id": "wake-1", "result": "resumed", "why": "resumed remotely"}
+        self.call.return_value = {"code": 0, "timed_out": False, "truncated": False,
+                                  "stdout": base64.b64encode(json.dumps(got).encode()).decode()}
+        self.assertEqual(effects.deliver_herdr_wake(self.request), got)
+        self.assertEqual(self.call.call_args.args, ("machine.exec",))
+        args = self.call.call_args.kwargs
+        self.assertEqual((args["argv"], args["on"]), (["cos", "herdr-resume-wake"], core))
+        self.assertNotIn("line", args)
+        self.assertEqual(json.loads(base64.b64decode(args["input"])), self.request)
+        self.call.return_value["timed_out"] = True
+        self.assertEqual(effects.deliver_herdr_wake(self.request)["result"], "unknown")
 
 
 def node(**more):

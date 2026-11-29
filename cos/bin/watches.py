@@ -18,8 +18,8 @@ conversation.
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
-Live or gone comes from rex-agents status --all for a lead's pane and reason-network who as the conversation
-for its address; a failed read shows unknown.
+Live or gone comes from the subscribed Herdr terminal or from rex-agents status and Reason for older sessions.
+A failed read shows unknown.
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
 lead's pane is live with no Reason session (cos cannot reach it).
 
@@ -46,11 +46,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
+import herdr
 import ingress
 import prstate
 import review_queue
 from effects import READ_FAILED, read_json
-from identities import owner_hash, worker_conversation
+from identities import herdr_route, owner_hash, worker_conversation
 
 INTERVAL_S = max(30.0, float(os.environ.get("COS_POLL_S") or 330))
 
@@ -80,8 +81,8 @@ def repo_of(url):
 class Contacts:
     """Liveness for a conversation, read once per page: live with its address, gone, or unknown."""
 
-    def __init__(self, live, problems):
-        self.live, self.reads, self.problems = live, {}, problems
+    def __init__(self, problems):
+        self.live, self.reads, self.herdr_reads, self.problems = READ_FAILED, {}, {}, problems
 
     def session(self, conv):
         if not owner_hash(conv or ""):
@@ -95,7 +96,36 @@ class Contacts:
             return {"status": "unknown", "address": None, "detail": "reason-network who failed"}
         return {"status": "live", "address": to} if to else {"status": "gone", "address": None}
 
-    def lead(self, t, conv):
+    def herdr(self, route):
+        identity = tuple(route.get(k) for k in ("hc_machine", "hc_terminal", "hc_name", "hc_launch", "conv"))
+        if identity not in self.herdr_reads:
+            try:
+                terminal = herdr.read_terminal(route)
+                got = {"status": "live", "address": terminal["routed_address"], "name": terminal["name"]}
+            except herdr.HerdrError as exc:
+                status = "gone" if exc.kind in ("not_found", "finished", "identity") else "unknown"
+                if status == "unknown":
+                    self.problems.append(f"Herdr read failed for {route.get('hc_name')}: {exc}")
+                got = {"status": status, "address": None, "detail": str(exc)}
+            self.herdr_reads[identity] = got
+        return dict(self.herdr_reads[identity], pane=route.get("pane"))
+
+    def lead(self, ledger, t, conv):
+        if (t.get("fields") or {}).get("runner") == "hc":
+            route = herdr_route(t)
+            if conv:
+                return self.herdr(route)
+            where, terminal = effects.herdr_lead(ledger, t)
+            if where == "live":
+                return {"status": "live", "address": terminal["routed_address"], "pane": route.get("pane")}
+            if where in ("unknown", "conflict"):
+                self.problems.append(f"Herdr read failed for {route['hc_name']}: terminal is {where}")
+            return {"status": "gone" if where == "gone" else "unknown", "address": None,
+                    "detail": f"Herdr terminal is {where}", "pane": route.get("pane")}
+        if self.live is READ_FAILED:
+            self.live = effects.live_workers()
+            if self.live is None:
+                self.problems.append("rex-agents status --all failed: leads show unknown")
         if self.live is None:
             return {"status": "unknown", "address": None, "detail": "rex-agents status --all failed"}
         owner = owner_hash((t.get("fields") or {}).get("owner") or "")
@@ -124,9 +154,11 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
         if not key:
             continue
         try:
-            conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
+            conv = f.get("lead_conversation")
+            if not conv and f.get("runner") != "hc":
+                conv = worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
             row = rows.setdefault(key, new_row(key, url))
-            row["watch"].append(dict(contacts.lead(t, conv), how="ledger task", ledger=name, task=t["id"],
+            row["watch"].append(dict(contacts.lead(ledger, t, conv), how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
                                      worktree=f.get("worktree") or ""))
             row["snapshot"] = row["snapshot"] or board.last(objects or {}, url)
@@ -205,7 +237,8 @@ def read_restate(rows, snaps, contacts, objects):
             via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
             mine = objects.get(("Owner", s["owner"]))
             wake = prstate.owner_marks(mine, key).get("wake") if kind == "PR" else None
-            row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
+            contact = contacts.herdr(s) if s.get("hc_name") else contacts.session(s["conv"])
+            row["watch"].append(dict(contact, how=f"restate:{via}" if isinstance(via, str) and via
                                      else "restate", subscription=subscription, conv=s["conv"],
                                      worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
                                      owner=s["owner"] == state.get("owner"),
@@ -227,15 +260,12 @@ def find_pr(snaps, repo, branch, sha):
 def report():
     found = effects.ledgers()[1]
     problems, events, rows = [], [], {}
-    live = effects.live_workers() if found else []
-    if live is None:
-        problems.append("rex-agents status --all failed: leads show unknown")
     try:
         objects, restate = board.read(), "ok"
     except ingress.Error as exc:
         objects, restate = None, f"unreachable: {exc}"
         problems.append(f"restate {restate}: its subscribers and PR states are not shown")
-    contacts = Contacts(live, problems)
+    contacts = Contacts(problems)
     for ledger in found:
         read_ledger(ledger, contacts, rows, events, problems, objects)
     if objects is not None:

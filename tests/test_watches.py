@@ -10,6 +10,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tests.herdr_harness import herdr_server
+
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
 URL = "https://github.com/o/r/pull/{}"
@@ -157,6 +159,22 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#2"]["threads"], 1)
         self.assertFalse(Path(self.tmp / "gh.log").exists())
         self.assertFalse(Path(self.tmp / "wrote").exists())
+
+    def test_herdr_subscriber_uses_its_live_terminal_after_the_view_closes(self):
+        conv, nonce = "claude-code:flaky", "c" * 32
+        core_id = "a" * 32
+        route = {"hc_machine": core_id, "hc_terminal": "t1", "hc_name": "terra", "hc_launch": nonce,
+                 "pane": "block:closed"}
+        self.admin.rows = state_rows("PR", URL.format(8), owner=conv, subscribers=[subscriber(conv, **route)])
+        self.env["HC_SOCKET"], core = herdr_server(self)
+        core.results.update({"server.status": {"core": {"id": core_id}},
+                             "terminal.get": {"address": "t1", "name": "terra", "state": "live", "keep": False,
+                                              "labels": {"cos.launch": nonce, "cos.conv": conv}}})
+        result, data = self.data()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        watcher = next(row["watch"][0] for row in data["rows"] if row["url"] == URL.format(8))
+        self.assertEqual((watcher["status"], watcher["name"], watcher["address"], watcher["pane"]),
+                         ("live", "terra", "t1", "block:closed"))
 
     def test_live_gone_and_unknown_owners_flag_the_row(self):
         _, d = self.data()

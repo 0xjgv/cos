@@ -70,7 +70,7 @@ task() {
 refuses() {
   local got status=0
   rm -f "$tmp/log"
-  got=$("$root/bin/cos-close" a 2>&1 >/dev/null) || status=$?
+  got=$("$root/bin/cos-close" "${@:3}" a 2>&1 >/dev/null) || status=$?
   [[ $status -eq 1 ]] || fail "$1: exited $status"
   [[ $got == "$2" ]] || fail "$1: stderr '$got', want '$2'"
   [[ ! -e $tmp/log ]] || fail "$1: ran $(cat "$tmp/log")"
@@ -78,7 +78,7 @@ refuses() {
 closes() {
   local got status=0
   rm -f "$tmp/log"
-  got=$("$root/bin/cos-close" a) || status=$?
+  got=$("$root/bin/cos-close" "${@:4}" a) || status=$?
   [[ $status -eq 0 ]] || fail "$1: exited $status"
   [[ $got == "$2" ]] || fail "$1: got '$got', want '$2'"
   [[ $(cat "$tmp/log") == "$3" ]] || fail "$1: ran '$(cat "$tmp/log")', want '$3'"
@@ -104,7 +104,7 @@ task review '.id = "7"'
 refuses "another record" "cos-close: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-close: a: no open task"
-[[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"
+[[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close [--drop] <task>" ]] || fail "usage"
 
 task review
 touch "$tmp/cleanup-down"
@@ -187,4 +187,17 @@ err=$("$root/bin/cos-close" a 2>&1 >/dev/null) && fail "pane sticks: exited 0"
 [[ $err == "cos-close: a: worker lead-a is still open after cleanup; its worktree stays" ]] || fail "pane sticks: '$err'"
 [[ $(cat "$tmp/log") == "rex-agents cleanup --name lead-a" ]] || fail "pane sticks: ran '$(cat "$tmp/log")'"
 rm "$tmp/pane-sticks"
+
+refuses "drop with recorded PR" "cos-close: a: has recorded PR $pr; close it on GitHub and run cos close a" --drop
+task active 'del(.fields.pr)'
+refuses "normal close needs PR" "cos-close: a: needs fields pr, branch and worktree"
+touch "$wt/notes.txt"
+refuses "drop with changes" "cos-close: a: worktree $wt has uncommitted changes" --drop
+rm "$wt/notes.txt"
+task active 'del(.fields.pr) | .fields.branch = "other-branch"'
+refuses "drop with mismatched branch" "cos-close: a: $wt is not the linked worktree for other-branch" --drop
+task active 'del(.fields.pr)'
+closes "drop before opening a PR" "closed a: no PR, state=dropped" "rex-agents cleanup --name lead-a
+wt-impl rm feat-a in $repo
+ledger set a --if pr= --if branch=feat-a --if worktree=$wt state=dropped" --drop
 echo "cos-close: ok"

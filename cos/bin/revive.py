@@ -12,6 +12,8 @@ from identities import as_conversation, owner_hash
 USAGE = "usage: cos revive [--all] [--dry-run]"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
         '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+HERDR_TEXT = ('cos revive reopened your Herdr terminal. Check your worktree, your PR '
+              '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
 
 
@@ -26,19 +28,44 @@ def husk(w):
     return name in leadpane.SHELLS and not records
 
 
-def revive_ledger(ledger, live, dry):
+def revive_herdr(ledger, task, say, dry):
+    state, _ = effects.herdr_lead(ledger, task)
+    if state == "live":
+        say("live")
+        return 0
+    if state != "gone":
+        say(f"failed: its Herdr terminal is {state}")
+        return 1
+    say(f"resume Herdr terminal {task.get('lead') or task['id']}")
+    if dry:
+        return 0
+    if effects.resume_lead(ledger, task, HERDR_TEXT):
+        say("resumed")
+        return 0
+    say(f"failed: use LEDGER_DIR={shlex.quote(ledger)} cos start --recover {task['id']} on the lead's machine")
+    return 1
+
+
+def revive_ledger(ledger, dry):
     env = dict(os.environ, LEDGER_DIR=ledger)
     label = Path(ledger).name
     board = effects.read_board(env)
     if board is None:
         print(f"{label}: ledger read failed")
         return 1
-    failed = 0
-    for t in board["tasks"]:
+    tasks = [t for t in board["tasks"] if t.get("state") in ("active", "review", "blocked")]
+    live = effects.live_workers() if any((t.get("fields") or {}).get("runner") != "hc" for t in tasks) else []
+    failed = int(live is None)
+    if live is None:
+        print("cos revive: rex-agents status --all failed", file=sys.stderr)
+    for t in tasks:
         task, lead, f = t.get("id"), t.get("lead") or t.get("id"), t.get("fields") or {}
-        if t.get("state") not in ("active", "review", "blocked"):
-            continue
         say = lambda msg: print(f"{label}/{task}: {msg}")
+        if f.get("runner") == "hc":
+            failed += revive_herdr(ledger, t, say, dry)
+            continue
+        if live is None:
+            continue
         owner = f.get("owner") or ""
         h = owner_hash(owner)
         if h is None:
@@ -109,11 +136,7 @@ def main(argv):
     else:
         print("cos revive: LEDGER_DIR is not set; pass --all for every ledger", file=sys.stderr)
         return 2
-    live = effects.live_workers()
-    if live is None:
-        print("cos revive: rex-agents status --all failed", file=sys.stderr)
-        return 1
-    failed = sum(revive_ledger(ledger, live, "--dry-run" in argv) for ledger in found)
+    failed = sum(revive_ledger(ledger, "--dry-run" in argv) for ledger in found)
     return 1 if failed else 0
 
 
