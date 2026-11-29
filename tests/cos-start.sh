@@ -372,6 +372,16 @@ rm "$tmp/launch-down"
 CLAUDE_CODE_SESSION_ID=sid-b start s2 >/dev/null || fail "rerun parent: exited $?"
 cmp -s "$tmp/brief s2.terms.md" <(sed 's#CHIEF#me/second#g' "$root/agents/lead.md") ||
   fail "rerun parent: CHIEF is not the new parent's: $(head -c 300 "$tmp/brief s2.terms.md")"
+touch "$STUB/old-rex" "$tmp/launch-down"
+printf 'Do s3.\n' >"$tmp/brief s3.md"
+start s3 >/dev/null 2>&1 && fail "old rex rerun parent: the launch did not fail"
+rm "$tmp/launch-down"
+CLAUDE_CODE_SESSION_ID=sid-b start s3 >/dev/null 2>&1 || fail "old rex rerun parent: exited $?"
+rm "$STUB/old-rex"
+grep -qF '`me/second`' "$tmp/brief s3.md" && ! grep -qF '`me/cos-chief-home`' "$tmp/brief s3.md" ||
+  fail "old rex rerun parent: the brief's terms keep the old parent: $(grep -F 'Reason address' "$tmp/brief s3.md")"
+[[ $(grep -cF -- "${marker:-Your parent, the session}" "$tmp/brief s3.md") == 1 ]] ||
+  fail "old rex rerun parent: the terms are in the brief more than once"
 placed() { # lead, then the pane and placement its launch must get
   printf 'Do %s.\n' "$1" >"$tmp/brief $1.md"
   start "$1" >/dev/null || fail "placement $1: exited $?"

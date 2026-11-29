@@ -198,6 +198,12 @@ terms_steps() {
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   [[ -z $terms_file ]] || grep -qF -- "$marker${parent:-none}\`" "$dest" 2>/dev/null || had=0
   (( had )) || step terms "sed $(q "s#CHIEF#${parent:-none}#g" "$terms") $op $(q "$dest")"
+  # Terms already at the end of the brief (an old rex-agents) name the parent of the run that wrote them.
+  if (( had )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
+    local old
+    old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
+    step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
+  fi
   if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
     [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
