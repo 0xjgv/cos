@@ -78,7 +78,7 @@ class Watches(unittest.TestCase):
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'*) echo "$*" >>{t}/wrote ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
                         REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN=self.admin_url)
         h = hashlib.sha256(ME.encode()).hexdigest()[:16]
@@ -233,20 +233,19 @@ class Watches(unittest.TestCase):
         self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
         self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
 
-    def test_a_session_behind_an_active_lead_entry_is_not_woken_and_one_behind_an_offline_lead_is(self):
-        lead = dict(subscriber("claude-code:x"), owner="cos-x/a", conv=None, via="ledger", address="")
+    def test_an_old_lead_entry_is_read_as_its_conversation_and_one_with_none_is_dropped(self):
+        bound = dict(subscriber("claude-code:x"), owner="cos-x/a", conv=None, via="ledger", address="")
+        pushed = dict(subscriber("claude-code:live"), owner="cos-x/a")
         self.admin.rows = (
-            state_rows("PR", URL.format(4), subscribers=[lead, subscriber("claude-code:gone")])
-            + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone")])
-            + state_rows("PR", URL.format(9), subscribers=[
-                dict(lead, status="offline", offline={"why": "resume failed", "at": "2026-11-25T09:00:00Z"}),
-                subscriber("claude-code:gone")]))
+            state_rows("PR", URL.format(4), owner="cos-x/a", subscribers=[bound, subscriber("claude-code:gone")])
+            + state_rows("PR", URL.format(9), owner="cos-x/a", subscribers=[pushed, subscriber("claude-code:gone")]))
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]],
-                         [("claude-code:gone", "gone", False)], "a lead entry shows as its ledger task, not here")
-        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#5"]["flags"], rows["o/r#9"]["flags"]),
-                         ([], ["restate:push owner gone"], ["restate:push owner gone"]))
+                         [("claude-code:gone", "gone", True)], "a ledger's binding with no conversation is dropped")
+        self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#9"]["watch"]],
+                         [("claude-code:live", "live", True), ("claude-code:gone", "gone", False)])
+        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#9"]["flags"]), (["restate:push owner gone"], []))
 
     def test_each_pr_state_is_its_pr_objects_last_read(self):
         self.admin.lasts = last_rows(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))

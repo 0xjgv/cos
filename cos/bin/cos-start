@@ -93,9 +93,11 @@ fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
-chief=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
+parent=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
-[[ $chief =~ ^[A-Za-z0-9._@/-]+$ ]] || die "cannot resolve this session's Reason address"
+[[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
+  { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
+parent_pane=${REX_BLOCK-}
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
@@ -194,21 +196,26 @@ terms_steps() {
     terms_file=${1%.md}.terms.md dest=${1%.md}.terms.md op='>'
   fi
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
-  (( had )) || step terms "sed $(q "s#CHIEF#$chief#g" "$terms") $op $(q "$dest")"
+  [[ -z $terms_file ]] || grep -qF -- "$marker${parent:-none}\`" "$dest" 2>/dev/null || had=0
+  (( had )) || step terms "sed $(q "s#CHIEF#${parent:-none}#g" "$terms") $op $(q "$dest")"
+  # Terms already at the end of the brief (an old rex-agents) name the parent of the run that wrote them.
+  if (( had )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
+    local old
+    old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
+    step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
+  fi
   if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
     [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
-    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#$chief#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
+    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
     # Each inlined file follows a blank line, as cos profile joins them.
     (( ! ${#inline[@]} )) || step profile-inline "awk $(q 'FNR == 1 { print "" } 1') $(q "${inline[@]}") >> $(q "$dest")"
   fi
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
-    step codemode-terms "sed $(q "s#CHIEF#$chief#g" "$codemode_terms") >> $(q "$dest")"
+    step codemode-terms "sed $(q "s#CHIEF#${parent:-none}#g" "$codemode_terms") >> $(q "$dest")"
 }
 launch_steps() {
-  step chief "python3 $(q "$pkg/bin/chiefaddr.py") record $(q "$chief")"
-  # leadpane.py aims it at the chief's pane, else a tab of Rex session <ledger>-leads.
-  local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
+  local launch=(python3 "$pkg/bin/leadpane.py" --beside "$parent_pane" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
   [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
@@ -227,8 +234,6 @@ launch_steps() {
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
   (( dry )) || remember_launch "$owner" || exit 1
-  # Ledger.start keeps the ledger's durable tick running; a failed send is one stderr line.
-  (( dry )) || python3 "$pkg/bin/ingress.py" ledger-start "$LEDGER_DIR"
 }
 
 if (( recover )); then
@@ -251,7 +256,7 @@ if (( recover )); then
   fi
 
   # The worker belongs to the conversation that launched it (the task's owner),
-  # which may be another chief's: resume as that conversation.
+  # which may be another session's: resume as that conversation.
   # shortcut: sets its id variable; use rex-agents resume --owner once it exists.
   as_owner=()
   prev=$(field owner)
@@ -267,7 +272,7 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
-  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" --beside "$(field parent_pane)" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
@@ -336,7 +341,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"})"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -363,7 +368,7 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

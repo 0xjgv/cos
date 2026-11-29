@@ -19,9 +19,9 @@ FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
 
 
-def read(keys, lifecycle=()) -> dict:
-    got = prstate.states(keys, lifecycle)
-    prs = [k for k in [*keys, *lifecycle] if pr_key(k) == k]
+def read(keys) -> dict:
+    got = prstate.states(keys)
+    prs = [k for k in keys if pr_key(k) == k]
     if prs and all(got[k] is None for k in prs):
         raise RuntimeError(f"no PR read of {len(prs)}")
     return got
@@ -55,25 +55,16 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     if await ctx.get("due", type_hint=float) is None or slot != await ctx.get("slot", type_hint=int):
         return
     keys = await ctx.get("keys", type_hint=list) or []
-    lifecycle = await ctx.get("lifecycle", type_hint=dict) or {}
-    life = [k for k in sorted(lifecycle) if lifecycle[k] != "MERGED" and k not in keys]
-    if not keys and not life:
+    if not keys:
         ctx.clear("due")
         return
     owner = ctx.key()
     try:
-        got = await ctx.run_typed("read", read, RETRY, keys, life)
+        got = await ctx.run_typed("read", read, RETRY, keys)
     except restate.TerminalError:
         got = {}
-    for key in life:
-        s = got.get(key)
-        if s:
-            ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}", "full": False},
-                            idempotency_key=f"observe:{key}:{owner}:{slot}")
-    seen = {k: got[k]["state"] for k in sorted(lifecycle) if got.get(k) and got[k]["state"] != lifecycle[k]}
-    if seen:
-        ctx.set("lifecycle", {**lifecycle, **seen})
     prs = [got[k] for k in keys if pr_key(k) == k and got.get(k)]
+    pushed = 0
     for key in keys:
         s = got.get(key)
         if pr_key(key) == key:
@@ -82,19 +73,22 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.search(key)
-        if not m or not s and not any(p.get("branch") == m[3] for p in prs):
+        if not m:
             continue
         repo = f"{m[1]}/{m[2]}".lower()
         name = f"{repo} {m[3]}"
         subs = (await ctx.object_call(branch_get, key=name, arg=None)).get("subscribers") or []
-        pushes = [x["push"] for x in subs if x.get("push")]
-        sha = max(pushes, key=lambda p: p["at"])["sha"] if pushes else None
-        found = find_pr([*prs, s] if s else prs, repo, m[3], sha)
+        last = max((x["push"] for x in subs if x.get("push")), key=lambda p: p["at"], default=None)
+        pushed = max(pushed, last["at"] if last else 0)
+        if not s and not any(p.get("branch") == m[3] for p in prs):
+            continue
+        found = find_pr([*prs, s] if s else prs, repo, m[3], last and last["sha"])
         if found and pr_key(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
     now = await ctx.time()
-    warm = any(pr_key(k) != k or got.get(k) and hot(got[k], now) for k in keys)
+    # A branch nobody opens a PR for stays in the poller until Branch.prune: only a fresh push keeps its owner hot.
+    warm = now - pushed < FRESH_S or any(got.get(k) and hot(got[k], now) for k in keys if pr_key(k) == k)
     schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 

@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- `cos install-launchd` fills in the home directory, the installed cos command, and the
-     installing shell's PATH and REX_SERVER: Owner runs rex, rex-agents, ledger, gh and reason-network. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.0xjgv.cos-durable</string>
+  <string>com.0xjgv.cos</string>
   <key>ProgramArguments</key>
   <array>
     <string>__COS__</string>
-    <string>durable</string>
-    <string>serve</string>
+    <string>serve</string>__HOST_ONLY__
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -26,8 +23,8 @@
     <string>__REX_SERVER__</string>
   </dict>
   <key>StandardOutPath</key>
-  <string>__HOME__/.local/state/cos/durable-launchd.log</string>
+  <string>__HOME__/.local/state/cos/cos-launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/.local/state/cos/durable-launchd.log</string>
+  <string>__HOME__/.local/state/cos/cos-launchd.log</string>
 </dict>
 </plist>

@@ -12,14 +12,14 @@ One row per PR, from the ledgers and Restate; no gh call and no write. How it is
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
                the object's invocation timeline in the Restate UI; each subscriber's own Owner object (keyed by
                its conversation) adds its timeline link and the last wake it got for that PR
-The owner is the session woken: the task's lead, else the PR object's owner. A subscriber is woken when the walk
-reaches it: the first candidate, or one behind offline ones only; a lead's entry is first, so the sessions behind
-an active lead are not woken.
+The owner is the session woken: the PR object's owner. A subscriber is woken when the walk reaches it: the first
+candidate, or one behind offline ones only. A lead is a session like any other: its push subscribes its
+conversation.
 The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
 (COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
-Live or gone comes from Owner's own reads (rex-agents status --all for a lead's pane,
-reason-network who as the conversation for its address); a failed read shows unknown.
+Live or gone comes from rex-agents status --all for a lead's pane and reason-network who as the conversation
+for its address; a failed read shows unknown.
 A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
 lead's pane is live with no Reason session (cos cannot reach it).
 
@@ -52,7 +52,7 @@ import review_queue
 from effects import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
-INTERVAL_S = max(30.0, float(os.environ.get("COS_LEDGER_S") or 330))
+INTERVAL_S = max(30.0, float(os.environ.get("COS_POLL_S") or 330))
 
 
 def jsonl(path):
@@ -183,11 +183,10 @@ def read_restate(rows, snaps, contacts, objects):
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue
-        everyone = ingress.subscribers(state)
-        subs = [s for s in everyone if not ingress.is_lead(s)]
+        subs = ingress.subscribers(state)
         if not subs:
             continue
-        reached = walked_to_first_active(everyone, state.get("owner"))
+        reached = walked_to_first_active(subs, state.get("owner"))
         repo, _, branch = key.partition(" ")
         if kind == "PR":
             url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)

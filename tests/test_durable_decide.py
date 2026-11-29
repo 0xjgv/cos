@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, wait_until
-from test_durable_cutover import REASON
 from test_durable_poller import GH, node
 
 MERGE = r'''
@@ -41,9 +40,8 @@ class DecideTests(unittest.TestCase):
         cls.h = durable_harness.Harness({"COS_ACK_S": "600", "COS_NO_CHECKS_S": "2"})
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
-        cls.h.stub("reason-network", REASON.format(d=cls.h.stubs))
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
 
     @classmethod
     def tearDownClass(cls):
@@ -148,11 +146,26 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self.h.state("PR", key)["no_checks"], since)
         self.assertEqual(self.queue(key), [("watch:ready:dc/r#4", "g1")])
         self.fixture(4, node("dc", 4, sha="g2", reviewDecision="APPROVED"))
-        wait_until(lambda: self.h.state("PR", key)["no_checks"]["sha"] == "g2")
-        self.assertNotIn("ready", self.h.state("PR", key))
+        # A state read can land mid-invocation, after no_checks is written for g2 and before ready is cleared.
+        got = wait_until(lambda: (st := self.h.state("PR", key))["no_checks"]["sha"] == "g2" and "ready" not in st and st)
+        self.assertEqual(got["last"]["sha"], "g2")
         wait_until(lambda: len(self.popups(key)) == 2)
         time.sleep(2)
         self.assertEqual(len(self.popups(key)), 2)
+
+    def test_a_pop_up_goes_to_the_person_machine_json_names_as_notify(self):
+        key = url(5)
+        machine = Path(self.env["COS_STATE"]) / "machine.json"
+        machine.parent.mkdir(parents=True, exist_ok=True)
+        machine.write_text(json.dumps({"reason": "mini", "person": "me", "orchestrator": "me", "notify": "phone"}))
+        self.addCleanup(machine.unlink)
+        self.fixture(5, ready(5, "h1"))
+        self.live("t-5", "me/t5")
+        self.cos("watch", key, sid="t-5")
+        pops = lambda: [e for e in self.sends(key) if e.startswith("send --notify ")]
+        wait_until(pops)
+        self.assertEqual(pops(), [f"send --notify phone/cos-actions cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
+                                  "checks green); cos queue lists it"])
 
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):
         key = url(2)
