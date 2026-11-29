@@ -103,11 +103,12 @@ def reflow(text):
             out.append(line)
             i, paragraph = end, False
             continue
-        indent = len(line) - len(line.lstrip(" "))
+        spaced = line.expandtabs(4)
+        indent = len(spaced) - len(spaced.lstrip(" "))
         while not paragraph and cols and indent < cols[-1]:
             cols.pop()
         code_indent = " " * ((cols[-1] if cols else 0) + 4)
-        code = not paragraph and line.startswith(code_indent)
+        code = not paragraph and spaced.startswith(code_indent)
         item = not code and ITEM.match(line)
         if item:
             while cols and indent < cols[-1]:
@@ -116,7 +117,7 @@ def reflow(text):
         body = line[item.end():] if item else line
         fence = FENCE.match(body)
         if code:
-            while end < len(lines) and (not lines[end].strip() or lines[end].startswith(code_indent)):
+            while end < len(lines) and (not lines[end].strip() or lines[end].expandtabs(4).startswith(code_indent)):
                 end += 1
         elif fence:
             close = re.compile(" *" + fence.group(1)[0] + "{" + str(len(fence.group(1))) + ",} *")
@@ -136,9 +137,9 @@ def reflow(text):
                 end += 1
             setext = end < len(lines) and re.fullmatch(r" {0,3}(=+|-+) *", lines[end])
             if not setext and not any(l.endswith(("  ", "\\")) for l in lines[i:end - 1]):
-                col = item.end() if item else indent
+                lead = line[:item.end() if item else len(line) - len(line.lstrip())]
                 first, *rest = sentences(" ".join([body.strip()] + [l.strip() for l in lines[i + 1:end]]))
-                out += [line[:col] + first] + [" " * col + s for s in rest]
+                out += [lead + first] + [(" " * len(lead) if item else lead) + s for s in rest]
                 i, paragraph = end, True
                 continue
             if setext:

@@ -18,6 +18,8 @@ cos starts lowercase? Yes.
   sentence.
   - Nested. Deeper.
 
+	A tab-indented paragraph. Stays in its item.
+
 10. Ordered. Next.
 
 | a. B | c |
@@ -29,6 +31,9 @@ echo one. Two
 ```
 
     indented. Code
+
+	tab-indented. Code
+	its second. Line
 
 <div>
 html. Stays
@@ -54,6 +59,9 @@ Then a split.
   Its second sentence.
   - Nested.
     Deeper.
+
+	A tab-indented paragraph.
+	Stays in its item.
 
 10. Ordered.
     Next.

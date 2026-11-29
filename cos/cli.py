@@ -1068,14 +1068,15 @@ def _daemon(text, home):
     return job
 
 
-IN_FLIGHT = ("running", "ready", "suspended")
-NEVER_DRAINS = ("paused", "backing-off")
+IN_FLIGHT = ("running", "ready", "suspended", "backing-off")
+NEVER_DRAINS = ("paused",)
 
 
 def _drain():
     """Before `cos serve` restarts on new code: wait, at most 2 x COS_DELIVER_S, until no Restate invocation is in
     flight, since one replayed on code whose handler changed its ctx calls meets other commands in its journal and
-    holds its object (#133). A paused or backing-off one never drains, so it is named and not waited for."""
+    holds its object (#133). A backing-off one retries by itself, so it counts as in flight. A paused one never
+    drains, so it is named and not waited for."""
     cap, start, slept = 2 * ingress.deliver_s(), time.monotonic(), False
     sql = ("SELECT id, target, status FROM sys_invocation WHERE status IN ("
            + ", ".join(ingress.lit(s) for s in (*IN_FLIGHT, *NEVER_DRAINS)) + ")")

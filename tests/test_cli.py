@@ -1103,13 +1103,14 @@ class LaunchdTests(unittest.TestCase):
         self.loaded("restate-server", "cos")
         offer = {"id": "inv_1", "target": "Owner/claude-code:a/offer", "status": "running"}
         paused = {"id": "inv_2", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused"}
-        self.invocations, self.kicked = [[offer, paused], [dict(offer, status="suspended"), paused], [paused]], []
+        waited_for = [[dict(offer, status=status), paused] for status in ("running", "suspended", "backing-off")]
+        self.invocations, self.kicked = waited_for + [[paused]], []
         got = self.install("--refresh")
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertRegex(got.stdout, r"\nWaited \d+ s for the Restate invocations in flight to finish\nRestarted ")
         self.assertEqual(got.stderr, f"cos install-launchd: Restate invocation inv_2 {paused['target']} is paused and "
                                      "never drains; `cos doctor` names its resume and kill commands\n")
-        self.assertEqual((self.kicked, self.calls()[-1]), ([False] * 3, f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos"))
+        self.assertEqual((self.kicked, self.calls()[-1]), ([False] * 4, f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos"))
         self.role(LAPTOP)
         self.invocations, self.kicked = [[offer]], []
         got = self.install("--refresh")
