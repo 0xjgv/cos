@@ -23,6 +23,11 @@ def admin_url():
     return (os.environ.get("COS_RESTATE_ADMIN") or ADMIN).rstrip("/")
 
 
+def deliver_s():
+    """How long an Owner.offer waits for its deliver reply (COS_DELIVER_S)."""
+    return int(os.environ.get("COS_DELIVER_S") or 90)
+
+
 def endpoint(port=PORT):
     return f"http://127.0.0.1:{port}"
 

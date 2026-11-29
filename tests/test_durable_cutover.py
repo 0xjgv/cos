@@ -1,4 +1,5 @@
 import json
+import platform
 import re
 import shutil
 import subprocess
@@ -223,6 +224,52 @@ class CutoverTests(unittest.TestCase):
         wait_until(lambda: len(self.sends(key)) == 3)
         self.assertEqual(self.sends(key)[2], f"send me/o1 {wake(failing('ro', 1, sha='r1'), key)}")
         self.assertNotIn("ended", self.h.state("PR", key))
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+@unittest.skipUnless(platform.system() == "Darwin", "launchd is macOS only")
+class DrainTests(unittest.TestCase):
+    """`cos install-launchd --refresh` on the orchestrator, with a stub launchctl, against the real server."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness({"COS_DELIVER_S": "5", "COS_POLL_S": "3600", "COS_SETTLE_MAX_MIN": "0",
+                                         "COS_ACK_S": "600"})
+        (cls.h.dir / "gh.py").write_text(GH)
+        cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    def test_a_refresh_restarts_cos_serve_only_once_the_offer_in_flight_completes(self):
+        root, key, offer = self.h.dir / "launchd", url("dr", 1), "Owner/claude-code:d-1/offer"
+        for name in ("bin", "home", "state", "daemons"):
+            (root / name).mkdir(parents=True)
+        (root / "state/machine.json").write_text(json.dumps({"reason": "mini", "person": "me", "orchestrator": "me"}))
+        (root / "query.json").write_text(json.dumps({"query": f"SELECT status FROM sys_invocation WHERE target = {lit(offer)}"}))
+        # A loaded job prints, and a kickstart, the restart, first records the offer's status at that moment.
+        self.h.stub("launchctl", f'echo "$*" >>"{root}/launchctl.log"\ncase $1 in\n'
+                                 f'  print) case $2 in */*/*) [ -e "{root}/loaded" ];; esac; exit;;\n'
+                                 f'  kickstart) curl -sf -H "content-type: application/json" -H "accept: application/json" '
+                                 f'--data @"{root}/query.json" "$COS_RESTATE_ADMIN/query" >"{root}/at-kickstart.json";;\n'
+                                 'esac')
+        env = dict(self.h.env, HOME=str(root / "home"), COS_STATE=str(root / "state"))
+        code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.argv[0] = {str(root / 'cos')!r}; from cos import cli; "
+                f"cli.LAUNCH_DAEMONS = cli.Path({str(root / 'daemons')!r}); sys.exit(cli.main(sys.argv[1:]))")
+        install = lambda *args: subprocess.run([sys.executable, "-c", code, "install-launchd", *args], env=env,
+                                               capture_output=True, text=True, timeout=120)
+        got = install()
+        self.assertEqual(got.returncode, 0, got.stderr)
+        (root / "loaded").touch()
+        (self.h.stubs / "reply-d-1").write_text("none")
+        (self.h.stubs / "pr-dr-r-1.json").write_text(json.dumps(failing("dr", 1, sha="d1")))
+        self.h.call("PR", key, "subscribe", {"sub": {"conv": "claude-code:d-1", "via": "watch", "person": "me"}})
+        wait_until(lambda: [r for r in self.h.invocations(offer) if r["status"] in ("running", "suspended")], timeout=30)
+        got = install("--refresh")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertRegex(got.stdout, r"\nWaited [1-9]\d* s for the Restate invocations in flight to finish\nRestarted ")
+        self.assertEqual(json.loads((root / "at-kickstart.json").read_text())["rows"], [{"status": "completed"}])
 
 
 if __name__ == "__main__":

@@ -48,6 +48,17 @@ when a job here runs this cos,
 installs this machine's jobs with their own `PATH` and `REX_SERVER` and restate-server state dir.
 A job loaded with the same file keeps running, and a job disabled in launchd stays off;
 `com.0xjgv.cos` is restarted even then, so `cos serve` runs the new code: `launchctl kickstart -k` for a LaunchAgent, a SIGTERM to its pid for a LaunchDaemon (it runs as you, so no `sudo`; launchd's `KeepAlive` starts it again).
+On the orchestrator the refresh first waits,
+at most 2 × `COS_DELIVER_S` (180 s),
+until restate-server shows no invocation `running`,
+`ready` or `suspended`: one in flight at the restart replays on the new code,
+and a handler whose Restate operations changed jams it,
+holding its PR,
+branch or session until killed (#133).
+It prints `Waited <n> s for the Restate invocations in flight to finish` when it waited, and nothing when nothing was in flight.
+A `paused` or `backing-off` invocation never drains by itself, so the refresh names it and does not wait; `cos doctor` prints its `restate inv resume` and `kill` lines.
+At the cap the refresh names what is still in flight and restarts anyway, and an admin API that does not answer for the whole cap means a restart with no drain.
+A LaunchDaemon whose file changed waits for the admin's commands, which restart `cos serve` with no drain.
 A refresh does nothing on a machine where no job runs this cos.
 An install into other directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on `cos update`.
 To uninstall, run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.

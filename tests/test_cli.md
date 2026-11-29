@@ -89,3 +89,7 @@ usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue 
 `cos update` running the bundled installer with `COS_VERSION`,
 every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
 `cos durable status` printing one `stale <rule>: <count>` line per upgrade rule, each 0 when the stub admin `/query` holds no state rows.
+`cos install-launchd --refresh` on the orchestrator against a stub admin `/query`: waiting while an invocation is running or suspended and `launchctl kickstart -k` only after the read that finds none, with `Waited <n> s` on stdout and a paused invocation named on stderr and not waited for;
+at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and the restart made;
+an admin API that does not answer restarting with no drain after the cap;
+and on another machine no read at all.

@@ -80,7 +80,7 @@ async def session_read(ctx, arg):
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = dict(prs.get(url) or {})
     # shortcut: the marks PR kept before its duty Owner did, merged in once; delete it once `cos durable status`
-    # on the orchestrator counts no stale PR popped or rerequested.
+    # on the orchestrator counts no `PR popped` or `PR rerequested`.
     for mark, old in (("ready", (legacy or {}).get("popped")), ("rerequested", (legacy or {}).get("rerequested"))):
         if isinstance(old, dict):
             e[mark] = {**old, **(e.get(mark) or {})}

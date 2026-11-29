@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 import unittest
 from unittest import mock
@@ -51,6 +52,7 @@ class Admin(BaseHTTPRequestHandler):
         self.reply(self.server.replies.get(self.path))
 
     def reply(self, body):
+        body = body() if callable(body) else body
         data = b"" if body is None else json.dumps(body).encode()
         self.send_response(200 if body is not None or self.path == "/health" else 404)
         self.send_header("content-length", str(len(data)))
@@ -946,14 +948,21 @@ class LaunchdTests(unittest.TestCase):
              f'grep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null || exit 113\n'
              f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
         stub(root / "bin", "restate-server", "exit 0")
+        self.invocations, self.kicked = [[]], []
         self.env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
                         REX_SERVER="unix:///rex/server.sock", COS_RESTATE_INGRESS="http://mini.ts.net:18080",
-                        COS_STATE=str(root / "state"))
+                        COS_STATE=str(root / "state"), COS_RESTATE_ADMIN=admin(self, {"/query": self.answer}))
         self.agents, self.daemons, self.boot = root / "home/Library/LaunchAgents", root / "daemons", root / "state/boot"
         self.role(MINI)
 
     def role(self, machine):
         (self.root / "state/machine.json").write_text(machine)
+
+    def answer(self):
+        """The stub admin's /query: the next rows of self.invocations, the last again and again; it notes whether
+        launchctl had kickstarted cos serve before the read."""
+        self.kicked.append(any(c.startswith("kickstart") for c in self.calls()))
+        return {"rows": self.invocations.pop(0) if len(self.invocations) > 1 else self.invocations[0]}
 
     def install(self, *args, argv0=None, env=None):
         (self.root / "launchctl.log").unlink(missing_ok=True)
@@ -1042,6 +1051,41 @@ class LaunchdTests(unittest.TestCase):
         got = self.install("--refresh")
         self.assertIn(f"Loaded {self.agents}/com.0xjgv.cos.plist", got.stdout)
         self.assertIn(f"Unchanged {self.agents}/com.0xjgv.restate-server.plist", got.stdout)
+
+    def test_refresh_waits_for_the_restate_invocations_in_flight_before_it_restarts_cos_serve(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.loaded("restate-server", "cos")
+        offer = {"id": "inv_1", "target": "Owner/claude-code:a/offer", "status": "running"}
+        paused = {"id": "inv_2", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused"}
+        self.invocations, self.kicked = [[offer, paused], [dict(offer, status="suspended"), paused], [paused]], []
+        got = self.install("--refresh")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertRegex(got.stdout, r"\nWaited \d+ s for the Restate invocations in flight to finish\nRestarted ")
+        self.assertEqual(got.stderr, f"cos install-launchd: Restate invocation inv_2 {paused['target']} is paused and "
+                                     "never drains; `cos doctor` names its resume and kill commands\n")
+        self.assertEqual((self.kicked, self.calls()[-1]), ([False] * 3, f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos"))
+        self.role(LAPTOP)
+        self.invocations, self.kicked = [[offer]], []
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, self.kicked), (0, []), "only the orchestrator runs the endpoint")
+
+    def test_refresh_restarts_cos_serve_at_the_cap_and_names_what_is_still_in_flight(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.loaded("restate-server", "cos")
+        self.invocations, self.kicked = [[{"id": "inv_1", "target": "Owner/claude-code:a/offer", "status": "running"}]], []
+        kick, start = f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos", time.monotonic()
+        got = self.install("--refresh", env=dict(self.env, COS_DELIVER_S="1"))
+        self.assertGreaterEqual(time.monotonic() - start, 2)
+        self.assertEqual((got.returncode, got.stderr), (0, "cos install-launchd: after 2 s, still in flight: inv_1 "
+                                                           "Owner/claude-code:a/offer running; restarting cos serve, "
+                                                           "which replays them on the new code\n"))
+        self.assertEqual((set(self.kicked), self.calls()[-1]), ({False}, kick))
+        down = closed_port()
+        got = self.install("--refresh", env=dict(self.env, COS_DELIVER_S="1", COS_RESTATE_ADMIN=down))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertRegex(got.stderr, rf"^cos install-launchd: POST {down}/query: .+ for 2 s; restarting cos serve "
+                                     r"with no drain\n$")
+        self.assertEqual(self.calls()[-1], kick)
 
     def test_a_disabled_job_is_skipped_and_a_failed_one_does_not_stop_the_next(self):
         (self.root / "disabled.txt").write_text('\t\t"com.0xjgv.restate-server" => disabled\n')

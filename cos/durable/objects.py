@@ -11,7 +11,7 @@ import restate
 from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
-from ..bin.ingress import Subscriber, subscribers, walk, watched
+from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
 from ..bin.prstate import no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -131,10 +131,6 @@ def login_of(key):
 
 def watch_key(ctx, key):
     ctx.object_send(poller_add, key=login_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
-
-
-def deliver_s():
-    return int(os.environ.get("COS_DELIVER_S") or 90)
 
 
 def ack_delay():
@@ -506,7 +502,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
-    # again; delete it once `cos durable status` on the orchestrator counts no stale pending to.
+    # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
         return
     ctx.clear("pending")
