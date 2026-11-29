@@ -5,7 +5,8 @@ a bold label kept with its first sentence,
 a sentence over 300 characters broken after its outermost semicolons and then commas and never inside inline code,
 and a heading,
 a table,
-fenced and indented code,
+fenced code and code indented by spaces or a tab,
+a tab-indented paragraph kept in its list item,
 an HTML block,
 a block quote and a link reference definition left alone;
 a second run changing nothing;
