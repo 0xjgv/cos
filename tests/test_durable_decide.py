@@ -41,7 +41,7 @@ class DecideTests(unittest.TestCase):
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
 
     @classmethod
     def tearDownClass(cls):

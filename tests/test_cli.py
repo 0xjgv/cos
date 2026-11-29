@@ -29,7 +29,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
-for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
 OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro", "distill")
@@ -151,7 +151,7 @@ class HelpTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
         tagged = {row[0] for row in rows if row[-1] == "[LEDGER_DIR]"}
-        self.assertLessEqual({"start", "chief-address", "close"}, tagged)
+        self.assertLessEqual({"start", "close"}, tagged)
         self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
         self.assertEqual(cos(["--help"]).stdout, got.stdout)
 
@@ -268,7 +268,7 @@ class ProfileLaunchTests(unittest.TestCase):
                         "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
                         "        print(plugins.read())\n"
                         "    sys.exit(0)\n"
-                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'COS_CHIEF_TOKEN', 'REX_AGENTS_RECORD')\n"
+                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD')\n"
                         "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
                         " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
                         " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
@@ -295,7 +295,7 @@ class ProfileLaunchTests(unittest.TestCase):
         profile_dir = self.profile("poteto", "harness: claude:sonnet:high\nplugins: trial@sample\n"
                                    "skills: craft\nmemory: ./memory\ninline: PLUGIN/SKILL.md\n", "- Read `PLUGIN/SKILL.md`.")
         (profile_dir / "LEAD.md").write_text("Report to CHIEF.\n")
-        for key in ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
+        for key in ("LEDGER_DIR", "LEDGER_AS", "REX_AGENTS_RECORD"):
             self.env[key] = "inherited"
         self.env["PATH"] = f"{ROOT / 'cos/shims'}:{self.env['PATH']}"
 

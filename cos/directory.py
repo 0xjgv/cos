@@ -7,8 +7,7 @@ import time
 from functools import cache
 from pathlib import Path
 
-from .bin import chiefaddr, identities, ingress, prstate
-from .bin.leases import lease_status
+from .bin import identities, ingress, prstate
 from .ledger import model
 from .ledger.cli import Refuse, open_store
 from .ledger.store import Corrupt, Store
@@ -41,30 +40,6 @@ def resolve(value):
     if live or any(s.get("status") != "offline" for s in matches):
         return {"status": "unknown", "address": None, "detail": "Reason address unverified"}
     return {"status": "offline", "address": None}
-
-
-def json_file(path, default):
-    try:
-        value = json.loads(path.read_text())
-    except FileNotFoundError:
-        return default
-    if not isinstance(value, dict):
-        raise ValueError("expected a JSON object")
-    return value
-
-
-def chief(ledger):
-    rec = json_file(ledger / chiefaddr.NAME, {})
-    held, owner = lease_status(ledger / "chief.lock")
-    session = rec.get("session_id")
-    conv = f"claude-code:{session}" if isinstance(session, str) and session else None
-    result = {"role": "chief", "name": ledger.name, "conversation": native(conv),
-              "profile": rec.get("profile"), "recorded_at": rec.get("recorded_at")}
-    if held and owner.get("token") and owner["token"] == rec.get("token"):
-        return dict(result, **resolve(conv))
-    if not held and result["conversation"]:
-        return dict(result, status="offline", address=None, detail="chief lease ended")
-    return dict(result, status="unknown", address=None, detail="chief conversation unrecorded for the current lease")
 
 
 class Assignments:
@@ -125,13 +100,7 @@ def observations(objects):
 
 def ledger_section(ledger, target, archive, objects):
     errors = []
-    section = {"ledger": str(ledger), "name": ledger.name, "chief": None, "entries": [], "errors": errors}
-    try:
-        section["chief"] = chief(ledger)
-    except (OSError, ValueError) as exc:
-        errors.append(f"chief: {exc}")
-        section["chief"] = {"role": "chief", "name": ledger.name, "status": "unknown", "address": None,
-                            "conversation": None, "detail": "chief read unavailable"}
+    section = {"ledger": str(ledger), "name": ledger.name, "entries": [], "errors": errors}
     index = Assignments()
     try:
         events, torn = Store(ledger).read()
@@ -180,7 +149,7 @@ def restate_section(sections, objects, error, target, archive):
         subs = [s for s in ingress.subscribers(state) if native(s["conv"])]
         if not subs or bool(state.get("ended") or (seen.get(key) or {}).get("state") in ("CLOSED", "MERGED")) != archive:
             continue
-        if target and (target == "chief" or key != wanted and key not in matched):
+        if target and key != wanted and key not in matched:
             continue
         people = []
         for s in subs:
@@ -204,7 +173,7 @@ def directories(all_ledgers):
              Path(os.environ.get("COS_STATE") or
                   Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos"))
     roots = {d.resolve() for d in state.iterdir() if d.is_dir() and not d.name.startswith(".")
-             and any((d / f).exists() for f in ("events.jsonl", "chief.lock", chiefaddr.NAME))} if state.is_dir() else set()
+             and (d / "events.jsonl").exists()} if state.is_dir() else set()
     if selected:
         roots.add(open_store().root.resolve())
     else:
@@ -251,12 +220,10 @@ def subscriber_line(person):
 def human(sections, target, archive, restate):
     lines = []
     for section in sections:
-        if target and target != "chief" and not section["entries"] and not section["errors"]:
+        if target and not section["entries"] and not section["errors"]:
             continue
         lines.append(f"{section['name']} ({section['ledger']})")
         lines.extend(f"  {error}" for error in section["errors"])
-        if section["chief"]:
-            lines.append(f"  {person_line(section['chief'])}")
         for entry in section["entries"]:
             pr, owner = entry["pr"], entry["owner"]
             lines.append(f"  {entry['task']} ({entry['task_state']})")
@@ -273,7 +240,7 @@ def human(sections, target, archive, restate):
     for pr in restate["prs"]:
         lines.append(f"restate {pr['object']} {pr['key']} (timeline {pr['timeline']})")
         lines.extend(f"  {subscriber_line(person)}" for person in pr["subscribers"])
-    if not any(s["entries"] for s in sections) and not restate["prs"] and target != "chief":
+    if not any(s["entries"] for s in sections) and not restate["prs"]:
         lines.append("No archived PRs match." if archive else "No tasks or working PRs match.")
     if not lines:
         lines.append("No ledgers found.")
@@ -282,7 +249,7 @@ def human(sections, target, archive, restate):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="cos directory", description=__doc__)
-    parser.add_argument("target", nargs="?", help="task ID, lead name, PR URL, or chief")
+    parser.add_argument("target", nargs="?", help="task ID, lead name or PR URL")
     parser.add_argument("--all", action="store_true", help="search all ledgers")
     parser.add_argument("--archive", action="store_true", help="show only PRs last confirmed closed or merged")
     parser.add_argument("--json", action="store_true", help="print JSON")
@@ -298,7 +265,7 @@ def main(argv):
     except (OSError, Refuse, ValueError) as exc:
         sections, errors = [], [str(exc)]
     if args.target:
-        sections = [s for s in sections if args.target == "chief" or s["entries"] or s["errors"]]
+        sections = [s for s in sections if s["entries"] or s["errors"]]
     restate = restate_section(sections, objects, error, args.target, args.archive)
     if args.json:
         print(json.dumps({"ledgers": sections, "errors": errors, "restate": restate}, indent=2))
