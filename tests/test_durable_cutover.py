@@ -229,8 +229,6 @@ class CutoverTests(unittest.TestCase):
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 @unittest.skipUnless(platform.system() == "Darwin", "launchd is macOS only")
 class DrainTests(unittest.TestCase):
-    """`cos install-launchd --refresh` on the orchestrator, with a stub launchctl, against the real server."""
-
     @classmethod
     def setUpClass(cls):
         cls.h = durable_harness.Harness({"COS_DELIVER_S": "5", "COS_POLL_S": "3600", "COS_SETTLE_MAX_MIN": "0",
@@ -248,7 +246,6 @@ class DrainTests(unittest.TestCase):
             (root / name).mkdir(parents=True)
         (root / "state/machine.json").write_text(json.dumps({"reason": "mini", "person": "me", "orchestrator": "me"}))
         (root / "query.json").write_text(json.dumps({"query": f"SELECT status FROM sys_invocation WHERE target = {lit(offer)}"}))
-        # A loaded job prints, and a kickstart, the restart, first records the offer's status at that moment.
         self.h.stub("launchctl", f'echo "$*" >>"{root}/launchctl.log"\ncase $1 in\n'
                                  f'  print) case $2 in */*/*) [ -e "{root}/loaded" ];; esac; exit;;\n'
                                  f'  kickstart) curl -sf -H "content-type: application/json" -H "accept: application/json" '

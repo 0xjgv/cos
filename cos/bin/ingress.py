@@ -4,7 +4,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import List, Literal, Optional, TypedDict
+from typing import Callable, List, Literal, NamedTuple, Optional, TypedDict
 
 INGRESS = "http://127.0.0.1:18080"
 ADMIN = "http://127.0.0.1:19070"
@@ -12,7 +12,9 @@ PORT = 19080
 
 
 class Error(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def ingress_url():
@@ -24,7 +26,6 @@ def admin_url():
 
 
 def deliver_s():
-    """How long an Owner.offer waits for its deliver reply (COS_DELIVER_S)."""
     return int(os.environ.get("COS_DELIVER_S") or 90)
 
 
@@ -42,7 +43,7 @@ def request(url, body=None, headers=None, method="POST", timeout=5):
                                     timeout=timeout) as done:
             text = done.read().decode()
     except urllib.error.HTTPError as e:
-        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}")
+        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")
     try:
@@ -65,6 +66,14 @@ def send(obj, key, handler, arg=None, idem=None, delay=None, timeout=5):
 def call(obj, key, handler, arg=None, idem=None, timeout=30):
     return request(target("call", obj, key, handler), arg, {"idempotency-key": idem} if idem else None,
                    timeout=timeout)
+
+
+def build(timeout=5):
+    url = f"{ingress_url()}/restate/call/Cos/version"
+    found = request(url, timeout=timeout)
+    if not isinstance(found, dict):
+        raise Error(f"POST {url}: no build in {str(found)[:300]}")
+    return found
 
 
 def resolve_awakeable(name, value, timeout=10):
@@ -115,7 +124,6 @@ class Offline(TypedDict):
 
 
 class Subscriber(TypedDict):
-    """A session subscribed to a PR or a branch: what objects.subscriber() writes and subscribers() reads."""
     owner: str
     conv: str
     address: str
@@ -130,29 +138,32 @@ class Subscriber(TypedDict):
     offline: Optional[Offline]
 
 
-# The writer's own value for a field every build wrote, for an entry that lacks it.
 DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
             "offline": None}
-# A field an earlier build wrote otherwise, or not at all: (field, what it wrote and reads as, the reading).
 # Delete a rule once `cos durable status` on the orchestrator counts no entry that needs it.
+class Upgrade(NamedTuple):
+    field: str
+    earlier_builds_wrote: str
+    read: Callable[[dict], object]
+
+
 UPGRADES = (
-    ("owner", "none, or a lead's <ledger>/<task>, before 8f4de3c: its conversation", lambda s: s["conv"]),
-    ("person", "none before e05414d: its address's machine, as #137 fixed",
-     lambda s: s.get("person") or s["address"].partition("/")[0]),
-    ("cwd", "none before e05414d: its worktree", lambda s: s.get("cwd") or s["worktree"]),
+    Upgrade("owner", "none, or a lead's <ledger>/<task>, before 8f4de3c: its conversation", lambda s: s["conv"]),
+    Upgrade("person", "none before e05414d: its address's machine, as #137 fixed",
+            lambda s: s.get("person") or s["address"].partition("/")[0]),
+    Upgrade("cwd", "none before e05414d: its worktree", lambda s: s.get("cwd") or s["worktree"]),
 )
 
 
 def upgrade(raw) -> Subscriber:
     s = {**DEFAULTS, **raw}
-    for field, _, value in UPGRADES:
-        s[field] = value(s)
+    for rule in UPGRADES:
+        s[rule.field] = rule.read(s)
     return s
 
 
 def subscribers(state) -> List[Subscriber]:
-    """Each stored entry as a Subscriber (upgrade()), the first entry of a conversation alone.
-    shortcut: one with no conversation (an earlier build's ledger binding) is dropped; the PR marks
+    """shortcut: one with no conversation (an earlier build's ledger binding) is dropped; the PR marks
     owner.session_read merges in go with it. Delete it once `cos durable status` on the orchestrator counts none."""
     subs, seen, out = state.get("subscribers"), set(), []
     for s in subs if isinstance(subs, list) else []:

@@ -36,6 +36,7 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
 | `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
 | `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
+| `test_far_on_another_commit_than_the_orchestrators_endpoint_says_so` | The real `Cos.version` answers through the test server's ingress with the source tree's build. `cos doctor --alert` on `far`, run as `cos serve --host-only` runs it, prints nothing at that commit; with `cos.__commit__` set to another commit before `cos.cli` imports it, it prints one problem naming both builds and pops it up through `far`'s `reason-network`. | A comparison of versions instead of commits: every build here reports 0.0.0. |
 
 ## Run it
 
@@ -58,6 +59,7 @@ A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails
 
 - The stub routes only sends to `<person>/cos-actions` between machines.
   A plain send from `me` to a session address on `far` lands in `me`'s `sessions.jsonl`, where real Reason would route it to `far`.
+- Both machines run this source tree, so the build test sets `far`'s commit by hand; no test runs two real builds.
 - `me` runs no real host.
   A request sent to `me/cos-actions` gets the stub's answer.
 - A lead resumed with `rex-agents resume` is not exercised on `far`.

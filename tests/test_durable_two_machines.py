@@ -1,15 +1,16 @@
-"""A wake's whole path across two machines: the orchestrator's real PR and Owner objects, and the session's machine's
-real `cos teammate host`, joined by the harness's stub reason-network (tests/test_durable_two_machines.md)."""
 import json
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
-from durable_harness import arrived, wait_until
+from durable_harness import ROOT, arrived, ingress, wait_until
 from test_durable_pr import URL, Wakes, conv, footer
+
+import cos
 
 AGENT = {"process": {"foreground": {"name": "2.1.332"}},
          "program_status": {"records": [{"state": "idle", "updated_at": "2026-11-28T14:45:00+01:00"}]}}
@@ -17,8 +18,6 @@ AGENT = {"process": {"foreground": {"name": "2.1.332"}},
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class TwoMachineTests(Wakes, unittest.TestCase):
-    """me runs the objects and far runs the session c<n>-1 of PR n, which subscribed by its push."""
-
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -32,7 +31,7 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         (self.far.stubs / f"who-c{n}-1.json").write_text(json.dumps({"person": "far", "sessions": [
             {"is_me": True, "status": "online", "address": f"far/s{n}", "since": 1}]}))
         if pane:
-            (self.far.stubs / f"pane-far-{n}.json").write_text(json.dumps(AGENT))
+            self.far.rex_shows(f"far-{n}", AGENT)
 
     def gone_on_far(self, n):
         transcript = self.far.home / ".claude" / "projects" / "-wt" / f"c{n}-1.jsonl"
@@ -47,7 +46,6 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         return self.owner(n, 1)["delivery"]
 
     def arrived(self, machine, n):
-        """(to, text) of each packet for PR n that reached a session on machine: far, or the orchestrator me."""
         stubs = self.far.stubs if machine == "far" else self.h.stubs
         return [(to, text) for to, text in arrived(stubs) if re.search(re.escape(URL.format(n)) + r"(?!\d)", text)]
 
@@ -103,9 +101,8 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual((list(st["told"]), "ended" in st), ([conv(704, 1)], True))
 
     def test_a_request_handed_to_fars_host_twice_acts_once(self):
-        # As a retried deliver run sends it: the same id and awakeable.
         self.live_on_far(705)
-        self.flag("twice-far_cos-actions")
+        self.flag(self.far.hands_each_request_twice)
         self.subscribe_on_far(705)
         self.observe(705)
         got = self.delivery(705)
@@ -113,6 +110,27 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual((got["to"], got["result"]), ("far", "delivered"), got)
         self.assertEqual(len(self.arrived("far", 705)), 1)
         self.assertEqual(self.delivery(705), got)
+
+    def doctor_on_far(self, commit):
+        ps = self.h.dir / "far-ps" / "ps"
+        ps.parent.mkdir(exist_ok=True)
+        ps.write_text('#!/bin/sh\necho "9 ?? /far/.reason/bin/reason-network listen --as cos-actions --wait 60"\n')
+        ps.chmod(0o755)
+        code = (f"import sys, cos; cos.__commit__ = {commit!r}; from cos import cli; "
+                "sys.exit(cli.main(['doctor', '--alert']))")
+        return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                              env=dict(self.far.env, PATH=f"{ps.parent}:{self.far.env['PATH']}"))
+
+    def test_far_on_another_commit_than_the_orchestrators_endpoint_says_so(self):
+        self.assertEqual(ingress.build(), {"version": cos.__version__, "commit": cos.__commit__})
+        same = self.doctor_on_far(cos.__commit__)
+        self.assertEqual((same.returncode, same.stdout, same.stderr), (0, "", ""))
+        other = self.doctor_on_far("f0f0f0f")
+        want = (f"this machine runs cos {cos.__version__} (f0f0f0f) and the orchestrator cos {cos.__version__}: a "
+                "deliver request or reply that changed between two builds can fail with no error, so wakes stop; "
+                "install one build on both, the orchestrator first")
+        self.assertEqual((other.returncode, other.stdout, other.stderr), (1, f"PROBLEM {want}\n", ""))
+        self.assertIn(f"send --notify far cos doctor: {want}", (self.far.stubs / "reason-network.log").read_text())
 
 
 if __name__ == "__main__":

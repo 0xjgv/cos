@@ -50,14 +50,15 @@ HELP = (
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
-            "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, a "
-            "paused or backing-off Restate invocation; on every other machine an orchestrator ingress "
-            "(COS_RESTATE_INGRESS) that does not answer",
+            "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
+            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation; on "
+            "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
+            "orchestrator running another commit than this machine",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint, paused invocations), elsewhere the orchestrator's ingress, and, everywhere, the sessions "
-            "missing from Reason, and pops you up "
+            "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
+            "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
          "print this machine's name and Rex address", "w",
@@ -613,22 +614,23 @@ def update(args):
 
 
 def _stale(objects):
-    """(rule, why, count) for each rule an earlier build's stored values read through: how many still need it."""
     subs = [s for st in objects.values() if isinstance(st.get("subscribers"), list) for s in st["subscribers"]]
     kept = sum(len(ingress.subscribers(st)) for st in objects.values())
     read = [s for s in subs if isinstance(s, dict) and s.get("conv")]
     prs = [st for (kind, _), st in objects.items() if kind == "PR"]
     pendings = [st["pending"] for st in prs if isinstance(st.get("pending"), dict)]
-    return [*((f"subscriber {field}", why, sum(ingress.upgrade(s)[field] != s.get(field) for s in read))
-              for field, why, _ in ingress.UPGRADES),
-            ("subscriber dropped", "no conversation, a ledger's binding before 8f4de3c, or a conversation's second "
-                                   "entry", len(subs) - kept),
-            *((f"PR {mark}", "kept on PR before 3a9ba54: its duty Owner's at the next read", sum(mark in st for st in prs))
-              for mark in ("popped", "rerequested")),
-            ("pending phase", "none before 3a9ba54: delivered", sum("phase" not in p for p in pendings)),
-            ("pending tried", "none before 3a9ba54: nobody tried", sum("tried" not in p for p in pendings)),
-            ("pending to", "a lead Owner's <ledger>/<task>, before 8f4de3c: offered again at the next read",
-             sum(not conversation(p.get("to")) for p in pendings))]
+    stale = [(f"subscriber {rule.field}", rule.earlier_builds_wrote,
+              sum(ingress.upgrade(s)[rule.field] != s.get(rule.field) for s in read)) for rule in ingress.UPGRADES]
+    stale.append(("subscriber dropped", "no conversation, a ledger's binding before 8f4de3c, or a conversation's "
+                                        "second entry", len(subs) - kept))
+    for mark in ("popped", "rerequested"):
+        stale.append((f"PR {mark}", "kept on PR before 3a9ba54: its duty Owner's at the next read",
+                      sum(mark in st for st in prs)))
+    stale.append(("pending phase", "none before 3a9ba54: delivered", sum("phase" not in p for p in pendings)))
+    stale.append(("pending tried", "none before 3a9ba54: nobody tried", sum("tried" not in p for p in pendings)))
+    stale.append(("pending to", "a lead Owner's <ledger>/<task>, before 8f4de3c: offered again at the next read",
+                  sum(not conversation(p.get("to")) for p in pendings)))
+    return stale
 
 
 def durable(args):
@@ -702,6 +704,27 @@ def _processes():
     return procs
 
 
+def _build(version, commit):
+    return f"{version} ({commit})" if commit else version
+
+
+def _same_commit(a, b):
+    """git abbreviates a hash by its clone's object count, so one build's commit can be a prefix of the other's."""
+    (a, a_dirty), (b, b_dirty) = ((c.removesuffix("-dirty"), c.endswith("-dirty")) for c in (a, b))
+    return a_dirty == b_dirty and (a == b or bool(a and b) and (a.startswith(b) or b.startswith(a)))
+
+
+def _skew():
+    try:
+        running = ingress.build()
+    except ingress.Error as e:
+        no_probe = e.status == 404
+        return "a cos older than the version probe" if no_probe else None
+    if _same_commit(str(running.get("commit") or ""), __commit__):
+        return None
+    return f"cos {_build(running.get('version'), running.get('commit'))}"
+
+
 def _restate_problems(alert=False):
     """The Restate checks `cos doctor` and `cos doctor --alert` share, as {key: text}; --alert pops up each key once.
     They are the admin API not answering, no registered `cos durable serve` answering its /health, each paused
@@ -726,6 +749,10 @@ def _restate_problems(alert=False):
             problems["endpoint"] = f"the Restate endpoint does not answer ({e}): no Restate handler runs: {kick}"
     if not served:
         problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
+    if "endpoint" not in problems and (running := _skew()):
+        problems["build"] = (f"the Restate endpoint runs {running}, but cos {_build(__version__, __commit__)} is "
+                             "installed: cos serve kept the code it started with; run `cos install-launchd --refresh` "
+                             "and any admin commands it prints")
     inv_cli = f"RESTATE_ADMIN_URL={ingress.admin_url()} restate inv"
     for inv in stuck:
         if alert and inv.get("status") != "paused":
@@ -815,6 +842,10 @@ def _machine_problems(procs):
             problems["ingress"] = (f"the orchestrator's Restate ingress does not answer ({e}), so the host's replies "
                                    "and the hooks' subscribes fail and wakes repeat: set COS_RESTATE_INGRESS to the "
                                    "orchestrator's ingress in the shell profile, then run `cos install-launchd`")
+        if "ingress" not in problems and (running := _skew()):
+            problems["build"] = (f"this machine runs cos {_build(__version__, __commit__)} and the orchestrator "
+                                 f"{running}: a deliver request or reply that changed between two builds can fail "
+                                 "with no error, so wakes stop; install one build on both, the orchestrator first")
     if not _machine().get("orchestrator"):
         problems["machine"] = ("machine.json names no orchestrator, so this machine's sessions get no WAKE: run "
                                "`cos machine --write --orchestrator <the orchestrator machine's Reason person>`")
@@ -1231,7 +1262,7 @@ def main(argv=None):
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):
-        print(f"{__version__} ({__commit__})" if __commit__ else __version__)
+        print(_build(__version__, __commit__))
         return 0
     if command in HANDLERS:
         return HANDLERS[command](rest)

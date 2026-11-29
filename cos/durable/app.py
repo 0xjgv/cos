@@ -4,13 +4,23 @@ import time
 
 import restate
 
+from .. import __commit__, __version__
 from ..bin import ingress
 from .owner import owner
 from .poller import branch, poller, pr
 
 REGISTER_S = 60
 
-app = restate.app([pr, branch, poller, owner])
+ONE_ATTEMPT = restate.InvocationRetryPolicy(max_attempts=1, on_max_attempts="kill")
+version_probe = restate.Service("Cos", invocation_retry_policy=ONE_ATTEMPT)
+
+
+@version_probe.handler()
+async def version(ctx: restate.Context) -> dict:
+    return {"version": __version__, "commit": __commit__}
+
+
+app = restate.app([pr, branch, poller, owner, version_probe])
 
 
 def serve(port):

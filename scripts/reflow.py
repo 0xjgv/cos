@@ -1,14 +1,4 @@
-"""Rewrite Markdown prose so each sentence starts a line.
-
-usage: python3.13 scripts/reflow.py [--check] FILE...
-
-The lines of each paragraph and list item are joined, then split after every sentence (a bold label that opens a
-paragraph stays with its first sentence), a sentence over 300 characters is split again after each semicolon,
-else each comma, outermost first, and a list item's lines are indented to its text. Fenced and indented
-code, tables, headings, HTML blocks, block quotes, link reference definitions and paragraphs with a hard line break
-stay as they are, and no split falls inside inline code, a link or an HTML tag. --check writes nothing: it names
-each file that would change and exits 1 if there is one.
-"""
+"""Rewrite Markdown prose so each sentence starts a line."""
 import os
 import re
 import sys
@@ -19,6 +9,7 @@ BLOCK = re.compile(r" *(?:[-+*](?: |$)|\d{1,9}[.)](?: |$)|#{1,6}(?: |$)|>|<|\||\
 SINGLE = re.compile(r" *(?:#|([-*_=])(?: *\1)*$|[-+*]$|\d{1,9}[.)]$)")
 HTML_END = {"<!--": "-->", "<pre": "</pre>", "<script": "</script>", "<style": "</style>", "<textarea": "</textarea>"}
 TAG = re.compile(r"<[A-Za-z/!?][^<>]*>")
+USAGE = "usage: python3.13 scripts/reflow.py [--check] FILE..."
 ABBREVIATIONS = {"e.g.", "i.e.", "etc.", "vs.", "cf."}
 LONG = 300
 
@@ -58,8 +49,7 @@ def skip_link(text, i):
     return end
 
 
-def prose(text):
-    """Each index of text outside inline code, links, HTML tags and escapes, with its parenthesis depth."""
+def splittable(text):
     i, depth = 0, 0
     while i < len(text):
         c = text[i]
@@ -80,7 +70,7 @@ def prose(text):
 def clauses(text):
     if len(text) <= LONG:
         return [text]
-    stops = [(depth, text[i], i + 2) for i, depth in prose(text) if text[i] in ";," and text.startswith(" ", i + 1)
+    stops = [(depth, text[i], i + 2) for i, depth in splittable(text) if text[i] in ";," and text.startswith(" ", i + 1)
              and i + 2 < len(text) and not BLOCK.match(text, i + 2)]
     for level, stop in sorted({(depth, ";,".index(c)) for depth, c, _ in stops}):
         cuts = [cut for depth, c, cut in stops if (depth, c) == (level, ";,"[stop])]
@@ -90,7 +80,7 @@ def clauses(text):
 
 def sentences(text):
     parts, start = [], 0
-    for i, _ in prose(text):
+    for i, _ in splittable(text):
         if text[i] not in ".!?":
             continue
         end = i + 1
@@ -163,7 +153,7 @@ def main(argv):
     check = argv[:1] == ["--check"]
     names = argv[1:] if check else argv
     if not names or any(n.startswith("-") for n in names):
-        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     changed = []
     for name in names:

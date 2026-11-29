@@ -46,7 +46,6 @@ def with_round(packet, ci):
 async def to_session(ctx, arg, packet, resume):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
     packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
-    # An entry whose hook named no machine and whose address names none either (ingress.upgrade) is delivered here.
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": packet, "resume": resume}
