@@ -1118,14 +1118,20 @@ class LaunchdTests(unittest.TestCase):
     def test_refresh_restarts_an_unchanged_cos_daemon_with_no_sudo(self):
         (self.root / "gui").unlink()
         self.role(LAPTOP)
-        self.assertEqual(self.install().returncode, 0)
-        shutil.copy(self.boot / "com.0xjgv.cos.plist", self.daemons / "com.0xjgv.cos.plist")
+        self.assertEqual(self.install(env=dict(self.env, COS_RESTATE_INGRESS="")).returncode, 0)
+        staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
+        empty = {k for k, v in staged["EnvironmentVariables"].items() if v == ""}
+        self.assertTrue(empty)
+        # An admin's earlier install lacks a variable this cos stages empty: launchd treats both as unset.
+        self.daemons.mkdir(parents=True, exist_ok=True)
+        (self.daemons / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(staged, EnvironmentVariables={
+            k: v for k, v in staged["EnvironmentVariables"].items() if k not in empty})))
         (self.root / "gui").touch()  # someone logged in at the screen: the daemon stays the job
         serving = subprocess.Popen(["sleep", "600"])
         self.addCleanup(serving.kill)
         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
         self.loaded("cos")
-        got = self.install("--refresh")
+        got = self.install("--refresh", env=dict(self.env, COS_RESTATE_INGRESS=""))
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host "
                                      f"and doctor): stopped pid {serving.pid}\n")
