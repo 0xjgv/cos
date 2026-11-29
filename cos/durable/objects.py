@@ -267,8 +267,9 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
                         "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})}
     ctx.set("pending", pending)
     last = await ctx.get("last", type_hint=dict) or {}
-    # shortcut: an entry an earlier build wrote has no cwd, so its worktree stands in; goes with Owner.offer's.
-    at = {"person": target.get("person") or "", "pane": target.get("pane") or "",
+    # shortcut: an entry an earlier build wrote has no person or cwd, so its address's person and its worktree stand
+    # in; goes with Owner.offer's.
+    at = {"person": target.get("person") or target["address"].partition("/")[0], "pane": target.get("pane") or "",
           "cwd": target.get("cwd") or target["worktree"]}
     ctx.object_send(owner_offer, key=target["owner"], arg={
         "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),

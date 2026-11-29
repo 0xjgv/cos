@@ -123,8 +123,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
     ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
-    # shortcut: an entry an earlier build wrote names no machine. This build's predecessor reached a session only on
-    # this machine, so it is delivered here; drop this once no PR's subscribers lack "person" on the mini.
+    # shortcut: an entry an earlier build wrote names no machine, and PR passes its address's person; one with no
+    # address either is delivered here; drop this once no PR's subscribers lack "person" on the mini.
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": me, "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": wake_text(url, with_round(packet, ci), nxt), "resume": True}
