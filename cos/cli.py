@@ -983,6 +983,14 @@ def _plist(path):
         return None
 
 
+def _unset_dropped(job):
+    """job with its empty environment values dropped: launchd hands a program an empty value as unset, so a staged
+    daemon that only adds or drops one is the installed one, and its refresh needs no admin."""
+    if not isinstance(job, dict) or not isinstance(job.get("EnvironmentVariables"), dict):
+        return job
+    return dict(job, EnvironmentVariables={k: v for k, v in job["EnvironmentVariables"].items() if v != ""})
+
+
 def _daemon(text, home):
     user = pwd.getpwuid(os.getuid()).pw_name
     job = plistlib.loads(text.encode())
@@ -1072,7 +1080,7 @@ def install_launchd(args):
                 daemon["EnvironmentVariables"]["SSH_AUTH_SOCK"] = env["SSH_AUTH_SOCK"]
             boot.mkdir(parents=True, exist_ok=True)
             (boot / f"{label}.plist").write_bytes(plistlib.dumps(daemon))
-            if shown is None or _plist(job) != daemon:
+            if shown is None or _unset_dropped(_plist(job)) != _unset_dropped(daemon):
                 admin.append((label, shown is not None))
             elif not (refresh and label == COS_LABEL):
                 print(f"Unchanged {job} ({what})")
