@@ -47,7 +47,7 @@ verdict, reason, the PR head sha, time), then acts:
   note             records only, on any kind
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
-inside an agent (LEDGER_AS, COS_CHIEF_TOKEN, CLAUDECODE or CODEX_THREAD_ID set) and write nothing;
+inside an agent (LEDGER_AS, CLAUDECODE or CODEX_THREAD_ID set) and write nothing;
 cos queue reads for anyone.
 
 --serve serves the same queue on 127.0.0.1 (port N, default any free one) with approve, reject
@@ -83,7 +83,7 @@ from identities import owner_hash, worker_conversation
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
-AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("COS_CHIEF_TOKEN", "a chief"), ("CLAUDECODE", "a Claude Code session"),
+AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
                  ("CODEX_THREAD_ID", "a Codex session"))
 REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, record the correction "

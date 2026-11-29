@@ -1,14 +1,14 @@
 ## Terms
 
-You own this work until its PR merges. Your chief, the driver that launched you, is the session at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
+You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
 
 - `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you.
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
-Before each send, leave the same message in the ledger, so a chief that starts after this one closes still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
+Before each send, leave the same message in the ledger, so your parent, or a session that opens this ledger after it ends, still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
 
-A restarted chief has a new address. Before each send, run `cos chief-address` and send to the address it prints. If it fails without reporting the chief offline, send to `CHIEF`. If it reports the chief offline, or the send fails or is `queued` with `last seen …` or `the session is offline`, send it with `notify: true` to your user instead, the one exception to talking only to the chief. Do it before you go idle.
+Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
 
@@ -73,7 +73,7 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
  "open_risks": ["<what remains unproven>"]}
 ```
 
-Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in your PR body. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what the chief will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; the chief reads that file by hand.
+Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in your PR body. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what your parent will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; your parent reads that file by hand.
 
 ## Your PR
 

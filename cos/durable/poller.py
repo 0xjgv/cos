@@ -64,6 +64,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     except restate.TerminalError:
         got = {}
     prs = [got[k] for k in keys if pr_key(k) == k and got.get(k)]
+    pushed = 0
     for key in keys:
         s = got.get(key)
         if pr_key(key) == key:
@@ -72,19 +73,22 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.search(key)
-        if not m or not s and not any(p.get("branch") == m[3] for p in prs):
+        if not m:
             continue
         repo = f"{m[1]}/{m[2]}".lower()
         name = f"{repo} {m[3]}"
         subs = (await ctx.object_call(branch_get, key=name, arg=None)).get("subscribers") or []
-        pushes = [x["push"] for x in subs if x.get("push")]
-        sha = max(pushes, key=lambda p: p["at"])["sha"] if pushes else None
-        found = find_pr([*prs, s] if s else prs, repo, m[3], sha)
+        last = max((x["push"] for x in subs if x.get("push")), key=lambda p: p["at"], default=None)
+        pushed = max(pushed, last["at"] if last else 0)
+        if not s and not any(p.get("branch") == m[3] for p in prs):
+            continue
+        found = find_pr([*prs, s] if s else prs, repo, m[3], last and last["sha"])
         if found and pr_key(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
     now = await ctx.time()
-    warm = any(pr_key(k) != k or got.get(k) and hot(got[k], now) for k in keys)
+    # A branch nobody opens a PR for stays in the poller until Branch.prune: only a fresh push keeps its owner hot.
+    warm = now - pushed < FRESH_S or any(got.get(k) and hot(got[k], now) for k in keys if pr_key(k) == k)
     schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 

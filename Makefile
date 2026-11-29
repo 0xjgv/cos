@@ -10,7 +10,6 @@ help:
 	    'make install                           Build dist/ and install it as the cos uv tool (honours UV_TOOL_DIR, UV_TOOL_BIN_DIR, COS_HOME, CLAUDE_CONFIG_DIR)' \
 	    'make release [BUMP=patch|minor|major]  Tag the next version on main and push it; CI publishes it (needs the GitHub remote)'
 
-test: export COS_CHIEF_TOKEN = leaked-chief-token
 test: export LEDGER_AS = leaked-ledger-as
 test: export LEDGER_DIR = /nonexistent/leaked-ledger-dir
 test: export COS_RESTATE_INGRESS = http://127.0.0.1:9

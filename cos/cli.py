@@ -17,9 +17,8 @@ from pathlib import Path
 from . import __commit__, __version__
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import chiefaddr, ingress, prstate
+from .bin import ingress, prstate
 from .bin import profiles as profile_config
-from .bin.leases import lease_status
 from .chief import launch as launch_chief
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
@@ -47,7 +46,8 @@ HELP = (
     ("SET UP", (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
-            "exits 1 on a problem: a missing rex, reason-network or gh login, an unloaded or retired job, more "
+            "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
+            "reason-network MCP server, an unloaded or retired job, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, a "
             "paused or backing-off Restate invocation",
@@ -106,9 +106,10 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[<claude args>]", "launch the only chief for this ledger", "w", ("chief [<claude args>]",), (
+        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
+         ("chief [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
-            "a second chief on the ledger is refused; exit Claude or close its Rex pane to release it",
+            "any number of sessions may share a ledger: each lead's parent is the session that ran its `cos start`",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
@@ -148,7 +149,7 @@ HELP = (
             "`--report` prints one JSON line per teammate: requests, cost, memory size and lessons, per role version")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
          ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
-            '`cos prompt lead --chief "$(cos chief-address)"` fills in CHIEF',
+            "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
     )),
     ("OBSERVE", (
@@ -157,7 +158,7 @@ HELP = (
             "no GitHub or Rex call: each PR and lead pane as Restate last read it; exits 1 when Restate does not "
             "answer",
             "`--live` reads GitHub and Rex now instead, and writes nothing",
-            "`--all` prints every chief's board, one section per ledger, and needs no LEDGER_DIR")),
+            "`--all` prints one board section per ledger and needs no LEDGER_DIR")),
         ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",
          ("queue [--json]", "queue --serve [--port N]"), (
             "order: leads waiting on a prompt, asks oldest first, PRs ready to merge (`cos watch` ones from Restate), "
@@ -174,13 +175,10 @@ HELP = (
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
             "checks, review, open threads and flags from one GraphQL call",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
-        ("directory", "[target]", "find a task, PR, lead or chief from recorded ownership", "r",
+        ("directory", "[target]", "find a task, PR or lead from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
-            "`cos directory <PR url>` names its owner; the target is a task ID, a lead name, a PR URL or `chief`",
+            "`cos directory <PR url>` names its owner; the target is a task ID, a lead name or a PR URL",
             "`--all` searches every ledger; `--archive` shows only PRs last confirmed closed or merged")),
-        ("chief-address", "", "print the live chief's Reason address", "rL", ("chief-address",), (
-            "the address `cos prompt lead --chief` takes",
-            "exits 1 when no chief holds the ledger or the chief is offline")),
     )),
     ("STEER", (
         ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
@@ -223,7 +221,7 @@ HELP = (
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
-            "prints the `cos chief --resume <id>` line for each dead chief")),
+            "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -252,8 +250,8 @@ COMMANDS = {entry[0]: entry for _, group in HELP for entry in group}
 ENV = """the environment cos reads
   LEDGER_DIR              the ledger a [LEDGER_DIR] command acts on. `cos chief` sets it for its session
                           (default ${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>). Unset: ledger uses the
-                          git repo's own ledger; `cos start` and `cos chief-address` refuse
-  LEDGER_AS               who you are in the ledger: `driver` for the chief, the lead's name for a lead
+                          git repo's own ledger; `cos start` refuses
+  LEDGER_AS               who you are in the ledger: `driver` for a lead's parent, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief and for a lead with no profile
@@ -344,13 +342,13 @@ def launch_profile(args):
     try:
         spec = profile_config.resolve(name, worktree=os.getcwd())
         terms = spec["terms"]
-        if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR|COS_CHIEF_TOKEN)\b", terms):
+        if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", terms):
             raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
         terms = terms.replace("PLUGIN", spec["plugin_dir"])
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
-        for key in ("LEDGER_AS", "LEDGER_DIR", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
+        for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE=name)
         if "PATH" in env:
@@ -456,13 +454,6 @@ def teammates(args):
         if t["machine"]:
             print(f"  lives on: {t['machine']}")
     return rc
-
-
-def chief_address(args):
-    if args:
-        print(usage("chief-address"), file=sys.stderr)
-        return 2
-    return chiefaddr.lookup(args)
 
 
 def pr(args):
@@ -769,6 +760,12 @@ def _machine():
     return machine.read() or {}
 
 
+def _notify_to():
+    sys.path.append(str(PKG / "bin"))
+    import machine
+    return machine.notify_to()
+
+
 def _role():
     m = _machine()
     return "orchestrator" if m.get("person") and m["person"] == m.get("orchestrator") else "other"
@@ -792,7 +789,7 @@ def _machine_problems(procs):
 
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
-    machine.json names as notify, else to this machine's own. .doctor-alerted.json under the state root keeps the
+    machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
     keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
     so the next run sends it again."""
     record = profile_config.state_root() / ".doctor-alerted.json"
@@ -801,7 +798,7 @@ def _alert(problems):
     except (OSError, ValueError, TypeError):
         alerted = set()
     try:
-        person = (_machine().get("notify") or json.loads(_reason("who", "--json")).get("person")) \
+        person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
             if set(problems) - alerted else None
     except (TypeError, ValueError, AttributeError):
         person = None
@@ -864,20 +861,6 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    ledgers = {p.resolve() for p in profile_config.state_root().glob("*")
-               if any((p / name).exists() for name in ("events.jsonl", "chief.lock"))}
-    if selected := os.environ.get("LEDGER_DIR"):
-        ledgers.add(Path(selected).resolve())
-    for ledger_dir in sorted(ledgers):
-        try:
-            managed, chief = lease_status(ledger_dir / "chief.lock")
-        except OSError as exc:
-            line(f"{ledger_dir}: {exc}", problem=True)
-            continue
-        if managed:
-            line(f"chief {ledger_dir.name}: pid {chief.get('pid')} "
-                 f"({chief.get('session')}, {chief.get('block')})")
-
     names = set(SCRIPTS.values()) | {"distill"}
     procs = _processes()
     for pid, _, argv in procs:
@@ -916,6 +899,17 @@ def doctor(args):
     reason = Path.home() / ".reason/bin/reason-network"
     ok = os.access(reason, os.X_OK)
     line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
+    # A session gets a Reason address, which every WAKE is sent to, only from the MCP server in its config.
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    try:
+        servers = json.loads(claude.read_text()).get("mcpServers") or {}
+    except (OSError, ValueError, AttributeError):
+        servers = None
+    if servers is not None:
+        on = isinstance(servers, dict) and "reason-network" in servers
+        line(f"claude code {claude}: on Reason Network" if on else
+             f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
+             "run `reason-network setup` from this shell", problem=not on)
     for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
         line(text, problem=True)
 
@@ -1130,7 +1124,7 @@ def install_launchd(args):
     return int(failed)
 
 
-HANDLERS = {"chief": launch_chief, "chief-address": chief_address, "directory": directory, "pr": pr,
+HANDLERS = {"chief": launch_chief, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,

@@ -29,7 +29,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
-for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
 OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro", "distill")
@@ -151,7 +151,7 @@ class HelpTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
         tagged = {row[0] for row in rows if row[-1] == "[LEDGER_DIR]"}
-        self.assertLessEqual({"start", "chief-address", "close"}, tagged)
+        self.assertLessEqual({"start", "close"}, tagged)
         self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
         self.assertEqual(cos(["--help"]).stdout, got.stdout)
 
@@ -268,7 +268,7 @@ class ProfileLaunchTests(unittest.TestCase):
                         "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
                         "        print(plugins.read())\n"
                         "    sys.exit(0)\n"
-                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'COS_CHIEF_TOKEN', 'REX_AGENTS_RECORD')\n"
+                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD')\n"
                         "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
                         " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
                         " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
@@ -295,7 +295,7 @@ class ProfileLaunchTests(unittest.TestCase):
         profile_dir = self.profile("poteto", "harness: claude:sonnet:high\nplugins: trial@sample\n"
                                    "skills: craft\nmemory: ./memory\ninline: PLUGIN/SKILL.md\n", "- Read `PLUGIN/SKILL.md`.")
         (profile_dir / "LEAD.md").write_text("Report to CHIEF.\n")
-        for key in ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "REX_AGENTS_RECORD"):
+        for key in ("LEDGER_DIR", "LEDGER_AS", "REX_AGENTS_RECORD"):
             self.env[key] = "inherited"
         self.env["PATH"] = f"{ROOT / 'cos/shims'}:{self.env['PATH']}"
 
@@ -511,6 +511,7 @@ class DoctorTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up)
         self.env.pop("REASON_NETWORK", None)
+        self.env.pop("CLAUDE_CONFIG_DIR", None)
 
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
@@ -538,6 +539,22 @@ class DoctorTests(unittest.TestCase):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
+
+    def test_claude_code_off_reason_network_is_a_problem(self):
+        # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.
+        config = self.dir / "claude-work"
+        config.mkdir()
+        (config / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
+        self.env["CLAUDE_CONFIG_DIR"] = str(config)
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server, so cos cannot wake its "
+            "sessions; run `reason-network setup` from this shell"], got.stdout)
+        (config / ".claude.json").write_text('{"mcpServers": {"reason-network": {"command": "reason-network"}}}')
+        got = self.doctor()
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertIn(f"claude code {config}/.claude.json: on Reason Network", got.stdout)
 
     def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
         stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server|'
@@ -712,7 +729,7 @@ class DoctorTests(unittest.TestCase):
         self.env["COS_RESTATE_ADMIN"] = closed_port()
         self.assertEqual(self.doctor("--alert").returncode, 1)
         calls = (self.logs / "reason.log").read_text().splitlines()
-        self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone"]])
+        self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone/cos-actions"]])
 
     def test_alert_writes_only_its_record_and_calls_no_gh_or_launchctl(self):
         stub(self.bin, "gh", f'echo "$*" >>"{self.logs}/gh.log"')

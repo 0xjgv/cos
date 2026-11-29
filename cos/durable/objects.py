@@ -192,7 +192,7 @@ def my_person() -> str:
 
 
 def popup(text: str) -> bool:
-    to = (machine.read() or {}).get("notify") or my_person()
+    to = machine.notify_to() or my_person()
     return bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
 
 

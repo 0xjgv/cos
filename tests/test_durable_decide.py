@@ -41,7 +41,7 @@ class DecideTests(unittest.TestCase):
         (cls.h.dir / "gh.py").write_text(MERGE + GH)
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
 
     @classmethod
     def tearDownClass(cls):
@@ -164,7 +164,7 @@ class DecideTests(unittest.TestCase):
         self.cos("watch", key, sid="t-5")
         pops = lambda: [e for e in self.sends(key) if e.startswith("send --notify ")]
         wait_until(pops)
-        self.assertEqual(pops(), [f"send --notify phone cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
+        self.assertEqual(pops(), [f"send --notify phone/cos-actions cos dc/r#5: PR 5 {key} is ready to merge (review APPROVED, "
                                   "checks green); cos queue lists it"])
 
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):

@@ -1,14 +1,13 @@
-"""Where a lead's Rex pane opens: beside the chief's pane, in the chief's tab.
+"""Where a lead's Rex pane opens: beside its parent's pane, in the parent's tab.
 
-The chief's pane is the block `cos chief` wrote to the ledger's chief.lock, while that chief holds the lease.
-A lead joins the chief's tab while that tab fits it, and the leads there are rebalanced after each open; else
-a launch opens in its own tab of the chief's session (--tab). With no live chief pane, each lead opens in its
-own tab of the Rex session <ledger>-leads (--new-session; not the ledger's name, which older --new-session
-leads' sessions carry). A
-resume replays its launch's placement and takes neither flag, so one that does not fit the chief's tab opens
-beside a shell in a new tab of <ledger>-leads, which is closed once the resume returns: the lead keeps the tab.
+The parent is the session that ran `cos start`; its pane is the block the task records (parent_pane), while that
+pane runs a program other than a bare shell. A lead joins the parent's tab while that tab fits it, and the leads
+there are rebalanced after each open; else a launch opens in its own tab of the parent's session (--tab). With no
+running parent pane, each lead opens in its own tab of the Rex session <ledger>-leads (--new-session). A resume
+replays its launch's placement and takes neither flag, so one that does not fit the parent's tab opens beside a
+shell in a new tab of <ledger>-leads, which is closed once the resume returns: the lead keeps the tab.
 
-usage: LEDGER_DIR=<ledger> leadpane.py rex-agents <launch|resume> ...
+usage: LEDGER_DIR=<ledger> leadpane.py [--beside <block>] rex-agents <launch|resume> ...
 Runs rex-agents placed so, holding the ledger's leadpane.lock through it, and exits with its status."""
 import fcntl
 import hashlib
@@ -22,15 +21,14 @@ from pathlib import Path
 
 try:
     from .identities import owner_hash, worker_record
-    from .leases import lease_status
 except ImportError:
     from identities import owner_hash, worker_record
-    from leases import lease_status
 
 LEADS_SUFFIX = "-leads"
 LEAD_PANES = 6
 WORKER = "rex-agents:"
 NOT_FOUND = re.compile(r'(block|session) target "[^"\n]+" not found')
+SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 
 
 class Error(Exception):
@@ -111,20 +109,13 @@ def fits(window, anchor, owner, ignore=None):
     return len(leads) < LEAD_PANES
 
 
-def chief(ledger):
-    """(block, owner): the live chief's pane from chief.lock, and the conversation chief-address.json records
-    under the same lease token. (None, None) while no chief holds the lease: a quit chief's pane may host
-    another chief by now. owner is None until the new chief's SessionStart hook records it."""
-    live, held = lease_status(Path(ledger) / "chief.lock")
-    if not live:
-        return None, None
-    try:
-        rec = json.loads((Path(ledger) / "chief-address.json").read_text())
-    except (OSError, ValueError):
-        rec = {}
-    rec = rec if isinstance(rec, dict) else {}
-    same = rec.get("session_id") and rec.get("token") == held.get("token")
-    return held.get("block"), (f"claude-code:{rec['session_id']}" if same else None)
+def runs(session, block):
+    """Whether Rex runs a program other than a bare shell with no agent status records in block of session."""
+    got = [rex("block", "call", "-s", session, "-b", block, method) for method in ("process", "program_status")]
+    if not all(isinstance(g, dict) for g in got):
+        raise Error(f"rex block call {block}: not an object")
+    name = str((got[0].get("foreground") or {}).get("name") or "").lstrip("-")
+    return not (name in SHELLS and not got[1].get("records"))
 
 
 def leads_label(ledger):
@@ -153,24 +144,25 @@ def scratch(ledger, owner):
         raise Error(f"cannot read the tab Rex made in {label}: {exc}") from exc
 
 
-def placed(ledger, command, owner=None, ignore=None):
-    """(argv, scratch block or None, chief's pane to reflow or None): command, a rex-agents launch or resume
-    argv, placed for owner.
+def placed(ledger, command, owner=None, ignore=None, beside=None):
+    """(argv, scratch block or None, parent's pane to reflow or None): command, a rex-agents launch or resume
+    argv, placed for owner beside the parent's pane, block id beside or None.
 
-    The chief's tab fits only its own conversation's leads, so an earlier chief's lead, resumed after a restart,
-    never takes the new chief's tab. A resume whose record places it by itself (an older --new-session lead,
-    --with, --group) or that has no record is left as it is."""
+    The parent's tab fits only owner's own leads. A resume whose record places it by itself (an older
+    --new-session lead, --with, --group) or that has no record is left as it is."""
     owner, rec = owner or caller(), {}
     launch = command[1:2] == ["launch"]
     if not launch:
         rec = worker_record(owner, command[command.index("--name") + 1])
         if not rec or rec.get("new_session") or rec.get("group") or rec.get("beside"):
             return command, None, None
-    block, chief_owner = chief(ledger)
-    found = view(block) if isinstance(block, str) and block.startswith("block:") else None
+    block = beside if isinstance(beside, str) and beside.startswith("block:") else None
+    found = view(block) if block else None
     window = window_of(found, block) if found else None
+    if window and not runs(found["session_id"], block):
+        window = None
     at = [command[0], "--session", found["session_id"], "--block", block, *command[1:]] if window else None
-    if window and chief_owner == owner and fits(window, block, owner, ignore):
+    if window and fits(window, block, owner, ignore):
         return at, None, block
     if launch:
         if window:
@@ -249,13 +241,13 @@ def lock(ledger, wait=60):
     raise Error(f"another placement has held {Path(ledger) / 'leadpane.lock'} for {wait}s")
 
 
-def run(ledger, command, execute, owner=None, ignore=None):
-    """execute(argv) for command placed for owner, under the ledger's lock; then rebalances the chief's tab it
-    joined, or closes the scratch tab's shell, so the resumed lead has the tab. A failed reflow or close costs
-    a stderr line, never the result."""
+def run(ledger, command, execute, owner=None, ignore=None, beside=None):
+    """execute(argv) for command placed for owner beside its parent's pane, under the ledger's lock; then
+    rebalances the parent's tab it joined, or closes the scratch tab's shell, so the resumed lead has the tab. A
+    failed reflow or close costs a stderr line, never the result."""
     owner = owner or caller()
     with lock(ledger):
-        argv, temp, anchor = placed(ledger, command, owner, ignore)
+        argv, temp, anchor = placed(ledger, command, owner, ignore, beside)
         try:
             return execute(argv)
         finally:
@@ -278,11 +270,14 @@ def caller():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or not os.environ.get("LEDGER_DIR"):
-        print("usage: LEDGER_DIR=<ledger> leadpane.py rex-agents <launch|resume> ...", file=sys.stderr)
+    args = sys.argv[1:]
+    beside = args[1] if args[:1] == ["--beside"] and len(args) > 1 else None
+    args = args[2:] if beside is not None else args
+    if len(args) < 2 or not os.environ.get("LEDGER_DIR"):
+        print("usage: LEDGER_DIR=<ledger> leadpane.py [--beside <block>] rex-agents <launch|resume> ...", file=sys.stderr)
         sys.exit(2)
     try:
-        sys.exit(run(os.environ["LEDGER_DIR"], sys.argv[1:], lambda argv: subprocess.run(argv).returncode))
+        sys.exit(run(os.environ["LEDGER_DIR"], args, lambda argv: subprocess.run(argv).returncode, beside=beside))
     except (Error, OSError) as exc:
         print(f"leadpane: {exc}", file=sys.stderr)
         sys.exit(1)

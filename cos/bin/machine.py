@@ -43,6 +43,14 @@ def read():
     return {k: m.get(k) for k in ("reason", "person", "rex", *NAMED)} if valid(m) else None
 
 
+def notify_to():
+    """Where the human's pop-ups go: the notify person's cos-actions session, or None for this machine's own person.
+    Reason takes a bare person only as your own name, so another person's pop-up rides to a session it runs."""
+    m = read() or {}
+    other = m.get("notify")
+    return f"{other}/cos-actions" if other and other != m.get("person") else None
+
+
 def probe():
     """{reason, person, rex} from reason-network who --json (machine, person) and rex whoami --json
     (tailscale.https.url), or None when Reason names no machine; person and rex are null when unknown."""

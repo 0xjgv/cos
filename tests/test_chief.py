@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-for _key in ("COS_CHIEF_TOKEN", "LEDGER_DIR", "LEDGER_AS"):
+for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
 
@@ -27,8 +27,7 @@ class ChiefTests(unittest.TestCase):
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
                         COS_RESTATE_INGRESS="http://127.0.0.1:9")
-        for key in ("COS_CHIEF_TOKEN", "LEDGER_AS"):
-            self.env.pop(key, None)
+        self.env.pop("LEDGER_AS", None)
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -114,158 +113,13 @@ sys.stdin.readline()
         self.assertEqual(actor, "driver")
         self.assertEqual((role, profile), ("chief", None))
 
-    def test_same_ledger_refuses_second_chief_through_a_symlink(self):
+    def test_a_second_session_on_the_ledger_is_not_refused(self):
         first = self.start("chief", "--hold")
         self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
         self.assertIsNone(first.poll(), first.stderr.read() if first.poll() is not None else "")
-        alias = self.root / "alias"
-        alias.symlink_to(self.root / "ledger")
-        result = self.cli("chief", env=dict(self.env, LEDGER_DIR=str(alias), REX_BLOCK="block:second"))
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("block:first", result.stderr)
-        self.assertIn("session:chief-tests", result.stderr)
-        stdout, _ = first.communicate("\n", timeout=5)
-        self.assertEqual(stdout, "ready\n")
-        restart = self.cli("chief")
-        self.assertEqual(restart.returncode, 0, restart.stderr)
-
-
-class ChiefAddressTests(unittest.TestCase):
-    """The chief's SessionStart hook records its session; cos chief-address resolves it live."""
-
-    script, cli, start, stop = ChiefTests.script, ChiefTests.cli, ChiefTests.start, ChiefTests.stop
-
-    def setUp(self):
-        ChiefTests.setUp(self)
-        self.script("reason-network", f"""#!{sys.executable}
-import json, os, sys
-assert sys.argv[1:] == ["who", "--json"], sys.argv
-me = os.environ.get("CLAUDE_CODE_SESSION_ID")
-root = os.path.join(os.path.dirname(sys.argv[0]), "..")
-rows = json.load(open(os.path.join(root, "reason.json")))
-# during-who.json: a record the chief's hook writes while this call runs.
-if os.path.exists(os.path.join(root, "during-who.json")):
-    os.replace(os.path.join(root, "during-who.json"), os.path.join(root, "ledger", "chief-address.json"))
-print(json.dumps({{"sessions": [dict(r, is_me=r.pop("sid") == me and r["status"] != "offline") for r in rows]}}))
-""")
-        self.script("claude", f"""#!{sys.executable}
-import json, os, subprocess, sys
-
-settings = json.loads(sys.argv[sys.argv.index("--settings") + 1])
-hook = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-fire = lambda sid: subprocess.run(hook, shell=True, check=True, text=True, input=json.dumps({{"session_id": sid}}))
-if os.environ.get("STUB_SID"):
-    fire(os.environ["STUB_SID"])
-print("ready", flush=True)
-for line in sys.stdin:
-    if not line.strip():
-        break
-    fire(line.split()[1])
-    print("fired", flush=True)
-""")
-        self.reason = self.root / "reason.json"
-        self.env["REASON_NETWORK"] = str(self.bin / "reason-network")
-        self.env.pop("CLAUDE_CODE_SESSION_ID", None)
-        self.record = self.root / "ledger" / "chief-address.json"
-        self.chief = None
-
-    def chief_start(self, session=None):
-        """End the running chief, then launch a new one whose hook records session."""
-        self.chief_end()
-        self.chief = self.start("chief", env=dict(self.env, STUB_SID=session or ""))
-        if self.chief.stdout.readline() != "ready\n":
-            self.fail(self.chief.communicate(timeout=5)[1])
-
-    def chief_end(self):
-        if self.chief:
-            self.chief.communicate("\n", timeout=5)
-            self.chief = None
-
-    def hook(self, session):
-        """The running chief's hook fires again: a resume, compaction or /clear."""
-        self.chief.stdin.write(f"hook {session}\n")
-        self.chief.stdin.flush()
-        self.assertEqual(self.chief.stdout.readline(), "fired\n")
-
-    def sessions(self, *rows):
-        self.reason.write_text(json.dumps([dict(zip(("sid", "address", "status"), r)) for r in rows]))
-
-    def lookup(self):
-        return self.cli("chief-address")
-
-    def test_chief_start_records_its_session_and_lease(self):
-        self.chief_start("sid-1")
-        rec = json.loads(self.record.read_text())
-        self.assertEqual(rec["session_id"], "sid-1")
-        self.assertEqual(rec["token"], json.loads((self.root / "ledger" / "chief.lock").read_text())["token"])
-
-    def test_lookup_returns_the_newest_live_chief(self):
-        self.chief_start("sid-1")
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        self.chief_start("sid-2")
-        self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-2", "me/cos-x-2", "idle"))
-        result = self.lookup()
-        self.assertEqual((result.returncode, result.stdout), (0, "me/cos-x-2\n"), result.stderr)
-        self.assertEqual(json.loads(self.record.read_text())["address"], "me/cos-x-2")
-
-    def test_offline_chief_is_reported_not_used(self):
-        self.chief_start("sid-1")
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        self.assertEqual(self.lookup().returncode, 0)
-        self.hook("sid-1")  # a resume or compaction keeps the session
-        self.sessions(("sid-1", "me/cos-x", "offline"), ("sid-9", "me/cos-x-2", "busy"))
-        result = self.lookup()
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("the chief me/cos-x is offline", result.stderr)
-
-    def test_ended_chief_never_wins(self):
-        self.chief_start("sid-1")
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        self.chief_end()
-        result = self.lookup()
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("me/cos-x of an ended chief", result.stderr)
-        self.assertIn("no chief holds the lease", result.stderr)
-        self.chief_start()
-        result = self.lookup()
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("the live chief has not recorded its address yet", result.stderr)
-        self.hook("sid-2")
-        self.assertIsNone(json.loads(self.record.read_text())["address"])
-        self.assertIn("session sid-2 is offline", self.lookup().stderr)
-
-    def test_lookup_refresh_keeps_a_record_written_meanwhile(self):
-        self.chief_start("sid-1")
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        newer = dict(json.loads(self.record.read_text()), session_id="sid-2", address=None)
-        (self.root / "during-who.json").write_text(json.dumps(newer))
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        self.assertEqual(json.loads(self.record.read_text()), newer)
-
-    def test_record_by_address_is_checked_by_address(self):
-        subprocess.run([sys.executable, str(ROOT / "cos/bin/chiefaddr.py"), "record", "me/cos-x"],
-                       env=self.env, check=True, stdin=subprocess.DEVNULL)
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        self.sessions(("sid-1", "me/cos-x", "offline"))
-        self.assertIn("offline", self.lookup().stderr)
-
-    def test_stale_session_falls_back_to_the_recorded_address(self):
-        subprocess.run([sys.executable, str(ROOT / "cos/bin/chiefaddr.py"), "record", "me/cos-x-2"],
-                       env=dict(self.env, CLAUDE_CODE_SESSION_ID="sid-old"), check=True, stdin=subprocess.DEVNULL)
-        self.sessions(("sid-new", "me/cos-x-2", "busy"))
-        self.assertEqual(self.lookup().stdout, "me/cos-x-2\n")
-
-    def test_new_session_keeps_the_address_to_fall_back_to(self):
-        self.chief_start("sid-1")
-        self.sessions(("sid-1", "me/cos-x", "busy"))
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-        self.hook("sid-2")  # /clear: a new session id Reason may not resolve yet
-        self.assertEqual(self.lookup().stdout, "me/cos-x\n")
-
-    def test_no_record_is_reported(self):
-        result = self.lookup()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("no chief recorded", result.stderr)
+        second = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        args = json.loads(second.stdout.splitlines()[-1])[0]
+        self.assertNotIn("hooks", json.loads(args[args.index("--settings") + 1]))
+        self.assertEqual(first.communicate("\n", timeout=5)[0], "ready\n")
+        self.assertEqual(sorted(p.name for p in (self.root / "ledger").iterdir()), ["ready"])

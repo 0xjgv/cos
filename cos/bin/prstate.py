@@ -21,6 +21,9 @@ FRAGMENT = """fragment pr on PullRequest{
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
     ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}"""
+# A branch's open PRs are read only far enough to match one to a push (watches.find_pr): at the full fragment
+# ten of them cost 21 points a read.
+HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
 # shortcut: 20 PRs per query keeps each well under GitHub's node limit (~1k nodes per PR);
 # raise it if a ledger holds many more open PRs per owner.
 CHUNK = 20
@@ -53,6 +56,12 @@ def gh(url, *args, timeout=60, partial=False):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 or partial else None
+
+
+def head(pr):
+    return {"state": pr.get("state"), "number": pr.get("number"), "url": pr.get("url") or "",
+            "branch": pr.get("headRefName") or "", "sha": pr.get("headRefOid") or "",
+            "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or ""}
 
 
 def derive(pr):
@@ -106,15 +115,13 @@ def derive(pr):
                 and (opinion.get(login) or {}).get("state") != "APPROVED"
                 and login not in requested and login not in opened_by):
             rerequest.append(login)
-    s = {"state": pr.get("state"), "number": pr.get("number"), "title": pr.get("title") or "",
-         "url": pr.get("url") or "", "branch": pr.get("headRefName") or "", "sha": sha,
+    s = {**head(pr), "title": pr.get("title") or "",
          "base": pr.get("baseRefName") or "", "base_sha": pr.get("baseRefOid") or "",
          "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
          "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
          "rerequest": rerequest if pr.get("state") == "OPEN" else [],
          "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
          "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
-         "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or "",
          "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
          "diff": diff(pr)}
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
@@ -203,12 +210,14 @@ def states(urls):
                     args += ["-f", f"h{i}={m[3]}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$h{i}:String!")
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{"
-                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{...pr}}}}}}")
+                                   f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{{HEAD}}}}}}}")
                 else:
                     args += ["-F", f"n{i}={m[3]}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
-            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}\n{FRAGMENT}"
+            query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
+            if any(m.re is URL for _, m in batch):
+                query += f"\n{FRAGMENT}"
             out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
             try:
                 data = json.loads(out)["data"]
@@ -229,7 +238,7 @@ def states(urls):
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
                     continue
                 try:
-                    s = derive(pr)
+                    s = head(pr) if m.re is TREE else derive(pr)
                 except Exception as exc:
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
