@@ -13,7 +13,7 @@ It runs the real `cos durable serve` objects on the test `restate-server` that `
 It has its own state root (`COS_STATE`), its own `machine.json` (person `far`, orchestrator `me`), its own `HOME`, and its own stub `rex`, `rex-agents`, `claude` and `reason-network` first on its `PATH`.
 It runs a real `cos teammate host`.
 `AutoCloseTests` adds a `far` ledger run by this tree's `cos.ledger`,
-a real git repo with a worktree per task,
+a real git repo with a worktree and a rex-agents worker record per task,
 and stub `rex-agents` (live workers in a file, `cleanup --name` dropping only the caller's worker of that name),
 `gh` (the PR's state from a file) and `wt-impl` (`git worktree remove`),
 so `far`'s host runs the real `cos close`.
@@ -45,7 +45,7 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_a_closed_prs_gone_lead_is_dropped_after_the_fallback` (`AutoCloseTests`) | A closed PR whose lead is gone (the end notice `failed`) counts it told, and the close still runs: task `dropped`, worktree removed. | The same. |
 | `test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why` (`AutoCloseTests`) | A dirty worktree refuses the close: pane, worktree and task stay, and the driver gets one ledger item naming the uncommitted changes, and a second reap for the same end reruns nothing. | The refusal's `ledger ask --key`. |
 | `test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human` (`AutoCloseTests`) | With an unreadable ledger on `far` and no lead task found, the close reads `unknown`; it reaps three times in all, then pops up the human once. A reap from an earlier end (another `told`) does nothing. | `Owner.reap`'s retry, pop-up and `told` guard. |
-| `test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed` (`AutoCloseTests`) | A live lead whose end notice send fails is still counted told, but its reap leaves the task, pane and worktree and asks the driver. | `heard` in the end report and close request. |
+| `test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed` (`AutoCloseTests`) | A live lead whose end notice send fails is still counted told, but its reap leaves the task, pane and worktree and asks the driver. | `notice` in the end report and close request. |
 | `test_an_entry_that_names_no_machine_pops_up_the_human_instead_of_closing_on_the_orchestrator` (`AutoCloseTests`) | A push subscriber with no person sends no close request and pops up the human. | `Owner.reap` reading the entry's current `person` with no orchestrator fallback. |
 | `test_far_on_another_commit_than_the_orchestrators_endpoint_says_so` | The real `Cos.version` answers through the test server's ingress with the source tree's build. `cos doctor --alert` on `far`, run as `cos serve --host-only` runs it, prints nothing at that commit; with `cos.__commit__` set to another commit before `cos.cli` imports it, it prints one problem naming both builds and pops it up through `far`'s `reason-network`. | A comparison of versions instead of commits: every build here reports 0.0.0. |
 

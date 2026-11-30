@@ -540,11 +540,17 @@ When a PR merges or closes, each subscriber that has not declined it, a lead inc
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
 A subscriber that leads no open task on the PR, such as a `cos watch` session, or a task a chief already closed, closes nothing.
-The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live in Reason again now),
-or when the rex-agents worker `cos close` would stop by name is not that subscriber on this task (`identities.task_worker`: another ledger, task, worktree or conversation).
+The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live in its Rex pane or Reason again now),
+or when a rex-agents worker `cos close` would stop by name,
+live or recorded,
+is not verified as that subscriber on this task (`identities.task_worker`: its record names this ledger, task, worktree and conversation).
 That, or a refused close (a dirty worktree, say), leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>`), naming why.
 A refusal whose item cannot be written reads `unknown`, so it is tried again and pops you up as below.
-Nothing runs when the PR reads open again by then, nor for a reap left from an earlier end of a reopened PR, nor again for a close already answered delivered or failed at that end.
+Nothing runs when the PR reads open again by then,
+nor for a reap left from an earlier end of a reopened PR,
+nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,
+conversation and end,
+so a retry after a lost reply gets it again without acting.
 A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does an entry that names no machine or a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.

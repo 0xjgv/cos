@@ -26,7 +26,14 @@ a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set
 a watcher, a todo, done or dropped task, or another PR closing nothing, `delivered`;
 an unreadable ledger skipped when a later one holds the task;
 a Codex lead found by its rex-agents record closed like a Claude one;
-a rex-agents worker of another ledger, task or conversation (a relaunch), or a lead that missed its end notice (`notice` missed or absent, or gone and live again), not closed and one item to the driver, a still-gone one closed and an unreadable Reason `unknown`;
+the verified lead task found past an earlier ledger's same-named one;
+a delivered or failed close given again for the same end without acting, a later end acting afresh;
+a rex-agents worker of another ledger,
+task or conversation (a relaunch),
+or a live one whose record cannot be read,
+or a lead that missed its end notice (`notice` missed or absent, or gone and live again in Reason or its Rex pane),
+not closed and one item to the driver,
+a still-gone one closed and an unreadable Reason `unknown`;
 a gone session not resumed replying `gone: true`;
 a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>`, `unknown` when that item cannot be written;
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;

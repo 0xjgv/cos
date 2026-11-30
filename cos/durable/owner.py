@@ -180,7 +180,8 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
     the machine its subscriber entry names now closes the ledger task it leads on the PR (cos close), if any. The
     reply is kept as close. An unknown reply reaps again, up to REAPS in all; the last one, an entry that names no
     machine, or a host too old to know a close request pops up the human. A refusal is the host's to report: it asks
-    the task's driver. A close already answered delivered or failed for that told is not asked again."""
+    the task's driver. A close already answered delivered or failed for that told, or tried as often, is not asked
+    again."""
     session_key(ctx.key(), "reap")
     url, told, tried = (arg.get(k) for k in ("pr", "told", "try")) if isinstance(arg, dict) else (None,) * 3
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(told, str) \
@@ -189,15 +190,19 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
     me, tried, state = ctx.key(), tried or 1, await ctx.object_call(pr_get, key=url, arg=None)
     prs = await ctx.get("prs", type_hint=dict) or {}
     done = (prs.get(url) or {}).get("close") or {}
+    answered = done.get("told") == told \
+        and (done.get("result") in ("delivered", "failed") or done.get("try", 0) >= tried)
     if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or (state.get("told") or {}).get(me) != told \
-            or done.get("told") == told and done.get("result") in ("delivered", "failed"):
+            or answered:
         return
-    person = next((s["person"] for s in subscribers(state) if s["owner"] == me), "")
-    request = {"id": ctx.request().id, "conv": me, "close": url, "notice": arg.get("notice", "missed")}
+    entry = next((s for s in subscribers(state) if s["owner"] == me), {})
+    person = entry.get("person") or ""
+    request = {"id": ctx.request().id, "conv": me, "close": url, "notice": arg.get("notice", "missed"),
+               "pane": entry.get("pane") or None, "end": told}
     reply = await deliver(ctx, person, request) if person else \
         {"id": request["id"], "result": "failed", "why": "its subscriber entry names no machine"}
-    ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=dict(reply, to=person, told=told,
-                                                                     at=int(await ctx.time())))})
+    close = {**reply, "to": person, "told": told, "try": tried, "at": int(await ctx.time())}
+    ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=close)})
     if reply["result"] == "unknown" and tried < REAPS:
         ctx.object_send(reap, key=me, arg={**arg, "try": tried + 1}, send_delay=ack_delay(),
                         idempotency_key=f"reap:{url}:{me}:{told}:{tried + 1}")

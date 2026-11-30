@@ -163,7 +163,7 @@ CHIEF = "claude-code:chief-1"
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class AutoCloseTests(Wakes, unittest.TestCase):
     """A lead's ledger task closed on its machine, far, an ack delay after it was told its PR ended."""
-    ACK_S = "4"
+    ACK_S, DELIVER_S = "4", "30"
 
     @classmethod
     def setUpClass(cls):
@@ -195,7 +195,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         return got.stdout
 
     def task(self, n, state="review"):
-        """Lead task t<n> of PR n on far, its worktree checked out, its lead c<n>-1 a live worker of the chief."""
+        """Lead task t<n> of PR n on far, its worktree checked out, its lead c<n>-1 a live worker of the chief with
+        its rex-agents record."""
         wt = self.repo / ".worktrees" / f"feat-{n}"
         self.git("worktree", "add", "-q", "-b", f"feat-{n}", str(wt))
         self.ledger("new", f"t{n}", f"task {n}", "--lead", f"lead-{n}")
@@ -205,8 +206,14 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.ledger("set", f"t{n}", f"pr={URL.format(n)}", f"branch=feat-{n}", f"worktree={wt}",
                     f"owner={CHIEF}")
         self.ledger("set", f"t{n}", f"lead_conversation={conv(n, 1)}")
+        chief = hashlib.sha256(CHIEF.encode()).hexdigest()[:16]
         with (self.far.stubs / "panes").open("a") as f:
-            f.write(f"lead-{n} {hashlib.sha256(CHIEF.encode()).hexdigest()[:16]}\n")
+            f.write(f"lead-{n} {chief}\n")
+        # The worker record cos start leaves, which names its ledger, task and worktree.
+        record = Path(self.far.env["XDG_STATE_HOME"]) / "rex-agents" / "workers" / chief / f"lead-{n}.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps({"kind": "claude", "id": f"c{n}-1", "cwd": str(wt),
+                                      "env": [f"LEDGER_DIR={self.ledger_dir}", f"LEDGER_AS=t{n}"]}))
         return wt
 
     def show(self, n):
@@ -233,7 +240,9 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.h.wait_completed(self.h.send("Owner", conv(n, 1), "reap", {"pr": URL.format(n), "told": told}))
 
     def closes(self, n, k):
-        return wait_until(lambda: (self.owner(n, k) or {}).get("close"), timeout=30)
+        """The close reply the Owner keeps, once its machine answered it."""
+        return wait_until(lambda: ((self.owner(n, k) or {}).get("close") or {}).get("result") not in (None, "unknown")
+                          and self.owner(n, k)["close"], timeout=60)
 
     def test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not(self):
         wt = self.task(801)
