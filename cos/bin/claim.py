@@ -31,6 +31,8 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 
 
 def state_root():
@@ -83,22 +85,58 @@ def git_push(words, here):
     return here, (args[0] if args else None), args[1:]
 
 
-def pushes(command, cwd):
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    here, found, words = cwd, [], []
-    for token in [*lex, ";"]:
-        if not re.fullmatch(r"[;&|()<>]+", token):
+def tokens(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
+    lex.whitespace, lex.whitespace_split = " \t\r", True
+    try:
+        return list(lex)
+    except ValueError:
+        return []
+
+
+def scan(lexed, here, found, cd=True):
+    words = []
+    for token in [*lexed, ";"]:
+        if not re.fullmatch(r"[;&|()<>\n]+", token):
             words.append(token)
             continue
         if token[0] in "<>" and words and words[-1].isdigit():
             words.pop()  # the fd of 2>&1
-        if words[:1] == ["cd"] and len(words) > 1:
+        if cd and words[:1] == ["cd"] and len(words) > 1:
             here = os.path.join(here, os.path.expanduser(words[1]))
         push = git_push(words, here)
-        if push:
+        if push and push not in found:
             found.append(push)
         words = []
+    return here
+
+
+def bodies(lines):
+    """The indexes of lines inside a heredoc, terminator included: a `cd` there is text, not a move.
+    shortcut: a quoted `<< word` reads as a heredoc, which only stops later lines from moving the cwd."""
+    inside, ends = set(), []
+    for i, line in enumerate(lines):
+        if ends:
+            inside.add(i)
+            tabs, end = ends[0]
+            if (line.lstrip("\t") if tabs else line) == end:
+                ends.pop(0)
+            continue
+        for m in HEREDOC.finditer(line):
+            if line[:m.start()].count("$((") <= line[:m.start()].count("))"):
+                ends.append((m[1] == "-", m[2] or m[3] or m[4]))
+    return inside
+
+
+def pushes(command, cwd):
+    """The command lexes whole, so a quote may span lines, and each line lexes alone, so a heredoc body or a comment
+    that breaks the whole costs only its own line; proven() drops a push such text names that did not happen."""
+    text, found = CONTINUED.sub(r"\1", command), []
+    scan(tokens(text), cwd, found)
+    here, lines = cwd, text.split("\n")
+    inside = bodies(lines)
+    for i, line in enumerate(lines):
+        here = scan(tokens(line), here, found, cd=i not in inside)
     return found
 
 

@@ -126,7 +126,10 @@ sys.exit(1 if errors else 0)
         gh.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
-        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+        # A lead's cos/shims git would exec the git stub again: the stubs wrap the real tools, never the shims.
+        self.path = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
+                                    if not p.rstrip("/").endswith("/cos/shims"))
+        self.env.update(PATH=f"{bin_}:{self.path}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
                         CLAUDE_CONFIG_DIR=str(t / "claude"), COS_LEAD_CONFIG=str(t / "lead"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         (t / "state").mkdir()
@@ -517,7 +520,7 @@ sys.exit(1 if errors else 0)
         G, _, _ = self.gitworld()
         t = self.tmp
         git = t / "bin" / "git"
-        git.write_text(f"#!/bin/sh\necho \"$*\" >> {t / 'git-calls'}\nexec {shutil.which('git')} \"$@\"\n")
+        git.write_text(f"#!/bin/sh\necho \"$*\" >> {t / 'git-calls'}\nexec {shutil.which('git', path=self.path)} \"$@\"\n")
         git.chmod(0o755)
         live, gone = f"{G}/.worktrees/feat/live", f"{G}/.worktrees/feat/agent-review"
         subprocess.run(["git", "-C", str(G), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
