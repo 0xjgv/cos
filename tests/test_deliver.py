@@ -322,6 +322,26 @@ class Deliver(unittest.TestCase):
         self.assertEqual([(c["argv"], c["ledger"], c["as"]) for c in calls], [(["a"], str(self.state / "L2"), None)])
         self.assertIn(f"c-1 {CONV}: delivered: closed a: done", err)
 
+    def test_a_task_its_lead_set_done_with_its_worktree_still_there_goes_to_the_driver(self):
+        lead = {"id": "a", "lead": "lead-a", "state": "done",
+                "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}
+        boards = self.ledgers(L1=[lead])
+        for i, state in enumerate(("done", "dropped")):
+            self.world({"boards": {"L1": {"tasks": [dict(lead, state=state)]}} if i else boards})
+            reply, calls, _ = self.close(id=f"c-{i}")
+            why = (f"a reads {state} but its worktree {self.cwd} is still there, so cos close never ran: "
+                   + ("ledger set a state=active" if state == "done"
+                      else "ledger set a state=todo, then state=active")
+                   + ", then cos close a")
+            self.assertEqual(reply, {"id": f"c-{i}", "result": "failed", "why": why}, state)
+            self.assertEqual([c["cmd"] for c in calls], ["ledger"], state)
+            self.assertEqual(calls[0]["argv"][:2], ["ask", "-"], "an ended task takes no item of its own")
+        # Its worktree gone, as a chief's cos close leaves it: nothing to close.
+        gone = dict(lead, fields=dict(lead["fields"], worktree=str(self.tmp / "gone")))
+        self.world({"boards": {"L1": {"tasks": [gone]}}})
+        reply, calls, _ = self.close(id="c-9")
+        self.assertEqual((reply["result"], calls), ("delivered", []))
+
     def test_a_lead_known_only_by_its_rex_agents_record_is_closed_claude_or_codex(self):
         for i, kind in enumerate(("claude", "codex")):
             shutil.rmtree(self.tmp / "xdg", ignore_errors=True)
@@ -421,7 +441,9 @@ class Deliver(unittest.TestCase):
         for i, (case, task) in enumerate(cases.items()):
             self.world({"boards": dict(boards, L1={"tasks": [task]})})
             reply, calls, _ = self.close(id=f"c-{i}")
-            why = f"no open task here has {CONV} as the lead of {PR}; nothing to close"
+            ended = task["state"] in ("done", "dropped")
+            why = f"a is {task['state']} and its worktree is gone; nothing to close" if ended \
+                else f"no open task here has {CONV} as the lead of {PR}; nothing to close"
             self.assertEqual(reply, {"id": f"c-{i}", "result": "delivered", "why": why}, case)
             self.assertEqual(calls, [], case)
 

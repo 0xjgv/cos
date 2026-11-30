@@ -533,7 +533,8 @@ When a PR merges or closes, each subscriber that has not declined it, a lead inc
 `PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
-A subscriber that leads no open task on the PR, such as a `cos watch` session, or a task a chief already closed, closes nothing.
+A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
+a task that reads done or dropped with its worktree still there (its lead set the state itself) goes to its driver with the lines that reopen and close it.
 The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live again now in its recorded Rex pane, its worker's current one or Reason),
 or when a rex-agents worker `cos close` would stop by name,
 live or recorded,

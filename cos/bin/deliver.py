@@ -139,9 +139,9 @@ def lead_of(conv):
 
 
 def lead_task(url, conv):
-    """(ledger, task) of the open task whose pr is url and whose lead is conv; None when no task's is;
-    effects.READ_FAILED when none is and a ledger's board cannot be read."""
-    unread = False
+    """(ledger, task) of the open task whose pr is url and whose lead is conv, else of such a task that reads done or
+    dropped; None when no task's is; effects.READ_FAILED when none is open and a ledger's board cannot be read."""
+    unread, ended = False, None
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
@@ -149,11 +149,13 @@ def lead_task(url, conv):
             continue
         for t in board["tasks"]:
             fields = t.get("fields") or {}
-            if t.get("state") not in ("active", "review", "blocked") or pr_key(fields.get("pr")) != url:
+            if t.get("state") == "todo" or pr_key(fields.get("pr")) != url \
+                    or conv not in (fields.get("lead_conversation"), identities.task_worker(ledger, t)[0]):
                 continue
-            if conv in (fields.get("lead_conversation"), identities.task_worker(ledger, t)[0]):
+            if t["state"] not in ("done", "dropped"):
                 return ledger, t
-    return effects.READ_FAILED if unread else None
+            ended = ended or (ledger, t)
+    return effects.READ_FAILED if unread else ended
 
 
 CLOSE = Path(__file__).resolve().parent / "cos-close"
@@ -173,9 +175,9 @@ def close(r):
         else closing(url, conv, r.get("notice"), r.get("pane"))
     if item:
         keep(replies(), key, {"result": "refused", "why": why, "item": item}, time.time())
-        ledger, task, text = item
+        ledger, task, text, on = item
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
-        if not effects.ask(task, text, "driver", f"auto-close:{task}:{end}", env=env, timeout=20):
+        if not effects.ask(on, text, "driver", f"auto-close:{task}:{end}", env=env, timeout=20):
             return "unknown", f"{why}; the ledger item to its driver failed too"
     if result != "unknown":
         keep(replies(), key, {"result": result, "why": why}, time.time())
@@ -183,13 +185,22 @@ def close(r):
 
 
 def closing(url, conv, notice, pane):
-    """(result, why, item): item is [ledger, task, text] when the task's driver must decide."""
+    """(result, why, item): item is [ledger, task, text, the task to ask on ("-" for an ended one)] when the task's
+    driver must decide."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
         return "unknown", "a ledger board could not be read, so its lead task is unknown", None
     if not found:
         return "delivered", f"no open task here has {conv} as the lead of {url}; nothing to close", None
     ledger, t = found
+    wt = t["fields"].get("worktree") or ""
+    if t["state"] in ("done", "dropped"):
+        if not wt or not os.path.isdir(wt):
+            return "delivered", f"{t['id']} is {t['state']} and its worktree is gone; nothing to close", None
+        reopen = "state=active" if t["state"] == "done" else "state=todo, then state=active"
+        why = (f"{t['id']} reads {t['state']} but its worktree {wt} is still there, so cos close never ran: "
+               f"ledger set {t['id']} {reopen}, then cos close {t['id']}")
+        return "failed", why, [ledger, t["id"], f"{url} ended: {why}", "-"]
     owner, name = t["fields"].get("owner") or "", t.get("lead") or t["id"]
     workers = effects.live_workers()
     if workers is None:
@@ -210,7 +221,7 @@ def closing(url, conv, notice, pane):
             return "delivered", " ".join(out.split()), None
         why = " ".join(err.split())[-300:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
-    return "failed", why, [ledger, t["id"], text]
+    return "failed", why, [ledger, t["id"], text, t["id"]]
 
 
 def transcript_home(native):
