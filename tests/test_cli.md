@@ -6,6 +6,7 @@
 `cos pr` from one GraphQL call and no Restate read (a lead, a number, a PR URL, and a PR URL with no ledger),
 `cos prompt`,
 `cos profiles` (each packaged and user profile with its harness and when to use it, a user profile winning a clash, a missing description reported, `--json`),
+`cos profile` refusing an unknown `permission_mode` before it launches anything,
 `cos doctor` (this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
 a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,

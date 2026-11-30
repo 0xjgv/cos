@@ -64,7 +64,10 @@ tasks() {
              + {lessons: [$ls[] | select(.wake == $i) | .text],
                 actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
      decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
-     pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default"), harness: ($f.harness // "default")}' "$2"
+     pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default"), harness: ($f.harness // "default"),
+     # Only a recorded Claude worker has a permission mode: no lead_conversation means no launch was recorded.
+     permission: (if ($f.lead_conversation // "" | startswith("claude-code:") | not) then null
+                  elif ($f.permission // "") == "" then "bypassPermissions" else $f.permission end)}' "$2"
 }
 
 pr_counts() {

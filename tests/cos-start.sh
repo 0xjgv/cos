@@ -563,6 +563,21 @@ start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
+# A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
+# covered in tests/test_directory.py).
+mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
+printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
+printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
+printf 'Try auto.\n' >"$tmp/brief am.md"
+grep -qF -- "--effort medium --permission-mode auto --task-file" <<<"$(start am --profile autolead --dry-run)" ||
+  fail "auto profile: dry run $(start am --profile autolead --dry-run)"
+rm -f "$tmp/log"
+start am --profile autolead >/dev/null || fail "auto profile: exited $?"
+grep -qF -- "--effort medium --permission-mode auto --task-file" "$tmp/log" || fail "auto profile: launch $(cat "$tmp/log")"
+printf 'Try yolo.\n' >"$tmp/brief bm.md"
+refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
+  bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
+[[ ! -e $tmp/tasks/bm.json ]] && ! git -C "$repo" rev-parse -q --verify feat-bm >/dev/null || fail "unknown permission mode: changed state"
 
 # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default, an empty variable and an explicit profile beat it.
 printf 'Default profile.\n' >"$tmp/brief dp.md"
@@ -832,6 +847,48 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+# --recover takes the permission mode from the task's profile.
+jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "auto recover: exited $?"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
+# An unknown mode refuses --recover of a lost conversation (no rex-agents record with a conversation) before
+# wt-impl refreshes the worktree; one whose record holds a conversation is refreshed and resumes with its flags.
+jq '.fields.profile = "badmode" | .fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+printf '.env\n' >"$repo/.worktreeinclude"
+echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode: exited 0"
+[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
+  fail "recover, unknown mode: stderr $err"
+[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
+grep -q -e '^wt-impl' -e '^ledger' "$tmp/log" && fail "recover, unknown mode: changed state: $(cat "$tmp/log")"
+old_key=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
+[[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+# A task with no owner resumes as the caller, so the caller's record decides.
+jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+my_key=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode, no owner: not resumed"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+# A deleted profile still lets --recover reopen a resumable conversation.
+jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, deleted profile: not resumed"
+rm "$tmp/resumable"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"

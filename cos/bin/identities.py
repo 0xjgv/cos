@@ -61,21 +61,27 @@ def task_worker(ledger, task):
     rec = worker_record(fields.get("owner"), name)
     env = rec.get("env")
     if not isinstance(env, list) or not all(isinstance(item, str) for item in env):
-        return None, None
+        return None, None, None
     values = dict(item.split("=", 1) for item in env if "=" in item)
     cwd = fields.get("worktree")
     if (not values.get("LEDGER_DIR") or os.path.realpath(values["LEDGER_DIR"]) != os.path.realpath(ledger)
             or values.get("LEDGER_AS") != task["id"] or not cwd
             or not isinstance(rec.get("cwd"), str) or os.path.realpath(rec["cwd"]) != os.path.realpath(cwd)):
-        return None, None
-    # rex-agents records no profile: cos start passes it as COS_PROFILE.
-    return record_conversation(rec), values.get("COS_PROFILE") or None
+        return None, None, None
+    # rex-agents records no profile: cos start passes it as COS_PROFILE. A record without permission_mode
+    # (an older rex-agents, a Codex worker) gives None.
+    mode = rec.get("permission_mode")
+    return record_conversation(rec), values.get("COS_PROFILE") or None, mode if isinstance(mode, str) else None
 
 
 def remember_worker(ledger, task):
     fields = task["fields"]
-    lead, profile = task_worker(ledger, task)
-    if not lead or (lead == fields.get("lead_conversation") and profile == fields.get("lead_profile")):
+    lead, profile, mode = task_worker(ledger, task)
+    # The task records the mode the worker launched with when it is not bypassPermissions, for cos retro.
+    had = fields.get("permission") or ""
+    want = had if mode is None else "" if mode == "bypassPermissions" else mode
+    permission = [f"permission={want}"] if want != had else []
+    if not lead or (lead == fields.get("lead_conversation") and profile == fields.get("lead_profile") and not permission):
         return True
     before = fields.get("lead_conversation") or ""
     conditions = {"lead": task.get("lead") or "", "owner": fields["owner"], "lead_conversation": before,
@@ -83,7 +89,7 @@ def remember_worker(ledger, task):
     args = [arg for key, value in conditions.items() for arg in ("--if", f"{key}={value}")]
     try:
         done = subprocess.run(["ledger", "set", task["id"], "--as", "directory", *args,
-                               f"lead_conversation={lead}", f"lead_profile={profile or ''}"],
+                               f"lead_conversation={lead}", f"lead_profile={profile or ''}", *permission],
                               env=dict(os.environ, LEDGER_DIR=str(ledger)), capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=20)
     except (OSError, subprocess.TimeoutExpired):

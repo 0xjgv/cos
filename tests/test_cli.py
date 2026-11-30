@@ -330,6 +330,14 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(args[:7], ["--model", "claude-sonnet-5-5", "--effort", "high",
                                     "--permission-mode", "bypassPermissions", "--settings"])
 
+    def test_unknown_permission_mode_launches_nothing(self):
+        self.harness("claude")
+        self.profile("yolo", "permission_mode: yolo\n", "- Work.")
+        got = self.launch("yolo")
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("cos profile: profile yolo: unknown permission_mode 'yolo'", got.stderr)
+        self.assertEqual(got.stdout, "")
+
     def test_codex_receives_profile_terms_as_developer_instructions(self):
         self.harness("codex")
         terms = '- Inspect "the change" first.\nCheck it: 🧪\x7f'

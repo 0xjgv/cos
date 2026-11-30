@@ -20,10 +20,16 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
 CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
+# shortcut: the choices `claude --help` lists for --permission-mode; update when Claude Code adds one.
+PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual", "plan")
 
 
 class Error(Exception):
     pass
+
+
+class ModeError(Error):
+    """An unknown permission_mode: profiles.py resolve exits 3, so cos start --recover can refuse it alone."""
 
 
 def user_config():
@@ -55,6 +61,11 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
+    # Before the terms and every other field, so cos start --recover tells this error from the rest.
+    mode = meta.get("permission_mode")
+    if mode and mode not in PERMISSION_MODES:
+        raise ModeError(f"profile {path.parent.name}: unknown permission_mode '{mode}': "
+                        f"use one of {', '.join(PERMISSION_MODES)}")
     for key in ("skills", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
@@ -235,6 +246,9 @@ def main(argv):
             return 2
     try:
         print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"))))
+    except ModeError as e:
+        print(e, file=sys.stderr)
+        return 3
     except (Error, OSError) as e:
         print(e, file=sys.stderr)
         return 1

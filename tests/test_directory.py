@@ -121,7 +121,10 @@ elif args[0] == "launch":
     path.parent.mkdir(parents=True, exist_ok=True)
     # rex-agents records no profile; cos start passes it as the COS_PROFILE env (as --profile team would).
     env = [args[i+1] for i, flag in enumerate(args) if flag == "--env"] + ["COS_PROFILE=team"]
-    path.write_text(json.dumps({"kind": "claude", "id": "old-lead", "cwd": cwd, "env": env}))
+    rec = {"kind": "claude", "id": "old-lead", "cwd": cwd, "env": env}
+    if "--permission-mode" in args:
+        rec["permission_mode"] = args[args.index("--permission-mode") + 1]
+    path.write_text(json.dumps(rec))
     (root / "workers").write_text(json.dumps({"workers": [{"owner": key, "name": name, "session": "s", "block": "b"}]}))
 elif args[0] == "resume":
     sys.exit("No record for worker")
@@ -214,6 +217,36 @@ print(dest)
         self.assertIn(old["history"][-1], current["history"])
         self.assertEqual(current["pr"]["state"], "OPEN")
         self.assertIn("old-lead", self.run_cos("directory", PR))
+
+    def test_launch_records_the_workers_permission_mode_when_not_bypass(self):
+        repo = self.root / "repo"
+        subprocess.run(["git", "init", "-qb", "main", str(repo)], env=self.env, check=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=f@example.com",
+                        "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
+        brief = self.root / "brief.md"
+        brief.write_text("Fixture task\n")
+        self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture", "--title", "Fixture",
+                     "--brief", str(brief), "--done", "Fixture done",
+                     env=dict(self.env, CLAUDE_CODE_SESSION_ID="starter"))
+        record, = (self.root / "xdg/rex-agents/workers").glob("*/same.json")
+        rec = json.loads(record.read_text())
+        self.assertEqual(rec["permission_mode"], "bypassPermissions")
+
+        def remember(**change):
+            record.write_text(json.dumps({k: v for k, v in dict(rec, **change).items() if v is not None}))
+            task = next(t for t in json.loads(self.run_cos("ledger", "board", "--all", "--json"))["tasks"]
+                        if t["id"] == "same")
+            subprocess.run([sys.executable, "-c", "import json, sys; from cos.bin.identities import remember_worker; "
+                            "sys.exit(not remember_worker(sys.argv[1], json.loads(sys.argv[2])))", str(self.ledger),
+                            json.dumps(task)], env=dict(self.env, PYTHONPATH=str(ROOT)), cwd=ROOT, check=True)
+            shown = json.loads(self.run_cos("ledger", "show", "--json", "same"))
+            return shown["fields"].get("permission")
+
+        self.assertIsNone(json.loads(self.run_cos("ledger", "show", "--json", "same"))["fields"].get("permission"))
+        self.assertEqual(remember(permission_mode="auto"), "auto")
+        # A record without the key (an older rex-agents) leaves the task's mode alone.
+        self.assertEqual(remember(permission_mode=None), "auto")
+        self.assertIsNone(remember(permission_mode="bypassPermissions"))
 
     def test_close_preserves_verified_legacy_worker_before_cleanup(self):
         self.new_task("same")

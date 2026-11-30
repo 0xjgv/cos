@@ -35,6 +35,12 @@ refused with it,
 and refused before any change for an unknown profile or a plugin missing from the lead's Claude Code;
 the profile's settings (enabled plugins, memory directory made) passed as `--settings`, by `--recover` too, never by `--dry-run`, and with no `--settings` in rex-agents one line and no flag;
 a user profile's harness, skills and plugins in the launch and its `harness=` field, `--harness` overriding it, refused when malformed and with `--recover`, which keeps the task's harness, and a codex harness launched with no Claude flags),
+a profile's `permission_mode` as the launch's `--permission-mode` (`--dry-run` too, and `--recover` through the task's profile),
+`bypassPermissions` with no such field,
+and an unknown mode refused before any change,
+`--recover`'s worktree refresh included,
+while `--recover` still refreshes and resumes a conversation the worker's record holds (under the task's owner, else the caller),
+with an unknown mode or a deleted profile,
 `COS_DEFAULT_PROFILE` (a start with no `--profile` the same as `--profile <it>`,
 field,
 harness,
