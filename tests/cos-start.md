@@ -40,7 +40,7 @@ refused with it,
 and refused before any change for an unknown profile or a plugin missing from the lead's Claude Code;
 the profile's settings (enabled plugins, memory directory made) passed as `--settings`, by `--recover` too, never by `--dry-run`, and with no `--settings` in rex-agents one line and no flag;
 a user profile's harness, skills and plugins in the launch and its `harness=` field, `--harness` overriding it, refused when malformed and with `--recover`, which keeps the task's harness, and a codex harness launched with no Claude flags),
-a profile's `permission_mode` as the launch's `--permission-mode` (`--dry-run` too, `permission=<mode>` on the task when it is not `bypassPermissions`, kept by `--recover` through the task's profile),
+a profile's `permission_mode` as the launch's `--permission-mode` (`--dry-run` too, `permission=<mode>` on the task when it is not `bypassPermissions`, kept by `--recover` through the task's profile, which rewrites the field when the profile's mode changed),
 `bypassPermissions` with no such field and nothing recorded,
 and an unknown mode refused before any change,
 and the lead's PATH starting with the packaged git shim,

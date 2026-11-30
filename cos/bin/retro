@@ -65,7 +65,7 @@ tasks() {
                 actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
      decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
      pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default"), harness: ($f.harness // "default"),
-     permission: ($f.permission // "default")}' "$2"
+     permission: ($f.permission // "bypassPermissions")}' "$2"
 }
 
 pr_counts() {

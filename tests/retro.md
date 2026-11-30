@@ -10,7 +10,7 @@ torn lines and outcomes with no wake skipped,
 mode,
 profile,
 harness,
-permission (`default` when the task has none),
+permission (`bypassPermissions` when the task has none),
 PR counts,
 nulls when `gh` fails),
 and each lesson's outcome from `distill/outcomes.jsonl` (default `watching`, cause null, count 1;

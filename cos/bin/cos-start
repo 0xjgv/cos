@@ -341,7 +341,11 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")"
+  # The profile may have changed its mode since the start: the task records the mode this launch runs.
+  permission_field=""
+  [[ -z $(field permission) && ${permission:-bypassPermissions} == bypassPermissions ]] ||
+    permission_field=${permission:-bypassPermissions}
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${permission_field:+"permission=$permission_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 

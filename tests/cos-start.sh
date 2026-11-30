@@ -849,6 +849,14 @@ jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.
 rm -f "$tmp/log"
 recover >/dev/null || fail "auto recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
+grep -qF -- "sha=$sha permission=auto owner=" "$tmp/log" || fail "auto recover: field $(cat "$tmp/log")"
+# A task that recorded a mode its profile no longer sets records bypassPermissions on recover.
+jq '.fields.profile = "trial" | .fields.permission = "auto"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "reverted recover: exited $?"
+grep -qF -- "--permission-mode bypassPermissions --task-file" "$tmp/log" && grep -qF -- "sha=$sha permission=bypassPermissions owner=" "$tmp/log" ||
+  fail "reverted recover: $(cat "$tmp/log")"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"
