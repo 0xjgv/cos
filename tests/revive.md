@@ -1,5 +1,6 @@
-`tests/revive.sh`: `cos revive` resumes its leads placed by `leadpane.py` (`--session`, `--block`),
-a lead beside its recorded parent pane while it runs claude and the rest beside a scratch shell in a new tab of `<ledger>-leads`,
+`tests/revive.sh`: `cos revive` resumes its leads placed by `leadpane.py`,
+never aimed at a pane: each resume `--new-session <ledger>-leads` (no playground yet),
+no rex-agents state written,
 and with Rex down closes no husk and resumes nothing,
 leaves a live lead alone,
 closes a husk pane (a bare shell with no status records) and resumes its lead as the task's owner,

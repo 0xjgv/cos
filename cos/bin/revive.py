@@ -73,10 +73,9 @@ def revive_ledger(ledger, live, dry):
                     return None, f"closing its husk: {err.strip()}"
             return effects.run(*argv, env=as_conversation(owner, env))[::2]
         try:
-            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None,
-                                   beside=f.get("parent_pane"))
+            ok, err = leadpane.run(ledger, resume, reopen, owner, ignore=mine[0]["block"] if close else None)
         except (leadpane.Error, OSError) as exc:
-            say(f"failed: no pane to open it beside: {exc}")
+            say(f"failed: no place in the playground: {exc}")
             failed += 1
             continue
         if ok is None:

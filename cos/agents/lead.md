@@ -12,6 +12,8 @@ Your parent is gone when its address is `none` (no address was recorded), or the
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
 
+Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Claude Code prompts for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
+
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
 Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`.

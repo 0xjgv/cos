@@ -28,6 +28,8 @@ world = json.loads((box / "world.json").read_text())
 conv = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
 if cmd == "rex":
     args = [a for a in args if a not in ("--autostart=false", "--timeout", "8s")]
+if cmd == "rex-agents" and args == ["resume", "--help"]:
+    sys.exit(print("--tab | --new-session [LABEL] | --with WORKER"))
 with (box / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"cmd": cmd, "argv": args, "conv": conv}) + "\n")
 def out(value):
@@ -265,7 +267,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         runs = [c for c in self.acts(calls) if c["cmd"] == "rex-agents"]
         self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["argv"][4:], ["resume", "--name", "lead-a", "--task", "WAKE ci-failed · PR #7"])
+        self.assertEqual(runs[0]["argv"], ["resume", "--new-session", "L1-leads", "--name", "lead-a", "--task",
+                                           "WAKE ci-failed · PR #7"])
         self.assertEqual(runs[0]["conv"], OWNER.split(":")[1])
         # Its record without an open task to name its owner: no resume at all, not a plain one.
         self.world({"boards": {"L1": {"tasks": [dict(task, state="done")]}}})
