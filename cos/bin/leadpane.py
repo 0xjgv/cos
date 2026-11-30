@@ -95,8 +95,8 @@ def layout(window):
 def measure(session, window):
     """(columns, rows) of a tab, at least: from its panes a Rex client has sized (a desired size), each axis read
     from the pane with the largest share of it (rect) and rounded down, since Rex rounds each pane to whole cells;
-    None when no pane is sized. A pane no client has shown reads 80x24 with no desired size, and one Rex cannot
-    size, none: neither counts."""
+    None when no pane is sized (a pane no client has shown reads 80x24 with no desired size), and False when Rex
+    cannot size one of them, so a tab read in part is never taken for another tab's size."""
     best = [(0, 0), (0, 0)]  # (share, cells) per axis
     for leaf in tips(layout(window)):
         rect = leaf.get("rect") or ()
@@ -105,7 +105,7 @@ def measure(session, window):
         try:
             got = rex("block", "call", "-s", session, "-b", leaf["block_id"], "size")
         except Error:
-            continue
+            return False
         cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
         if not all(isinstance(c, int) and c > 0 for c in cells):
             continue
@@ -157,7 +157,7 @@ def spot(ledger, owner, ignore=None):
     about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
-    sizes = {}  # a tab's blocks -> its measured size or None, read once per placement
+    sizes = {}  # a tab's blocks -> its measured size, None or False (see measure), read once per placement
 
     def size_of(session, window):
         key = tuple(leaf.get("block_id") for leaf in tips(layout(window)))
@@ -182,10 +182,13 @@ def spot(ledger, owner, ignore=None):
             if any(stacked(c) is None for c in cols):
                 continue
             cols = [c for c in ([b for b in stacked(c) if b != ignore] for c in cols) if c]
-            if not cols or not all(labels.get(b, "").startswith(mine) and not labels[b].endswith(":group")
+            if not cols or not all(labels.get(b, "").startswith(mine) and ":" not in labels[b][len(mine):]
                                    for c in cols for b in c):
                 continue
-            size = size_of(found["session_id"], window) or fallback()
+            size = size_of(found["session_id"], window)
+            if size is False:
+                continue
+            size = size or fallback()
             if size and usable(grown([len(c) for c in cols]), size):
                 return labels[cols[0][0]][len(mine):], cols[0][0]
     return None
@@ -291,7 +294,10 @@ def run(ledger, command, execute, owner=None, ignore=None):
     owner = owner or caller()
     with lock(ledger):
         argv, anchor = placed(ledger, command, owner, ignore)
-        before = set(panes(anchor)) if anchor else set()
+        try:
+            before = set(panes(anchor)) if anchor else set()
+        except (Error, LookupError, TypeError):
+            anchor = None  # cannot tell a new pane, so leave the tab as rex-agents makes it
         try:
             return execute(argv)
         finally:

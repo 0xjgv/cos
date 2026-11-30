@@ -180,6 +180,15 @@ class Launch(Case):
             return fake(*args, **kw)
         argv, _ = self.placed(flaky)
         self.assertEqual(argv[2:4], ["--with", "m1"])
+        # A narrow tab whose own read fails is not sized by a wider tab: it takes no lead.
+        second = {b["block_id"] for b in v["windows"][1]["layers"][0]["blocks"]}
+
+        def narrow_fails(*args, **kw):
+            if args[-1] == "size" and second & set(args):
+                raise leadpane.Error("rex block call timed out")
+            return fake(*args, **kw)
+        argv, _ = self.placed(narrow_fails)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
         del v["windows"][1]["layers"][0]["layout"]["block_id"]
         with self.assertRaisesRegex(leadpane.Error, "cannot read the playground pg-leads"):
             self.placed(FakeRex(v))
@@ -247,6 +256,10 @@ class Launch(Case):
         blocks(v)[0]["label"] += ":group"
         argv, _ = self.placed(FakeRex(v))
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+        v = view("grid-1")  # a lead named group is no grouped worker
+        blocks(v)[0]["label"] = blocks(v)[0]["label"].rsplit(":", 1)[0] + ":group"
+        argv, _ = self.placed(FakeRex(v))
+        self.assertEqual(argv[2:4], ["--with", "group"])
 
     def test_a_tab_holding_any_other_pane_takes_no_lead(self):
         for label in ("shell", "rex-agents:0123456789abcdef:theirs"):

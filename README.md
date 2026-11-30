@@ -190,15 +190,15 @@ A tab takes another lead while every pane of the grid it would then hold keeps a
 Else it opens in a new tab of the playground (`--new-session`), which rex-agents creates for the first lead.
 At 281x71 a tab holds six leads (three columns of 92 by two rows of 34) and the seventh opens the next tab; at 200x55 a tab holds four.
 cos reads a tab's size from its own panes a Rex client has sized (`rex block call … size` with a desired size), each axis from the pane with the largest share of it, rounded down, so a size read from part of a tab may be a cell short, never long.
-A tab with no sized pane takes another playground tab's size (the tabs of one session share their client's window), else the caller's own tab (its `REX_BLOCK`'s), and with none each lead opens a tab of its own.
+A tab Rex cannot size takes no lead; one with no sized pane takes another playground tab's size (the tabs of one session share their client's window), else the caller's own tab (its `REX_BLOCK`'s), and with none each lead opens a tab of its own.
 A tab with any other pane in it (a shell, another conversation's worker, a `--group` worker), a floating pane, or a column that is not a plain stack takes no lead, since rex-agents would grow it into another shape.
 Leads started from a shell with no agent conversation share tabs under rex-agents' human owner (`-`).
 Rex does not rebalance a tab when a pane closes, so once a lead opens in a tab cos evens out its borders: equal columns, and equal rows within each column.
-rex-agents shares a `--new-session` session only within one owner conversation, so leads an earlier chief started keep their own `<ledger>-leads` session;
+rex-agents reuses the one session labeled `<ledger>-leads` for a new tab, whoever's panes it holds, and refuses when two sessions carry the label (an older rex-agents made one per owner conversation): close or rename the extra one;
 a ledger name that is not a valid Rex label (a dot in it, say) or too long for Rex's 64 characters is cut to its valid characters and keeps a digest.
 A resume takes the same placement flags (`rex-agents resume --with <lead> | --new-session <ledger>-leads`); cos never writes rex-agents' worker record.
 With a rex-agents whose `resume` lacks those flags, a resume through cos fails before it runs anything, so `cos revive` keeps the husk.
-A bare `rex-agents resume` replays the placement recorded at launch.
+A bare `rex-agents resume` replays the placement its record last saved, from the launch or the last placed resume, and refuses rather than open beside a `--with` lead that has ended.
 
 ## Teammates
 
