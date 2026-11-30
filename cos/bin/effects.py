@@ -208,15 +208,15 @@ def lead_panes(t, workers):
 
 
 def resume_lead(ledger, t, text, timeout=None):
-    """Refreshes the lead's include files, then reopens its conversation beside its parent as the task's owner."""
+    """Refreshes the lead's include files, then reopens its conversation in the playground as the task's owner."""
     refresh_includes(t)
-    owner, beside = t["fields"]["owner"], t["fields"].get("parent_pane")
+    owner = t["fields"]["owner"]
     resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
     try:
         return leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
-                            owner, beside=beside)
+                            owner)
     except (leadpane.Error, OSError) as exc:
-        print(f"cos: {t['id']}: no pane to resume it beside: {exc}", file=sys.stderr)
+        print(f"cos: {t['id']}: no place in the playground: {exc}", file=sys.stderr)
         return False
 
 

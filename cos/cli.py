@@ -234,7 +234,7 @@ HELP = (
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
-            "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads")),
+            "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (

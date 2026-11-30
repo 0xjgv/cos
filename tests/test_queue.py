@@ -78,12 +78,12 @@ class Queue(unittest.TestCase):
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
-                                 f'resume) echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')
+                                 f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f"\"api graphql\") echo '{merge_method}' ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
-        stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
+        stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$*" >>{t}/sent ;; esac')
@@ -344,6 +344,9 @@ class Queue(unittest.TestCase):
         self.assertIn("g me cos decide: the human rejected your PR https://github.com/o/r/pull/2 @ 2222222: wrong base",
                       self.read("resumed"))
         self.assertEqual(self.read("sent"), "")
+        # Placed in the playground: a bare resume of a lead launched --with an ended lead would refuse.
+        self.assertTrue(self.read("resume-argv").startswith("resume --new-session cos-x-leads --name g "),
+                        self.read("resume-argv"))
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
