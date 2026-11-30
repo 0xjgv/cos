@@ -14,3 +14,11 @@ A host older than this release still answers a Herdr request, by Reason alone: i
 It resumes a gone Claude Code lead with `claude --resume` in the Rex session `cos-sessions`, not in Herdr, and fails a gone Codex lead.
 Install this build on each machine that runs leads, so a gone lead resumes in a Herdr terminal from its own ledger.
 Subscriptions and rex-agents tasks from before this release keep their delivery and lifecycle paths.
+Before reverting to a release without Herdr, close every Herdr lead with this build: an older cos reads only rex-agents panes, so it shows a Herdr lead as gone and can neither resume nor stop its terminal.
+`cos board --all` shows each Herdr lead as a row of its ledger, with `worker=gone (no Herdr terminal)` once its terminal has ended.
+To list a ledger's, run `LEDGER_DIR=<ledger> ledger board --json | jq -r '.tasks[] | select(.fields.runner == "hc") | .id'`.
+Close each on the machine that runs it: `cos close <task>` once its PR has merged or closed, `cos close --drop <task>` when it has no PR.
+Then remove the core's job, which an older cos does not know.
+With a screen login, run `launchctl bootout gui/$(id -u)/com.0xjgv.herdr-core` and delete `~/Library/LaunchAgents/com.0xjgv.herdr-core.plist`.
+Without one, as an admin, run `sudo launchctl bootout system/com.0xjgv.herdr-core` and `sudo rm /Library/LaunchDaemons/com.0xjgv.herdr-core.plist`.
+To stop starting Herdr leads without a revert, set `COS_RUNNER=rex-agents`.

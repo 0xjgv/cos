@@ -14,7 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
+sys.path.insert(0, str(ROOT / "tests"))
 import prstate  # noqa: E402
+from herdr_harness import herdr_server  # noqa: E402
 
 ME = "claude-code:me"
 H = hashlib.sha256(ME.encode()).hexdigest()[:16]
@@ -168,6 +170,32 @@ class Board(unittest.TestCase):
         self.assertTrue(self.admin.seen[0].startswith("SELECT "))
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
+
+    def test_a_herdr_lead_is_a_row_with_its_terminals_state_gone_or_unknown(self):
+        core, launch = "a" * 32, "b" * 32
+        ledger = self.make("cos-h", [("h", {"branch": "bh", "runner": "hc", "lead_machine": core, "lead_terminal": "t1",
+                                            "lead_launch": launch})])
+        (self.tmp / "workers.json").write_text('{"workers": []}')
+        endpoint, herdr = herdr_server(self)
+        env = {"LEDGER_DIR": str(ledger), "HC_SOCKET": endpoint}
+        labels = {"cos.ledger": hashlib.sha256(os.path.realpath(ledger).encode()).hexdigest()[:16], "cos.task": "h",
+                  "cos.launch": launch}
+        herdr.results.update({"server.status": {"core": {"id": core}}, "terminal.get": {
+            "address": "t1", "name": "h", "state": "live", "labels": labels, "status": {"state": "working"}}})
+        got = self.cos("board", env=env)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn("h bh active no PR worker=working next: lead working", got.stdout)
+        del herdr.results["terminal.get"]
+        got = self.cos("board", env=env)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn("h bh active no PR worker=gone (no Herdr terminal) next: resume", got.stdout)
+        got = self.cos("board", env=dict(env, HC_SOCKET=str(self.tmp / "no-core.sock")))
+        self.assertEqual((got.returncode, got.stderr), (1, "cos board: Herdr terminal for h is unknown\n"))
+        self.assertIn("h bh active no PR worker=unknown next: check Herdr", got.stdout)
+        self.assertNotIn("terminal.send", {r["method"] for r in herdr.requests})
+        # What the rollback note in changes/herdr-core.md lists: the open tasks a Herdr terminal runs.
+        listed = subprocess.run(["ledger", "board", "--json"], capture_output=True, text=True, env=dict(self.env, **env))
+        self.assertEqual([t["id"] for t in json.loads(listed.stdout)["tasks"] if t["fields"].get("runner") == "hc"], ["h"])
 
     def test_all_prints_a_section_per_ledger_from_one_query(self):
         self.restate()
