@@ -239,6 +239,17 @@ launch_steps() {
   (( dry )) || remember_launch "$owner" || exit 1
 }
 
+# Once a launch succeeds, the task records a mode other than bypassPermissions, or clears one it no longer runs,
+# for cos retro to split out.
+permission_step() {
+  local had
+  had=$(jq -r '.fields.permission // ""' <<<"$shown" 2>/dev/null)
+  if [[ ${permission:-bypassPermissions} != bypassPermissions ]]; then
+    [[ $permission == "$had" ]] || step permission "ledger set $(q "$lead" "permission=$permission")"
+  elif [[ -n $had ]]; then
+    step permission "ledger set $(q "$lead" permission=)"
+  fi
+}
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
@@ -266,6 +277,8 @@ if (( recover )); then
   if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
   elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
   fi
+  # Refuse a bad profile (an unknown permission mode, say) before the refresh changes the worktree.
+  set_profile "$wt"
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
   task_branch=$(field branch)
@@ -344,17 +357,14 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  # The profile may have changed its mode since the start: the task records the mode this launch runs.
-  permission_field=""
-  [[ -z $(field permission) && ${permission:-bypassPermissions} == bypassPermissions ]] ||
-    permission_field=${permission:-bypassPermissions}
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${permission_field:+"permission=$permission_field"} ${owner:+"owner=$owner"} "parent=$parent")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
 $eof"
   terms_steps "$new"
   launch_steps "$wt" "$new"
+  permission_step
   step say "ledger say $(q "$lead" "recovered: $new")"
   (( dry )) || echo "cos-start: recovered $lead in $wt from $new"
   exit 0
@@ -375,11 +385,9 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-# Only a mode other than the default goes on the task, for cos retro to split out.
-permission_field=""
-[[ ${permission:-bypassPermissions} == bypassPermissions ]] || permission_field=$permission
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${permission_field:+"permission=$permission_field"} ${owner:+"owner=$owner"} "parent=$parent")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
+permission_step
 (( dry )) || echo "cos-start: started $lead in $wt"

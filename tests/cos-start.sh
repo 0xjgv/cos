@@ -571,7 +571,18 @@ grep -qF -- "--effort medium --permission-mode auto --task-file" <<<"$(start am 
 rm -f "$tmp/log"
 start am --profile autolead >/dev/null || fail "auto profile: exited $?"
 grep -qF -- "--effort medium --permission-mode auto --task-file" "$tmp/log" || fail "auto profile: launch $(cat "$tmp/log")"
-grep -qF -- "profile=autolead harness=claude:opus:medium permission=auto owner=" "$tmp/log" || fail "auto profile: field $(cat "$tmp/log")"
+grep -qF -- "profile=autolead harness=claude:opus:medium owner=" "$tmp/log" || fail "auto profile: fields $(cat "$tmp/log")"
+[[ $(grep -A1 -- '--permission-mode auto' "$tmp/log" | tail -n 1) == "ledger set am permission=auto" ]] ||
+  fail "auto profile: permission not recorded after the launch: $(cat "$tmp/log")"
+# A failed launch records no mode; its rerun does.
+printf 'Try auto again.\n' >"$tmp/brief an.md"
+touch "$tmp/launch-down"
+rm -f "$tmp/log"
+start an --profile autolead >/dev/null 2>&1 && fail "auto retry: the launch did not fail"
+grep -q 'permission=' "$tmp/log" && fail "auto retry: recorded a mode it never ran: $(cat "$tmp/log")"
+rm "$tmp/launch-down"
+start an --profile autolead >/dev/null || fail "auto retry: rerun exited $?"
+grep -qxF "ledger set an permission=auto" "$tmp/log" || fail "auto retry: rerun recorded no mode: $(cat "$tmp/log")"
 printf 'Try yolo.\n' >"$tmp/brief bm.md"
 refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
   bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
@@ -833,20 +844,35 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
-# --recover takes the permission mode from the task's profile.
+# --recover takes the permission mode from the task's profile and records it once the launch succeeds.
 jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+touch "$tmp/launch-down"
+rm -f "$tmp/log"
+recover >/dev/null 2>&1 && fail "failed auto recover: the launch did not fail"
+grep -q 'permission=' "$tmp/log" && fail "failed auto recover: recorded a mode it never ran: $(cat "$tmp/log")"
+rm "$tmp/launch-down"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "auto recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
-grep -qF -- "sha=$sha permission=auto owner=" "$tmp/log" || fail "auto recover: field $(cat "$tmp/log")"
-# A task that recorded a mode its profile no longer sets records bypassPermissions on recover.
+[[ $(grep -A1 -- '--permission-mode auto' "$tmp/log" | tail -n 1) == "ledger set r permission=auto" ]] ||
+  fail "auto recover: field $(cat "$tmp/log")"
+# A task that recorded a mode its profile no longer sets clears it on recover.
 jq '.fields.profile = "trial" | .fields.permission = "auto"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "reverted recover: exited $?"
-grep -qF -- "--permission-mode bypassPermissions --task-file" "$tmp/log" && grep -qF -- "sha=$sha permission=bypassPermissions owner=" "$tmp/log" ||
+grep -qF -- "--permission-mode bypassPermissions --task-file" "$tmp/log" && grep -qxF "ledger set r permission=" "$tmp/log" ||
   fail "reverted recover: $(cat "$tmp/log")"
+# An unknown mode refuses --recover before wt-impl refreshes the worktree.
+jq '.fields.profile = "badmode"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+printf '.env\n' >"$repo/.worktreeinclude"
+echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+: >"$tmp/workers"
+refuses "recover, unknown mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" --recover r
+[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"

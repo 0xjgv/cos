@@ -30,7 +30,7 @@ ledger="$COS_STATE/cos-x"
 mkdir -p "$ledger"
 cat >"$ledger/events.jsonl" <<'JSONL'
 {"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"new","lead":"a","task":"a","title":"Task A"}
-{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"set","task":"a","fields":{"repo":"~/r","sha":"abc1234","state":"active"}}
+{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"set","task":"a","fields":{"repo":"~/r","sha":"abc1234","worktree":"/w/a","state":"active"}}
 {"actor":"a","at":"2026-11-10T09:00:00Z","kind":"set","task":"a","fields":{"state":"blocked"}}
 {"actor":"a","at":"2026-11-10T09:30:00Z","kind":"set","task":"a","fields":{"state":"active"}}
 {"actor":"a","at":"2026-11-10T09:40:00Z","kind":"say","seq":5,"task":"a","text":"lesson: chief overruled port choice; brief named 8031"}
@@ -62,10 +62,23 @@ cat >"$COS_STATE/cos-y/events.jsonl" <<'JSONL'
 JSONL
 [[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | .mode') == codemode ]] ||
   fail "code mode record"
-jq -c 'if .kind == "set" and .fields.mode then .fields.profile = "poteto" | .fields.harness = "claude:sonnet:high" | .fields.permission = "auto" else . end' "$COS_STATE/cos-y/events.jsonl" >"$COS_STATE/cos-y/e" &&
+jq -c 'if .kind == "set" and .fields.mode then .fields.profile = "poteto" | .fields.harness = "claude:sonnet:high" | .fields.permission = "auto" | .fields.worktree = "/w/cm" else . end' "$COS_STATE/cos-y/events.jsonl" >"$COS_STATE/cos-y/e" &&
   mv "$COS_STATE/cos-y/e" "$COS_STATE/cos-y/events.jsonl"
 [[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | "\(.profile) \(.harness) \(.permission)"') == "poteto claude:sonnet:high auto" ]] ||
   fail "profile record"
+# permission: null for a task with no lead (no worktree) or a Codex lead, bypassPermissions for a Claude lead
+# with none or a cleared one, else the recorded mode.
+perm() {
+  jq -c --argjson f "$1" 'if .kind == "set" and .fields.state == "active" then .fields += $f else . end' "$COS_STATE/cos-y/e0" \
+    >"$COS_STATE/cos-y/events.jsonl"
+  "$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -c 'select(.task == "cm") | .permission'
+}
+jq -c 'del(.fields.worktree, .fields.permission, .fields.harness)' "$COS_STATE/cos-y/events.jsonl" >"$COS_STATE/cos-y/e0"
+[[ $(perm '{}') == null ]] || fail "permission: leadless not null"
+[[ $(perm '{"worktree": "/w/cm"}') == '"bypassPermissions"' ]] || fail "permission: Claude lead default"
+[[ $(perm '{"worktree": "/w/cm", "permission": ""}') == '"bypassPermissions"' ]] || fail "permission: cleared"
+[[ $(perm '{"worktree": "/w/cm", "permission": "auto"}') == '"auto"' ]] || fail "permission: auto"
+[[ $(perm '{"worktree": "/w/cm", "harness": "codex:gpt-6.1-sol:medium"}') == null ]] || fail "permission: codex not null"
 rm -r "$COS_STATE/cos-y"
 
 w1='{"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T10:10:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}'
