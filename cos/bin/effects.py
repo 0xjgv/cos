@@ -277,13 +277,14 @@ def lead_pr(t, timeout=30):
         return None, "NONE"
     pushed = git(wt, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}")[1].strip()
 
+    head = git(wt, "rev-parse", "HEAD")[1].strip()
     default = next((r for r in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
                     if git(wt, "rev-parse", "-q", "--verify", r)[0]), None)
 
     def held(sha):
-        # Below HEAD but not already on the default branch: a branch reused from main after an older PR merged with a
-        # merge commit holds that PR's head too, and it is not this lead's.
-        return bool(sha) and (sha == pushed or git(wt, "merge-base", "--is-ancestor", sha, "HEAD")[0]
+        # The pushed head or HEAD itself, else below HEAD but not already on the default branch: a branch reused from
+        # main after an older PR merged with a merge commit holds that PR's head too, and it is not this lead's.
+        return bool(sha) and (sha in (pushed, head) or git(wt, "merge-base", "--is-ancestor", sha, "HEAD")[0]
                               and not (default and git(wt, "merge-base", "--is-ancestor", sha, default)[0]))
     prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
                     str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",

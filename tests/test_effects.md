@@ -12,7 +12,7 @@ a merged one when its tracking ref was pruned,
 or below a newer local commit,
 an open PR from its repository or an ended one at a commit the worktree holds,
 never an older one at another commit,
-one whose head is already on the default branch,
+one whose head is already on the default branch (unless it is HEAD itself: the lead's own, merged),
 or a fork's;
 unknown for an unreadable worktree or a failed `gh`;
 none for a repository with no GitHub origin or a task with no worktree or branch;

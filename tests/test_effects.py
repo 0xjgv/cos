@@ -389,6 +389,12 @@ class Guards(unittest.TestCase):
         self.prs({"url": PR, "state": "MERGED", "headRefOid": old})
         self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
 
+    def test_lead_pr_finds_its_own_merged_pr_at_head_after_main_took_it_and_the_ref_was_pruned(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.pushed)
+        self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
+        self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"))
+        self.assertIs(effects.branch_has_pr(self.task()), True)
+
     def test_resume_lead_rechecks_the_pr_after_its_refresh(self):
         (self.tmp / "state").write_text("OPEN")
 
