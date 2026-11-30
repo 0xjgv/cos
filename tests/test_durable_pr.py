@@ -496,6 +496,14 @@ class BackoffTests(Wakes, unittest.TestCase):
         self.assertEqual(got["n"], 2001)
         self.assertAlmostEqual(got["until"] - time.time(), 3600, delta=15)
 
+    def test_a_failover_reaches_an_unread_target_still_backed_off(self):
+        self.subscribe(513, 1, 2)
+        s = self.observe(513)
+        self.put(513, lambda st: st.update(backoff={"key": s["wake_key"], "to": {conv(513, 2): {"n": 3, "until": 2e9}}}))
+        self.call(513, "session", {"conv": conv(513, 1), "live": False})
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(513)], [conv(513, 1), conv(513, 2)])
+        self.assertEqual(self.state(513)["owner"], conv(513, 2))
+
     def test_the_backoff_resets_on_an_ack(self):
         self.subscribe(506, 1)
         s = self.observe(506)

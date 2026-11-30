@@ -294,15 +294,16 @@ async def nobody(ctx, key, wake_key, base, subs):
 
 async def offer(ctx, wake, tried=(), failover=False, first=None):
     """Offers the wake to the next candidate (walk), first first. A candidate backed off from this wake (back_off), other
-    than first, is skipped when its offer failed (offline), and holds the wake when it went unread (active): nothing is
-    offered and the next read due for it tries again."""
+    than first, is skipped when its offer failed (offline), and, but in a failover, holds the wake when it went unread
+    (active): nothing is offered and the next read due for it tries again. A failover never holds: the reads skip a
+    delivered wake key, so nothing would try it again."""
     from .owner import offer as owner_offer
     key, subs = ctx.key(), await entries_of(ctx)
     found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
              if s["owner"] == first or s["status"] == "active" or not await backed_off(ctx, wake["key"], s["owner"])]
     if not found:
         return await nobody(ctx, key, wake["key"], wake["packet"], subs)
-    if found[0]["owner"] != first and await backed_off(ctx, wake["key"], found[0]["owner"]):
+    if not failover and found[0]["owner"] != first and await backed_off(ctx, wake["key"], found[0]["owner"]):
         ctx.clear("pending")
         return False
     target, gen = found[0], ctx.request().id
