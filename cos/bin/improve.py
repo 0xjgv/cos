@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """cos improve: Phase 0's instruments from docs/recursive-self-improvement.md, from this machine's transcripts.
 
-  cos improve metrics [--weeks <n>]
-  cos improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]
-  cos improve sample [--seed <n>]
-  cos improve score <sample file>
+usage: cos improve metrics [--weeks <n>]
+       cos improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]
+       cos improve sample [--seed <n>]
+       cos improve score <sample file>
 
 A typed turn is a human prompt as cos cost counts it (cost.read: origin kind human, not a tool result, a WAKE packet,
 a cos notice or a task notification), its text not empty once <system-reminder> and <reason-message> blocks are cut;
@@ -18,12 +18,14 @@ ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {"product": ["<owner>/<repo>", .
 Corgea/test-doghouse; a local repository matches by its directory name.
 
 metrics writes <state root>/improve/metrics/<ISO week>.json for each of the last n complete ISO weeks (UTC, default
-4): how much of the week the transcripts cover (full, partial or none, from the first API call read), product turns, overhead turns, accepted suggestions, merged product changes and PRs, product turns per change for
-the week and the 4 weeks to it, and the guardrails: product PRs reverted or hot-fixed within 14 days of merging,
+4): how much of the week the transcripts cover (full, partial or none, from the first API call read), product turns,
+overhead turns, accepted suggestions, merged product changes and PRs, product turns per change for the week and the
+4 weeks to it (none unless the transcripts cover all 4), and the guardrails: product PRs reverted or hot-fixed within 14 days of merging,
 reviews requesting changes per merged product PR, and token units (cos cost's weights) on product and overhead calls.
 A change is one merged task: merged product PRs join when one's body links another in a different repository (a
 test-doghouse PR naming its doghouse PR) or their titles or branches share a ticket key (COR-123); it lands in the
-week its last PR merged. The PRs come from one paginated GitHub search per product repository, as its owner's gh user (cos-gh).
+week its last PR merged. The PRs come from one paginated GitHub search per product repository, as its owner's gh
+user (cos-gh).
 
 mine labels each typed turn of the last n days (default 14) not yet in <state root>/improve/turns.jsonl, and each
 `ledger say "lesson: ..."` not yet in lessons.jsonl, with one `claude -p` per batch on Sonnet: a type (new-task,
@@ -282,8 +284,8 @@ def metrics(args):
                          "a change joins PRs by a cross-repository body link or a shared ticket key"]}
         with open(os.path.join(out, f"{k}.json"), "w") as fh:
             json.dump(doc, fh, indent=2)
-        print(f"{k} (transcripts {covered}): product turns {doc['product_turns']} overhead {doc['overhead_turns']} (accepted suggestions "
-              f"{w['accepted_suggestions']['product']}+{w['accepted_suggestions']['overhead']}), changes "
+        print(f"{k} (transcripts {covered}): product turns {doc['product_turns']} overhead {doc['overhead_turns']} "
+              f"(accepted suggestions {w['accepted_suggestions']['product']}+{w['accepted_suggestions']['overhead']}), changes "
               f"{doc['merged_product_changes']} ({doc['merged_product_prs']} PRs), per change "
               f"{doc['product_turns_per_change']}, rolling 4w {doc['rolling_4w']['product_turns_per_change']}")
     print(f"wrote {out}")
@@ -523,7 +525,7 @@ def flags(args, defaults):
 
 
 def usage():
-    print(f"usage:\n{USAGE}", file=sys.stderr)
+    print(USAGE, file=sys.stderr)
     return 2
 
 
