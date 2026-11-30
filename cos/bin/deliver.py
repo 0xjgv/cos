@@ -15,7 +15,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
-rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
+rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, unless
+the task's PR is merged or closed (failed) or cannot be read (unknown);
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
 
 Only the person machine.json names as orchestrator is served. A repeated id acts once: its reply is kept for a
@@ -144,6 +145,12 @@ def resume(conv, cwd, packet):
         if not found:
             return "failed", "its rex-agents record names no open ledger task, so its owner is unknown here"
         ledger, t = found
+        lead, pr = t.get("lead") or t["id"], (t.get("fields") or {}).get("pr")
+        state = pr and effects.pr_state(pr)
+        if pr and state is None:
+            return "unknown", f"{lead}'s PR {pr} could not be read, so it is not resumed"
+        if pr and state != "OPEN":
+            return "failed", f"{lead}'s PR {pr} is {state.lower()}: cos close {t['id']}, never resume it"
         if not effects.resume_lead(ledger, t, packet, timeout=RESUME_S):
             return "failed", f"rex-agents resume of {t.get('lead') or t['id']} failed"
         return "resumed", f"rex-agents resume of {t.get('lead') or t['id']} in {Path(ledger).name}"

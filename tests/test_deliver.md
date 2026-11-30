@@ -15,6 +15,7 @@ failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
 Rex or Reason unread `unknown`, nothing done);
 a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain;
+a gone lead whose task's PR is merged or closed failed with `cos close <task>` in its reason and one whose PR cannot be read `unknown`, neither resumed, and one whose PR is open resumed;
 each reply resolving the request's awakeable at a stub ingress and none sent over Reason;
 a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`;
 a request with no awakeable `failed` with nothing done;

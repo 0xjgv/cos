@@ -228,10 +228,13 @@ HELP = (
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
             "safe to run again after a close that failed halfway")),
-        ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
-         ("revive [--all] [--dry-run]",), (
+        ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
+         ("revive [--all] [--dry-run]", "revive --auto"), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
-            "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads")),
+            "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads",
+            "a lead whose PR is merged or closed is never reopened: it prints the cos close line",
+            "`--auto`, which `cos serve` runs each minute, reopens a no-PR lead or a chief that died uncleanly while "
+            "work waits, with backoff and one pop-up")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (

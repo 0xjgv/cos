@@ -39,6 +39,12 @@ def state_root():
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
+def end_mark(conv):
+    """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
+    --auto never resumes a session that exited cleanly."""
+    return Path(state_root()) / ".sessions" / "ended" / conv
+
+
 def git(here, *args):
     try:
         done = subprocess.run(["git", "-C", here, *args], capture_output=True, text=True, timeout=10,
@@ -227,6 +233,16 @@ def main():
         # A stop the gate refused comes back with stop_hook_active: it stands.
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
                   "Stop": not hook.get("stop_hook_active")}[event]
+        if conversation(conv) and event != "Stop":
+            mark = end_mark(conv)
+            try:
+                if event == "SessionEnd":
+                    mark.parent.mkdir(parents=True, exist_ok=True)
+                    mark.write_text(str(hook.get("reason") or ""))
+                elif mark.exists():
+                    mark.unlink()
+            except OSError as e:
+                log(f"{conv} {event}: {e}")
         if conversation(conv) and wanted:
             try:
                 if event == "Stop":

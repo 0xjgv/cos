@@ -8,7 +8,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `watches.py`,
 `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`),
-`cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it too),
+`cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it and `deliver.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `distill.py` imports `actions.py`,
@@ -16,7 +16,8 @@ and `cos teammate host` imports `deliver.py` (its deliver action, which imports 
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
-`cos doctor --alert` and the weekend `cos distill`;
+`cos doctor --alert`,
+`cos revive --auto` and the weekend `cos distill`;
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 Moved from `~/.utils` at 5cda6bf.
 
@@ -43,7 +44,7 @@ Moved from `~/.utils` at 5cda6bf.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  Nothing supervises a lead, so the chief runs `cos revive`, `cos evidence` and `cos close` by hand.
+  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead or a chief that died uncleanly while work waits (README's Revive on demand); the chief runs `cos evidence` and `cos close` by hand.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.

@@ -43,6 +43,10 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 SH
+cat >"$tmp/bin/gh" <<'SH'
+#!/bin/sh
+[ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-${3##*/}" ] && cat "$STUB/pr-${3##*/}"
+SH
 chmod +x "$tmp/bin/"*
 export STUB=$tmp PATH="$tmp/bin:$PATH"
 
@@ -50,14 +54,17 @@ me=claude-code:aaaa other=claude-code:bbbb
 st=$tmp/state; a=$st/cos-a; b=$st/cos-b
 mkdir -p "$a" "$b"; touch "$a/events.jsonl" "$b/events.jsonl"
 task() {
-  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" --arg p "${4-}" \
-    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o, parent_pane: $p} | with_entries(select(.value != "")))}'
+  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" --arg p "${4-}" --arg pr "${5-}" \
+    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o, parent_pane: $p, pr: $pr} | with_entries(select(.value != "")))}'
 }
 {
   echo '{"tasks": ['
   task live active "$me"; echo ,
   task husk review "$me"; echo ,
-  task gone blocked "$me" block:parent; echo ,
+  task gone blocked "$me" block:parent https://github.com/o/r/pull/1; echo ,
+  task merged review "$me" "" https://github.com/o/r/pull/2; echo ,
+  task closed blocked "$me" "" https://github.com/o/r/pull/3; echo ,
+  task unread active "$me" "" https://github.com/o/r/pull/4; echo ,
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
@@ -79,14 +86,16 @@ echo '{"records": [{"state": "working", "updated_at": "2026-11-21T10:00:00Z"}]}'
 echo '{"foreground": {"name": "-zsh"}}' >"$tmp/b-husk.process"
 echo '{"records": []}' >"$tmp/b-husk.status"
 touch "$tmp/lost-lost"
+echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
 
 # rex-agents' records: each lead launched beside its driver, so its resume is placed.
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-for n in husk gone lost; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+for n in husk gone lost merged closed unread; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
-out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
+rc=0; out=$(LEDGER_DIR=$a revive --dry-run) || rc=$?
+[[ $rc == 1 ]] || fail "dry run with an unreadable PR must exit 1, got $rc: $out"
 [[ ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "dry run acted"
 grep -q '^cos-a/husk: husk: rex --autostart=false block close -s s1 b-husk$' <<<"$out" || fail "dry run husk line: $out"
 grep -q '^cos-a/gone: resume as claude-code:aaaa' <<<"$out" || fail "dry run resume line: $out"
@@ -101,6 +110,9 @@ grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort -u "$tmp/resumed-beside") == $'block:parent\nblock:scratch' && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 2 ]] ||
   fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
+grep -qx 'cos-a/merged: closed PR: run cos close merged' <<<"$out" || fail "merged: $out"
+grep -qx 'cos-a/closed: closed PR: run cos close closed' <<<"$out" || fail "closed: $out"
+grep -qx "cos-a/unread: failed: its PR's state cannot be read, so it stays down" <<<"$out" || fail "unread: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
@@ -119,7 +131,7 @@ rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 grep -q '^cos-a/live: failed: its pane cannot be read$' <<<"$out" || fail "unreadable: $out"
 
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
-out=$(COS_STATE=$st revive --all --dry-run) || fail "--all failed: $out"
+out=$(COS_STATE=$st revive --all --dry-run) || [[ $? == 1 ]] || fail "--all failed: $out"
 grep -q '^cos-a/gone:' <<<"$out" || fail "--all missed cos-a: $out"
 rc=0; revive 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "no LEDGER_DIR and no --all must exit 2, got $rc"
 rc=0; LEDGER_DIR=$a revive --bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "unknown option must exit 2, got $rc"

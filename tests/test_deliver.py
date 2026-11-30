@@ -75,6 +75,9 @@ if cmd == "ledger":
     sys.exit(1) if board is None else out(board)
 if cmd == "rex-agents":
     sys.exit(world.get("rex_agents_rc", 0))
+if cmd == "gh":
+    state = world.get("pr_states", {}).get(args[2]) if args[:2] == ["pr", "view"] else None
+    sys.exit(1) if state is None else print(state)
 sys.exit(0)
 """
 
@@ -94,7 +97,7 @@ class Deliver(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.box = self.tmp / "box"
         self.box.mkdir()
-        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network"):
+        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network", "gh"):
             stub = self.box / name
             stub.write_text(STUB.replace("BOX", repr(str(self.box))))
             stub.chmod(0o755)
@@ -269,6 +272,21 @@ class Deliver(unittest.TestCase):
         self.world({})
         reply, calls, _ = self.deliver(id="d-3")
         self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []))
+
+    def test_a_gone_lead_whose_pr_ended_is_never_resumed(self):
+        self.record()
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        pr = "https://github.com/o/r/pull/7"
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "pr": pr}}
+        for i, (state, result) in enumerate((("MERGED", "failed"), ("CLOSED", "failed"), (None, "unknown"),
+                                             ("OPEN", "resumed"))):
+            self.world({"boards": {"L1": {"tasks": [task]}}, "pr_states": {pr: state} if state else {}})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            self.assertEqual(reply["result"], result, state)
+            self.assertEqual(len([c for c in self.acts(calls) if c["cmd"] == "rex-agents"]), state == "OPEN", state)
+            if state in ("MERGED", "CLOSED"):
+                self.assertEqual(reply["why"], f"lead-a's PR {pr} is {state.lower()}: cos close a, never resume it")
 
     def test_a_repeated_id_acts_once_and_replays_its_reply(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})

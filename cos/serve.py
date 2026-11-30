@@ -15,6 +15,7 @@ USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
 # The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
 DOCTOR_FIRST_S = 60
+REVIVE_S = 60
 DISTILL_DAYS, DISTILL_HOUR, DISTILL_CHECK_S = (calendar.SATURDAY, calendar.SUNDAY), 10, 60
 
 
@@ -27,6 +28,13 @@ def doctor():
     while True:
         cos("doctor", "--alert")
         time.sleep(DOCTOR_S)
+
+
+def revive():
+    time.sleep(DOCTOR_FIRST_S)
+    while True:
+        cos("revive", "--auto")
+        time.sleep(REVIVE_S)
 
 
 def distill_due(now, last):
@@ -74,6 +82,7 @@ def main(args):
         return 1
     keep("host", teammate.host)
     keep("doctor", doctor)
+    keep("revive", revive)
     if args:
         threading.Event().wait()
     keep("distill", distill)

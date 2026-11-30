@@ -36,6 +36,13 @@ def run(*command, env=None, timeout=None):
     return done.returncode == 0, done.stdout, done.stderr
 
 
+def pr_state(url, timeout=30):
+    """The PR's state on GitHub, OPEN, MERGED or CLOSED; None when it cannot be read."""
+    ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), url, "pr", "view", url, "--json", "state",
+                     "-q", ".state", timeout=timeout)
+    return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
+
+
 def request_reviewers(pr, number, who, timeout=None):
     m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]

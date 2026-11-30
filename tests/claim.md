@@ -26,6 +26,7 @@ Against a stub admin `/query` too: `SessionEnd` queries once (`strpos` on the co
 no idempotency key,
 only to the PR where the session (an earlier build's lead entry holding its conversation included) is active (not offline, declined, another conversation or an unparsable row);
 `SessionStart` with `source: resume` calls it with `live: true` and its `person`, `pane` and `cwd` on each PR where it (such a lead entry included) is active or offline and prints each returned packet under one header line;
+`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even with restate-server down, and `SessionStart` removes it;
 `startup` and a bad session id send nothing;
 a hanging `/query` or send ends the `SessionEnd` hook within 1.3 s with one `timed out` line;
 a refusing or unreachable admin API costs one `hook.log` line, no output and exit 0.

@@ -215,6 +215,8 @@ at=', person: "m-person", pane: "block:pane-1", cwd: "'"$tmp/resumed-in"'"'
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
 requests "SessionEnd sends live false to each PR where the session (an earlier build's lead entry too) is active" 3 \
   ".[1] == $(call send 1 false) and .[2] == $(call send 7 false)"
+ended=$COS_STATE/.sessions/ended/claude-code:s-1
+[[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
 : >"$log"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
   "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
@@ -222,6 +224,7 @@ WAKE ci-failed · PR #2
 You own this wake."
 requests "SessionStart resume calls live true, with its machine, pane and cwd, on each PR where the session (an earlier build's lead entry too) is active or offline" 6 \
   ".[1] == $(call call 1 true "$at") and .[2] == $(call call 2 true "$at") and .[3] == $(call call 6 true "$at") and .[4] == $(call call 7 true "$at") and .[5] == $(call call 8 true "$at")"
+[[ ! -e $ended ]] || fail "SessionStart resume leaves the clean end at $ended"
 : >"$log"
 for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \
             '{"hook_event_name": "SessionEnd", "session_id": "bad id"}'; do
@@ -243,6 +246,7 @@ session "SessionStart, admin refuses" '{"hook_event_name": "SessionStart", "sess
 rm "$log.down"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 session "SessionEnd, restate-server down" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+[[ -e $ended ]] || fail "SessionEnd with restate-server down records no clean end"
 hooklog=$COS_STATE/.sessions/hook.log
 [[ $(grep -c . "$hooklog") == 3 ]] &&
   sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: HTTP 500: \{\"message\": \"down\"\}$" &&
