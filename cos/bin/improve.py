@@ -9,7 +9,7 @@ usage: cos improve metrics [--weeks <n>]
 A typed turn is a human prompt as cos cost counts it (cost.read: origin kind human, not a tool result, a WAKE packet,
 a cos notice or a task notification), its text not empty once <system-reminder> and <reason-message> blocks are cut;
 peer prompts are not. One accepted from Claude Code's suggestion (promptSource suggestion_accepted) is a typed turn
-too, counted apart as well. A lead's brief (its task's brief file, sent to its lead_conversation) and cos revive's
+too, counted apart as well. A lead's brief (any brief file a ledger task named, matched by text) and cos revive's
 notice arrive as human prompts and are no typed turns; a human message whose record also carries a WAKE or cos notice
 is lost with it (a known limit). Transcripts come from cos cost's homes plus ~/.claude and ~/.claude-work; a
 transcript that cannot be read is reported and exits 1, the rest still counted.
@@ -30,26 +30,27 @@ requested changes on), and token units (cos cost's weights) on product and overh
 task: merged product PRs join when they share a ticket key (a Linear issue link, or a key with a configured prefix
 leading the title or branch) or by a companion link, one PR's body naming exactly one PR in another repository that
 no other PR names (a test-doghouse PR naming its doghouse PR; a revert links nothing); a shared prerequisite joins
-nothing, and ambiguous_links counts such PRs. A change lands in the week its last PR merged. A hot-fix is a PR with
-hotfix in its title or branch naming the PR (a known limit). The PRs come from one paginated GitHub search per
-product repository, as its owner's gh user (cos-gh).
+nothing, and ambiguous_links counts such PRs. A change lands in the week its last PR merged; a revert joins nothing.
+A hot-fix is a PR with hotfix in its title or branch naming the PR (a known limit). The PRs come from one paginated
+GitHub search per product repository, as its owner's gh user (cos-gh).
 
 mine labels each typed turn of the last n days (default 14) not yet in <state root>/improve/turns.jsonl, and each
 `ledger say "lesson: ..."` not yet in lessons.jsonl, with one `claude -p` per batch on Sonnet (no tools, MCP servers,
 user settings or hooks, or saved session): a type (new-task, question, approval, correction, other), and for a
 correction or lesson what the agent did, what was wanted, the rule broken (file:line from the global and repository
 CLAUDE.md and AGENTS.md shown to it, else none), a theme and a draft replay case. A repository's rule file counts
-only when it resolves inside the repository, and a repository's worktrees share its batches. Only a complete label is
-kept, its rule none or a file:line within the rules shown; the rest are tried again next run. It stops before a batch
-once less than a cent of --max-budget-usd (default 5) is left, passing what is left to each call rounded down to the
-cent, and after a call whose cost claude did not report; a run over the cap or with such a call exits 1. One run at a
-time: a second exits 1. It prints the counts by type and theme over the window and the run's cost.
+only when it resolves inside the repository, and each checkout, a worktree included, gets its own batches and rules.
+Only a complete label is kept, its rule none or a file:line within the rules shown; the rest are tried again next
+run. It stops before a batch once less than a cent of --max-budget-usd (default 5) is left, passing what is left to
+each call rounded down to the cent, and after a call whose cost claude did not report; a run over the cap or with
+such a call exits 1. One run at a time: a second exits 1. It prints the counts by type and theme over the window (a
+theme the model proposed outside the list counted, not printed) and the run's cost.
 
 sample writes <state root>/improve/sample-<date>.jsonl: 50 turns the miner labeled correction and 50 it did not,
 shuffled, each with only its id, the agent's last reply, its text and an empty `label` for you to set to a type, and
 beside it sample-<date>.key.jsonl with each turn's miner type, stratum and stratum size, so the labeler sees no
-answer; it refuses with fewer than 50 of either, and never writes over an existing sample. score reads one and its
-key and prints precision and recall on corrections, recall weighted by stratum size, since the sample oversamples
+answer; it refuses with fewer than 50 of either, and never writes over an existing sample or key. score reads one and
+its key and prints precision and recall on corrections, recall weighted by stratum size, since the sample oversamples
 corrections; the gate is provisional until 50 rows of each stratum and every sampled row carry a label, and compares
 the unrounded estimates with 0.8.
 
@@ -140,7 +141,7 @@ def config():
         raise SystemExit(f"cos improve: {path}: product must be a list of <owner>/<repo>")
     if not isinstance(tickets, list) or not all(isinstance(x, str) and x.isalpha() for x in tickets):
         raise SystemExit(f"cos improve: {path}: tickets must be a list of ticket prefixes like COR")
-    return listed, tickets
+    return listed, [t.upper() for t in tickets]
 
 
 @functools.lru_cache(maxsize=None)
@@ -161,7 +162,9 @@ def is_product(cwd, branch, product):
     repo, default = origin(root) if root else ("", ())
     if repo not in product:
         return False
-    return branch not in ("", "HEAD", *default) or bool(cost.moved(cwd, root, list(default)))
+    if branch == "HEAD":  # detached: no branch to read, as cos cost reads it
+        return False
+    return branch not in ("", *default) or bool(cost.moved(cwd, root, list(default)))
 
 
 def homes():
@@ -169,40 +172,40 @@ def homes():
 
 
 def launches():
-    """{conversation: the texts cos sent it as a human prompt}: each lead's brief, from the ledgers' tasks."""
-    out = {}
+    """The texts cos sent leads as human prompts: every brief any ledger task ever named, read now. Matched by text,
+    not conversation, since a fork or a recovery moves a kickoff to another one; a brief deleted since is lost."""
+    briefs = set()
     for d in effects.ledgers()[1]:
-        fields = {}
         for e in actions.lines(os.path.join(d, "events.jsonl")):
-            if e.get("kind") == "set" and isinstance(e.get("fields"), dict):
-                fields.setdefault(e.get("task"), {}).update(e["fields"])
-        for f in fields.values():
-            conv, brief = f.get("lead_conversation"), f.get("brief")
-            if isinstance(conv, str) and isinstance(brief, str):
-                try:
-                    with open(brief, errors="replace") as fh:
-                        out.setdefault(conv, set()).add(fh.read().strip())
-                except OSError:
-                    continue
+            f = e.get("fields") if e.get("kind") == "set" else None
+            if isinstance(f, dict) and isinstance(f.get("brief"), str):
+                briefs.add(f["brief"])
+    out = set()
+    for brief in briefs:
+        try:
+            with open(brief, errors="replace") as fh:
+                out.add(fh.read().strip())
+        except OSError:
+            continue
     return out
 
 
-def sent_by_cos(conv, text, sent):
-    return text in sent.get(conv, ()) or text == revive.TEXT
+def sent_by_cos(text, sent):
+    return text in sent or text == revive.TEXT
 
 
 def read(since):
     """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
-    then, the time of the earliest call read, and how many transcripts could not be read). A lead's brief and cos
+    then, the time of the earliest call or turn read, and how many transcripts could not be read). A lead's brief and cos
     revive's notice reach a session as human prompts, so they are no typed turns."""
     calls, prompts, _, unreadable = cost.read(cost.transcripts(since, homes()), text=True)
     sent, turns = launches(), []
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
         if kind == "human" and text and isinstance(t["uuid"], str) and at is not None and at >= since \
-                and not sent_by_cos(t["conv"], text, sent):
+                and not sent_by_cos(text, sent):
             turns.append(dict(t, at=at, cwd=cwd, branch=branch, text=text))
-    times = [c["at"] for c in calls.values() if c["at"] is not None]
+    times = [c["at"] for c in calls.values() if c["at"] is not None] + [t["at"] for t in turns]
     return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since], min(times, default=None), \
         unreadable
 
@@ -297,8 +300,9 @@ def reverting(pr):
 
 def changes(prs, teams):
     """(the merged changes, the cross-repository links left ambiguous): groups of PRs joined by a shared ticket key or
-    a companion link, a PR's body naming exactly one PR in another repository that no other PR names (a revert links
-    nothing); a PR that names several, or a PR several name, stays its own change, as a shared prerequisite."""
+    a companion link, a PR's body naming exactly one PR in another repository, found or not, that no other PR found
+    names; a PR that names several, or a PR several name, stays its own change, as a shared prerequisite. A revert
+    joins nothing."""
     parent = {p["url"]: p["url"] for p in prs}
 
     def find(u):
@@ -307,17 +311,16 @@ def changes(prs, teams):
             u = parent[u]
         return u
     by_num = {(p["repo"], p["number"]): p["url"] for p in prs}
-    cross = {p["url"]: {by_num[k] for k in links(p) if k[0] != p["repo"] and k in by_num}
-             for p in prs if not reverting(p)}
+    cross = {p["url"]: {k for k in links(p) if k[0] != p["repo"]} for p in prs if not reverting(p)}
     named = Counter(u for targets in cross.values() for u in targets)
     tickets, ambiguous = {}, 0
     for p in prs:
         targets = cross.get(p["url"], set())
-        if len(targets) == 1 and named[next(iter(targets))] == 1:
-            parent[find(p["url"])] = find(next(iter(targets)))
+        if len(targets) == 1 and named[next(iter(targets))] == 1 and next(iter(targets)) in by_num:
+            parent[find(p["url"])] = find(by_num[next(iter(targets))])
         elif targets:
             ambiguous += 1
-        for key in tickets_of(p, teams):
+        for key in () if reverting(p) else tickets_of(p, teams):
             parent[find(p["url"])] = find(tickets.setdefault(key, p["url"]))
     groups = {}
     for p in prs:
@@ -387,6 +390,19 @@ def metrics(args):
     keys = list(weeks)
     out = os.path.join(private(), "metrics")
     os.makedirs(out, exist_ok=True)
+    for k, w in weeks.items():
+        w["turns_measured"] = day(now)
+        try:
+            with open(os.path.join(out, f"{k}.json")) as fh:
+                old = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        # once Claude Code deletes a week's sessions, a rerun sees less of it than an earlier run did: keep the
+        # earlier run's transcript measures, and refresh only what GitHub gives
+        if old.get("transcripts") == "full" and w["transcripts"] != "full" and old.get("product_repos") == repos:
+            w.update(transcripts="full", product_turns=old["product_turns"], overhead_turns=old["overhead_turns"],
+                     accepted_suggestions=old["accepted_suggestions"], turns_measured=old.get("turns_measured"),
+                     units={s: {"units": old["guardrails"]["units"][s]} for s in ("product", "overhead")})
     for i in range(3, len(keys)):
         k, w = keys[i], weeks[keys[i]]
         span = [weeks[x] for x in keys[i - 3:i + 1]]
@@ -394,7 +410,7 @@ def metrics(args):
         end, covered = w["start"] + WEEK_S, w["transcripts"]
         whole = all(x["transcripts"] == "full" for x in span)
         doc = {"week": k, "from": day(w["start"]), "to": day(end), "product_repos": repos,
-               "transcripts": covered, "unreadable_transcripts": unreadable,
+               "transcripts": covered, "turns_measured": w["turns_measured"], "unreadable_transcripts": unreadable,
                "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
                "accepted_suggestions": w["accepted_suggestions"],
                "merged_product_changes": w["changes"], "merged_product_prs": len(w["prs"]),
@@ -552,8 +568,8 @@ def label(items, path, cap, size, lesson, spent):
     once less than MIN_USD of the cap is left, and after a call whose cost claude did not report."""
     groups = {}
     for x in sorted(items, key=lambda x: x["at"]):
-        # a repository's worktrees share its rules, so one batch
-        groups.setdefault(cost.checkout(x["cwd"].split("/.worktrees/")[0]) if x["cwd"] else "", []).append(x)
+        # the rules a turn's agent saw are its own checkout's, a worktree's included
+        groups.setdefault(cost.checkout(x["cwd"]) if x["cwd"] else "", []).append(x)
     batches = [(root, g[i:i + size]) for root, g in groups.items() for i in range(0, len(g), size)]
     labeled, failed = 0, 0
     for n, (root, batch) in enumerate(batches):
@@ -594,10 +610,15 @@ def day_time(at):
 
 
 def counts(rows):
+    """The counts by type and by theme; a theme the model proposed outside THEMES is free text that may quote a
+    turn, so it is counted, not printed (turns.jsonl keeps it)."""
     types = Counter(r["type"] for r in rows)
     themes = Counter(r["correction"]["theme"] for r in rows if r.get("correction"))
-    return ", ".join(f"{t} {types[t]}" for t in TYPES), \
-        ", ".join(f"{k} {v}" for k, v in themes.most_common()) or "none"
+    known = [f"{k} {v}" for k, v in themes.most_common() if k in THEMES]
+    new = {k: v for k, v in themes.items() if k not in THEMES}
+    if new:
+        known.append(f"new themes {sum(new.values())} ({len(new)} distinct)")
+    return ", ".join(f"{t} {types[t]}" for t in TYPES), ", ".join(known) or "none"
 
 
 def mine(args):
@@ -653,7 +674,7 @@ def sample(args):
     rng = random.Random(int(flags(args, {"--seed": "0"})["--seed"]))
     sent = launches()  # rows cached before kickoffs were told apart
     rows = [r for r in cached(os.path.join(state(), "turns.jsonl")).values()
-            if not sent_by_cos(r.get("conv"), r["text"], sent)]
+            if not sent_by_cos(r["text"], sent)]
     flagged = [r for r in rows if r["type"] == "correction"]
     rest = [r for r in rows if r["type"] != "correction"]
     if len(flagged) < SAMPLE or len(rest) < SAMPLE:
@@ -665,15 +686,20 @@ def sample(args):
     rng.shuffle(key)  # the labeler sees neither the miner's answer nor its order
     by = {r["id"]: r for r in rows}
     path = os.path.join(private(), f"sample-{day(time.time())}.jsonl")
-    try:  # never over a file that may hold your labels
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    made = []
+    try:  # never over a sample or key that may hold your labels or their weights
+        for p in (path, keyfile(path)):
+            made.append((p, os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)))
     except FileExistsError:
-        print(f"cos improve: {path} exists; label and score it, or move it away", file=sys.stderr)
+        for p, fd in made:
+            os.close(fd)
+            os.unlink(p)
+        print(f"cos improve: {path} or its key exists; label and score them, or move both away", file=sys.stderr)
         return 1
-    with os.fdopen(fd, "w") as fh:
+    with os.fdopen(made[0][1], "w") as fh:
         fh.writelines(json.dumps({"id": k["id"], "prev": by[k["id"]]["prev"], "text": by[k["id"]]["text"],
                                   "label": None}) + "\n" for k in key)
-    with os.fdopen(os.open(keyfile(path), os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600), "w") as fh:
+    with os.fdopen(made[1][1], "w") as fh:
         fh.writelines(json.dumps(k) + "\n" for k in key)
     print(f"wrote {path}: {SAMPLE} of {len(flagged)} flagged and {SAMPLE} of {len(rest)} unflagged, shuffled; set "
           f"each `label` to one of {', '.join(TYPES)}, then run cos improve score {path}")

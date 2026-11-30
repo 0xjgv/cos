@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -105,7 +106,10 @@ if os.path.exists({str(t / 'claude-garbage')!r}):
 items = json.loads(text.split("Items:\\n", 1)[1].rsplit("\\n\\nAnswer", 1)[0])
 out = []
 for x in items:
-    if os.path.exists({str(t / 'claude-thin')!r}):
+    if os.path.exists({str(t / 'claude-novel')!r}) and "wrong" in x["text"]:
+        out.append({{"id": x["id"], "type": "correction", "did": "d", "wanted": "w", "rule": "none",
+                    "theme": "Acme customer table\\nsecond line", "replay": "r"}})
+    elif os.path.exists({str(t / 'claude-thin')!r}):
         out.append({{"id": [x["id"]], "type": "question"}})  # an id that is no string
         out.append({{"id": x["id"], "type": "question" if x["text"].startswith("lesson:") else
                     "correction" if "wrong" in x["text"] else "question"}})
@@ -218,12 +222,37 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.sessions(LAST)
         old = monday(9) + timedelta(days=1)
         self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
-        self.keep(10)
+        self.keep(14)  # covers last week on any weekday, not the 4 weeks before it
         done = self.run_improve("metrics", "--weeks", "1")
         self.assertEqual(done.returncode, 0, done.stderr)
         w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
         self.assertEqual((w["transcripts"], w["rolling_4w"]["transcripts_full"]), ("full", False))
         self.assertIsNone(w["rolling_4w"]["product_turns_per_change"])
+
+    def test_a_rerun_keeps_a_week_measured_whole(self):
+        self.sessions(LAST)
+        self.keep(365)
+        old = monday(9) + timedelta(days=1)
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        f = self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json"
+        first = json.loads(f.read_text())
+        self.assertEqual((first["transcripts"], first["product_turns"]), ("full", 4))
+        for name in ("s0", "s1", "s1-fork"):  # Claude Code deleted these sessions since
+            (self.tmp / "claude" / "projects" / "-p" / f"{name}.jsonl").unlink()
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        again = json.loads(f.read_text())
+        self.assertEqual((again["transcripts"], again["product_turns"], again["overhead_turns"]), ("full", 4, 2))
+        self.assertEqual(again["guardrails"]["units"], first["guardrails"]["units"])
+
+    def test_a_turn_before_its_reply_counts_for_coverage(self):
+        self.keep(365)
+        sunday = monday(1) - timedelta(hours=1)
+        self.transcript("claude", "s5", [user("u7", "fix it", self.wt, "feat-x", sunday),
+                                         reply("m7", "on it", self.wt, "feat-x", monday(1) + timedelta(hours=1))])
+        self.assertEqual(self.run_improve("metrics", "--weeks", "2").returncode, 0)
+        w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(2))}.json").read_text())
+        self.assertEqual((w["transcripts"], w["product_turns"]), ("partial", 1))
 
     def test_coverage_counts_transcripts_older_than_the_window(self):
         self.sessions(LAST)
@@ -249,12 +278,14 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         trunk = git_repo(t / "code" / "tr", "Corgea/doghouse", default="trunk")
         self.transcript("claude", "s9", [user("f1", "a", fork, "feat", LAST), user("r1", "b", renamed, "feat", LAST),
                                          user("t1", "c", trunk, "trunk", LAST), user("t2", "d", trunk, "main", LAST),
-                                         user("t3", "e", trunk, "feat", LAST)])
+                                         user("t3", "e", trunk, "feat", LAST),
+                                         user("d1", "f", self.dog + "/.worktrees/gone-branch", "HEAD", LAST)])
         done = self.run_improve("metrics", "--weeks", "1")
         self.assertEqual(done.returncode, 0, done.stderr)
         w = json.loads((t / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
-        # the fork and trunk overhead; the renamed checkout, main in a trunk repo and a feature branch product
-        self.assertEqual((w["product_turns"], w["overhead_turns"]), (3, 2))
+        # the fork, trunk and a detached HEAD overhead; the renamed checkout, main in a trunk repo and a feature
+        # branch product
+        self.assertEqual((w["product_turns"], w["overhead_turns"]), (3, 3))
 
     def test_unreadable_transcript_is_reported(self):
         self.sessions(LAST)
@@ -327,13 +358,20 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         brief.write_text("# Do the thing\n\nBuild it.\n")
         d = self.tmp / "state" / "cos-x"
         d.mkdir(parents=True)
-        (d / "events.jsonl").write_text(json.dumps({"v": 3, "seq": 1, "at": iso(LAST), "kind": "set", "task": "l1",
-                                                    "fields": {"lead_conversation": "claude-code:lead1",
-                                                               "brief": str(brief)}}) + "\n")
+        recovery = self.tmp / "recovery.md"
+        recovery.write_text("Pick up where the last lead stopped.\n")
+        events = [{"v": 3, "seq": 1, "at": iso(LAST), "kind": "set", "task": "l1",
+                   "fields": {"lead_conversation": "claude-code:lead1", "brief": str(brief)}},
+                  {"v": 3, "seq": 2, "at": iso(LAST), "kind": "set", "task": "l1",
+                   "fields": {"lead_conversation": "claude-code:lead2", "brief": str(recovery)}}]
+        (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         sys.path.insert(0, str(SCRIPT.parent))
         self.addCleanup(sys.path.remove, str(SCRIPT.parent))
         import revive
         c = self.cosrepo
+        # a fork read first holds the kickoff under its own conversation; the recovery brief went to lead2
+        self.transcript("claude", "afork", [user("k1", "# Do the thing\n\nBuild it.", c, "fix-y", LAST)])
+        self.transcript("claude", "lead2", [user("k2", "Pick up where the last lead stopped.", c, "fix-y", LAST)])
         self.transcript("claude", "lead1", [user("k1", "# Do the thing\n\nBuild it.", c, "fix-y", LAST),
                                             user("v1", revive.TEXT, c, "fix-y", LAST),
                                             user("h1", "also handle the empty case", c, "fix-y", LAST)])
@@ -356,13 +394,22 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
                p("O/a", 5, branch="vanta-2026-11-18"), p("O/a", 6, branch="vanta-2026-12-01"),
                p("O/b", 7, 'Revert "x"', body="Reverts https://github.com/O/a/pull/5", at=3600),
                p("O/b", 10, body="needs O/a#20"), p("O/b", 11, body="needs O/a#20"), p("O/a", 20),
-               p("O/b", 12, body="Follows O/a#21"), p("O/a", 21)]
+               p("O/b", 12, body="Follows O/a#21"), p("O/a", 21),
+               p("O/a", 30, "COR-77: ship"), p("O/a", 31, 'Revert "COR-77: ship"', branch="cor-77-revert"),
+               p("O/b", 32, body="Needs O/a#33 and O/a#99"), p("O/a", 33)]
         got, ambiguous = improve.changes(prs, {"COR"})
         groups = sorted(sorted(x["number"] for x in g) for g in got)
-        # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing, a shared
-        # prerequisite joining neither PR that names it, a one-to-one companion joined
-        self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9], [10], [11], [12, 21], [20]])
-        self.assertEqual(ambiguous, 2)
+        # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing (by link or
+        # ticket), a shared prerequisite joining neither PR that names it, a one-to-one companion joined, a PR naming
+        # two targets (one outside the search) joining neither
+        self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9], [10], [11], [12, 21], [20], [30], [31],
+                                  [32], [33]])
+        self.assertEqual(ambiguous, 3)
+        cfg = self.tmp / "config" / "cos"
+        cfg.mkdir(parents=True)
+        (cfg / "improve.json").write_text(json.dumps({"product": ["O/a"], "tickets": ["cor"]}))
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.tmp / "config")}):
+            self.assertEqual(improve.config(), (["O/a"], ["COR"]))  # a lowercase prefix still joins
         self.assertEqual(improve.broken(prs), {"https://github.com/O/a/pull/5"})
 
     def lesson(self):
@@ -411,11 +458,25 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertIn("cost $0.00", again.stdout)
         self.assertEqual(len(self.claude_calls()), 5)
 
-    def test_mine_batches_a_repository_with_its_worktrees(self):
+    def test_mine_shows_each_checkout_its_own_rules(self):
         self.sessions(NOW)
+        Path(self.wt, "AGENTS.md").write_text("branch rule\n")
         done = self.run_improve("mine")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(len(self.claude_calls()), 2)  # doghouse and its worktree in one call, cos in another
+        prompts = [x for x in (self.tmp / "claude-stdin").read_text().split("\0") if x]
+        self.assertEqual(len(prompts), 3)  # the worktree, the main checkout, cos
+        with_rule = [p for p in prompts if "branch rule" in p]
+        self.assertEqual(len(with_rule), 1)
+        self.assertIn("the export is wrong", with_rule[0])
+        self.assertNotIn("what is on main?", with_rule[0])
+
+    def test_new_themes_are_counted_not_printed(self):
+        self.sessions(NOW)
+        (self.tmp / "claude-novel").touch()
+        done = self.run_improve("mine")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("customer", done.stdout)
+        self.assertIn("new themes 1 (1 distinct)", done.stdout)
 
     def test_mine_stops_at_the_budget_cap(self):
         self.sessions(NOW)
@@ -490,6 +551,14 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         again = self.run_improve("sample")  # never over a file that may hold labels
         self.assertEqual(again.returncode, 1)
         self.assertIn("exists", again.stderr)
+        moved = path.with_name("moved.jsonl")
+        path.rename(moved)  # moving only the labels aside leaves the key, which a new sample must not touch
+        keybytes = Path(str(path)[:-6] + ".key.jsonl").read_bytes()
+        third = self.run_improve("sample", "--seed", "2")
+        self.assertEqual(third.returncode, 1)
+        self.assertEqual(Path(str(path)[:-6] + ".key.jsonl").read_bytes(), keybytes)
+        self.assertFalse(path.exists())
+        moved.rename(path)
         flagged = [r for r in got if key[r["id"]]["stratum"] == "flagged"]
         rest = [r for r in got if key[r["id"]]["stratum"] == "unflagged"]
 
