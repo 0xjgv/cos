@@ -17,5 +17,5 @@ a task dropped during a pass is not resumed (a fresh read when the resume is due
 a pending pop-up is not sent once the branch has a PR;
 `running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;
 `tracked()` on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex;
-`branch_has_pr` (stub `gh` and a real repo) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
+`branch_has_pr` (stub `gh` and a real repo, through `lead_pr`) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
 `popup` notifies this machine's person and reports a failed send.

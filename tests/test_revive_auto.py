@@ -363,9 +363,9 @@ class Externals(unittest.TestCase):
             path = self.tmp / "prs.json"
             path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
             self.assertEqual(effects.branch_has_pr(t), want, prs)
-        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid,headRepository,headRepositoryOwner",
+        self.assertIn("pr list -R o/r --head feat-a --state all --json url,state,headRefOid,headRepository,headRepositoryOwner",
                       (self.tmp / "gh.log").read_text())
-        self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
+        self.assertIs(effects.branch_has_pr(lead_task()), False, "no worktree or branch: no PR to find, as lead_pr")
 
     def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
         native = LEAD.split(":")[1]

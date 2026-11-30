@@ -351,6 +351,7 @@ class Queue(unittest.TestCase):
                         self.read("resume-argv"))
 
     def test_reject_never_reopens_a_gone_lead_whose_pr_merged_meanwhile(self):
+        self.g_record()  # a known conversation, so only the PR holds it back
         (self.tmp / "pr-merged").touch()
         out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
         self.assertIn("g was not reached", out)

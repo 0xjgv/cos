@@ -274,9 +274,11 @@ class Guards(unittest.TestCase):
         record.write_text(json.dumps({"kind": "claude", "id": "1ead"}))
         self.address = None
         self.prs()
-        patch = mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.board = {"tasks": [self.task()]}
+        for patch in (mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
+                      mock.patch.object(effects, "read_board", lambda env=None: self.board)):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def task(self, **fields):
         return {"id": "a", "lead": "a", "state": "active",
@@ -330,7 +332,11 @@ class Guards(unittest.TestCase):
         mark = effects.end_mark(LEAD)
         mark.parent.mkdir(parents=True)
         mark.write_text("logout")
+        self.assertTrue(effects.refusal(self.task())[1].startswith(f"a's PR {PR} is merged"),
+                        "an ended PR is named first, with its cos close line")
+        self.prs()
         self.assertEqual(effects.refusal(self.task()), ("failed", "a's lead exited cleanly, so cos never resumes it"))
+        self.assertIsNone(effects.refusal(self.task(), clean=False), "a relaunch is a new conversation")
 
     def test_resume_lead_asks_again_after_its_refresh_and_launches_only_its_conversation(self):
         with mock.patch.object(effects, "refresh_includes", lambda t: None), \
@@ -358,6 +364,23 @@ class Guards(unittest.TestCase):
             with mock.patch.object(effects, "refresh_includes", comes_back):
                 self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD),
                                  ("failed", "a's lead runs elsewhere (lp/far)"))
+
+    def test_resume_lead_never_resumes_a_task_dropped_during_its_refresh(self):
+        def drop(t):
+            self.board = {"tasks": [dict(self.task(), state="dropped")]}
+        with mock.patch.object(effects, "refresh_includes", drop), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):
+            self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD),
+                             ("failed", "a's task is dropped now, so it is not resumed"))
+
+    def test_lead_pr_has_none_for_a_repository_with_no_github_origin(self):
+        self.git("remote", "remove", "origin")
+        self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
+
+    def test_lead_pr_finds_a_pruned_branchs_merged_pr_below_a_newer_local_commit(self):
+        self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "after")
+        self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"))
 
     def test_run_as_a_script_it_prints_the_refusal_for_cos_start(self):
         """resume asks refusal() for a lead with a rex-agents record; pr only its PR part."""
