@@ -6,7 +6,7 @@ a new tab when the next lead would leave a pane under 80x24,
 when no client has sized the playground,
 or when the tab holds another pane,
 a 64-character ledger's leads label cut to 64;
-`--recover`'s resume run unaimed with its rex-agents record rewritten to a new playground tab, then `beside` a lead in a tab with room, for an earlier parent's record too;
+`--recover`'s resume placed by the same flags (`--new-session <ledger>-leads`, then `--with` a lead in a tab with room) and no rex-agents record written;
 `--dry-run` running no `rex`;
 `cos start` refusals before any change (`COS_QUEUE_MAX` PRs waiting on the human in `cos queue`, read from a stub admin `/query`, named with the rerun line, `--dry-run` too, and a bad cap, included),
 `--dry-run` matching a real start (5 commands),

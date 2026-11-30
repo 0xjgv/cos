@@ -189,13 +189,15 @@ Leads share a playground tab as an equal grid: rex-agents grids a tab that holds
 A tab takes another lead while every pane of the grid it would then hold keeps at least 80x24 cells at the tab's size, so a Claude Code permission prompt reads whole; the lead opens there `--with` one of its leads.
 Else it opens in a new tab of the playground (`--new-session`), which rex-agents creates for the first lead.
 At 281x71 a tab holds six leads (three columns of 92 by two rows of 34) and the seventh opens the next tab; at 200x55 a tab holds four.
-cos reads a tab's size from the first of the playground's panes a Rex client has sized (`rex block call … size` with a desired size, scaled by the pane's share of its tab); the tabs of one session share their client's window.
-A playground no client has sized takes the size of the caller's own Rex window (its `REX_BLOCK`), and with neither each lead opens a tab of its own.
-A tab with any other pane in it (a shell, another conversation's worker) or a floating pane takes no lead.
+cos reads a tab's size from its own panes a Rex client has sized (`rex block call … size` with a desired size), each axis from the pane with the largest share of it, rounded down, so a size read from part of a tab may be a cell short, never long.
+A tab with no sized pane takes another playground tab's size (the tabs of one session share their client's window), else the caller's own Rex window (its `REX_BLOCK`), and with none each lead opens a tab of its own.
+A tab with any other pane in it (a shell, another conversation's worker), a floating pane, or a column that is not a plain stack takes no lead, since rex-agents would grow it into another shape.
+Leads started from a shell with no agent conversation share tabs under rex-agents' human owner (`-`).
 Rex does not rebalance a tab when a pane closes, so after each open cos evens out that tab's borders: equal columns, and equal rows within each column.
-rex-agents shares a `--new-session` session only within one owner conversation, so leads an earlier chief started keep their own `<ledger>-leads` session; a ledger name too long for Rex's 64 characters is cut and keeps a digest.
-A resume replays the placement rex-agents recorded at launch and takes no placement flag, so cos rewrites that record's placement to the same rule first (`beside` a lead in a tab with room, else `new_session` `<ledger>-leads`).
-A bare `rex-agents resume` replays whatever the record last held, and when its `--with` lead has ended, rex-agents falls back to the caller's own tab: use `cos revive` or `cos start --recover`.
+rex-agents shares a `--new-session` session only within one owner conversation, so leads an earlier chief started keep their own `<ledger>-leads` session;
+a ledger name that is not a valid Rex label (a dot in it, say) or too long for Rex's 64 characters is cut to its valid characters and keeps a digest.
+A resume takes the same placement flags (`rex-agents resume --with <lead> | --new-session <ledger>-leads`, which needs a rex-agents with resume placement); cos never writes rex-agents' worker record.
+A bare `rex-agents resume` replays the placement recorded at launch.
 
 ## Teammates
 

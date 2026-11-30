@@ -97,8 +97,9 @@ while [ "$1" = --session ] || [ "$1" = --block ]; do shift 2; done
 echo "rex-agents $*" >>"$STUB/log"
 if [ "$1" = resume ]; then
   echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
-  [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $3 at /x/$3.json; yours: none" >&2; exit 1; }
-  echo "$3 $me" >>"$STUB/workers"; exit 0
+  n=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
+  [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $n at /x/$n.json; yours: none" >&2; exit 1; }
+  echo "$n $me" >>"$STUB/workers"; exit 0
 fi
 [ -e "$STUB/launch-down" ] && { echo "rex-agents: error: Rex is down" >&2; exit 1; }
 while [ $# -gt 0 ]; do
@@ -676,39 +677,25 @@ refuses "recover live" "cos-start: r has a live worker: recovery is for a lost c
 : >"$tmp/workers"
 
 touch "$tmp/resumable"
-# rex-agents' record of r: launched beside its driver. The resume runs unaimed, its record rewritten to a new tab of
-# the playground (none yet); with a tab that has room, --with a lead there.
-rrec=$tmp/home/.local/state/rex-agents/workers/$me/r.json
-mkdir -p "${rrec%/*}"
-echo '{"kind": "claude", "id": "conv-r", "tab": false, "beside": null, "new_session": false}' >"$rrec"
+# The resume is placed by the same rule as a launch: a new tab of the playground (none yet), else --with a lead in a
+# tab with room; cos writes no rex-agents record.
 rm -f "$tmp/log"
 out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
   fail "recover resumable: got '$out'"
-[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-4) == "rex-agents resume --name r" && ! -e $new1 ]] ||
+[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-6) == "rex-agents resume --new-session cos-chief-leads --name r" && ! -e $new1 ]] ||
   fail "recover resumable: ran $(cat "$tmp/log")"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r --task "* ]] ||
-  fail "recover resumable: aimed at a pane: $(tail -n 1 "$tmp/argv")"
-[[ $(jq -c '[.tab, .beside, .new_session, .id]' "$rrec") == '[false,null,"cos-chief-leads","conv-r"]' ]] ||
-  fail "recover resumable: record not placed in a new playground tab: $(cat "$rrec")"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --new-session cos-chief-leads --name r --task "* ]] ||
+  fail "recover resumable: not a new playground tab: $(tail -n 1 "$tmp/argv")"
+[[ ! -e $tmp/home/.local/state/rex-agents ]] || fail "recover resumable: cos wrote rex-agents state"
 playground 1
 echo '{"columns": 281, "rows": 71, "desired": [{"columns": 281, "rows": 71}]}' >"$tmp/size"
 : >"$tmp/workers"
 recover >/dev/null || fail "recover, a playground tab with room: exited $?"
-[[ $(jq -c '[.beside, .new_session]' "$rrec") == '["l0",false]' ]] ||
-  fail "recover, a playground tab with room: record $(cat "$rrec")"
-rm "$tmp/size" "$rrec"
+[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --with l0 --name r --task "* ]] ||
+  fail "recover, a playground tab with room: $(tail -n 1 "$tmp/argv")"
+rm "$tmp/size"
 chief_tab
-old_me=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
-mkdir -p "$tmp/home/.local/state/rex-agents/workers/$old_me"
-echo '{"kind": "claude", "id": "conv-r"}' >"$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
-jq '.fields.owner = "claude-code:old-chief"' "$tmp/r.before" >"$tmp/tasks/r.json"
-: >"$tmp/workers"
-recover >/dev/null || fail "recover, an earlier parent's lead: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --name r "* &&
-  $(jq -r .new_session "$tmp/home/.local/state/rex-agents/workers/$old_me/r.json") == cos-chief-leads ]] ||
-  fail "recover, an earlier parent's lead: $(tail -n 1 "$tmp/argv")"
-rm "$tmp/home/.local/state/rex-agents/workers/$old_me/r.json"
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 rm "$tmp/resumable"
 : >"$tmp/workers"

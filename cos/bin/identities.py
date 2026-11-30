@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
@@ -28,35 +27,18 @@ def as_conversation(owner, base=None):
     return env
 
 
-def worker_record_path(owner, name):
-    # shortcut: the same record rex-agents resume uses, until status exposes its identity.
+def worker_record(owner, name):
+    # shortcut: read the same record rex-agents resume uses until status exposes its identity.
     key = owner_hash(owner)
     if not key or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
-        return None
-    return (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        return {}
+    path = (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
             / "rex-agents" / "workers" / key / f"{name}.json")
-
-
-def worker_record(owner, name):
-    path = worker_record_path(owner, name)
     try:
-        rec = json.loads(path.read_text()) if path else None
+        rec = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
     return rec if isinstance(rec, dict) else {}
-
-
-def write_worker_record(owner, name, rec):
-    """Replace owner's record of name whole, as rex-agents writes it."""
-    path = worker_record_path(owner, name)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(rec, indent=2) + "\n")
-        os.replace(temp, path)
-    except BaseException:
-        os.unlink(temp)
-        raise
 
 
 def record_conversation(record):

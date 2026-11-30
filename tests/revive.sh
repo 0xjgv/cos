@@ -20,8 +20,9 @@ echo "$*" >>"$STUB/rex-agents-argv"
 case $1 in
   status) cat "$STUB/workers.json" ;;
   resume)
-    echo "$3 ${CLAUDE_CODE_SESSION_ID-}" >>"$STUB/resumed"
-    [ -e "$STUB/lost-$3" ] && { echo "Error: No record for worker $3 at /x; yours: none" >&2; exit 1; }
+    n=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
+    echo "$n ${CLAUDE_CODE_SESSION_ID-}" >>"$STUB/resumed"
+    [ -e "$STUB/lost-$n" ] && { echo "Error: No record for worker $n at /x; yours: none" >&2; exit 1; }
     exit 0 ;;
 esac
 SH
@@ -76,11 +77,7 @@ echo '{"foreground": {"name": "-zsh"}}' >"$tmp/b-husk.process"
 echo '{"records": []}' >"$tmp/b-husk.status"
 touch "$tmp/lost-lost"
 
-# rex-agents' records: husk launched beside its parent, gone in a tab of its own; lost has none.
 export XDG_STATE_HOME="$tmp/xdg"
-mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-echo '{"kind": "claude", "id": "c-husk", "tab": false, "beside": null, "new_session": false}' >"$tmp/xdg/rex-agents/workers/$h/husk.json"
-echo '{"kind": "claude", "id": "c-gone", "tab": true}' >"$tmp/xdg/rex-agents/workers/$h/gone.json"
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
 out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
@@ -95,13 +92,11 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
-# No playground yet: each resume's record now opens a new tab of cos-a-leads, and nothing else aims it.
-for n in husk gone; do
-  [[ $(jq -c '[.tab, .beside, .new_session, .id]' "$tmp/xdg/rex-agents/workers/$h/$n.json") == "[false,null,\"cos-a-leads\",\"c-$n\"]" ]] ||
-    fail "$n: record not placed in the playground: $(cat "$tmp/xdg/rex-agents/workers/$h/$n.json")"
-done
-[[ ! -e $tmp/xdg/rex-agents/workers/$h/lost.json ]] || fail "lost: a record written for a lost conversation"
+# No playground yet: each resume opens a new tab of cos-a-leads, aimed at no pane, and cos writes no rex-agents record.
+[[ $(grep '^resume' "$tmp/rex-agents-argv" | cut -d ' ' -f 1-5 | sort -u) == $'resume --new-session cos-a-leads --name gone\nresume --new-session cos-a-leads --name husk\nresume --new-session cos-a-leads --name lost' ]] ||
+  fail "resumes not placed in the playground: $(cat "$tmp/rex-agents-argv")"
 grep -qE -e '--session|--block|--tab' "$tmp/rex-agents-argv" && fail "a resume aimed at a pane: $(cat "$tmp/rex-agents-argv")"
+[[ ! -e $tmp/xdg ]] || fail "cos wrote rex-agents state: $(find "$tmp/xdg")"
 [[ ! -e $tmp/rex-changed ]] || fail "revive changed Rex itself: $(cat "$tmp/rex-changed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"

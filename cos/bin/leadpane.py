@@ -3,9 +3,8 @@
 Leads share a playground tab as the equal grid rex-agents makes of a tab that holds only its caller's workers
 (2 side by side, 4 as 2x2, 9 as 3x3). A tab takes one more lead while every pane of the grid it would then hold
 stays at least LEAST cells at the tab's size; the lead opens there, --with one of its leads. Else it opens in a new
-tab of the playground (--new-session), which rex-agents creates when there is none. A resume replays its record's
-placement, so the record's placement is rewritten to the same rule first. Rex does not rebalance a tab when a pane
-closes, so after each open the tab's borders are evened out again.
+tab of the playground (--new-session), which rex-agents creates when there is none. A resume takes the same flags.
+Rex does not rebalance a tab when a pane closes, so after each open the tab's borders are evened out again.
 
 usage: LEDGER_DIR=<ledger> leadpane.py rex-agents <launch|resume> ...
 Runs rex-agents placed so, holding the ledger's leadpane.lock through it, and exits with its status."""
@@ -20,14 +19,16 @@ import time
 from pathlib import Path
 
 try:
-    from .identities import owner_hash, worker_record, write_worker_record
+    from .identities import owner_hash
 except ImportError:
-    from identities import owner_hash, worker_record, write_worker_record
+    from identities import owner_hash
 
 LEADS_SUFFIX = "-leads"
 LEAST = (80, 24)  # columns and rows each lead keeps, so a Claude Code permission prompt reads whole
 BORDER = 2  # cells each split costs, measured on a 281x71 tab: two panes side by side read 139 columns each
 WORKER = "rex-agents:"
+HUMAN = "-"  # rex-agents' owner for a worker launched from a shell with no agent conversation
+VALID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")  # rex-agents' NAME, for a session label
 NOT_FOUND = re.compile(r'(block|session) target "[^"\n]+" not found')
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 
@@ -91,21 +92,27 @@ def layout(window):
     return layers[0].get("layout") if len(layers) == 1 else None
 
 
-def measure(found):
-    """(columns, rows) of found's tabs, which share their Rex client's window: from the first pane a client has
-    sized, scaled up by the pane's share of its tab (rect); None when no client has sized one. A pane no client
-    has shown reads 80x24 with no desired size, and one Rex cannot size, none: neither counts."""
-    for root in filter(None, map(layout, found.get("windows") or [])):
-        for leaf in tips(root):
-            try:
-                got = rex("block", "call", "-s", found["session_id"], "-b", leaf["block_id"], "size")
-            except Error:
-                continue
-            cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
-            rect = leaf.get("rect") or ()
-            if len(rect) == 4 and rect[2] > 0 and rect[3] > 0 and all(isinstance(c, int) and c > 0 for c in cells):
-                return round((cells[0] + BORDER) / rect[2]) - BORDER, round((cells[1] + BORDER) / rect[3]) - BORDER
-    return None
+def measure(session, window):
+    """(columns, rows) of a tab, at least: from its panes a Rex client has sized (a desired size), each axis read
+    from the pane with the largest share of it (rect) and rounded down, since Rex rounds each pane to whole cells;
+    None when no pane is sized. A pane no client has shown reads 80x24 with no desired size, and one Rex cannot
+    size, none: neither counts."""
+    best = [(0, 0), (0, 0)]  # (share, cells) per axis
+    for leaf in tips(layout(window)):
+        rect = leaf.get("rect") or ()
+        if len(rect) != 4:
+            continue
+        try:
+            got = rex("block", "call", "-s", session, "-b", leaf["block_id"], "size")
+        except Error:
+            continue
+        cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
+        if not all(isinstance(c, int) and c > 0 for c in cells):
+            continue
+        best = [max(b, (share, c)) for b, share, c in zip(best, rect[2:], cells)]
+    if not all(share > 0 for share, _ in best):
+        return None
+    return tuple(c if share > 1 - 1e-9 else int((c + 1.5) / share) - BORDER for share, c in best)
 
 
 def grown(counts):
@@ -132,56 +139,73 @@ def usable(counts, size):
 
 
 def leads_label(ledger):
-    """<ledger>-leads, within Rex's 64 characters: a long ledger name is cut and keeps a digest of itself."""
+    """<ledger>-leads as a valid Rex label (a letter or digit, then letters, digits, _ and -, 64 at most): a name
+    that is not one, or too long, is cut to its valid characters and keeps a digest of itself."""
     name = Path(ledger).name
-    if len(name) + len(LEADS_SUFFIX) > 64:
-        name = name[:48] + "-" + hashlib.sha256(name.encode()).hexdigest()[:8]
+    if not VALID.fullmatch(name + LEADS_SUFFIX):
+        name = re.sub(r"[^a-zA-Z0-9_-]", "-", name).lstrip("_-")[:48]
+        name = f"{name}-" if name else ""
+        name += hashlib.sha256(Path(ledger).name.encode()).hexdigest()[:8]
     return name + LEADS_SUFFIX
 
 
 def spot(ledger, owner, ignore=None):
-    """(name, block) of owner's lead to open the next lead --with, in the first playground tab that holds only
-    owner's leads and has room for one more; None for a new tab of the playground. A playground no client has sized
-    yet takes the size of the caller's own Rex window ($REX_BLOCK's), where the client shows it too. ignore is a pane
+    """(name, block) of owner's lead to open the next lead --with, in the first playground tab with room for one
+    more; None for a new tab of the playground. A tab qualifies when it is one tiled layer of owner's leads in
+    columns, each a plain stack, the shape rex-agents grids. Its size is its own panes', else another tab's of the
+    playground, which share their client's window, else the caller's own Rex window ($REX_BLOCK's). ignore is a pane
     about to close, such as a husk cos revive replaces."""
-    label, mine = leads_label(ledger), f"{WORKER}{owner_hash(owner)}:"
+    label = leads_label(ledger)
+    mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
     for s in rex("ls", "--json")["sessions"]:
         found = view(s["session_id"]) if s.get("label") == label else None
-        size = ()  # measured once a tab qualifies
-        for window in (found or {}).get("windows") or []:
-            root = layout(window)
-            if not root:
-                continue
+        windows = [w for w in (found or {}).get("windows") or [] if layout(w)]
+        shared = []  # the session's fallback size, read once
+
+        def fallback():
+            if not shared:
+                here = os.environ.get("REX_BLOCK")
+                near = view(here) if here else None
+                tabs = [(found["session_id"], w) for w in windows]
+                tabs += [(near["session_id"], w) for w in (near or {}).get("windows") or [] if layout(w)]
+                shared.append(next(filter(None, (measure(*tab) for tab in tabs)), None))
+            return shared[0]
+
+        for window in windows:
             labels = {b.get("block_id"): str(b.get("label") or "") for b in window["layers"][0].get("blocks", [])}
-            cols = [[leaf["block_id"] for leaf in tips(c) if leaf["block_id"] != ignore] for c in columns(root)]
-            cols = [c for c in cols if c]
+            cols = columns(layout(window))
+            if any(stacked(c) is None for c in cols):
+                continue
+            cols = [c for c in ([b for b in stacked(c) if b != ignore] for c in cols) if c]
             if not cols or not all(labels.get(b, "").startswith(mine) for c in cols for b in c):
                 continue
-            if size == ():
-                here = os.environ.get("REX_BLOCK")
-                size = measure(found) or (measure(view(here) or {}) if here else None)
+            size = measure(found["session_id"], window) or fallback()
             if size and usable(grown([len(c) for c in cols]), size):
                 return labels[cols[0][0]][len(mine):], cols[0][0]
     return None
 
 
+def stacked(node):
+    """The blocks of a column, top to bottom, when it is a plain stack (vertical splits only); else None."""
+    split = node.get("split")
+    if not split:
+        return [node["block_id"]]
+    if split["direction"] != "vertical":
+        return None
+    before, after = stacked(split["before"]), stacked(split["after"])
+    return before + after if before is not None and after is not None else None
+
+
 def placed(ledger, command, owner=None, ignore=None):
     """(argv, block of the lead it opens beside or None): command, a rex-agents launch or resume argv, placed in
-    owner's playground. A launch takes the placement as flags. A resume replays its record's, so the record is
-    rewritten first; a missing one is left for rex-agents to report."""
+    owner's playground with --with a lead there or --new-session."""
     owner = owner or caller()
     try:
         beside, anchor = spot(ledger, owner, ignore) or (None, None)
     except (LookupError, TypeError) as exc:
         raise Error(f"cannot read the playground {leads_label(ledger)} in Rex: {exc!r}") from exc
-    if command[1:2] == ["launch"]:
-        flags = ["--with", beside] if beside else ["--new-session", leads_label(ledger)]
-        return [command[0], "launch", *flags, *command[2:]], anchor
-    name = command[command.index("--name") + 1]
-    if rec := worker_record(owner, name):
-        write_worker_record(owner, name, dict(rec, tab=False, group=None, beside=beside,
-                                              new_session=False if beside else leads_label(ledger)))
-    return command, anchor
+    flags = ["--with", beside] if beside else ["--new-session", leads_label(ledger)]
+    return [*command[:2], *flags, *command[2:]], anchor
 
 
 def even(anchor):
