@@ -16,7 +16,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 
 Close request: {"id", "conv", "close": <the ended PR's pr_key>, "reply"}, the same reply. The open
 ledger task whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
-task is here, failed when `cos close` refused, which also puts one item to the task's driver naming why.
+task is here, failed when `cos close` refused, which also puts one item to the task's driver naming why (unknown
+when that item cannot be written, so the orchestrator tries again).
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
@@ -160,7 +161,7 @@ def close(url, conv):
     why = " ".join(err.split())[-300:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} refused, so its pane and worktree stay: {why}"
     asked = effects.ask(t["id"], text, "driver", f"auto-close:{t['id']}", env=env, timeout=20)
-    return "failed", why if asked else f"{why}; the ledger item to its driver failed too"
+    return ("failed", why) if asked else ("unknown", f"{why}; the ledger item to its driver failed too")
 
 
 def transcript_home(native):

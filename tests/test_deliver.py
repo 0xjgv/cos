@@ -71,7 +71,7 @@ if cmd == "rex":
         out({"window_id": "window:w2", "block_ids": ["block:run"]})
     sys.exit(0)
 if cmd == "ledger" and args[:1] == ["ask"]:
-    out({"seq": 5})
+    sys.exit(1) if world.get("ask_fails") else out({"seq": 5})
 if cmd == "ledger":
     board = world.get("boards", {}).get(pathlib.Path(os.environ.get("LEDGER_DIR", "")).name)
     sys.exit(1) if board is None else out(board)
@@ -347,6 +347,12 @@ class Deliver(unittest.TestCase):
             "ask", "a", f"{PR} ended, and cos close a refused, so its pane and worktree stay: "
                         "cos-close: a: worktree /w has uncommitted changes",
             "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a"])
+        # With no item written, nothing reports the refusal yet: unknown, which the orchestrator tries again.
+        self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1,
+                    "close_err": "cos-close: a: worktree /w has uncommitted changes", "ask_fails": True})
+        reply, calls, _ = self.close(id="c-2")
+        self.assertEqual(reply, {"id": "c-2", "result": "unknown", "why": "cos-close: a: worktree /w has uncommitted "
+                                 "changes; the ledger item to its driver failed too"})
 
     def test_an_unread_ledger_or_a_bad_close_request_closes_nothing(self):
         self.world({"boards": {}})

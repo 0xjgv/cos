@@ -541,6 +541,7 @@ The host runs `cos close <task>` there, so the lead's pane, processes and worktr
 The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
 A subscriber that leads no open task on the PR, such as a `cos watch` session, or a task a chief already closed, closes nothing.
 A refused close (a dirty worktree, say) leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>`), naming why.
+A refusal whose item cannot be written reads `unknown`, so it is tried again and pops you up as below.
 Nothing runs when the PR reads open again by then, nor for a reap left from an earlier end of a reopened PR.
 A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.

@@ -25,7 +25,7 @@ a bad request `failed` with nothing done;
 a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
 a watcher, a done or dropped task, or another PR closing nothing, `delivered`;
 an unreadable ledger skipped when a later one holds the task;
-a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>`;
+a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>`, `unknown` when that item cannot be written;
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,
