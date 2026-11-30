@@ -573,6 +573,26 @@ class DoctorTests(unittest.TestCase):
                                     "system/com.0xjgv.cos-durable` and remove "
                                     "/Library/LaunchDaemons/com.0xjgv.cos-durable.plist"], got.stdout)
 
+    def test_a_launch_daemon_that_differs_from_the_staged_one_is_a_problem(self):
+        stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server) echo loaded;; '
+                                    '*) exit 113;; esac')
+        daemons, boot = self.dir / "daemons", self.state / "boot"
+        daemons.mkdir()
+        boot.mkdir()
+        job = {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"], "EnvironmentVariables": {"PATH": "/bin"}}
+        (daemons / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(job))
+        # launchd treats an empty value as unset, so a staged job that only adds one is the installed one.
+        (boot / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(job, EnvironmentVariables={"PATH": "/bin",
+                                                                                                "REX_SERVER": ""})))
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=daemons)
+        self.assertEqual(got.returncode, 0, got.stdout)
+        (boot / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(job, ProgramArguments=["cos", "serve", "-x"])))
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=daemons)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            f"PROBLEM launchd com.0xjgv.cos: {daemons}/com.0xjgv.cos.plist differs from the job `cos install-launchd` "
+            f"staged in {boot}; as an admin, run the commands `cos install-launchd` prints"], got.stdout)
+
     def test_a_machine_that_is_not_the_orchestrator_checks_no_restate(self):
         (self.state / "machine.json").write_text(LAPTOP)
         self.env["COS_RESTATE_ADMIN"] = closed_port()
