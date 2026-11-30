@@ -44,7 +44,7 @@ Moved from `~/.utils` at 5cda6bf.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead or a chief that died uncleanly while work waits (README's Revive on demand); the chief runs `cos evidence` and `cos close` by hand.
+  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand); the chief runs `cos evidence` and `cos close` by hand.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.

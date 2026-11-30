@@ -121,7 +121,7 @@ grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort -u "$tmp/resumed-beside") == $'block:parent\nblock:scratch' && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 2 ]] ||
   fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
-grep -qx 'cos-a/clean: exited cleanly: not reopened; cos start --recover clean reopens it' <<<"$out" || fail "clean: $out"
+grep -qx 'cos-a/clean: exited cleanly: not reopened' <<<"$out" || fail "clean: $out"
 grep -qx 'cos-a/far: live elsewhere: lp/elsewhere' <<<"$out" || fail "far: $out"
 grep -qx 'cos-a/merged: closed PR: run cos close merged' <<<"$out" || fail "merged: $out"
 grep -qx 'cos-a/closed: closed PR: run cos close closed' <<<"$out" || fail "closed: $out"

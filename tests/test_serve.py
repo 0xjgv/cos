@@ -47,8 +47,14 @@ class ServeTests(unittest.TestCase):
                           '  who) echo \'{"person": "the-human", "sessions": []}\';;\n'
                           '  listen) sleep 30;;\nesac\n')
         reason.chmod(0o755)
+        # revive --auto's worker read: never this machine's rex-agents.
+        (self.dir / "bin").mkdir()
+        (self.dir / "bin" / "rex-agents").write_text(f'#!/bin/sh\necho "$*" >>"{self.dir}/rex-agents.log"\n'
+                                                     'echo \'{"workers": []}\'\n')
+        (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS")}
-        self.env.update(REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
+        self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
+                        REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
 
     def calls(self):
@@ -71,6 +77,8 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
+        wait_for(lambda: (self.dir / "rex-agents.log").exists())
+        self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
         proc = self.spawn("--host-only")

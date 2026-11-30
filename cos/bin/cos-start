@@ -323,6 +323,9 @@ if (( recover )); then
   else
     pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"
   fi
+  # The PR may have ended since the check above: a relaunch needs it still open.
+  [[ -z $pr || $pr_line == "PR: $pr (OPEN)" ]] || (( dry )) ||
+    die "task $lead's PR $pr is not open now (${pr_line#"PR: $pr "}), so it is not relaunched: run cos close $lead once it ended"
   says=$(jq -r '.history[] | select(.kind == "say") |
     "- #\(.seq) \(.at) \(.actor): \(.text | gsub("\n"; "\n  "))"' <<<"$shown") ||
     die "cannot read the messages on task $lead"

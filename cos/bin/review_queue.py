@@ -114,7 +114,7 @@ def reach(ledger, t, text, key, live):
         to = effects.conversation_address(conv) if conv else None
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
-        where = "unread" if to is effects.READ_FAILED else where
+        where = "unread" if to else where  # unread, or live elsewhere and the send failed: never a second copy
     pr = (t.get("fields") or {}).get("pr")
     if where == "gone" and not (conv and end_mark(conv).exists()) and (not pr or effects.pr_state(pr) == "OPEN") \
             and effects.resume_lead(ledger, t, text):

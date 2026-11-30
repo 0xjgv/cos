@@ -128,16 +128,13 @@ def transcript_home(native):
 
 
 def open_tab(conv, cwd, argv):
-    """argv in a new tab of the Rex session cos-sessions, made when there is none, labeled conv; its block id, or
-    None when Rex names none."""
+    """argv in a new tab of the Rex session cos-sessions, made when there is none, labeled conv."""
     sessions = leadpane.rex("ls", "--json")["sessions"]
     found = next((s["session_id"] for s in sessions if s.get("label") == SESSIONS), None)
     if found:
-        got = leadpane.rex("run", "-s", found, "-c", cwd, "--focus=false", "--label", conv, "--json", "--", *argv)
+        leadpane.rex("run", "-s", found, "-c", cwd, "--focus=false", "--label", conv, "--json", "--", *argv)
     else:
-        got = (leadpane.rex("new", SESSIONS, "-c", cwd, "--window", conv, "--json", "--", *argv)
-               .get("initial_windows") or [{}])[0]
-    return next(iter(got.get("block_ids") or []), None) if isinstance(got, dict) else None
+        leadpane.rex("new", SESSIONS, "-c", cwd, "--window", conv, "--json", "--", *argv)
 
 
 def resume(conv, cwd, packet):

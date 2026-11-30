@@ -53,11 +53,14 @@ def branch_has_pr(t, timeout=30):
     ok, head, _ = git(wt, "rev-parse", "HEAD") if repo else (False, "", "")
     prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
                     str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
-                    "-R", repo, "--head", branch, "--state", "all", "--json", "state,headRefOid",
-                    timeout=timeout) if ok else None
+                    "-R", repo, "--head", branch, "--state", "all", "--json",
+                    "state,headRefOid,headRepository,headRepositoryOwner", timeout=timeout) if ok else None
     if prs is None:
         return None
-    return any(p.get("state") == "OPEN" or p.get("headRefOid") == head.strip() for p in prs)
+    # A fork's PR from a branch of the same name is not the lead's.
+    ours = [p for p in prs if f"{(p.get('headRepositoryOwner') or {}).get('login')}/"
+            f"{(p.get('headRepository') or {}).get('name')}".lower() == repo]
+    return any(p.get("state") == "OPEN" or p.get("headRefOid") == head.strip() for p in ours)
 
 
 def running(native):

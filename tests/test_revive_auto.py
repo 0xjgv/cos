@@ -18,7 +18,6 @@ import effects  # noqa: E402
 import revive  # noqa: E402
 
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
-OTHER = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
 MIN = 60
@@ -44,29 +43,21 @@ class Auto(unittest.TestCase):
         os.environ.pop("LEDGER_DIR", None)
         self.t = 1_000_000.0
         self.board = {"tasks": [lead_task()]}
-        self.items = []
-        self.chief_at = "gone"
         self.address = None
-        self.untracked, self.branch_pr, self.popup_ok, self.opened = set(), False, True, None
-        self.running, self.known = set(), {CHIEF, OTHER}
-        self.reopened, self.chiefs, self.popups = [], [], []
+        self.untracked, self.branch_pr, self.popup_ok = set(), False, True
+        self.running = set()
+        self.reopened, self.popups = [], []
         patches = [
             mock.patch.object(effects, "live_workers", lambda env=None: []),
             mock.patch.object(effects, "read_board", lambda env=None: self.board),
             mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
             mock.patch.object(effects, "pr_state", side_effect=AssertionError("--auto reads no PR")),
             mock.patch.object(revive, "now", lambda: self.t),
-            mock.patch.object(revive, "inbox", lambda env: self.items),
             mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: self.reopened.append(t["id"])),
-            mock.patch.object(revive, "chief_resume", lambda ledger, conv, packet: (
-                self.chiefs.append((conv, packet)), (True, "ok", self.opened))[1]),
             mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), self.popup_ok)[1]),
-            mock.patch.object(deliver, "where", lambda conv, pane: (
-                self.chief_at(conv, pane) if callable(self.chief_at) else self.chief_at, None)),
             mock.patch.object(revive, "tracked", lambda conv: conv not in self.untracked),
             mock.patch.object(effects, "branch_has_pr", lambda t, timeout=30: self.branch_pr),
             mock.patch.object(effects, "running", lambda native: any(native in c for c in self.running)),
-            mock.patch.object(revive, "registered", lambda ledger: self.known),
         ]
         for p in patches:
             p.start()
@@ -99,7 +90,7 @@ class Auto(unittest.TestCase):
         self.tick(3)
         self.assertEqual(self.reopened, ["a"])
 
-    def test_a_lead_with_a_pr_or_not_active_is_left_to_its_wakes_or_its_chief(self):
+    def test_a_lead_with_a_pr_or_not_active_is_left_to_its_wakes_or_its_chief_by_hand(self):
         cases = [lead_task(fields={"pr": PR}), lead_task(state="review"), lead_task(state="blocked"),
                  lead_task(state="done"), lead_task(state="dropped")]
         for t in cases:
@@ -156,7 +147,7 @@ class Auto(unittest.TestCase):
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
         with mock.patch.object(revive, "look", lambda t, live: ("failed", "its pane cannot be read")):
             self.tick(1)
-        with mock.patch.object(revive, "inbox", lambda env: None):
+        with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED):
             self.tick(1)
         for _ in range(30):
             self.tick(1)
@@ -166,10 +157,16 @@ class Auto(unittest.TestCase):
         other = self.tmp / "cos-y"
         other.mkdir()
         (other / "events.jsonl").write_text("")
-        boards = {"cos-x": self.board, "cos-y": {"tasks": [{"id": "b", "state": "active"}]}}
+        boards = {"cos-x": self.board, "cos-y": {"tasks": [lead_task(id="b", lead="b",
+                                                                     fields={"lead_conversation": "claude-code:b"})]}}
+        look = revive.look
+
+        def boom(t, live):
+            if t["id"] == "b":
+                raise RuntimeError("boom")
+            return look(t, live)
         with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
-                mock.patch.object(revive, "inbox", lambda env: [self.item(20)] if "cos-y" in env["LEDGER_DIR"] else []), \
-                mock.patch.object(revive, "chiefs", side_effect=RuntimeError("boom")):
+                mock.patch.object(revive, "look", boom):
             self.tick()
             self.tick(3)
             self.assertEqual(self.reopened, ["a"])
@@ -189,108 +186,12 @@ class Auto(unittest.TestCase):
         self.tick(1)
         self.assertEqual(self.reopened, ["a", "a"])
 
-    def item(self, age_min, to="driver", n=12):
-        at = self.t - age_min * MIN
-        import datetime
-        return {"n": n, "task": "a", "to": to, "status": "open", "text": "need a call on X",
-                "at": datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-
-    def test_a_chief_that_died_uncleanly_is_resumed_when_a_driver_item_waits_over_15_minutes(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(14)]
-        self.tick()
-        self.assertEqual(self.chiefs, [])
-        self.items = [self.item(16), self.item(30, to="a", n=13)]
-        self.tick()
-        self.assertEqual(len(self.chiefs), 1)
-        conv, packet = self.chiefs[0]
-        self.assertEqual(conv, CHIEF)
-        self.assertIn("#12 on a: need a call on X", packet)
-        self.assertNotIn("#13", packet)
-
-    def test_a_stopped_chief_stays_stopped_through_an_unread_inbox(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(20)]
-        for _ in range(30):
-            self.tick(1)
-        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
-        with mock.patch.object(revive, "inbox", lambda env: None):
-            self.tick(1)
-        for _ in range(30):
-            self.tick(1)
-        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
-
-    def test_a_stopped_chief_stays_stopped_after_its_items_are_answered_and_a_new_one_waits(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(20)]
-        for _ in range(30):
-            self.tick(1)
-        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
-        self.items = []
-        self.tick(1)
-        self.items = [self.item(20, n=14)]
-        for _ in range(30):
-            self.tick(1)
-        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
-
-    def test_a_chief_live_elsewhere_or_clean_or_with_nothing_waiting_is_not_resumed(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        for at in ("live", "elsewhere", "unknown"):
-            self.chief_at, self.items = at, [self.item(20)]
-            self.tick()
-        self.chief_at, self.items = "gone", [self.item(20, to="a")]
-        self.tick()
-        self.end(CHIEF)
-        self.items = [self.item(20)]
-        self.tick()
-        self.assertEqual(self.chiefs, [])
-
-    def test_a_chief_is_the_owner_of_a_task_never_a_lead(self):
-        sub = lead_task(id="b", lead="b", fields={"owner": LEAD, "lead_conversation": "claude-code:b"})
-        want = {CHIEF: ("block:chief", [{"task": "b"}])}
-        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}], {CHIEF}), want)
-        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}], set()), {},
-                         "an owner cos chief did not start is no chief")
-        # A lead known only by its rex-agents record is a lead too.
-        old = lead_task(fields={"lead_conversation": ""})
-        with mock.patch.object(revive, "worker_conversation", lambda owner, name: LEAD if name == "a" else None):
-            self.assertEqual(revive.chiefs({"tasks": [old, sub]}, [{"task": "b"}], {CHIEF}), want)
-
-    def test_each_item_goes_to_its_own_chief_and_a_taskless_one_to_its_senders(self):
-        other = OTHER
-        b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b",
-                                                "parent_pane": "block:other"})
-        items = [{"task": "a", "n": 1}, {"task": None, "from": "b", "n": 2}, {"task": None, "from": "heartbeat", "n": 3}]
-        self.assertEqual(revive.chiefs({"tasks": [lead_task(), b]}, items, {CHIEF, OTHER}),
-                         {CHIEF: ("block:chief", [items[0]]), other: ("block:other", [items[1]])})
-
-    def test_a_live_chief_does_not_hold_back_another_dead_one(self):
-        other = OTHER
-        b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b", "pr": PR})
-        self.board = {"tasks": [lead_task(fields={"pr": PR}), b]}
-        self.items = [self.item(20, n=1), dict(self.item(20, n=2), task="b")]
-        self.chief_at = lambda conv, pane: "live" if conv == CHIEF else "gone"
-        self.tick()
-        self.assertEqual([c for c, _ in self.chiefs], [other])
-        self.assertIn("#2 on b", self.chiefs[0][1])
-        self.assertNotIn("#1 on a", self.chiefs[0][1])
-
-    def test_a_reopened_chief_is_looked_for_in_its_new_pane(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(20)]
-        self.opened = "block:new"
-        self.chief_at = lambda conv, pane: "live" if pane == "block:new" else "gone"
-        for _ in range(10):
-            self.tick(1)
-        self.assertEqual(len(self.chiefs), 1)
 
     def test_an_untracked_session_is_never_resumed(self):
-        self.untracked = {LEAD, CHIEF}
-        self.board = {"tasks": [lead_task()]}
-        self.items = [self.item(20)]
+        self.untracked = {LEAD}
         for _ in range(10):
             self.tick(1)
-        self.assertEqual((self.reopened, self.chiefs), ([], []))
+        self.assertEqual(self.reopened, [])
 
     def test_a_lead_whose_branch_has_a_pr_or_cannot_be_read_is_not_resumed(self):
         for has in (True, None):
@@ -299,33 +200,13 @@ class Auto(unittest.TestCase):
                 self.tick(1)
         self.assertEqual(self.reopened, [])
 
-    def test_an_unregistered_owner_is_never_resumed_as_chief(self):
-        self.known = set()
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(20)]
-        for _ in range(10):
-            self.tick(1)
-        self.assertEqual(self.chiefs, [])
 
     def test_a_session_whose_process_runs_is_live_however_rex_and_reason_read(self):
-        self.running = {LEAD, CHIEF}
-        self.board = {"tasks": [lead_task()]}
-        self.items = [self.item(20)]
+        self.running = {LEAD}
         for _ in range(10):
             self.tick(1)
-        self.assertEqual((self.reopened, self.chiefs), ([], []))
+        self.assertEqual(self.reopened, [])
 
-    def test_a_stopped_chief_started_by_hand_while_nothing_waits_starts_over(self):
-        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
-        self.items = [self.item(20)]
-        for _ in range(30):
-            self.tick(1)
-        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
-        self.items, self.running = [], {CHIEF}
-        self.tick(1)
-        self.running, self.items = set(), [self.item(20, n=15)]
-        self.tick(1)
-        self.assertEqual(len(self.chiefs), 4)
 
     def test_a_lead_whose_branch_pr_appears_uses_no_try(self):
         self.branch_pr = True
@@ -337,6 +218,27 @@ class Auto(unittest.TestCase):
         self.assertEqual(self.reopened, ["a"])
         self.tick(1)
         self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
+
+    def test_an_unread_process_table_keeps_the_stop(self):
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        with mock.patch.object(effects, "running", lambda native: None):
+            self.tick(1)
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+
+    def test_a_pr_that_appears_after_the_third_resume_stops_nothing_and_pops_up_nobody(self):
+        self.tick()
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 0))
+        self.branch_pr = True
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual(self.popups, [])
 
     def test_a_failed_pop_up_keeps_the_stop_and_is_sent_again(self):
         self.popup_ok = False
@@ -360,29 +262,6 @@ class Auto(unittest.TestCase):
         self.assertEqual(seen, [[self.t]])
 
 
-
-class ChiefResume(unittest.TestCase):
-    def test_it_reopens_cos_chief_on_its_ledger_in_the_transcripts_last_cwd(self):
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp)
-        native = CHIEF.split(":")[1]
-        home, cwd = tmp / ".claude-work", tmp / "repo"
-        cwd.mkdir()
-        (home / "projects" / "-repo").mkdir(parents=True)
-        (home / "projects" / "-repo" / f"{native}.jsonl").write_text(
-            json.dumps({"cwd": "/old"}) + "\n" + json.dumps({"cwd": str(cwd)}) + "\n" + json.dumps({"x": 1}) + "\n")
-        tabs = []
-        with mock.patch.object(deliver, "transcript_home", lambda n: str(home)), \
-                mock.patch.object(deliver, "open_tab", lambda conv, where, argv: tabs.append((conv, where, argv))):
-            self.assertEqual(revive.chief_resume("/s/cos-x", CHIEF, "items wait")[0], True)
-            # A last record over the first read window is read whole.
-            path = home / "projects" / "-repo" / f"{native}.jsonl"
-            path.write_text(json.dumps({"cwd": "/old"}) + "\n" + json.dumps({"cwd": str(cwd), "big": "x" * 200000}) + "\n")
-            self.assertEqual(revive.transcript_cwd(str(home), native), str(cwd))
-            self.assertEqual(tabs, [(CHIEF, str(cwd), ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={home}", "LEDGER_DIR=/s/cos-x",
-                                                       "cos", "chief", "--resume", native, "items wait"])])
-        with mock.patch.object(deliver, "transcript_home", lambda n: None):
-            self.assertEqual(revive.chief_resume("/s/cos-x", CHIEF, "p")[0], False)
 
 
 
@@ -445,13 +324,16 @@ class Externals(unittest.TestCase):
         run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
         head = run("rev-parse", "HEAD").strip()
         t = lead_task(fields={"worktree": str(wt), "branch": "feat-a"})
-        for prs, want in (([], False), ([{"state": "MERGED", "headRefOid": "0" * 40}], False),
-                          ([{"state": "OPEN", "headRefOid": "0" * 40}], True),
-                          ([{"state": "CLOSED", "headRefOid": head}], True), (None, None)):
+        mine = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "O"}}
+        fork = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "someone"}}
+        for prs, want in (([], False), ([dict(mine, state="MERGED", headRefOid="0" * 40)], False),
+                          ([dict(mine, state="OPEN", headRefOid="0" * 40)], True),
+                          ([dict(mine, state="CLOSED", headRefOid=head)], True),
+                          ([dict(fork, state="OPEN", headRefOid="0" * 40)], False), (None, None)):
             path = self.tmp / "prs.json"
             path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
             self.assertEqual(effects.branch_has_pr(t), want, prs)
-        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid",
+        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid,headRepository,headRepositoryOwner",
                       (self.tmp / "gh.log").read_text())
         self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
 

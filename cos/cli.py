@@ -233,8 +233,8 @@ HELP = (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
             "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads",
             "a lead whose PR is merged or closed is never reopened: it prints the cos close line",
-            "`--auto`, which `cos serve` runs each minute, reopens a no-PR lead or a chief that died uncleanly while "
-            "work waits, with backoff and one pop-up")),
+            "`--auto`, which `cos serve` runs each minute, reopens a no-PR lead that died uncleanly, with backoff "
+            "and one pop-up")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
