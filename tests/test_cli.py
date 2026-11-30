@@ -482,7 +482,7 @@ class DoctorTests(unittest.TestCase):
         stub(self.bin, "hc", f'echo "$*" >>"{self.hc_calls}"; exit 99')
         endpoint, self.herdr = herdr_server(self)
         stub(self.bin, "restate-server", 'exit 0')
-        stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos|*/com.0xjgv.restate-server) [ -e "{self.dir}/unloaded" ] '
+        stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos|*/com.0xjgv.herdr-core|*/com.0xjgv.restate-server) [ -e "{self.dir}/unloaded" ] '
                                     f'&& exit 113;; *) [ -e "{self.dir}/${{2##*/}}-loaded" ] || exit 113;; esac; echo loaded')
         stub(self.bin, "gh", 'echo "  ✓ Logged in to github.com account alice (keyring)"\n'
                               'echo "  ✓ Logged in to github.com account bob (keyring)"')
@@ -543,7 +543,8 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertNotIn("com.0xjgv.cos-heartbeat", got.stdout)
         for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
-                     "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.cos: loaded",
+                     "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.herdr-core: loaded",
+                     "launchd com.0xjgv.cos: loaded",
                      f"restate-server: {self.bin}/restate-server", f"restate admin {self.env['COS_RESTATE_ADMIN']}: up",
                      "rex: ", f"hc: {self.bin}/hc", "herdr-core: terminal list available",
                      "reason-network: ", f"cos: {self.bin}/cos"):
@@ -570,11 +571,11 @@ class DoctorTests(unittest.TestCase):
         self.assertIn(f"claude code {config}/.claude.json: on Reason Network", got.stdout)
 
     def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
-        stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server|'
+        stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.herdr-core|system/com.0xjgv.restate-server|'
                                     'system/com.0xjgv.cos-durable) echo loaded;; *) exit 113;; esac')
         got = self.doctor()
         self.assertEqual(got.returncode, 1, got.stdout)
-        for label in ("restate-server", "cos"):
+        for label in ("restate-server", "herdr-core", "cos"):
             self.assertIn(f"launchd com.0xjgv.{label}: loaded (system)", got.stdout)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
         self.assertEqual(problems, ["PROBLEM launchd com.0xjgv.cos-durable: loaded as a LaunchDaemon, but cos no "
@@ -586,7 +587,7 @@ class DoctorTests(unittest.TestCase):
         (self.state / "machine.json").write_text(LAPTOP)
         self.env["COS_RESTATE_ADMIN"] = closed_port()
         (self.bin / "restate-server").unlink()
-        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos) echo loaded;; *) exit 113;; esac')
+        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos|*/com.0xjgv.herdr-core) echo loaded;; *) exit 113;; esac')
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("launchd com.0xjgv.cos: loaded\n", got.stdout)
@@ -594,7 +595,7 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor("--alert")
         self.assertEqual((got.returncode, got.stdout, self.pops()), (0, "", []))
         (self.dir / "com.0xjgv.cos-teammates-loaded").touch()
-        stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos) echo loaded;; *) [ -e "{self.dir}/${{2##*/}}-loaded" ] '
+        stub(self.bin, "launchctl", f'case $2 in */com.0xjgv.cos|*/com.0xjgv.herdr-core) echo loaded;; *) [ -e "{self.dir}/${{2##*/}}-loaded" ] '
                                     '|| exit 113; echo loaded;; esac')
         got = self.doctor()
         self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")],
@@ -603,7 +604,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_another_machine_whose_orchestrator_ingress_does_not_answer_is_a_problem_popped_up_once(self):
         (self.state / "machine.json").write_text(LAPTOP)
-        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos) echo loaded;; *) exit 113;; esac')
+        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos|*/com.0xjgv.herdr-core) echo loaded;; *) exit 113;; esac')
         self.env["COS_RESTATE_INGRESS"] = url = closed_port()
         want = f"PROBLEM the orchestrator's Restate ingress does not answer (GET {url}/restate/health: "
         got = self.doctor()
@@ -623,7 +624,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_a_machine_on_another_commit_than_the_orchestrator_is_a_problem_popped_up(self):
         (self.state / "machine.json").write_text(LAPTOP)
-        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos) echo loaded;; *) exit 113;; esac')
+        stub(self.bin, "launchctl", 'case $2 in */com.0xjgv.cos|*/com.0xjgv.herdr-core) echo loaded;; *) exit 113;; esac')
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
         self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": "f0f0f0f"}
@@ -695,12 +696,13 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 1)
         problems = [line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")]
-        self.assertEqual(len(problems), 10, got.stdout)
+        self.assertEqual(len(problems), 11, got.stdout)
         for want in (f"ledger: not on PATH, not this install's {os.path.realpath(self.tool / 'ledger')}",
                      "gh accounts: none",
                      "launchd com.0xjgv.cos-heartbeat: loaded, but cos no longer ships it; "
                      "run `cos install-launchd --refresh`",
                      "launchd com.0xjgv.restate-server: not loaded", "launchd com.0xjgv.cos: not loaded",
+                     "launchd com.0xjgv.herdr-core: not loaded; run `cos install-launchd`",
                      "restate-server: not on PATH; brew install restatedev/tap/restate-server",
                      f"restate admin: GET {self.env['COS_RESTATE_ADMIN']}/health: ",
                      "rex: not on PATH", "reason-network: missing",
@@ -1061,6 +1063,7 @@ class LaunchdTests(unittest.TestCase):
              f'grep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null || exit 113\n'
              f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
         stub(root / "bin", "restate-server", "exit 0")
+        stub(root / "bin", "hc", "exit 0")
         self.invocations, self.kicked = [[]], []
         self.env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
                         REX_SERVER="unix:///rex/server.sock", HC_SOCKET="/tmp/test & only/hc.sock", HC_SESSION="launch-test",
@@ -1104,8 +1107,8 @@ class LaunchdTests(unittest.TestCase):
         root, uid = self.root, os.getuid()
         got = self.install()
         self.assertEqual(got.returncode, 0, got.stderr)
-        server, serve = self.agents / "com.0xjgv.restate-server.plist", self.agents / "com.0xjgv.cos.plist"
-        self.assertEqual(sorted(p.name for p in self.agents.iterdir()), [serve.name, server.name])
+        server, core, serve = (self.agents / f"com.0xjgv.{name}.plist" for name in ("restate-server", "herdr-core", "cos"))
+        self.assertEqual(sorted(p.name for p in self.agents.iterdir()), [serve.name, core.name, server.name])
         server_text, serve_text = server.read_text(), serve.read_text()
         self.assertIn(f"<string>{root}/bin/restate-server</string>\n    <string>--no-logo</string>", server_text)
         for key, value in (("RESTATE_NODE_NAME", "cos"), ("RESTATE_BASE_DIR", f"{root}/state/.restate"), ("RESTATE_BIND_IP", "127.0.0.1"),
@@ -1128,6 +1131,8 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(self.calls(), [f"print gui/{uid}",
                                         f"print-disabled gui/{uid}", f"print gui/{uid}/com.0xjgv.restate-server",
                                         f"bootout gui/{uid} {server}", f"bootstrap gui/{uid} {server}",
+                                        f"print-disabled gui/{uid}", f"print gui/{uid}/com.0xjgv.herdr-core",
+                                        f"bootout gui/{uid} {core}", f"bootstrap gui/{uid} {core}",
                                         f"print-disabled gui/{uid}", f"print gui/{uid}/com.0xjgv.cos",
                                         f"bootout gui/{uid} {serve}", f"bootstrap gui/{uid} {serve}"])
         self.assertEqual(self.install("--bogus").returncode, 2)
@@ -1138,7 +1143,7 @@ class LaunchdTests(unittest.TestCase):
             got = self.install()
             self.assertEqual(got.returncode, 0, got.stderr)
             serve = self.agents / "com.0xjgv.cos.plist"
-            self.assertEqual([p.name for p in self.agents.iterdir()], [serve.name])
+            self.assertEqual(sorted(p.name for p in self.agents.iterdir()), [serve.name, "com.0xjgv.herdr-core.plist"])
             self.assertIn(f"<string>{self.root}/tools/cos</string>\n    <string>serve</string>\n"
                           "    <string>--host-only</string>\n  </array>", serve.read_text())
             self.assert_job(serve.read_text(), serve)
@@ -1154,8 +1159,8 @@ class LaunchdTests(unittest.TestCase):
 
     def test_a_loaded_job_with_the_same_file_keeps_running(self):
         self.assertEqual(self.install().returncode, 0)
-        self.loaded("restate-server", "cos")
-        for args, unchanged in (([], 2), (["--refresh"], 1)):
+        self.loaded("restate-server", "herdr-core", "cos")
+        for args, unchanged in (([], 3), (["--refresh"], 2)):
             got = self.install(*args)
             self.assertEqual(got.returncode, 0, got.stderr)
             self.assertEqual(got.stdout.count("Unchanged "), unchanged, got.stdout)
@@ -1169,7 +1174,7 @@ class LaunchdTests(unittest.TestCase):
 
     def test_refresh_waits_for_the_restate_invocations_in_flight_before_it_restarts_cos_serve(self):
         self.assertEqual(self.install().returncode, 0)
-        self.loaded("restate-server", "cos")
+        self.loaded("restate-server", "herdr-core", "cos")
         offer = {"id": "inv_1", "target": "Owner/claude-code:a/offer", "status": "running"}
         paused = {"id": "inv_2", "target": "PR/https://github.com/o/r/pull/1/observe", "status": "paused"}
         waited_for = [[dict(offer, status=status), paused] for status in ("running", "suspended", "backing-off")]
@@ -1187,7 +1192,7 @@ class LaunchdTests(unittest.TestCase):
 
     def test_refresh_restarts_cos_serve_at_the_cap_and_names_what_is_still_in_flight(self):
         self.assertEqual(self.install().returncode, 0)
-        self.loaded("restate-server", "cos")
+        self.loaded("restate-server", "herdr-core", "cos")
         self.invocations, self.kicked = [[{"id": "inv_1", "target": "Owner/claude-code:a/offer", "status": "running"}]], []
         kick, start = f"kickstart -k gui/{os.getuid()}/com.0xjgv.cos", time.monotonic()
         got = self.install("--refresh", env=dict(self.env, COS_DELIVER_S="1"))
@@ -1249,10 +1254,65 @@ class LaunchdTests(unittest.TestCase):
         self.assertNotIn("No screen login", got.stdout)
         self.assertEqual([c for c in self.calls() if c.startswith("boot")],
                          [f"bootout gui/{uid} {job}" for job in sorted(retired)]
-                         + [f"bootout gui/{uid} {self.agents}/com.0xjgv.cos.plist",
-                            f"bootstrap gui/{uid} {self.agents}/com.0xjgv.cos.plist"])
+                         + [f"{verb} gui/{uid} {self.agents}/com.0xjgv.{name}.plist"
+                            for name in ("herdr-core", "cos") for verb in ("bootout", "bootstrap")])
         got = self.install("--refresh", argv0=self.root / "trial/cos", env=shell)
         self.assertEqual((got.returncode, got.stdout, self.calls()), (0, "", []), got.stderr)
+
+    def test_every_machine_gets_a_herdr_core_in_the_foreground_at_the_socket_cos_connects_to(self):
+        root, home = self.root, self.root / "home"
+        core, serve = self.agents / "com.0xjgv.herdr-core.plist", self.agents / "com.0xjgv.cos.plist"
+        runtime = Path(f"/run/user/{os.getuid()}")
+        derived = (runtime / "herdr-core/launch-test.sock" if runtime.is_dir() else
+                   home / ".local/state/herdr-core/launch-test/launch-test.sock")
+        leaked = {"REX_BLOCK": "block:chief", "CLAUDE_CODE_CHILD_SESSION": "1", "CLAUDECODE": "1", "LEDGER_AS": "lead"}
+        for machine in (MINI, LAPTOP):
+            for shell, socket in ((dict(self.env, **leaked), "/tmp/test & only/hc.sock"),
+                                  ({k: v for k, v in self.env.items() if k != "HC_SOCKET"}, str(derived))):
+                with self.subTest(machine=machine, socket=socket):
+                    self.role(machine)
+                    got = self.install(env=shell)
+                    self.assertEqual(got.returncode, 0, got.stderr)
+                    job = plistlib.loads(core.read_bytes())
+                    self.assertEqual(job["ProgramArguments"], [f"{root}/bin/hc", "serve"])
+                    self.assertEqual((job["RunAtLoad"], job["KeepAlive"]), (True, True))
+                    # Only these reach the core, so no terminal inherits the installing session's variables.
+                    self.assertEqual(job["EnvironmentVariables"], {
+                        "PATH": f"{root / 'bin'}:/usr/bin:/bin", "HC_SOCKET": socket, "HC_SESSION": "launch-test",
+                        "HC_LAUNCHD_DIRECT": "1"})
+                    # cos serve, with the job's variables as launchd hands them over, connects to that socket.
+                    serving = {k: v for k, v in plistlib.loads(serve.read_bytes())["EnvironmentVariables"].items() if v}
+                    with mock.patch.dict(os.environ, {"HOME": str(home)}):
+                        self.assertEqual(str(cli.herdr.socket_path(serving)), socket)
+                    self.assertEqual(job["StandardErrorPath"], f"{home}/.local/state/cos/herdr-core-launchd.log")
+                    self.assert_job(core.read_text(), core)
+                    self.assertIn(f"Loaded {core} (hc serve: this machine's Herdr core", got.stdout)
+                    self.assertIn(f"bootstrap gui/{os.getuid()} {core}", self.calls())
+
+    def test_a_refresh_keeps_the_installed_cores_socket(self):
+        shell = {k: v for k, v in self.env.items() if k != "HC_SOCKET"}
+        self.assertEqual(self.install(env=shell).returncode, 0)
+        core = self.agents / "com.0xjgv.herdr-core.plist"
+        before = core.read_bytes()
+        self.loaded("restate-server", "herdr-core", "cos")
+        got = self.install("--refresh", env=dict(shell, XDG_STATE_HOME=str(self.root / "elsewhere"),
+                                                 XDG_RUNTIME_DIR=str(self.root / "run")))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn(f"Unchanged {core}", got.stdout)
+        self.assertEqual(core.read_bytes(), before)
+        self.assertFalse(any("herdr-core" in c and not c.startswith("print") for c in self.calls()), self.calls())
+
+    def test_hc_missing_fails_only_its_job(self):
+        (self.root / "bin/hc").unlink()
+        got = self.install()
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("cos install-launchd: hc is not on PATH, so no Herdr core runs here: install Herdr, then run "
+                      "`cos install-launchd`", got.stderr)
+        self.assertFalse((self.agents / "com.0xjgv.herdr-core.plist").exists())
+        for label in ("restate-server", "cos"):
+            self.assertIn(f"Loaded {self.agents}/com.0xjgv.{label}.plist", got.stdout)
+        got = self.install(env=dict(self.env, HC_SOCKET="", HC_SESSION="a/b"))
+        self.assertEqual((got.returncode, got.stderr), (1, "cos install-launchd: invalid HC_SESSION\n"))
 
     def test_with_no_screen_login_it_stages_daemons_and_prints_the_admin_commands(self):
         (self.root / "gui").unlink()
@@ -1270,9 +1330,10 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual({p: p.read_bytes() for p in self.daemons.iterdir()}, before)
         self.assertFalse(self.agents.exists())
-        self.assertEqual(sorted(p.name for p in self.boot.iterdir()), ["com.0xjgv.cos.plist", "com.0xjgv.restate-server.plist"])
+        staged = ["com.0xjgv.cos.plist", "com.0xjgv.herdr-core.plist", "com.0xjgv.restate-server.plist"]
+        self.assertEqual(sorted(p.name for p in self.boot.iterdir()), staged)
         user = pwd.getpwuid(os.getuid()).pw_name
-        for name in ("com.0xjgv.cos.plist", "com.0xjgv.restate-server.plist"):
+        for name in staged:
             job = plistlib.loads((self.boot / name).read_bytes())
             self.assertEqual(job["UserName"], user)
             self.assertEqual({k: job["EnvironmentVariables"][k] for k in ("HOME", "USER", "LOGNAME")},
@@ -1286,7 +1347,10 @@ class LaunchdTests(unittest.TestCase):
         server = plistlib.loads((self.boot / "com.0xjgv.restate-server.plist").read_bytes())
         self.assertEqual(server["EnvironmentVariables"]["RESTATE_BASE_DIR"], f"{self.root}/kept/.restate")
         d, b = (lambda name: shlex.quote(f"{self.daemons}/{name}")), (lambda name: shlex.quote(f"{self.boot}/{name}"))
-        self.assertEqual(got.stdout.splitlines()[-12:], [
+        core = plistlib.loads((self.boot / "com.0xjgv.herdr-core.plist").read_bytes())
+        self.assertEqual(core["ProgramArguments"], [f"{self.root}/bin/hc", "serve"])
+        self.assertNotIn("SSH_AUTH_SOCK", core["EnvironmentVariables"])
+        self.assertEqual(got.stdout.splitlines()[-14:], [
             "No screen login here, so the jobs are LaunchDaemons; as an admin, run once:",
             "  sudo launchctl bootout system/com.0xjgv.cos-doctor", f"  sudo rm {d('com.0xjgv.cos-doctor.plist')}",
             "  sudo launchctl bootout system/com.0xjgv.cos-durable", f"  sudo rm {d('com.0xjgv.cos-durable.plist')}",
@@ -1295,6 +1359,8 @@ class LaunchdTests(unittest.TestCase):
             f"  sudo install -m 644 -o root -g wheel {b('com.0xjgv.restate-server.plist')} "
             f"{d('com.0xjgv.restate-server.plist')}",
             f"  sudo launchctl bootstrap system {d('com.0xjgv.restate-server.plist')}",
+            f"  sudo install -m 644 -o root -g wheel {b('com.0xjgv.herdr-core.plist')} {d('com.0xjgv.herdr-core.plist')}",
+            f"  sudo launchctl bootstrap system {d('com.0xjgv.herdr-core.plist')}",
             f"  sudo install -m 644 -o root -g wheel {b('com.0xjgv.cos.plist')} {d('com.0xjgv.cos.plist')}",
             f"  sudo launchctl bootstrap system {d('com.0xjgv.cos.plist')}"])
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
@@ -1310,20 +1376,23 @@ class LaunchdTests(unittest.TestCase):
         self.daemons.mkdir(parents=True, exist_ok=True)
         (self.daemons / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(staged, EnvironmentVariables={
             k: v for k, v in staged["EnvironmentVariables"].items() if k not in empty})))
+        core = "com.0xjgv.herdr-core.plist"
+        (self.daemons / core).write_bytes((self.boot / core).read_bytes())
         (self.root / "gui").touch()  # someone logged in at the screen: the daemon stays the job
         serving = subprocess.Popen(["sleep", "600"])
         self.addCleanup(serving.kill)
         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
-        self.loaded("cos")
+        self.loaded("herdr-core", "cos")
         got = self.install("--refresh", env=dict(self.env, COS_RESTATE_INGRESS=""))
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host "
-                                     f"and doctor): stopped pid {serving.pid}\n")
+        self.assertEqual(got.stdout, f"Unchanged {self.daemons}/{core} (hc serve: this machine's Herdr core, which runs "
+                                     f"the leads' terminals)\nRestarted {self.daemons}/com.0xjgv.cos.plist (cos serve "
+                                     f"--host-only: the host and doctor): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
         staged, daemon = (shlex.quote(str(folder / "com.0xjgv.cos.plist")) for folder in (self.boot, self.daemons))
-        self.assertEqual(got.stdout.splitlines()[1:], ["  sudo launchctl bootout system/com.0xjgv.cos",
+        self.assertEqual(got.stdout.splitlines()[2:], ["  sudo launchctl bootout system/com.0xjgv.cos",
                                                        f"  sudo install -m 644 -o root -g wheel {staged} {daemon}",
                                                        f"  sudo launchctl bootstrap system {daemon}"])
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])

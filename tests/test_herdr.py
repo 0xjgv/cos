@@ -165,8 +165,10 @@ class Connection(unittest.TestCase):
             absent = Path(tmp) / "hc.sock"
             with patch.dict(os.environ, {"HC_SOCKET": str(absent)}):
                 self.assertEqual(herdr.hc_env()["HC_SOCKET"], str(absent))
-                with self.assertRaisesRegex(herdr.HerdrError, "Herdr core could not be reached"):
+                with self.assertRaises(herdr.HerdrError) as caught:
                     herdr.core_id()
+                self.assertRegex(str(caught.exception), rf"^Herdr core could not be reached at {absent}: .+; "
+                                                        r"`cos install-launchd` installs the job that runs it$")
                 self.assertFalse(absent.exists())
 
     def test_supported_route_syntax_matches_hc(self):

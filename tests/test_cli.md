@@ -49,7 +49,11 @@ a failed send or `who` sent again next run;
 only `.doctor-alerted.json` written, no `gh` or `launchctl` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),
 `cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server and `cos serve` jobs,
-every other machine's `cos serve --host-only` alone,
+every other machine's `cos serve --host-only`,
+every machine's Herdr core job (a stub `hc`, never run: `hc serve` with `HC_LAUNCHD_DIRECT=1`, PATH, the session and the socket `herdr.socket_path()` gives `cos serve`'s job, and no other variable of the installing shell;
+a refresh keeping the installed socket;
+a missing `hc` or a bad `HC_SESSION` exit 1;
+staged as a LaunchDaemon with no screen login),
 `machine.json` missing included,
 `com.0xjgv.cos` with PATH,
 REX_SERVER and COS_RESTATE_INGRESS,

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.0xjgv.herdr-core</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HC__</string>
+    <string>serve</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>HC_SOCKET</key>
+    <string>__HC_CORE_SOCKET__</string>
+    <key>HC_SESSION</key>
+    <string>__HC_SESSION__</string>
+    <!-- hc 0.1.22 serves in the foreground, not from a launchd job of its own, only while this is its parent's pid:
+         launchd's, 1. -->
+    <key>HC_LAUNCHD_DIRECT</key>
+    <string>1</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/cos/herdr-core-launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/cos/herdr-core-launchd.log</string>
+</dict>
+</plist>

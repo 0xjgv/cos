@@ -32,9 +32,15 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start",
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
-JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
+HC_LABEL = "com.0xjgv.herdr-core"
+HC_JOB = (HC_LABEL, "hc serve: this machine's Herdr core, which runs the leads' terminals")
+JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"), HC_JOB,
                          (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and distill")),
-        "other": ((COS_LABEL, "cos serve --host-only: the host and doctor"),)}
+        "other": (HC_JOB, (COS_LABEL, "cos serve --host-only: the host and doctor"))}
+# A job that runs another program than cos, as (the value that names its binary, what to do without it).
+JOB_PROGRAMS = {RESTATE_LABEL: ("__RESTATE_SERVER__", "restate-server is not on PATH: brew install restatedev/tap/restate-server"),
+                HC_LABEL: ("__HC__", "hc is not on PATH, so no Herdr core runs here: install Herdr, then run "
+                                     "`cos install-launchd`")}
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
@@ -74,11 +80,16 @@ HELP = (
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
             "`--write` keeps it, and the next stop reads it")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
+        ("install-launchd", "[--refresh]",
+         "install the launchd jobs: cos serve, the Herdr core, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
             "machine's person as orchestrator), and on the orchestrator com.0xjgv.restate-server keeps restate-server",
-            "run it again when PATH, REX_SERVER or COS_RESTATE_INGRESS changes: com.0xjgv.cos keeps this shell's values",
+            "com.0xjgv.herdr-core keeps this machine's Herdr core running (`hc serve`, in the foreground) at the "
+            "socket cos connects to, with PATH and no other variable of this shell; no cos command starts a core, so "
+            "`cos start` fails until this job runs one",
+            "run it again when PATH, REX_SERVER, HC_SOCKET, HC_SESSION or COS_RESTATE_INGRESS changes: the jobs keep "
+            "this shell's values",
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs "
             "(distill, cos-durable, cos-doctor, cos-teammates, heartbeat); a job loaded with the same file keeps running",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
@@ -1209,6 +1220,14 @@ def install_launchd(args):
     except (KeyError, TypeError):
         state = profile_config.state_root()
     retired = sorted(set(mine) - labels)
+    # The core serves the socket cos connects to (herdr.socket_path) from the values the cos job gets; a refresh keeps
+    # the installed job's, since the shell an update runs in may resolve another.
+    core = ((_plist(folder / f"{HC_LABEL}.plist") or {}).get("EnvironmentVariables") or {}).get("HC_SOCKET") if refresh else ""
+    try:
+        core = core or str(herdr.socket_path(dict(os.environ, HC_SOCKET=env["HC_SOCKET"], HC_SESSION=env["HC_SESSION"])))
+    except herdr.HerdrError as e:
+        print(f"cos install-launchd: {e}", file=sys.stderr)
+        return 1
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
@@ -1217,6 +1236,7 @@ def install_launchd(args):
             print(f"Removed {agent}: cos no longer ships it")
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"],
               "__HC_SOCKET__": escape(env["HC_SOCKET"]), "__HC_SESSION__": escape(env["HC_SESSION"]),
+              "__HC_CORE_SOCKET__": escape(core), "__HC__": shutil.which("hc", path=env["PATH"]) or "",
               "__REX_SERVER__": env["REX_SERVER"], "__RESTATE_INGRESS__": env["COS_RESTATE_INGRESS"],
               "__STATE__": str(state),
               "__RESTATE_SERVER__": shutil.which("restate-server", path=env["PATH"]) or "",
@@ -1225,9 +1245,9 @@ def install_launchd(args):
     admin = []
     (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
     for label, what in JOBS[role]:
-        if label == RESTATE_LABEL and not values["__RESTATE_SERVER__"]:
-            print("cos install-launchd: restate-server is not on PATH: brew install restatedev/tap/restate-server",
-                  file=sys.stderr)
+        program, without = JOB_PROGRAMS.get(label, ("", ""))
+        if program and not values[program]:
+            print(f"cos install-launchd: {without}", file=sys.stderr)
             failed = True
             continue
         disabled = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True, text=True).stdout

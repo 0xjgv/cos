@@ -853,4 +853,11 @@ recover >/dev/null 2>"$tmp/err" || fail "recover, wt-impl fails: exited $?"
 [[ $(head -1 "$tmp/err") == "cos-start: wt-impl did not refresh $rwt: wt: fetch origin/feat-r failed" ]] ||
   fail "recover, wt-impl fails: stderr $(cat "$tmp/err")"
 rm "$tmp/wt-down"
+# The hc runner with no core running: no cos command starts one, so the start names the job that does.
+printf 'Do h.\n' >"$tmp/brief h.md"
+rm -f "$tmp/log"
+err=$(COS_RUNNER=hc start h 2>&1 >/dev/null) && fail "no core: started"
+[[ $err == "cos-start: Herdr core could not be reached at /nonexistent/cos-test/hc.sock: "*'; `cos install-launchd` installs the job that runs it' ]] ||
+  fail "no core: stderr '$err'"
+[[ ! -e $tmp/log ]] || fail "no core: ran $(cat "$tmp/log")"
 echo "cos-start: ok"

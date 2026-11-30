@@ -1,5 +1,6 @@
 # Herdr terminals
 
+A core that does not answer is an error that names its socket and `cos install-launchd`, and connecting starts none.
 A temporary Unix socket stub exercises core discovery, stable remote reads by the permanent core ID, and terminal identity checks.
 A disconnected core, or one whose ID is the local core's name, is never read as the local core.
 A terminal with another conversation, name or launch, one that can restart as a shell, and a finished or missing one all read as gone.

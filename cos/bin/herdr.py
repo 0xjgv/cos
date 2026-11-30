@@ -39,18 +39,20 @@ def valid_hc_location(location):
                for field, pattern in HC_LOCATION.items()) and not TERMINAL_ID.fullmatch(location["hc_name"])
 
 
-def socket_path():
-    """Upstream's Unix default. Set HC_SOCKET when using a custom socket in config.toml."""
-    if os.environ.get("HC_SOCKET"):
-        return Path(os.environ["HC_SOCKET"]).absolute()
-    session = (os.environ.get("HC_SESSION") or "").strip() or "default"
+def socket_path(env=None):
+    """Upstream's Unix default in env (this process's when None). Set HC_SOCKET when using a custom socket in
+    config.toml. `cos install-launchd` gives the core's job this path, so the job serves where cos connects."""
+    env = os.environ if env is None else env
+    if env.get("HC_SOCKET"):
+        return Path(env["HC_SOCKET"]).absolute()
+    session = (env.get("HC_SESSION") or "").strip() or "default"
     if session in (".", "..") or not SESSION.fullmatch(session):
         raise HerdrError("config", "invalid HC_SESSION")
     runtime = Path(f"/run/user/{os.getuid()}")
-    if os.environ.get("XDG_RUNTIME_DIR"):
-        runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    if env.get("XDG_RUNTIME_DIR"):
+        runtime = Path(env["XDG_RUNTIME_DIR"])
     elif not runtime.is_dir():
-        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        state = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         return (state / "herdr-core" / session / f"{session}.sock").absolute()
     return (runtime / "herdr-core" / f"{session}.sock").absolute()
 
@@ -62,13 +64,15 @@ def hc_env():
 
 @contextmanager
 def client():
-    """One plain JSON-RPC connection. Connecting directly never starts a core."""
+    """One plain JSON-RPC connection. Connecting directly never starts a core: its launchd job does."""
+    endpoint = socket_path()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         try:
             conn.settimeout(READ_S)
-            conn.connect(str(socket_path()))
+            conn.connect(str(endpoint))
         except OSError as exc:
-            raise HerdrError("unavailable", f"Herdr core could not be reached: {exc}") from exc
+            raise HerdrError("unavailable", f"Herdr core could not be reached at {endpoint}: {exc}; "
+                                            "`cos install-launchd` installs the job that runs it") from exc
         with conn.makefile("rb") as reader:
             seq = 0
 
