@@ -11,4 +11,4 @@ a tab holding a shell, another conversation's worker, a `--group` worker or a fl
 nothing ever placed in the chief's tab (no `--session`, `--block` or `--tab`);
 a husk about to close not counted and never the anchor;
 a resume given the same flags (`--with` a lead with room, else `--new-session`), refused before execute runs when `rex-agents resume --help` lacks them, and rex-agents' worker record left untouched;
-and `run` evening out a dragged tab's borders once a pane opened in it (`session.resize_pane`), with no resize when none opened, for an even tab or for a new one.
+and `run` evening out a dragged tab's borders once a pane opened in it (`session.resize_pane`), with no resize when none opened (a failed husk close included), for an even tab or for a new one.

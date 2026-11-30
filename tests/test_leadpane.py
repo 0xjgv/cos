@@ -350,11 +350,23 @@ class Run(Case):
         status, _ = self.run_with(fake, opens=False, status=1)
         self.assertEqual((status, fake.resizes()), (1, []))
 
+    def test_a_failed_husk_close_resizes_nothing(self):
+        # cos revive's husk shares the anchor's uneven tab; its close fails, so nothing opened.
+        v = view("grid-4")
+        v["windows"][0]["layers"][0]["layout"]["split"]["ratio"] = 0.3
+        husk = leaves(v["windows"][0]["layers"][0]["layout"])[-1]["block_id"]
+        fake = FakeRex(v)
+        with mock.patch.object(leadpane, "rex", fake):
+            got = leadpane.run(str(self.ledger), LAUNCH, lambda argv: None, OWNER, ignore=husk)
+        self.assertEqual((got, fake.resizes()), (None, []))
+
     def test_even_rows_and_columns_need_no_resize(self):
         for name in ("grid-3", "grid-5", "grid-9"):
             with self.subTest(name=name):
-                fake = FakeRex(view(name))
-                self.run_with(fake, opens=False)
+                v = view(name)
+                fake = FakeRex(v)
+                with mock.patch.object(leadpane, "rex", fake):
+                    leadpane.even(blocks(v)[0]["block_id"])
                 self.assertEqual(fake.resizes(), [])
 
     def test_a_new_tab_needs_no_evening(self):

@@ -157,20 +157,23 @@ def spot(ledger, owner, ignore=None):
     about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
+    sizes = {}  # window id -> its measured size or None, read once per placement
+
+    def size_of(session, window):
+        if window["window_id"] not in sizes:
+            sizes[window["window_id"]] = measure(session, window)
+        return sizes[window["window_id"]]
+
     for s in rex("ls", "--json")["sessions"]:
         found = view(s["session_id"]) if s.get("label") == label else None
         windows = [w for w in (found or {}).get("windows") or [] if layout(w)]
-        shared = []  # the session's fallback size, read once
 
         def fallback():
-            if not shared:
-                here = os.environ.get("REX_BLOCK")
-                near = view(here) if here else None
-                tabs = [(found["session_id"], w) for w in windows]
-                mine_tab = window_of(near, here) if near else None
-                tabs += [(near["session_id"], mine_tab)] if mine_tab and layout(mine_tab) else []
-                shared.append(next(filter(None, (measure(*tab) for tab in tabs)), None))
-            return shared[0]
+            got = next(filter(None, (size_of(found["session_id"], w) for w in windows)), None)
+            here = os.environ.get("REX_BLOCK")
+            near = view(here) if here and not got else None
+            tab = window_of(near, here) if near else None
+            return got or (size_of(near["session_id"], tab) if tab and layout(tab) else None)
 
         for window in windows:
             labels = {b.get("block_id"): str(b.get("label") or "") for b in window["layers"][0].get("blocks", [])}
@@ -181,7 +184,7 @@ def spot(ledger, owner, ignore=None):
             if not cols or not all(labels.get(b, "").startswith(mine) and not labels[b].endswith(":group")
                                    for c in cols for b in c):
                 continue
-            size = measure(found["session_id"], window) or fallback()
+            size = size_of(found["session_id"], window) or fallback()
             if size and usable(grown([len(c) for c in cols]), size):
                 return labels[cols[0][0]][len(mine):], cols[0][0]
     return None
@@ -282,17 +285,17 @@ def lock(ledger, wait=60):
 
 
 def run(ledger, command, execute, owner=None, ignore=None):
-    """execute(argv) for command placed in owner's playground, under the ledger's lock; then, when the tab it joined
-    gained a pane, evens that tab out. A failed evening costs a stderr line, never the result."""
+    """execute(argv) for command placed in owner's playground, under the ledger's lock; then, when a new pane opened
+    in the tab it joined, evens that tab out. A failed evening costs a stderr line, never the result."""
     owner = owner or caller()
     with lock(ledger):
         argv, anchor = placed(ledger, command, owner, ignore)
-        before = len(set(panes(anchor)) - {ignore}) if anchor else 0
+        before = set(panes(anchor)) if anchor else set()
         try:
             return execute(argv)
         finally:
             try:
-                if anchor and len(panes(anchor)) > before:
+                if anchor and set(panes(anchor)) - before:
                     even(anchor)
             except (Error, LookupError, TypeError) as exc:
                 print(f"leadpane: the tab stays uneven: {exc}", file=sys.stderr)
