@@ -18,27 +18,30 @@ BACKGROUND = {"--bg", "--background"}
 def conversation(args):
     """(the conversation claude resumes or starts as, None when claude picks it; args, with --session-id added
     when claude makes a new conversation)."""
+    # claude reads no option after `--`.
+    opts = args[:args.index("--")] if "--" in args else args
+
     def value(flags):
         # claude keeps the last of a repeated option.
         found = None
-        for i, a in enumerate(args):
+        for i, a in enumerate(opts):
             for f in flags:
-                if a.startswith(f + "="):
-                    found = a.split("=", 1)[1]
+                if a.startswith(f + "=") or (len(f) == 2 and a.startswith(f) and len(a) > 2):
+                    found = a[len(f) + (a[len(f)] == "="):]
                 elif a == f:
-                    nxt = args[i + 1] if i + 1 < len(args) else ""
+                    nxt = opts[i + 1] if i + 1 < len(opts) else ""
                     found = "" if not nxt or nxt.startswith("-") else nxt
         return found
     given = value(["--session-id"])
     if given:
         return given, args
     resumed = value(["--resume", "-r"])
-    if resumed == "" or "--continue" in args or "-c" in args:
+    if resumed == "" or "--continue" in opts or "-c" in opts:
         return None, args
-    if resumed and "--fork-session" not in args:
+    if resumed and "--fork-session" not in opts:
         return resumed, args
     new = str(uuid.uuid4())
-    return new, [*args, "--session-id", new]
+    return new, ["--session-id", new, *args]
 
 
 def started(pid):
@@ -109,7 +112,14 @@ def legacy(ledger):
                 fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 lease.seek(0)
-                return lease.read().strip() or "(no owner written)"
+                try:
+                    owner = json.loads(lease.read())
+                except ValueError:
+                    owner = {}
+                owner = owner if isinstance(owner, dict) else {}
+                # Its token stays out: it was the old chief's credential.
+                return ", ".join(f"{k} {owner[k]}" for k in ("pid", "session", "block") if owner.get(k)) \
+                    or "(no owner written)"
     except OSError:
         pass
     return None

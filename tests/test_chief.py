@@ -235,12 +235,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         (self.root / "ledger").mkdir()
         lease = open(self.root / "ledger" / "chief.lock", "a+")
         self.addCleanup(lease.close)
-        lease.write('{"pid": 7, "block": "block:legacy"}')
+        lease.write('{"pid": 7, "block": "block:legacy", "token": "secret"}')
         lease.flush()
         fcntl.flock(lease, fcntl.LOCK_EX)
         result = self.cli("chief", "--report")
         self.assertEqual(result.returncode, 1)
         self.assertIn("block:legacy", result.stderr)
+        self.assertNotIn("secret", result.stderr)
         fcntl.flock(lease, fcntl.LOCK_UN)
         self.launched(self.cli("chief", "--report"))
 
@@ -254,7 +255,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.record()
         self.session_record("old-chief")
         for args in (["--resume", "other"], ["-r", "other"], ["--resume=other"], ["--continue"], ["--resume"],
-                     ["--name", "-p"], [], ["-p", "hi"], ["--resume", "old-chief", "--resume", "other"]):
+                     ["--name", "-p"], [], ["-p", "hi"], ["--resume", "old-chief", "--resume", "other"], ["--resume", "old-chief", "-rother"]):
             self.assertEqual(self.cli("chief", "--report", *args).returncode, 1, args)
 
     def test_print_and_help_first_neither_check_nor_record(self):
@@ -280,6 +281,11 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         (self.root / "ledger").mkdir()
         (self.root / "ledger" / "chief.json").write_text('{"procs": [{"pid": "1", "start": 2}]}')
         self.launched(self.cli("chief", "--report"))
+
+    def test_a_prompt_after_double_dash_is_not_read_as_options(self):
+        args = self.launched(self.cli("chief", "--report", "--", "--resume old"))
+        self.assertLess(args.index("--session-id"), args.index("--"))
+        self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
 
     def test_forking_the_chief_gets_its_own_session_id(self):
         args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))
