@@ -16,7 +16,7 @@ cat >"$tmp/bin/ledger" <<'SH'
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
-if [ "$1 $3" = "--session --block" ]; then echo "$4" >>"$STUB/resumed-beside"; shift 4; fi
+echo "$*" >>"$STUB/rex-agents-argv"
 case $1 in
   status) cat "$STUB/workers.json" ;;
   resume)
@@ -34,11 +34,7 @@ case "$1 $2" in
   "--timeout 8s") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
     case $3 in
       ls) echo '{"sessions": []}' ;;
-      new) echo "$4" >>"$STUB/rex-new"; echo '{"session_id": "session:leads", "initial_windows": [{"block_ids": ["block:scratch"]}]}' ;;
-      session) [ "$5" = block:parent ] || { echo "Error: block target \"$5\" not found" >&2; exit 1; }
-        echo '{"session_id": "session:p", "windows": [{"layers": [{"blocks": [{"block_id": "block:parent"}], "layout": {"block_id": "block:parent"}}]}]}' ;;
-      block) if [ "$4" = call ]; then [ "$9" = process ] && echo '{"foreground": {"name": "claude"}}' || echo '{"records": []}'
-        else echo "$6" >>"$STUB/rex-closed"; fi ;;
+      *) echo "rex $*" >>"$STUB/rex-changed"; exit 2 ;;
     esac ;;
   *) exit 2 ;;
 esac
@@ -50,14 +46,14 @@ me=claude-code:aaaa other=claude-code:bbbb
 st=$tmp/state; a=$st/cos-a; b=$st/cos-b
 mkdir -p "$a" "$b"; touch "$a/events.jsonl" "$b/events.jsonl"
 task() {
-  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" --arg p "${4-}" \
-    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o, parent_pane: $p} | with_entries(select(.value != "")))}'
+  jq -nc --arg id "$1" --arg s "$2" --arg o "$3" \
+    '{id: $id, lead: $id, state: $s, fields: ({repo: "/repo/x", owner: $o} | with_entries(select(.value != "")))}'
 }
 {
   echo '{"tasks": ['
   task live active "$me"; echo ,
   task husk review "$me"; echo ,
-  task gone blocked "$me" block:parent; echo ,
+  task gone blocked "$me"; echo ,
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
@@ -80,10 +76,11 @@ echo '{"foreground": {"name": "-zsh"}}' >"$tmp/b-husk.process"
 echo '{"records": []}' >"$tmp/b-husk.status"
 touch "$tmp/lost-lost"
 
-# rex-agents' records: each lead launched beside its driver, so its resume is placed.
+# rex-agents' records: husk launched beside its parent, gone in a tab of its own; lost has none.
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-for n in husk gone lost; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+echo '{"kind": "claude", "id": "c-husk", "tab": false, "beside": null, "new_session": false}' >"$tmp/xdg/rex-agents/workers/$h/husk.json"
+echo '{"kind": "claude", "id": "c-gone", "tab": true}' >"$tmp/xdg/rex-agents/workers/$h/gone.json"
 revive() { python3 "$root/bin/revive.py" "$@"; }
 
 out=$(LEDGER_DIR=$a revive --dry-run) || fail "dry run failed: $out"
@@ -98,8 +95,14 @@ grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
-[[ $(sort -u "$tmp/resumed-beside") == $'block:parent\nblock:scratch' && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 2 ]] ||
-  fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
+# No playground yet: each resume's record now opens a new tab of cos-a-leads, and nothing else aims it.
+for n in husk gone; do
+  [[ $(jq -c '[.tab, .beside, .new_session, .id]' "$tmp/xdg/rex-agents/workers/$h/$n.json") == "[false,null,\"cos-a-leads\",\"c-$n\"]" ]] ||
+    fail "$n: record not placed in the playground: $(cat "$tmp/xdg/rex-agents/workers/$h/$n.json")"
+done
+[[ ! -e $tmp/xdg/rex-agents/workers/$h/lost.json ]] || fail "lost: a record written for a lost conversation"
+grep -qE -e '--session|--block|--tab' "$tmp/rex-agents-argv" && fail "a resume aimed at a pane: $(cat "$tmp/rex-agents-argv")"
+[[ ! -e $tmp/rex-changed ]] || fail "revive changed Rex itself: $(cat "$tmp/rex-changed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
@@ -110,7 +113,7 @@ rm -f "$tmp/resumed" "$tmp/closed"
 touch "$tmp/pane-down"
 rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 [[ $rc == 1 && ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "rex down: closed a husk or resumed: $rc $out"
-grep -qxF 'cos-a/husk: failed: no pane to open it beside: Error: rex is down' <<<"$out" || fail "rex down: $out"
+grep -qxF 'cos-a/husk: failed: no place in the playground: Error: rex is down' <<<"$out" || fail "rex down: $out"
 rm "$tmp/pane-down"
 
 rm -f "$tmp/resumed" "$tmp/closed" "$tmp/lost-lost" "$tmp/b-live.process"

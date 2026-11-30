@@ -1,0 +1,239 @@
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import identities  # noqa: E402
+import leadpane  # noqa: E402
+
+# session.view snapshots of a throwaway playground, pg-leads, after real rex-agents launches with a fake harness:
+# grid-<n> holds leads l1..l<n> in one tab (l1 --new-session, the rest --with l1); two-tabs adds m1 in a second tab.
+VIEWS = json.loads(Path(__file__).with_name("leadpane_views.json").read_text())
+OWNER = "claude-code:aaaaaaaa-2222-3333-4444-555555555555"
+LAUNCH = ["rex-agents", "launch", "--name", "x", "--cwd", "/w"]
+RESUME = ["rex-agents", "resume", "--name", "x", "--task", "back"]
+
+
+def view(name, label=None):
+    v = copy.deepcopy(VIEWS[name])
+    if label:
+        v["label"] = label
+    return v
+
+
+def chief_view():
+    """The chief's own session, core: its pane and one lead of its owner beside it, with IDs of its own."""
+    v = json.loads(json.dumps(VIEWS["grid-2"]).replace("01a22cb8", "c41ef000"))
+    blocks(v)[0]["label"] = "chief"
+    return dict(v, label="core")
+
+
+def blocks(v):
+    return [b for w in v["windows"] for layer in w["layers"] for b in layer["blocks"]]
+
+
+def leaves(node):
+    return leadpane.tips(node)
+
+
+class FakeRex:
+    """rex as leadpane calls it, over session views: a pane's size is its rect's share of a screen-sized tab, as
+    the 2-cells-per-split model gives, desired when shown (a client has sized it), else Rex's 80x24 default."""
+
+    def __init__(self, *views, screen=(281, 71), shown=lambda block: True):
+        self.views, self.screen, self.shown, self.calls = list(views), screen, shown, []
+
+    def find(self, target):
+        return next((v for v in self.views if v["session_id"] == target
+                     or any(b["block_id"] == target for b in blocks(v))), None)
+
+    def __call__(self, *args, parse=True, stdin=None):
+        self.calls.append((args, json.loads(stdin) if stdin else None))
+        if args[0] == "ls":
+            return {"sessions": [{"session_id": v["session_id"], "label": v["label"]} for v in self.views]}
+        if args[:2] == ("session", "inspect"):
+            found = self.find(args[2])
+            if found is None:
+                raise leadpane.Error(f'Error: session target "{args[2]}" not found')
+            return copy.deepcopy(found)
+        if args[:2] == ("block", "call") and args[-1] == "size":
+            block = args[args.index("-b") + 1]
+            if not self.shown(block):
+                return {"columns": 80, "rows": 24, "desired": []}
+            leaf = next(n for v in self.views for w in v["windows"] for layer in w["layers"]
+                        for n in leaves(layer["layout"]) if n["block_id"] == block)
+            _, _, w, h = leaf["rect"]
+            cols, rows = (round((self.screen[i] + 2) * share) - 2 for i, share in enumerate((w, h)))
+            return {"columns": cols, "rows": rows, "desired": [{"columns": cols, "rows": rows}]}
+        if args[:3] == ("api", "call", "session.resize_pane"):
+            return None
+        raise AssertionError(f"unexpected rex call {args}")
+
+    def resizes(self):
+        return [body for args, body in self.calls if args[:3] == ("api", "call", "session.resize_pane")]
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger = Path(tmp.name) / "pg"
+        self.ledger.mkdir()
+        self.state = Path(tmp.name) / "state"
+        env = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.state)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("REX_BLOCK", None)
+
+    def placed(self, fake, command=LAUNCH, ignore=None):
+        with mock.patch.object(leadpane, "rex", fake):
+            return leadpane.placed(str(self.ledger), command, OWNER, ignore)
+
+
+class Launch(Case):
+    def test_the_first_lead_creates_the_playground(self):
+        fake = FakeRex(chief_view())  # the chief's own session, never a placement
+        argv, anchor = self.placed(fake)
+        self.assertEqual(argv, ["rex-agents", "launch", "--new-session", "pg-leads", *LAUNCH[2:]])
+        self.assertIsNone(anchor)
+
+    def test_leads_grid_in_one_tab_while_every_pane_stays_usable(self):
+        # 281x71: three columns of 92 and two rows of 34 fit, a third row (22) does not: 6 leads a tab.
+        # 200x55: two columns of 99 and two rows of 26 fit, a third column (65) does not: 4 leads a tab.
+        for screen, per_tab in (((281, 71), 6), ((200, 55), 4)):
+            for n in range(1, 10):
+                with self.subTest(screen=screen, leads=n):
+                    v = view(f"grid-{n}")
+                    argv, anchor = self.placed(FakeRex(v, screen=screen))
+                    if n < per_tab:
+                        self.assertEqual(argv[2:4], ["--with", "l1"])
+                        self.assertEqual(anchor, next(b["block_id"] for b in blocks(v) if b["label"].endswith(":l1")))
+                    else:
+                        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+                        self.assertIsNone(anchor)
+
+    def test_the_next_lead_joins_the_first_tab_with_room(self):
+        argv, _ = self.placed(FakeRex(view("two-tabs")))
+        self.assertEqual(argv[2:4], ["--with", "m1"])
+
+    def test_tabs_share_the_size_a_client_gave_any_of_their_panes(self):
+        v = view("two-tabs")
+        first = {b["block_id"] for b in v["windows"][0]["layers"][0]["blocks"]}
+        argv, _ = self.placed(FakeRex(v, shown=lambda block: block in first))
+        self.assertEqual(argv[2:4], ["--with", "m1"])
+
+    def test_a_playground_no_client_has_sized_takes_a_new_tab(self):
+        argv, _ = self.placed(FakeRex(view("grid-1"), shown=lambda block: False))
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_an_unsized_playground_takes_the_size_of_the_callers_window(self):
+        chief = chief_view()
+        playground = {b["block_id"] for b in blocks(view("grid-2"))}
+        here = {"REX_BLOCK": blocks(chief)[0]["block_id"]}
+        for screen, room in (((281, 71), True), ((120, 40), False)):
+            with self.subTest(screen=screen), mock.patch.dict(os.environ, here):
+                fake = FakeRex(chief, view("grid-2"), screen=screen, shown=lambda b: b not in playground)
+                argv, _ = self.placed(fake)
+                self.assertEqual(argv[2:4], ["--with", "l1"] if room else ["--new-session", "pg-leads"])
+
+    def test_a_tab_holding_any_other_pane_takes_no_lead(self):
+        for label in ("shell", "rex-agents:0123456789abcdef:theirs"):
+            with self.subTest(label=label):
+                v = view("grid-2")
+                blocks(v)[1]["label"] = label
+                argv, _ = self.placed(FakeRex(v))
+                self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_a_tab_where_a_pane_floats_takes_no_lead(self):
+        v = view("grid-2")
+        layer = v["windows"][0]["layers"][0]
+        v["windows"][0]["layers"].append(dict(layer, kind="floating", layout=leaves(layer["layout"])[1],
+                                              blocks=layer["blocks"][1:]))
+        argv, _ = self.placed(FakeRex(v))
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_nothing_opens_in_the_chiefs_tab(self):
+        chief = chief_view()
+        here = {"REX_BLOCK": blocks(chief)[0]["block_id"]}
+        for playground, beside in (("grid-3", "l1"), ("grid-6", None), ("two-tabs", "m1")):
+            with self.subTest(playground=playground), mock.patch.dict(os.environ, here):
+                argv, anchor = self.placed(FakeRex(chief, view(playground)))
+                self.assertEqual(argv[2:4], ["--with", beside] if beside else ["--new-session", "pg-leads"])
+                self.assertFalse({"--session", "--block", "--tab"} & set(argv))
+                self.assertNotIn(anchor, {b["block_id"] for b in blocks(chief)})
+
+    def test_a_husk_about_to_close_does_not_count(self):
+        v = view("grid-6")
+        husk = next(b["block_id"] for b in blocks(v) if b["label"].endswith(":l1"))
+        argv, anchor = self.placed(FakeRex(v), ignore=husk)
+        self.assertEqual(argv[2], "--with")
+        self.assertNotEqual(argv[3], "l1")
+        self.assertNotEqual(anchor, husk)
+
+
+class Resume(Case):
+    def record(self, **fields):
+        path = identities.worker_record_path(OWNER, "x")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"kind": "claude", "id": "conv-x", "cwd": "/w", **fields}))
+        return path
+
+    def test_a_resume_lands_in_the_playground_by_the_same_rule(self):
+        # An older lead beside its parent, one in its own tab, one --with a lead: each rewritten to the rule.
+        for old in ({"tab": False, "beside": None, "new_session": False}, {"tab": True}, {"beside": "l9"}):
+            for name, beside in (("grid-3", "l1"), ("grid-6", None)):
+                with self.subTest(old=old, playground=name):
+                    path = self.record(**old, group=None)
+                    argv, _ = self.placed(FakeRex(view(name)), RESUME)
+                    self.assertEqual(argv, RESUME)
+                    rec = json.loads(path.read_text())
+                    self.assertEqual((rec["tab"], rec["group"], rec["beside"], rec["new_session"]),
+                                     (False, None, beside, False if beside else "pg-leads"))
+                    self.assertEqual((rec["id"], rec["cwd"]), ("conv-x", "/w"))
+
+    def test_a_resume_with_no_record_is_left_for_rex_agents_to_report(self):
+        argv, _ = self.placed(FakeRex(view("grid-3")), RESUME)
+        self.assertEqual(argv, RESUME)
+        self.assertFalse(identities.worker_record_path(OWNER, "x").exists())
+
+
+class Run(Case):
+    def run_with(self, fake, command=LAUNCH):
+        ran = []
+        with mock.patch.object(leadpane, "rex", fake):
+            status = leadpane.run(str(self.ledger), command, lambda argv: ran.append(argv) or 0, OWNER)
+        return status, ran
+
+    def test_the_tab_a_lead_joined_is_evened_out_after_it_opens(self):
+        v = view("grid-4")  # 2x2, its column border dragged to 0.3 since
+        root = v["windows"][0]["layers"][0]["layout"]
+        root["split"]["ratio"] = 0.3
+        fake = FakeRex(v)
+        status, ran = self.run_with(fake)
+        self.assertEqual((status, ran[0][2:4]), (0, ["--with", "l1"]))
+        left, right = leadpane.columns(root)
+        self.assertEqual(fake.resizes(), [dict(session_id=v["session_id"], direction="horizontal", ratio=0.5,
+                                               before_block_id=leaves(left)[-1]["block_id"],
+                                               after_block_id=leaves(right)[0]["block_id"])])
+
+    def test_even_rows_and_columns_need_no_resize(self):
+        for name in ("grid-3", "grid-5", "grid-9"):
+            with self.subTest(name=name):
+                fake = FakeRex(view(name))
+                self.run_with(fake)
+                self.assertEqual(fake.resizes(), [])
+
+    def test_a_new_tab_needs_no_evening(self):
+        fake = FakeRex(view("grid-6"))
+        status, ran = self.run_with(fake)
+        self.assertEqual(ran[0][2:4], ["--new-session", "pg-leads"])
+        self.assertFalse([args for args, _ in fake.calls if args[:2] == ("api", "call")])
+
+
+if __name__ == "__main__":
+    unittest.main()
