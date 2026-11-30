@@ -90,17 +90,6 @@ def reopen(ledger, t, pane, text, say):
     return bool(ok)
 
 
-def lead_conv(t):
-    """The conversation the task's lead runs, or None when its task's record and its rex-agents record disagree or the
-    task's is malformed: a resume by name would reopen the record's, which is not the one checked."""
-    f = t.get("fields") or {}
-    recorded = f.get("lead_conversation")
-    worker = worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
-    if recorded and (not OWNER.fullmatch(recorded) or worker and worker != recorded):
-        return None
-    return recorded or worker
-
-
 def still_due(ledger, t):
     """Whether the task is still active with no PR, on a fresh read of its ledger: a pass reads each board once."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
@@ -126,30 +115,12 @@ def revive_ledger(ledger, live, dry):
             say(what if what == "live" else f"{what}: {pane}")
             failed += what == "failed"
             continue
-        if f.get("pr"):
-            state = effects.pr_state(f["pr"])
-            if state is None:
-                say("failed: its PR's state cannot be read, so it stays down")
-                failed += 1
-                continue
-            if state != "OPEN":
-                say(f"closed PR: run cos close {task}")
-                continue
-        conv = lead_conv(t)
-        if not conv and (f.get("lead_conversation") or ""):
-            say("skipped: its task records another conversation than its rex-agents record holds")
+        no = effects.refusal(t)
+        if no:
+            say(("failed: " if no[0] == "unknown" else "skipped: ") + no[1])
+            failed += no[0] == "unknown"
             continue
-        if conv and end_mark(conv).exists():
-            say("exited cleanly: not reopened")
-            continue
-        address = effects.conversation_address(conv) if conv else None
-        if address is effects.READ_FAILED:
-            say("failed: Reason cannot be read, so whether it runs elsewhere is unknown")
-            failed += 1
-            continue
-        if address:
-            say(f"live elsewhere: {address}")
-            continue
+        conv = effects.lead_conversation(t)
         if pane:
             say(f"husk: {shlex.join(['rex', '--autostart=false', 'block', 'close', '-s', pane['session'], pane['block']])}")
         say(f"resume as {f['owner']}: {shlex.join(['rex-agents', 'resume', '--name', lead])}")
@@ -278,7 +249,7 @@ def auto_ledger(ledger, live, recs, save):
         f = t.get("fields") or {}
         if t.get("state") != "active" or f.get("pr"):
             continue
-        conv = lead_conv(t)
+        conv = effects.lead_conversation(t)
         if not conv or end_mark(conv).exists():
             continue
         seen.add(conv)

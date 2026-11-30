@@ -4,3 +4,11 @@
 `open_rows` (each wait state: none, waiting, ready, and invalid for a dropped, missing, self, cyclic or chained-invalid dependency or a task not blocked;
 `after` only while its task is open) and `ci_round` (a shared failed check on a new head counts, the same head once, another check, a new owner or only `checks failed` starts over, a wake with no `ci-failed` none);
 and `prstate.derive`'s flags (a ready PR none, an approval's body none, an unanswered comment and a conflict not ready) `wake_key` (the base sha in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone, the PR fragment sent only with a PR).
+`Guards`,
+against a stub `gh`,
+a real repo and temp rex-agents records and state: `lead_pr` reads the recorded PR,
+else the branch's once pushed (none for a branch never pushed, with no `gh` call; an open PR from its repository, or one at its pushed head, not an older merged one or a fork's; unknown when `gh` fails);
+`lead_conversation` refuses a malformed or disputed one;
+`refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an unrecorded merged PR with its `ledger set` line, a clean exit);
+`resume_lead` asks again after its refresh (an unread PR `unknown`, a closed one or another conversation `failed`) and resumes otherwise;
+run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.

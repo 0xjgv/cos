@@ -238,5 +238,117 @@ class PrState(unittest.TestCase):
         self.assertEqual(key(**red), key(**red, baseRefOid="b2"))
 
 
+OWNER = "claude-code:0wner"
+LEAD = "claude-code:1ead"
+PR = "https://github.com/o/r/pull/7"
+
+
+class Guards(unittest.TestCase):
+    """refusal(), lead_pr(), lead_conversation() and resume_lead(), the checks every resume path asks, against a stub
+    gh, a real repo and temp rex-agents records and state."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "bin").mkdir()
+        gh = self.tmp / "bin" / "gh"
+        gh.write_text('#!/bin/sh\necho "$*" >>"$BOX/gh.log"\n[ "$1 $2" = "auth token" ] && exit 1\n'
+                      '[ "$1 $2" = "pr view" ] && { [ -e "$BOX/state" ] && cat "$BOX/state" || exit 1; exit; }\n'
+                      '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1\n')
+        gh.chmod(0o755)
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "BOX": str(self.tmp),
+                                           "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LEDGER_DIR", None)
+        self.wt = self.tmp / "wt"
+        git = lambda *a: subprocess.run(["git", "-C", str(self.wt), *a], check=True, capture_output=True,
+                                        text=True).stdout.strip()
+        subprocess.run(["git", "init", "-q", str(self.wt)], check=True)
+        git("remote", "add", "origin", "https://github.com/o/r.git")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+        self.pushed = git("rev-parse", "HEAD")
+        self.git = git
+        record = self.tmp / "xdg" / "rex-agents" / "workers" / effects.owner_hash(OWNER) / "a.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"kind": "claude", "id": "1ead"}))
+        self.address = None
+        patch = mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def task(self, **fields):
+        return {"id": "a", "lead": "a", "state": "active",
+                "fields": {"owner": OWNER, "worktree": str(self.wt), "branch": "feat", **fields}}
+
+    def prs(self, *prs):
+        (self.tmp / "prs.json").write_text(json.dumps([{"headRepository": {"name": "r"},
+                                                        "headRepositoryOwner": {"login": "o"}, **p} for p in prs]))
+
+    def test_lead_pr_reads_the_recorded_pr_else_the_branchs_once_pushed(self):
+        (self.tmp / "state").write_text("MERGED")
+        self.assertEqual(effects.lead_pr(self.task(pr=PR)), (PR, "MERGED"))
+        self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"), "a branch never pushed has no PR")
+        self.assertNotIn("pr list", (self.tmp / "gh.log").read_text())
+        self.git("update-ref", "refs/remotes/origin/feat", self.pushed)
+        fork = {"headRepositoryOwner": {"login": "someone"}}
+        for prs, want in (([], (None, "NONE")),
+                          ([{"url": PR, "state": "MERGED", "headRefOid": "0" * 40}], (None, "NONE")),
+                          ([dict(fork, url=PR, state="OPEN", headRefOid="0" * 40)], (None, "NONE")),
+                          ([{"url": PR, "state": "MERGED", "headRefOid": self.pushed}], (PR, "MERGED")),
+                          ([{"url": PR + "0", "state": "OPEN", "headRefOid": "0" * 40}], (PR + "0", "OPEN"))):
+            self.prs(*prs)
+            self.assertEqual(effects.lead_pr(self.task()), want, prs)
+        (self.tmp / "prs.json").unlink()
+        self.assertEqual(effects.lead_pr(self.task()), (None, None))
+
+    def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):
+        self.assertEqual(effects.lead_conversation(self.task()), LEAD)
+        self.assertEqual(effects.lead_conversation(self.task(lead_conversation=LEAD)), LEAD)
+        self.assertIsNone(effects.lead_conversation(self.task(lead_conversation="bad id")))
+        self.assertIsNone(effects.lead_conversation(self.task(lead_conversation="claude-code:other")))
+
+    def test_refusal_names_each_reason_a_lead_stays_down(self):
+        self.assertIsNone(effects.refusal(self.task()))
+        self.assertEqual(effects.refusal(self.task(), "claude-code:other")[0], "failed")
+        self.address = effects.READ_FAILED
+        self.assertEqual(effects.refusal(self.task())[0], "unknown")
+        self.address = "lp/far"
+        self.assertEqual(effects.refusal(self.task()), ("failed", "a's lead runs elsewhere (lp/far)"))
+        self.assertIsNone(effects.refusal(self.task(), elsewhere=False))
+        self.address = None
+        self.git("update-ref", "refs/remotes/origin/feat", self.pushed)
+        self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
+        self.assertEqual(effects.refusal(self.task()),
+                         ("failed", f"a's PR {PR} is merged: ledger set a pr={PR}, then cos close a, never resume it"))
+        mark = effects.end_mark(LEAD)
+        mark.parent.mkdir(parents=True)
+        mark.write_text("logout")
+        self.assertEqual(effects.refusal(self.task()), ("failed", "a's lead exited cleanly, so cos never resumes it"))
+
+    def test_resume_lead_asks_again_after_its_refresh_and_launches_only_its_conversation(self):
+        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):
+            self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "unknown",
+                             "an unread PR after the refresh is unknown, not failed")
+            (self.tmp / "state").write_text("CLOSED")
+            self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "failed")
+            self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", "claude-code:other")[0], "failed")
+        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                mock.patch.object(effects.leadpane, "run", lambda *a, **k: True):
+            self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), ("resumed", "rex-agents resume of a"))
+
+    def test_run_as_a_script_it_prints_the_refusal_for_cos_start(self):
+        """resume asks refusal() for a lead with a rex-agents record; pr only its PR part."""
+        mark = effects.end_mark(LEAD)
+        mark.parent.mkdir(parents=True)
+        mark.write_text("logout")
+        env = dict(os.environ, REASON_NETWORK=str(self.tmp / "no-reason"))
+        done = subprocess.run([sys.executable, str(Path(effects.__file__)), "resume"], input=json.dumps(self.task()), env=env,
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (1, "a's lead exited cleanly, so cos never resumes it\n"),
+                         done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

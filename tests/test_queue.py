@@ -340,6 +340,7 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
 
     def test_reject_reaches_a_gone_lead_in_its_resume_text(self):
+        self.g_record()
         out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
         self.assertIn("told g: reopened with it", out)
         self.assertIn("g me cos decide: the human rejected your PR https://github.com/o/r/pull/2 @ 2222222: wrong base",
@@ -389,6 +390,18 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
         self.assertIn("g was not reached", out)
         self.assertEqual(self.read("resumed"), "")
+
+    def test_reject_with_a_malformed_lead_conversation_leaves_the_lead_an_item(self):
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines())
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n + 1, "v": 3, "at": iso(0), "actor": "directory", "kind": "set", "task": "g",
+                                "fields": {"lead_conversation": "not a conversation"}}) + "\n")
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached (left as inbox item", out)
+        self.assertEqual(self.read("resumed"), "")
+        item = self.log()[-1]
+        self.assertEqual((item["kind"], item["to"]), ("ask", "g"))
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)

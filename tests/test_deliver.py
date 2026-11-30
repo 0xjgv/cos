@@ -289,7 +289,7 @@ class Deliver(unittest.TestCase):
             self.assertEqual(reply["result"], result, state)
             self.assertEqual(len([c for c in self.acts(calls) if c["cmd"] == "rex-agents"]), state == "OPEN", state)
             if state in ("MERGED", "CLOSED"):
-                self.assertEqual(reply["why"], f"lead-a's PR {pr} is {state.lower()}: cos close a, never resume it")
+                self.assertEqual(reply["why"], f"a's PR {pr} is {state.lower()}: cos close a, never resume it")
 
     def test_a_session_that_exited_cleanly_is_never_resumed(self):
         self.transcript()
@@ -327,6 +327,21 @@ class Deliver(unittest.TestCase):
         self.world({"boards": {"L1": {"tasks": [task]}}})
         reply, calls, _ = self.deliver()
         self.assertEqual(reply["result"], "resumed")
+
+    def test_a_wake_for_one_conversation_never_resumes_another_under_the_lead_name(self):
+        # CONV's id sits in another worker's record; the task's lead name now maps to a different conversation.
+        h = hashlib.sha256(OWNER.encode()).hexdigest()[:16]
+        workers = self.tmp / "xdg" / "rex-agents" / "workers" / h
+        workers.mkdir(parents=True)
+        (workers / "old-a.json").write_text(json.dumps({"kind": "claude", "id": NATIVE}))
+        (workers / "lead-a.json").write_text(json.dumps({"kind": "claude", "id": "22222222-2222-4333-8444-555555555555"}))
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        self.world({"boards": {"L1": {"tasks": [task]}}})
+        reply, calls, _ = self.deliver()
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("disagree", reply["why"])
 
     def test_a_repeated_id_acts_once_and_replays_its_reply(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})

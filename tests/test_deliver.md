@@ -18,6 +18,7 @@ a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --
 a gone lead whose task's PR is merged or closed failed with `cos close <task>` in its reason and one whose PR cannot be read `unknown`, neither resumed, and one whose PR is open resumed;
 a session that exited cleanly (its `.sessions/ended` record) is never resumed, and is once the record goes;
 an unreadable ledger does not hide an open lead found in another;
+a wake for one conversation never resumes another that the lead's name now maps to;
 a lead known only by its task's `lead_conversation` (no rex-agents record) is never resumed plain: failed for a merged PR, a done task or an open one, which names `cos start --recover`;
 each reply resolving the request's awakeable at a stub ingress and none sent over Reason;
 a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`;

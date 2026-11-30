@@ -12,8 +12,8 @@ from pathlib import Path
 
 import leadpane
 import prstate
-from claim import state_root
-from identities import OWNER, as_conversation, owner_hash
+from claim import end_mark, github_repo, state_root
+from identities import OWNER, as_conversation, owner_hash, worker_conversation
 
 REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
 
@@ -241,25 +241,93 @@ def lead_panes(t, workers):
     return named, [w for w in named if h and w["owner"] == h]
 
 
-def resume_lead(ledger, t, text, timeout=None):
-    """Refreshes the lead's include files, then reopens its conversation in the playground as the task's owner, unless
-    its PR is no longer open by then."""
+def resume_lead(ledger, t, text, conv, timeout=None):
+    """(resumed | failed | unknown, why) of refreshing the lead's include files, then reopening conv, the
+    conversation its rex-agents record holds, in the playground as the task's owner, unless refusal() objects after
+    the refresh."""
     refresh_includes(t)
-    pr = t["fields"].get("pr")
-    if pr and pr_state(pr) != "OPEN":
-        print(f"cos: {t['id']}: its PR {pr} is not open now, so it is not resumed", file=sys.stderr)
-        return False
-    owner = t["fields"]["owner"]
-    resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
+    no = refusal(t, conv, elsewhere=False)
+    if no:
+        return no
+    owner, lead = t["fields"]["owner"], t.get("lead") or t["id"]
+    resume = ["rex-agents", "resume", "--name", lead, "--task", text]
     try:
-        return leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
-                            owner)
+        ok = leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
+                          owner)
     except (leadpane.Error, OSError) as exc:
-        print(f"cos: {t['id']}: no place in the playground: {exc}", file=sys.stderr)
-        return False
+        return "failed", f"no place in the playground: {exc}"
+    return ("resumed", f"rex-agents resume of {lead}") if ok else ("failed", f"rex-agents resume of {lead} failed")
 
 
 READ_FAILED = object()
+
+
+def lead_pr(t, timeout=30):
+    """(url, state) of the lead's PR: its recorded pr, else the one GitHub has from its repository's branch, open or
+    at the branch's pushed head, which a lead opens before it records it; (None, "NONE") when it has none, as a branch
+    never pushed has not; state None when it cannot be read."""
+    f = t.get("fields") or {}
+    if f.get("pr"):
+        return f["pr"], pr_state(f["pr"], timeout)
+    wt, branch = f.get("worktree") or "", f.get("branch") or ""
+    ok, pushed, _ = git(wt, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}") if wt and branch \
+        else (False, "", "")
+    repo = github_repo(wt, "origin") if ok else ""
+    if not repo:
+        return None, "NONE"
+    prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
+                    str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
+                    "-R", repo, "--head", branch, "--state", "all", "--json",
+                    "url,state,headRefOid,headRepository,headRepositoryOwner", timeout=timeout)
+    if prs is None:
+        return None, None
+    # A fork's PR from a branch of the same name is not the lead's, nor an older one from a reused branch.
+    ours = [p for p in prs if f"{(p.get('headRepositoryOwner') or {}).get('login')}/"
+            f"{(p.get('headRepository') or {}).get('name')}".lower() == repo
+            and (p.get("state") == "OPEN" or p.get("headRefOid") == pushed.strip())]
+    found = next((p for p in ours if p.get("state") == "OPEN"), ours[0] if ours else None)
+    return (found.get("url"), found.get("state")) if found else (None, "NONE")
+
+
+def lead_conversation(t):
+    """The conversation the task's lead runs, or None when its task's record is malformed or names another than its
+    rex-agents record holds: a resume by name would reopen the record's."""
+    f = t.get("fields") or {}
+    recorded = f.get("lead_conversation")
+    worker = worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+    if recorded and (not OWNER.fullmatch(recorded) or worker and worker != recorded):
+        return None
+    return recorded or worker
+
+
+def refusal(t, conv=None, elsewhere=True):
+    """Why the lead of t must not be resumed now, as (failed | unknown, why), or None: conv is not the conversation
+    its rex-agents record holds (one its task records too), it exited cleanly, it runs elsewhere on Reason (when
+    elsewhere), or its PR is merged or closed. Every resume path asks it."""
+    task, worker = t.get("id"), lead_conversation(t)
+    if not worker or conv and conv != worker:
+        return "failed", f"{task}'s task, rex-agents record and conversation disagree, so cos resumes none of them"
+    if end_mark(worker).exists():
+        return "failed", f"{task}'s lead exited cleanly, so cos never resumes it"
+    if elsewhere:
+        address = conversation_address(worker)
+        if address is READ_FAILED:
+            return "unknown", f"Reason cannot be read, so whether {task}'s lead runs elsewhere is unknown"
+        if address:
+            return "failed", f"{task}'s lead runs elsewhere ({address})"
+    return pr_refusal(t)
+
+
+def pr_refusal(t):
+    """refusal()'s PR part: (failed | unknown, why) for a merged or closed PR or one that cannot be read, else None."""
+    task = t.get("id")
+    url, state = lead_pr(t)
+    if state is None:
+        return "unknown", f"{task}'s PR state cannot be read, so it is not resumed"
+    if state in ("MERGED", "CLOSED"):
+        record = "" if (t.get("fields") or {}).get("pr") else f"ledger set {task} pr={url}, then "
+        return "failed", f"{task}'s PR {url} is {state.lower()}: {record}cos close {task}, never resume it"
+    return None
 
 
 def as_reason(conv):
@@ -284,3 +352,39 @@ def packet(s, ci=None):
         return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
                 + (prstate.round_line(k) + "\n" if k >= 2 else "")
                 + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+
+
+def as_reason(conv):
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
+    return as_conversation(conv, env)
+
+
+def conversation_address(conv, timeout=60):
+    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
+                    REASON, "who", "--json", env=as_reason(conv), timeout=timeout)
+    if who is None:
+        return READ_FAILED
+    live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
+    return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
+
+
+def packet(s, ci=None):
+    k = ci["round"] if ci else 0
+    try:
+        return prstate.packet(s, k)
+    except Exception:
+        return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
+                + (prstate.round_line(k) + "\n" if k >= 2 else "")
+                + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+
+if __name__ == "__main__":
+    # cos start --recover: the task's JSON on stdin; `pr` (before a relaunch) asks pr_refusal(), `resume` refusal() for
+    # a lead with a rex-agents record (one with none is lost, and its relaunch is a new conversation). Prints why its
+    # lead must not come back and exits 1, or exits 0.
+    t = json.load(sys.stdin)
+    f = t.get("fields") or {}
+    has = worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+    got = refusal(t) if sys.argv[1:] == ["resume"] and has else pr_refusal(t)
+    if got:
+        print(got[1])
+    sys.exit(1 if got else 0)
