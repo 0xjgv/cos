@@ -4,8 +4,11 @@ One chief per ledger, with Reason's `who` stubbed and the chief's process real (
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
 a program in an exited chief's old pane does not block;
-`ps` failing warns and starts, without naming the override;
-`--resume` of the recorded chief starts and keeps a live record, and records an exited one;
+`ps` failing warns and starts, leaving the record and without naming the override;
+a shell in another time zone still sees the chief live;
+`--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
+`--resume` of an exited chief records it;
+a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, `--continue`, the picker, `--name -p`, no arguments) is refused while the chief runs;
 `-p` or `--help` first neither checks nor records;
 `--continue` after an exited chief starts unnamed, keeping the old conversation as previous;

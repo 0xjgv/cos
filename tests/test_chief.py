@@ -29,6 +29,8 @@ class ChiefTests(unittest.TestCase):
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
                         COS_RESTATE_INGRESS="http://127.0.0.1:9", CLAUDE_CONFIG_DIR=str(self.root / "config"))
         self.env.pop("LEDGER_AS", None)
+        self.env.pop("COS_CHIEF_FORCE", None)
+        self.stub_reason()
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -125,12 +127,14 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.env["REASON_NETWORK"] = str(self.bin / "reason")
 
     def ps_start(self, pid):
-        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                              env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
 
     def record(self, live=True, conv="old-chief", **more):
         """A chief record: live names this test's own process with its start time, dead the same pid with another."""
         (self.root / "ledger").mkdir(exist_ok=True)
-        rec = {"pid": os.getpid(), "start": self.ps_start(os.getpid()) if live else "Mon Jan  1 00:00:00 2001",
+        rec = {"procs": [{"pid": os.getpid(),
+                          "start": self.ps_start(os.getpid()) if live else "Mon Jan  1 00:00:00 2001"}],
                "conv": conv, "pane": "block:old", "session": "session:chief", "cwd": str(self.root),
                "config": str(self.root / "config"), **more}
         (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
@@ -150,15 +154,15 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
-        self.assertTrue(rec["start"])
+        self.assertTrue(rec["procs"][0]["start"])
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])
         first = self.start("chief", "--hold", "--session-id", "held")
         self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
         self.assertIsNone(first.poll())
-        self.assertEqual(self.recorded()["pid"], first.pid)
-        second = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
+        self.assertEqual([p["pid"] for p in self.recorded()["procs"]], [first.pid])
+        second = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second", TZ="Asia/Tokyo"))
         self.assertEqual((second.returncode, second.stdout), (1, ""))
         for want in ("already has a live chief", f"pid {first.pid}", "conversation held", "me/held@mini",
                      "Rex session session:chief-tests, pane block:first", "claude --resume held",
@@ -177,7 +181,11 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         result = self.cli("chief", "--report")
         self.assertEqual(result.returncode, 1)
         self.assertIn("conversation cleared", result.stderr)
-        self.assertIn("claude --resume cleared", result.stderr)
+        self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.root / 'config'))} claude --resume cleared",
+                      result.stderr)
+        self.assertEqual(self.recorded()["conv"], "cleared")
+        self.assertEqual(self.cli("chief", "--report", "--resume", "old-chief").returncode, 1)
+        self.launched(self.cli("chief", "--report", "--resume", "cleared"))
 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
@@ -193,12 +201,40 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.launched(result)
         self.assertIn("warning: cannot read", result.stderr)
         self.assertNotIn("COS_CHIEF_FORCE", result.stderr)
+        self.assertEqual(self.recorded()["procs"][0]["pid"], os.getpid())
 
     def test_resuming_the_ledgers_chief_is_allowed_and_keeps_a_live_record(self):
         self.record()
         args = self.launched(self.cli("chief", "--report", "--resume", "old-chief"))
         self.assertNotIn("--session-id", args)
         self.assertEqual(self.recorded()["pane"], "block:old")
+        self.assertEqual(len(self.recorded()["procs"]), 2)
+
+    def test_a_second_process_of_the_chiefs_conversation_keeps_the_ledger_after_the_first_exits(self):
+        first = self.start("chief", "--hold", "--session-id", "held")
+        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
+        (self.root / "ledger" / "ready").unlink()
+        second = self.start("chief", "--hold", "--resume", "held")
+        self.wait_for(lambda: self.chief_ready() or second.poll() is not None)
+        self.assertIsNone(second.poll())
+        first.communicate("\n", timeout=5)
+        self.assertEqual(self.cli("chief", "--report").returncode, 1)
+        second.communicate("\n", timeout=5)
+        self.launched(self.cli("chief", "--report"))
+
+    def test_a_chief_from_cos_0_9_0_holding_chief_lock_refuses(self):
+        import fcntl
+        (self.root / "ledger").mkdir()
+        lease = open(self.root / "ledger" / "chief.lock", "a+")
+        self.addCleanup(lease.close)
+        lease.write('{"pid": 7, "block": "block:legacy"}')
+        lease.flush()
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        result = self.cli("chief", "--report")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("block:legacy", result.stderr)
+        fcntl.flock(lease, fcntl.LOCK_UN)
+        self.launched(self.cli("chief", "--report"))
 
     def test_resuming_an_exited_chief_records_it(self):
         self.record(live=False)
@@ -233,7 +269,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_a_malformed_record_does_not_block(self):
         (self.root / "ledger").mkdir()
-        (self.root / "ledger" / "chief.json").write_text('{"pid": "1", "start": 2}')
+        (self.root / "ledger" / "chief.json").write_text('{"procs": [{"pid": "1", "start": 2}]}')
         self.launched(self.cli("chief", "--report"))
 
     def test_forking_the_chief_gets_its_own_session_id(self):
