@@ -31,11 +31,11 @@ a delivered or failed close given again for the same end without acting, a later
 a rex-agents worker of another ledger,
 task or conversation (a relaunch),
 or a live one whose record cannot be read,
-or a lead that missed its end notice (`notice` missed or absent, or gone and live again in Reason or its Rex pane),
+or a lead that missed its end notice (`notice` missed or absent, or gone and live again in Reason, its Rex pane or its worker's current pane),
 not closed and one item to the driver,
 a still-gone one closed and an unreadable Reason `unknown`;
 a gone session not resumed replying `gone: true`;
-a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>`, `unknown` when that item cannot be written;
+a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>:<end>`, `unknown` when that item cannot be written, and its retry, the worktree clean by then, writing only the item;
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,

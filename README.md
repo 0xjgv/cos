@@ -354,10 +354,8 @@ The same function backs `cos pr`.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
-Nothing supervises a lead.
 cos does not resume a gone one, chase a quiet one, send its reminders, release its wait, hold its PR from you until `cos evidence` passes or alert the chief.
-The chief runs `cos revive` and `cos evidence` by hand.
-cos closes a lead itself once its PR ends, as Auto-close says.
+The chief runs `cos revive` and `cos evidence` by hand; cos closes a lead itself once its PR ends, as Auto-close says.
 Each session's `Owner` keeps its marks per PR in `prs[<url>]`: the offer in flight, the wake, the CI round, re-requests and ready pop-ups.
 Each of its effects runs in a named journaled step, so a replay does not repeat it; a send whose process dies after delivery and before its journal entry repeats once.
 
@@ -540,12 +538,12 @@ When a PR merges or closes, each subscriber that has not declined it, a lead inc
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
 A subscriber that leads no open task on the PR, such as a `cos watch` session, or a task a chief already closed, closes nothing.
-The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live in its Rex pane or Reason again now),
+The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live again now in its recorded Rex pane, its worker's current one or Reason),
 or when a rex-agents worker `cos close` would stop by name,
 live or recorded,
 is not verified as that subscriber on this task (`identities.task_worker`: its record names this ledger, task, worktree and conversation).
-That, or a refused close (a dirty worktree, say), leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>`), naming why.
-A refusal whose item cannot be written reads `unknown`, so it is tried again and pops you up as below.
+That, or a refused close (a dirty worktree, say), leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>:<end>`), naming why.
+A refusal whose item cannot be written reads `unknown`, and its retry writes only that item, then pops you up as below.
 Nothing runs when the PR reads open again by then,
 nor for a reap left from an earlier end of a reopened PR,
 nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,

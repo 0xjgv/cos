@@ -22,8 +22,8 @@ blocked) whose pr is that PR and whose lead is conv goes through `cos close`: de
 task is here, failed when `cos close` refused, or did not run because the lead missed its end notice (notice not
 delivered, or gone then but live in Rex or Reason now) or a rex-agents worker cos close would stop is not verified
 as conv on this task; each puts one item to the task's driver naming why (unknown when that item cannot be
-written, so the orchestrator tries again). A delivered or failed result is kept for a week by PR, conversation and
-end, and a later request for the same end gets it again without acting.
+written, so the orchestrator tries again, for that item only). A delivered or failed result is kept for a week by
+PR, conversation and end, and a later request for the same end gets it again without acting.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
@@ -155,44 +155,55 @@ CLOSE = Path(__file__).resolve().parent / "cos-close"
 def close(r):
     """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would. Not when the
     lead missed its end notice, nor when a rex-agents worker cos close would stop by name is not verified as conv on
-    this task: those, like a refusal, go to the task's driver. A result already given for this end is given again."""
-    url, conv, notice, pane = r["close"], r["conv"], r.get("notice"), r.get("pane")
-    end = f"close {url} {conv} {r.get('end') or r['id']}"
-    prior = (replies().get(end) or {}).get("reply")
-    if isinstance(prior, dict) and prior.get("result") in ("delivered", "failed"):
+    this task: those, like a refusal, go to the task's driver, one item per task and end. A result already given for
+    this end is given again; a refusal whose item could not be written retries only the item."""
+    url, conv, end = r["close"], r["conv"], r.get("end") or r["id"]
+    key = f"close {url} {conv} {end}"
+    prior = (replies().get(key) or {}).get("reply") or {}
+    if prior.get("result") in ("delivered", "failed"):
         return prior["result"], prior["why"]
-    result, why = closing(url, conv, notice, pane)
+    result, why, item = ("failed", prior["why"], prior["item"]) if prior.get("result") == "refused" \
+        else closing(url, conv, r.get("notice"), r.get("pane"))
+    if item:
+        keep(replies(), key, {"result": "refused", "why": why, "item": item}, time.time())
+        ledger, task, text = item
+        env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
+        if not effects.ask(task, text, "driver", f"auto-close:{task}:{end}", env=env, timeout=20):
+            return "unknown", f"{why}; the ledger item to its driver failed too"
     if result != "unknown":
-        keep(replies(), end, {"result": result, "why": why}, time.time())
+        keep(replies(), key, {"result": result, "why": why}, time.time())
     return result, why
 
 
 def closing(url, conv, notice, pane):
+    """(result, why, item): item is [ledger, task, text] when the task's driver must decide."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
-        return "unknown", "a ledger board could not be read, so its lead task is unknown"
+        return "unknown", "a ledger board could not be read, so its lead task is unknown", None
     if not found:
-        return "delivered", f"no open task here has {conv} as the lead of {url}; nothing to close"
+        return "delivered", f"no open task here has {conv} as the lead of {url}; nothing to close", None
     ledger, t = found
-    env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
     owner, name = t["fields"].get("owner") or "", t.get("lead") or t["id"]
     workers = effects.live_workers()
-    at = where(conv, pane)[0] if notice == "gone" else "gone"
-    if workers is None or at == "unknown":
-        return "unknown", "rex-agents, Rex or Reason could not be read here"
-    live = any(w["name"] == name and w["owner"] == identities.owner_hash(owner) for w in workers)
-    if notice not in ("delivered", "gone") or at != "gone":
+    if workers is None:
+        return "unknown", "rex-agents status could not be read here", None
+    mine = [w for w in workers if w["name"] == name and w["owner"] == identities.owner_hash(owner)]
+    # A gone lead stays gone only while neither its recorded pane, its worker's current one nor Reason has it.
+    at = {where(conv, p)[0] for p in {pane, *(w["block"] for w in mine if w["block"])}} if notice == "gone" else set()
+    if "unknown" in at:
+        return "unknown", "Rex or Reason could not be read here", None
+    if notice not in ("delivered", "gone") or at - {"gone"}:
         why = f"{conv} did not get the end notice of {url}; run cos close {t['id']} once it has answered"
-    elif (live or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
+    elif (mine or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
         why = f"the rex-agents worker {name} is not verified as {conv} on this task, and cos close would stop it"
     else:
+        env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
         if ok:
-            return "delivered", " ".join(out.split())
+            return "delivered", " ".join(out.split()), None
         why = " ".join(err.split())[-300:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
-    asked = effects.ask(t["id"], text, "driver", f"auto-close:{t['id']}", env=env, timeout=20)
-    return ("failed", why) if asked else ("unknown", f"{why}; the ledger item to its driver failed too")
+    return "failed", why, [ledger, t["id"], text]
 
 
 def transcript_home(native):

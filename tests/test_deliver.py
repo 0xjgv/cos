@@ -392,6 +392,11 @@ class Deliver(unittest.TestCase):
             reply, calls, _ = self.close(id=f"c-{i}", notice=notice, pane=PANE)
             self.assertEqual(reply, dict(missed, id=f"c-{i}"), notice)
             self.assertEqual([c["cmd"] for c in calls], ["ledger"], notice)
+        # Its recorded pane gone, but its rex-agents worker runs in another pane now.
+        mine = [{"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16], "block": PANE}]
+        self.world({"boards": boards, "panes": {PANE: AGENT}, "workers": mine})
+        reply, calls, _ = self.close(id="c-4", notice="gone", pane="block:01a22268-0000-77b4-835c-3259bbd2a7e5")
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]), "moved pane")
         self.world({"boards": boards})
         reply, calls, _ = self.close(id="c-5", notice="gone")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close"]), "still gone")
@@ -426,13 +431,18 @@ class Deliver(unittest.TestCase):
         self.assertEqual(calls[1]["argv"], [
             "ask", "a", f"{PR} ended, and cos close a did not run or did not finish: "
                         "cos-close: a: worktree /w has uncommitted changes",
-            "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a"])
+            "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a:c-1"])
         # With no item written, nothing reports the refusal yet: unknown, which the orchestrator tries again.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1,
                     "close_err": "cos-close: a: worktree /w has uncommitted changes", "ask_fails": True})
-        reply, calls, _ = self.close(id="c-2")
+        reply, calls, _ = self.close(id="c-2", end="e2")
         self.assertEqual(reply, {"id": "c-2", "result": "unknown", "why": "cos-close: a: worktree /w has uncommitted "
                                  "changes; the ledger item to its driver failed too"})
+        # Its retry, the worktree clean by now, writes that item and closes nothing: the driver decides.
+        self.world({"boards": {"L1": {"tasks": [lead]}}})
+        reply, calls, _ = self.close(id="c-3", end="e2")
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]))
+        self.assertEqual(calls[0]["argv"][-1], "auto-close:a:e2")
 
     def test_an_unread_ledger_or_a_bad_close_request_closes_nothing(self):
         self.world({"boards": {}})

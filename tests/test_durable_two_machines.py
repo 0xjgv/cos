@@ -296,7 +296,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual((got["result"], got["why"]), ("failed", why))
         self.assertEqual((self.show(803)["state"], len(self.panes(803)), wt.is_dir()), ("review", 1, True))
         [item] = self.items(803)
-        self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", "auto-close:t803"))
+        told = self.state(803)["told"][conv(803, 1)]
+        self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", f"auto-close:t803:{told}"))
         self.assertIn(why, item["text"])
         self.reap_again(803)
         self.assertEqual((self.owner(803, 1)["close"], len(self.items(803))), (got, 1),
