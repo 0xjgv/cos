@@ -22,6 +22,10 @@ a crash while acting `unknown` at once;
 a failed resolve one stderr line, the host going on;
 a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
 a bad request `failed` with nothing done;
+a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
+a watcher, a done or dropped task, or another PR closing nothing, `delivered`;
+a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as cos --key auto-close:<task>`;
+an unreadable board `unknown` and a close that is no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>` and `--stop-gate block|off` recorded with this machine's Reason person (`stop_gate` null until set),

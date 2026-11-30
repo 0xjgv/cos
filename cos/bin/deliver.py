@@ -14,6 +14,10 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
+Close request: {"id", "conv", "close": <the ended PR's pr_key>, "reply"}, the same reply. The open
+ledger task whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
+task is here, failed when `cos close` refused, which also puts one item to the task's driver naming why.
+
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
@@ -36,6 +40,7 @@ import ingress
 import leadpane
 import machine
 from claim import state_root
+from prstate import pr_key
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -43,7 +48,15 @@ KEEP_S = 7 * 86400
 
 
 def parse(r):
-    """r when it is a deliver request, else a ValueError naming what is wrong."""
+    """r when it is a deliver or close request, else a ValueError naming what is wrong."""
+    if "close" in r:
+        checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
+                  ("close", pr_key(r["close"]) == r["close"], "a PR URL"),
+                  ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
+        for key, ok, want in checks:
+            if not ok:
+                raise ValueError(f"{key} must be {want}")
+        return r
     pane = r.get("pane")
     checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
               ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
@@ -114,6 +127,45 @@ def lead_of(conv):
     return None
 
 
+def lead_task(url, conv):
+    """(ledger, task) of the open task whose pr is url and whose lead is conv; None when no task's is;
+    effects.READ_FAILED when a ledger's board cannot be read."""
+    for ledger in effects.ledgers()[1]:
+        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        if board is None:
+            return effects.READ_FAILED
+        for t in board["tasks"]:
+            fields = t.get("fields") or {}
+            if t.get("state") in ("done", "dropped") or pr_key(fields.get("pr")) != url:
+                continue
+            lead = identities.worker_conversation(fields.get("owner") or "", t.get("lead") or t.get("id") or "")
+            if conv in (fields.get("lead_conversation"), lead):
+                return ledger, t
+    return None
+
+
+CLOSE = Path(__file__).resolve().parent / "cos-close"
+
+
+def close(url, conv):
+    """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would."""
+    found = lead_task(url, conv)
+    if found is effects.READ_FAILED:
+        return "unknown", "a ledger board could not be read, so its lead task is unknown"
+    if not found:
+        return "delivered", f"no open task here has {conv} as the lead of {url}; nothing to close"
+    ledger, t = found
+    env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
+    ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
+    if ok:
+        return "delivered", " ".join(out.split())
+    why = " ".join(err.split())[-300:] or "cos close failed with no message"
+    text = f"{url} ended, and cos close {t['id']} refused, so its pane and worktree stay: {why}"
+    asked = effects.run("ledger", "ask", t["id"], text, "--to", "driver", "--as", "cos",
+                        "--key", f"auto-close:{t['id']}", env=env, timeout=20)[0]
+    return "failed", why if asked else f"{why}; the ledger item to its driver failed too"
+
+
 def transcript_home(native):
     """The Claude config directory holding the transcript of native, or None: ~/.claude, CLAUDE_CONFIG_DIR,
     COS_LEAD_CONFIG, then each ~/.claude-* directory (a session started with its own CLAUDE_CONFIG_DIR, such as
@@ -165,6 +217,8 @@ def resume(conv, cwd, packet):
 
 def act(r):
     """(result, why) of delivering the request r."""
+    if "close" in r:
+        return close(r["close"], r["conv"])
     conv, pane = r["conv"], r.get("pane")
     at, address = where(conv, pane)
     if at == "unknown":

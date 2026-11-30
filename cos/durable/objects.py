@@ -369,6 +369,16 @@ async def end(ctx, s, cycle):
     await close(ctx, subs, told, telling, now)
 
 
+def reap_later(ctx, who, end, subs):
+    """An ack delay after who was told of the PR's end, Owner.reap closes the ledger task who leads on it, if any, on
+    who's machine: the delay is the lead's chance to answer its end notice."""
+    from .owner import reap as owner_reap
+    entry = next((s for s in subs if s["owner"] == who), None)
+    if entry:
+        ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "end": end, "person": entry["person"]},
+                        send_delay=ack_delay(), idempotency_key=f"reap:{ctx.key()}:{who}:{end}")
+
+
 async def close(ctx, subs, told, telling, now):
     if telling or any(s["status"] != "declined" and s["owner"] not in told for s in subs):
         return
@@ -535,11 +545,12 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
             ctx.set("telling", telling)
         else:
             ctx.clear("telling")
-        told, now = await ctx.get("told", type_hint=dict) or {}, iso(await ctx.time())
+        told, now, subs = await ctx.get("told", type_hint=dict) or {}, iso(await ctx.time()), await entries_of(ctx)
         if arg["ok"]:
             told = {**told, who: now}
             ctx.set("told", told)
-        await close(ctx, await entries_of(ctx), told, telling, now)
+            reap_later(ctx, who, arg["end"], subs)
+        await close(ctx, subs, told, telling, now)
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))
     if not isinstance(key, str) or not isinstance(gen, str) or result not in RESULTS \

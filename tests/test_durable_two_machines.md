@@ -12,6 +12,7 @@ It runs the real `cos durable serve` objects on the test `restate-server` that `
 `far` is the session's machine, a `durable_harness.Machine`.
 It has its own state root (`COS_STATE`), its own `machine.json` (person `far`, orchestrator `me`), its own `HOME`, and its own stub `rex`, `rex-agents`, `claude` and `reason-network` first on its `PATH`.
 It runs a real `cos teammate host`.
+`AutoCloseTests` adds a `far` ledger run by this tree's `cos.ledger`, a real git repo with a worktree per task, and stub `rex-agents` (live workers in a file), `gh` (the PR's state from a file) and `wt-impl` (`git worktree remove`), so `far`'s host runs the real `cos close`.
 The host's environment holds those paths and the test server's `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN`, and nothing from the shell that runs the test.
 
 ## Reason between them
@@ -36,6 +37,9 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
 | `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
 | `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
+| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open; an ack delay (`COS_ACK_S`, 4 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`. The watcher's reap closes nothing, and a later reap, as after a chief's own `cos close`, runs nothing. | `PR.report`'s delayed `Owner.reap` and deliver's close request. |
+| `test_a_closed_prs_gone_lead_is_dropped_after_the_fallback` (`AutoCloseTests`) | A closed PR whose lead is gone (the end notice `failed`) counts it told, and the close still runs: task `dropped`, worktree removed. | The same. |
+| `test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why` (`AutoCloseTests`) | A dirty worktree refuses the close: pane, worktree and task stay, and the driver gets one ledger item naming the uncommitted changes, still one after a second reap. | The refusal's `ledger ask --key`. |
 | `test_far_on_another_commit_than_the_orchestrators_endpoint_says_so` | The real `Cos.version` answers through the test server's ingress with the source tree's build. `cos doctor --alert` on `far`, run as `cos serve --host-only` runs it, prints nothing at that commit; with `cos.__commit__` set to another commit before `cos.cli` imports it, it prints one problem naming both builds and pops it up through `far`'s `reason-network`. | A comparison of versions instead of commits: every build here reports 0.0.0. |
 
 ## Run it

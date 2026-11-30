@@ -166,6 +166,27 @@ async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear_all()
 
 
+@owner.handler()
+async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
+    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, end, person}:
+    while the PR still reads merged or closed and still counts this session told, the cos-actions session of its
+    machine closes the ledger task it leads on the PR (cos close), if any. The reply is kept as close."""
+    session_key(ctx.key(), "reap")
+    url, end = (arg.get(k) for k in ("pr", "end")) if isinstance(arg, dict) else (None, None)
+    if not isinstance(url, str) or pr_key(url) != url or not isinstance(end, str) \
+            or not isinstance(arg.get("person") or "", str):
+        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, end, person}}")
+    me, state = ctx.key(), await ctx.object_call(pr_get, key=url, arg=None)
+    if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or me not in (state.get("told") or {}):
+        return
+    person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
+    request = {"id": ctx.request().id, "conv": me, "close": url}
+    reply = await deliver(ctx, person, request) if person else \
+        {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=dict(reply, to=person, at=int(await ctx.time())))})
+
+
 def unanswered(state, me):
     """The key of the wake this session holds unanswered on the PR whose state this is, or None: it holds the wake
     (held()), the PR's open read still flags that wake, and the session has not pushed since the offer (a push while it

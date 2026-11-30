@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import subprocess
@@ -131,6 +132,159 @@ class TwoMachineTests(Wakes, unittest.TestCase):
                 "install one build on both, the orchestrator first")
         self.assertEqual((other.returncode, other.stdout, other.stderr), (1, f"PROBLEM {want}\n", ""))
         self.assertIn(f"send --notify far cos doctor: {want}", (self.far.stubs / "reason-network.log").read_text())
+
+
+# far's commands for a real `cos close`: this tree's ledger, rex-agents whose live workers are the lines "<name>
+# <owner hash>" of far/stub/panes (cleanup drops its caller's, logged to rex-agents.log), gh reading the PR's state
+# from far/stub/pr-state, and wt-impl removing the branch's worktree with git.
+FAR_CLOSE = {
+    "ledger": f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+              f'from cos.ledger.cli import main; sys.exit(main())" "$@"',
+    "rex-agents": """
+if [ "$1 $2" = "status --all" ]; then
+  jq -Rn '{workers: [inputs | select(length > 0) | split(" ") | {name: .[0], owner: .[1]}]}' "$STUB/panes"; exit
+fi
+echo "$*" >>"$STUB/rex-agents.log"
+me=$(printf 'claude-code:%s' "$CLAUDE_CODE_SESSION_ID" | shasum -a 256 | cut -c 1-16)
+grep -v " $me\\$" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
+""",
+    "gh": '[ "$1 $2" = "pr view" ] && cat "$STUB/pr-state"; [ "$1 $2" != "auth token" ]',
+    "wt-impl": """
+[ "$1" = rm ] || exit 2
+wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/$2" '/^worktree /{w=substr($0, 10)} $0 == b {print w}')
+git worktree remove "$wt"
+""",
+}
+CHIEF = "claude-code:chief-1"
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class AutoCloseTests(Wakes, unittest.TestCase):
+    """A lead's ledger task closed on its machine, far, an ack delay after it was told its PR ended."""
+    ACK_S = "4"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        try:
+            cls.far = durable_harness.Machine(cls.h, "far")
+        except BaseException:
+            cls.h.stop()
+            raise
+        bin_dir = cls.far.stubs.parent / "bin"
+        for name, body in FAR_CLOSE.items():
+            path = bin_dir / name
+            path.write_text(f"#!/bin/sh\nSTUB={str(cls.far.stubs)!r}\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n{body}\n")
+            path.chmod(0o755)
+        cls.ledger_dir = Path(cls.far.env["COS_STATE"]) / "far-ledger"
+        cls.repo = cls.far.stubs.parent / "repo"
+        git = lambda *a: subprocess.run(["git", "-C", str(cls.repo), *a], check=True, capture_output=True,
+                                        env=dict(cls.far.env, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"))
+        cls.repo.mkdir()
+        git("init", "-q", "-b", "main")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+        cls.git = staticmethod(git)
+
+    def ledger(self, *args):
+        got = subprocess.run(["ledger", *args], capture_output=True, text=True, timeout=30,
+                             env=dict(self.far.env, LEDGER_DIR=str(self.ledger_dir)))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        return got.stdout
+
+    def task(self, n, state="review"):
+        """Lead task t<n> of PR n on far, its worktree checked out, its lead c<n>-1 a live worker of the chief."""
+        wt = self.repo / ".worktrees" / f"feat-{n}"
+        self.git("worktree", "add", "-q", "-b", f"feat-{n}", str(wt))
+        self.ledger("new", f"t{n}", f"task {n}", "--lead", f"lead-{n}")
+        self.ledger("set", f"t{n}", "state=active")
+        if state != "active":
+            self.ledger("set", f"t{n}", f"state={state}")
+        self.ledger("set", f"t{n}", f"pr={URL.format(n)}", f"branch=feat-{n}", f"worktree={wt}",
+                    f"owner={CHIEF}")
+        self.ledger("set", f"t{n}", f"lead_conversation={conv(n, 1)}")
+        with (self.far.stubs / "panes").open("a") as f:
+            f.write(f"lead-{n} {hashlib.sha256(CHIEF.encode()).hexdigest()[:16]}\n")
+        return wt
+
+    def show(self, n):
+        return json.loads(self.ledger("show", "--json", f"t{n}"))
+
+    def items(self, n):
+        return [e for e in self.show(n)["history"] if e["kind"] == "ask"]
+
+    def panes(self, n):
+        return [line for line in (self.far.stubs / "panes").read_text().splitlines() if line.startswith(f"lead-{n} ")]
+
+    def on_far(self, n, k, live=True):
+        if live:
+            (self.far.stubs / f"who-c{n}-{k}.json").write_text(json.dumps({"person": "far", "sessions": [
+                {"is_me": True, "status": "online", "address": f"far/s{n}-{k}", "since": 1}]}))
+            self.far.rex_shows(f"far-{n}-{k}", AGENT)
+        self.call(n, "subscribe", {"sub": {"conv": conv(n, k), "worktree": str(self.far.cwd), "via": "push" if k == 1
+                                           else "watch", "person": "far", "pane": f"block:far-{n}-{k}",
+                                           "cwd": str(self.far.cwd)}})
+
+    def closes(self, n, k):
+        return wait_until(lambda: (self.owner(n, k) or {}).get("close"), timeout=30)
+
+    def test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not(self):
+        wt = self.task(801)
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(801, 1)
+        self.on_far(801, 2)
+        self.observe(801, state="MERGED", flags=())
+        notice = (f"cos: o/r#801 {URL.format(801)} merged; nothing more comes for it. "
+                  "Carry on with what waited on it, if anything.")
+        got = [(to, text) for to, text in arrived(self.far.stubs) if URL.format(801) in text]
+        self.assertEqual(sorted(got), [("far/s801-1", notice), ("far/s801-2", notice)])
+        self.assertEqual((self.show(801)["state"], len(self.panes(801)), wt.is_dir()), ("review", 1, True),
+                         "the lead has its ack delay to answer before the close")
+        lead = self.closes(801, 1)
+        self.assertEqual((lead["to"], lead["result"]), ("far", "delivered"), lead)
+        self.assertEqual(lead["why"], f"closed t801: {URL.format(801)} MERGED, state=done")
+        self.assertEqual((self.show(801)["state"], self.panes(801), wt.exists()), ("done", [], False))
+        self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
+        watcher = self.closes(801, 2)
+        self.assertEqual((watcher["result"], watcher["why"]), (
+            "delivered", f"no open task here has {conv(801, 2)} as the lead of {URL.format(801)}; nothing to close"))
+        self.assertEqual(self.items(801), [])
+        self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
+        # A later trigger, as a chief that already ran cos close leaves it: nothing to close, nothing run.
+        self.h.wait_completed(self.h.send("Owner", conv(801, 1), "reap", {"pr": URL.format(801), "end": "again",
+                                                                          "person": "far"}))
+        again = self.closes(801, 1)
+        self.assertNotEqual(again["id"], lead["id"])
+        self.assertEqual(again["why"], f"no open task here has {conv(801, 1)} as the lead of {URL.format(801)}; "
+                                       "nothing to close")
+        self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
+
+    def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
+        wt = self.task(802, state="blocked")
+        (self.far.stubs / "pr-state").write_text("CLOSED\n")
+        self.on_far(802, 1, live=False)
+        self.observe(802, state="CLOSED", flags=())
+        self.assertEqual(self.state(802)["told"].keys(), {conv(802, 1)}, "a gone lead counts as told")
+        got = self.closes(802, 1)
+        self.assertEqual(got["why"], f"closed t802: {URL.format(802)} CLOSED, state=dropped")
+        self.assertEqual((self.show(802)["state"], self.panes(802), wt.exists()), ("dropped", [], False))
+
+    def test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why(self):
+        wt = self.task(803)
+        (wt / "wip.txt").write_text("unsaved\n")
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(803, 1)
+        self.observe(803, state="MERGED", flags=())
+        got = self.closes(803, 1)
+        why = f"cos-close: t803: worktree {wt} has uncommitted changes"
+        self.assertEqual((got["result"], got["why"]), ("failed", why))
+        self.assertEqual((self.show(803)["state"], len(self.panes(803)), wt.is_dir()), ("review", 1, True))
+        [item] = self.items(803)
+        self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "cos", "auto-close:t803"))
+        self.assertIn(why, item["text"])
+        self.h.wait_completed(self.h.send("Owner", conv(803, 1), "reap", {"pr": URL.format(803), "end": "again",
+                                                                          "person": "far"}))
+        wait_until(lambda: self.owner(803, 1)["close"]["id"] != got["id"])
+        self.assertEqual(len(self.items(803)), 1, "a repeat refusal asks no second time")
 
 
 if __name__ == "__main__":

@@ -58,7 +58,9 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
     native = req["conv"].split(":", 1)[1]
     who = d / f"who-{native}.json"
     live = json.loads(who.read_text()) if who.exists() else None
-    if on(f"reply-{native}"):
+    if "close" in req:
+        result, why = "delivered", "the stub closes nothing"
+    elif on(f"reply-{native}"):
         result, why = (d / f"reply-{native}").read_text().strip(), "the reply file"
     elif on("who-down"):
         result, why = "unknown", "Rex or Reason could not be read here"
