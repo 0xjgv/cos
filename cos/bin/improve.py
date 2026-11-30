@@ -196,8 +196,8 @@ def sent_by_cos(text, sent):
 
 def read(since):
     """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
-    then, the time of the earliest call or turn read, and how many transcripts could not be read). A lead's brief and cos
-    revive's notice reach a session as human prompts, so they are no typed turns."""
+    then, the time of the earliest call or turn read, and how many transcripts could not be read). A lead's brief and
+    cos revive's notice reach a session as human prompts, so they are no typed turns."""
     calls, prompts, _, unreadable = cost.read(cost.transcripts(since, homes()), text=True)
     sent, turns = launches(), []
     for cwd, branch, at, kind, t in prompts:
