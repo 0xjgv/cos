@@ -73,7 +73,7 @@ def reopen(ledger, t, pane, text, say):
             ok, _, err = effects.run(*close, env=env)
             if not ok:
                 return None, f"closing its husk: {err.strip()}"
-        return effects.run(*argv, env=as_conversation(owner, env))[::2]
+        return effects.run(*argv, env=as_conversation(owner, env), timeout=deliver.RESUME_S)[::2]
     try:
         ok, err = leadpane.run(ledger, resume, run, owner, ignore=pane["block"] if close else None,
                                beside=f.get("parent_pane"))

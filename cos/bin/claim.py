@@ -41,7 +41,8 @@ def state_root():
 
 def end_mark(conv):
     """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
-    --auto never resumes a session that exited cleanly."""
+    --auto never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
+    which is not clean."""
     return Path(state_root()) / ".sessions" / "ended" / conv
 
 
@@ -236,7 +237,7 @@ def main():
         if conversation(conv) and event != "Stop":
             mark = end_mark(conv)
             try:
-                if event == "SessionEnd":
+                if event == "SessionEnd" and hook.get("reason") != "other":
                     mark.parent.mkdir(parents=True, exist_ok=True)
                     mark.write_text(str(hook.get("reason") or ""))
                 elif mark.exists():
