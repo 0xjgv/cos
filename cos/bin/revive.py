@@ -171,12 +171,12 @@ def gate(recs, conv, ledger, first_s, act, stuck, say):
     r = recs.setdefault(conv, {"ledger": ledger, "dead": None, "tries": [], "popped": None})
     r["dead"] = r.get("dead") or t0
     tries = r["tries"] = [x for x in r.get("tries") or [] if t0 - x < HOUR]
-    if r.get("popped") or t0 - (tries[-1] if tries else r["dead"]) < (RETRY_S[len(tries) - 1] if tries else first_s):
+    if r.get("popped") or t0 - r["dead"] < first_s or tries and t0 - tries[-1] < RETRY_S[len(tries) - 1]:
         return
     if len(tries) >= CAP:
         if popup(stuck):
             r["popped"] = t0
-            say(f"popped up: died after each of {CAP} resumes in an hour; cos stops resuming it")
+            say(f"popped up: still down after {CAP} resume attempts in an hour; cos stops resuming it")
         return
     tries.append(t0)
     act()
@@ -199,7 +199,8 @@ def chief_of(board, waiting):
     """(conversation, pane) of the ledger's chief: the owner of a waiting item's task, else of the newest task with
     one, never a lead's own conversation."""
     tasks = {t.get("id"): t for t in board["tasks"]}
-    leads = {(t.get("fields") or {}).get("lead_conversation") for t in board["tasks"]}
+    leads = {c for t in board["tasks"] for f in [t.get("fields") or {}]
+             for c in (f.get("lead_conversation"), worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or ""))}
     newest = sorted(board["tasks"], key=lambda t: t.get("updated") or "", reverse=True)
     for t in [tasks.get(i.get("task")) or {} for i in waiting] + newest:
         f = t.get("fields") or {}
@@ -260,9 +261,11 @@ def auto_ledger(ledger, live, recs):
             continue
         conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", lead or "")
         what, pane = look(t, live)
-        if not conv or what in ("skipped", "failed") or end_mark(conv).exists():
+        if not conv or end_mark(conv).exists():
             continue
         seen.add(conv)
+        if what in ("skipped", "failed"):
+            continue
         address = None if what == "live" else effects.conversation_address(conv)
         if address is effects.READ_FAILED:
             continue
@@ -270,12 +273,14 @@ def auto_ledger(ledger, live, recs):
             alive(recs, conv)
             continue
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
-        stuck = (f"cos: {label}/{t.get('id')}, a lead with no PR, died after each of {CAP} resumes in an hour, so cos "
-                 f"stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
+        stuck = (f"cos: {label}/{t.get('id')}, a lead with no PR, is still down after {CAP} resume attempts in an "
+                 f"hour, so cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
         gate(recs, conv, ledger, GRACE_S, lambda t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say), stuck,
              say)
-    t0 = now()
-    waiting = [i for i in inbox(env) or [] if i.get("status") == "open" and i.get("to") == "driver"
+    t0, items = now(), inbox(env)
+    if items is None:  # an unread inbox keeps every record: the chief's may hold its backoff or its stop
+        seen.update(recs)
+    waiting = [i for i in items or [] if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
                and t0 - (prstate.epoch(i.get("at")) or t0) > ACK_S]
     conv, pane = chief_of(board, waiting) if waiting else (None, None)
     if conv and not end_mark(conv).exists():
@@ -285,12 +290,12 @@ def auto_ledger(ledger, live, recs):
             alive(recs, conv)
         elif at == "gone":
             say = lambda msg: print(f"{label}/chief: {msg}")
-            items = "; ".join(f"#{i['n']} on {i.get('task') or '-'}: {' '.join(str(i.get('text')).split())[:120]}"
+            items = "; ".join(f"#{i.get('n')} on {i.get('task') or '-'}: {' '.join(str(i.get('text')).split())[:120]}"
                               for i in waiting)
             packet = (f"cos resumed you: {len(waiting)} ledger inbox item(s) for driver waited over "
                       f"{ACK_S // 60} minutes while this session was down: {items}. Read ledger inbox, act, and "
                       "answer what you handled.")
-            stuck = (f"cos: the chief of {label} ({conv}) died after each of {CAP} resumes in an hour while "
+            stuck = (f"cos: the chief of {label} ({conv}) is still down after {CAP} resume attempts in an hour while "
                      f"{len(waiting)} inbox item(s) wait, so cos stopped resuming it; start it with cos chief "
                      f"--resume {OWNER.fullmatch(conv)[2]}")
 
@@ -313,7 +318,10 @@ def main(argv):
             return 1
         with records() as recs:
             for ledger in effects.ledgers()[1]:
-                auto_ledger(ledger, live, recs)
+                try:
+                    auto_ledger(ledger, live, recs)
+                except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
+                    print(f"{Path(ledger).name}: cos revive --auto failed: {type(exc).__name__}: {exc}")
         return 0
     if "--all" in argv:
         root, found = effects.ledgers()

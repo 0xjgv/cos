@@ -141,6 +141,46 @@ class Auto(unittest.TestCase):
         self.tick(3)
         self.assertEqual(len(self.reopened), 4)
 
+    def test_a_failed_read_keeps_the_backoff_and_the_stop(self):
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        with mock.patch.object(revive, "look", lambda t, live: ("failed", "its pane cannot be read")):
+            self.tick(1)
+        with mock.patch.object(revive, "inbox", lambda env: None):
+            self.tick(1)
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+
+    def test_a_ledger_that_fails_keeps_the_tries_another_made(self):
+        other = self.tmp / "cos-y"
+        other.mkdir()
+        (other / "events.jsonl").write_text("")
+        boards = {"cos-x": self.board, "cos-y": {"tasks": [{"id": "b", "state": "active"}]}}
+        with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
+                mock.patch.object(revive, "inbox", lambda env: [self.item(20)] if "cos-y" in env["LEDGER_DIR"] else []), \
+                mock.patch.object(revive, "chief_of", side_effect=RuntimeError("boom")):
+            self.tick()
+            self.tick(3)
+            self.assertEqual(self.reopened, ["a"])
+            out = self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"], "the second resume waited its minute: the first was kept")
+        self.assertIn("cos-y: cos revive --auto failed: RuntimeError: boom", out)
+
+    def test_every_death_waits_the_grace_period_even_after_a_resume(self):
+        self.tick()
+        self.tick(3)
+        self.assertEqual(self.reopened, ["a"])
+        with mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+            self.tick(20)
+        for _ in range(3):
+            self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"])
+
     def item(self, age_min, to="driver", n=12):
         at = self.t - age_min * MIN
         import datetime
@@ -160,6 +200,18 @@ class Auto(unittest.TestCase):
         self.assertIn("#12 on a: need a call on X", packet)
         self.assertNotIn("#13", packet)
 
+    def test_a_stopped_chief_stays_stopped_through_an_unread_inbox(self):
+        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
+        self.items = [self.item(20)]
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
+        with mock.patch.object(revive, "inbox", lambda env: None):
+            self.tick(1)
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
+
     def test_a_chief_live_elsewhere_or_clean_or_with_nothing_waiting_is_not_resumed(self):
         self.board = {"tasks": [lead_task(fields={"pr": PR})]}
         for at in ("live", "elsewhere", "unknown"):
@@ -175,6 +227,10 @@ class Auto(unittest.TestCase):
     def test_a_chief_is_the_owner_of_a_task_never_a_lead(self):
         sub = lead_task(id="b", lead="b", fields={"owner": LEAD, "lead_conversation": "claude-code:b"})
         self.assertEqual(revive.chief_of({"tasks": [lead_task(), sub]}, [{"task": "b"}]), (CHIEF, "block:chief"))
+        # A lead known only by its rex-agents record is a lead too.
+        old = lead_task(fields={"lead_conversation": ""})
+        with mock.patch.object(revive, "worker_conversation", lambda owner, name: LEAD if name == "a" else None):
+            self.assertEqual(revive.chief_of({"tasks": [old, sub]}, [{"task": "b"}]), (CHIEF, "block:chief"))
 
 
 
