@@ -27,13 +27,14 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
+           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
+           "improve": "improve.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
 JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
-                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and distill")),
-        "other": ((COS_LABEL, "cos serve --host-only: the host and doctor"),)}
+                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor, revive and distill")),
+        "other": ((COS_LABEL, "cos serve --host-only: the host, doctor and revive"),)}
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
@@ -91,8 +92,8 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host and the doctor",
+            "a minute after start and every 15 minutes, `cos revive --auto` each minute with COS_AUTO_REVIVE=1, and `cos distill` on Saturday and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host, the doctor and, with COS_AUTO_REVIVE=1, `cos revive --auto`",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -231,10 +232,14 @@ HELP = (
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
             "safe to run again after a close that failed halfway")),
-        ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
-         ("revive [--all] [--dry-run]",), (
+        ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
+         ("revive [--all] [--dry-run]", "revive --auto"), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
-            "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one")),
+            "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one",
+            "never a lead whose PR is merged or closed (it prints the cos close line), that exited cleanly or runs "
+            "elsewhere",
+            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_REVIVE=1, reopens a no-PR lead that died "
+            "uncleanly, with backoff and one pop-up")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -251,6 +256,17 @@ HELP = (
             "the summary covers the PRs merged since the date (default 7 days ago): median and p90 units, human "
             "prompts and decisions per PR, and the share spent in wake windows",
             "exits 1 when the Restate admin API or a gh read fails, still printing the rest; it writes nothing")),
+        ("improve", "metrics|mine|sample|score", "Phase 0's turn metrics and correction miner, from this machine's "
+         "transcripts", "w", ("improve metrics [--weeks <n>]",
+                              "improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]",
+                              "improve sample [--seed <n>]", "improve score <sample file>"), (
+            "metrics writes <state root>/improve/metrics/<ISO week>.json: product and overhead typed turns, merged "
+            "product changes, turns per change and the guardrails",
+            "mine labels each new typed turn with one `claude -p` on Sonnet per batch, under --max-budget-usd "
+            "(default 5); a rerun labels only turns it has not",
+            "sample writes 100 turns to label (50 the miner flagged as corrections, 50 not); score prints precision "
+            "and recall on corrections",
+            "product repos: ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {\"product\": [\"<owner>/<repo>\", ...]}")),
     )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",

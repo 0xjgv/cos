@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .bin import profiles
+from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
 TEMPLATE = CONTRACT.with_name("teammate-profile.md")
@@ -45,12 +46,6 @@ TOOLS = "Read,Grep,Glob,Edit,Write,Bash,Agent,Skill"
 SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.reason/**)", "Read(~/.codex/**)",
            "Read(~/.docker/**)", "Read(~/.claude.json)", "Read(~/.netrc)", "Read(**/.credentials.json)",
            "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
-# The asker's agent session: a nested claude refuses CLAUDECODE, and the teammate is no lead, chief or child session.
-SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
-               "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
-               "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
-               "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR",
-               "CODEX_THREAD_ID")
 THREAD_DAYS = 1
 # Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
 # each machine's host listens as, and how long one `reason-network listen` waits before it is run again.

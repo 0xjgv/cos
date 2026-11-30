@@ -142,15 +142,25 @@ fi
 if [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ]; then
   echo "GraphQL: Could not resolve to a Repository" >&2; exit 1
 fi
-[ "$1 $2" = "pr view" ] && echo OPEN
+if [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-flip" ]; then  # OPEN at the first read, MERGED after
+  [ -e "$STUB/pr-flipped" ] && echo MERGED || { touch "$STUB/pr-flipped"; echo OPEN; }; exit
+fi
+[ "$1 $2" = "pr view" ] && { [ -e "$STUB/pr-merged" ] && echo MERGED || echo OPEN; }
 SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh
 [ "$1 $2" = "who --json" ] || exit 0
+# r's own conversation: live elsewhere only while TMP/elsewhere exists (Reason runs with a stripped environment).
+if [ "${CLAUDE_CODE_SESSION_ID:-}" = conv-r ]; then
+  [ -e "TMP/elsewhere" ] && echo '{"sessions": [{"is_me": true, "status": "active", "address": "me/far", "since": 1}]}' ||
+    echo '{"sessions": []}'
+  exit 0
+fi
 [ -e "$STUB/no-reason" ] && exit 1
 [ "${CLAUDE_CODE_SESSION_ID:-}" = sid-b ] && me=me/second || me=me/cos-chief-home
 echo "{\"sessions\": [{\"address\": \"me/other\"}, {\"address\": \"$me\", \"is_me\": true}]}"
 SH
+sed -i.bak "s#TMP/elsewhere#$tmp/elsewhere#" "$tmp/home/.reason/bin/reason-network" && rm "$tmp/home/.reason/bin/reason-network.bak"
 chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg"
@@ -560,6 +570,21 @@ start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
+# A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
+# covered in tests/test_directory.py).
+mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
+printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
+printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
+printf 'Try auto.\n' >"$tmp/brief am.md"
+grep -qF -- "--effort medium --permission-mode auto --task-file" <<<"$(start am --profile autolead --dry-run)" ||
+  fail "auto profile: dry run $(start am --profile autolead --dry-run)"
+rm -f "$tmp/log"
+start am --profile autolead >/dev/null || fail "auto profile: exited $?"
+grep -qF -- "--effort medium --permission-mode auto --task-file" "$tmp/log" || fail "auto profile: launch $(cat "$tmp/log")"
+printf 'Try yolo.\n' >"$tmp/brief bm.md"
+refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
+  bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
+[[ ! -e $tmp/tasks/bm.json ]] && ! git -C "$repo" rev-parse -q --verify feat-bm >/dev/null || fail "unknown permission mode: changed state"
 
 # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default, an empty variable and an explicit profile beat it.
 printf 'Default profile.\n' >"$tmp/brief dp.md"
@@ -676,6 +701,35 @@ cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation" --recover r
 : >"$tmp/workers"
+touch "$tmp/pr-merged"
+refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r
+refuses "recover merged, dry run" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r --dry-run
+rm "$tmp/pr-merged"
+touch "$tmp/pr-flip"
+rm -f "$tmp/log"; status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" ]] ||
+  fail "recover, PR merged after the first read: exited $status with '$err'"
+! grep -q 'launch' "$tmp/log" && cmp -s "$tmp/r.before" "$tmp/tasks/r.json" ||
+  fail "recover, PR merged after the first read: launched or changed the task: $(cat "$tmp/log")"
+rm "$tmp/pr-flip" "$tmp/pr-flipped"
+# A lead with a rex-agents record: one that exited cleanly or runs elsewhere is never reopened, checked after the refresh.
+owner=claude-code:own-r; oh=$(printf %s "$owner" | shasum -a 256 | cut -c 1-16)
+recs=$tmp/home/.local/state/rex-agents
+mkdir -p "$recs/workers/$oh" "$tmp/state/.sessions/ended"
+echo '{"kind": "claude", "id": "conv-r"}' >"$recs/workers/$oh/r.json"
+jq --arg o "$owner" '.fields.owner = $o' "$tmp/r.before" >"$tmp/tasks/r.json"
+echo logout >"$tmp/state/.sessions/ended/claude-code:conv-r"
+for case in clean far; do
+  [[ $case == far ]] && { rm "$tmp/state/.sessions/ended/claude-code:conv-r"; touch "$tmp/elsewhere"; }
+  want=$([[ $case == clean ]] && echo "cos-start: r's lead exited cleanly, so cos never resumes it" || echo "cos-start: r's lead runs elsewhere (me/far)")
+  rm -f "$tmp/log"; status=0
+  err=$(recover 2>&1 >/dev/null) || status=$?
+  [[ $status -eq 1 && $err == "$want" ]] || fail "recover, $case: exited $status with '$err'"
+  ! grep -qE '^rex-agents|launch' "$tmp/log" || fail "recover, $case: resumed or launched: $(cat "$tmp/log")"
+done
+rm -rf "$recs" "$tmp/state/.sessions" "$tmp/elsewhere"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
 
 touch "$tmp/resumable"
 # The resume is placed by the same rule as a launch: a new tab of the playground (none yet), else --with a lead in a
@@ -716,6 +770,7 @@ cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
+refuses "recover unread PR" "cos-start: r's PR state cannot be read, so it is not resumed" --recover r
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"
@@ -817,6 +872,48 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+# --recover takes the permission mode from the task's profile.
+jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "auto recover: exited $?"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
+# An unknown mode refuses --recover of a lost conversation (no rex-agents record with a conversation) before
+# wt-impl refreshes the worktree; one whose record holds a conversation is refreshed and resumes with its flags.
+jq '.fields.profile = "badmode" | .fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+printf '.env\n' >"$repo/.worktreeinclude"
+echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode: exited 0"
+[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
+  fail "recover, unknown mode: stderr $err"
+[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
+grep -q -e '^wt-impl' -e '^ledger' "$tmp/log" && fail "recover, unknown mode: changed state: $(cat "$tmp/log")"
+old_key=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
+[[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+# A task with no owner resumes as the caller, so the caller's record decides.
+jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+my_key=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode, no owner: not resumed"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+# A deleted profile still lets --recover reopen a resumable conversation.
+jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, deleted profile: not resumed"
+rm "$tmp/resumable"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"

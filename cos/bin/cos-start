@@ -74,7 +74,7 @@ set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
@@ -221,7 +221,7 @@ launch_steps() {
   local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
-  [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
+  [[ $kind != claude ]] || launch+=(--permission-mode "${permission:-bypassPermissions}")
   launch+=(--task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH"
@@ -239,11 +239,17 @@ launch_steps() {
   (( dry )) || remember_launch "$owner" || exit 1
 }
 
+
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
   profile=$(field profile) harness=$(field harness)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
+  # effects.py's refusal(): a lead whose PR merged or closed (recorded, or found from its pushed branch), that exited
+  # cleanly or runs elsewhere never comes back. pr before the refresh, resume after it, pr again before a relaunch.
+  # A dry run refuses only a definite no (exit 1), and still previews an unreadable state.
+  refused() { local rc=0; why=$(python3 "$pkg/bin/effects.py" "$1" <<<"$shown") || rc=$?; (( rc == 1 || (rc && !dry) )); }
+  ! refused pr || die "$why"
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
   first_brief=$cur
@@ -266,6 +272,13 @@ if (( recover )); then
   if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
   elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
   fi
+  # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
+  # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation
+  # (under the owner the resume runs as: the task's, else this caller).
+  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" 2>&1) ||
+    { (( $? != 3 )) || [[ -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from identities import worker_conversation; print(worker_conversation(sys.argv[2], sys.argv[3]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead") ]] ||
+      die "$out"; }
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
   task_branch=$(field branch)
@@ -275,6 +288,7 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
+  ! refused resume || die "$why"
   resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
@@ -315,6 +329,8 @@ if (( recover )); then
   else
     pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"
   fi
+  # The PR may have ended since the checks above: a relaunch needs it still open.
+  ! refused pr || die "$why"
   says=$(jq -r '.history[] | select(.kind == "say") |
     "- #\(.seq) \(.at) \(.actor): \(.text | gsub("\n"; "\n  "))"' <<<"$shown") ||
     die "cannot read the messages on task $lead"

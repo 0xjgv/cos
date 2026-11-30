@@ -81,6 +81,9 @@ if cmd == "rex-agents" and args[:2] == ["status", "--all"]:
     sys.exit(1) if world.get("status_fails") else out({"workers": world.get("workers", [])})
 if cmd == "rex-agents":
     sys.exit(world.get("rex_agents_rc", 0))
+if cmd == "gh":
+    state = world.get("pr_states", {}).get(args[2]) if args[:2] == ["pr", "view"] else None
+    sys.exit(1) if state is None else print(state)
 sys.exit(0)
 """
 
@@ -101,7 +104,7 @@ class Deliver(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.box = self.tmp / "box"
         self.box.mkdir()
-        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network"):
+        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network", "gh"):
             stub = self.box / name
             stub.write_text(STUB.replace("BOX", repr(str(self.box))))
             stub.chmod(0o755)
@@ -456,6 +459,73 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
         reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-2")
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
+
+    def test_a_gone_lead_whose_pr_ended_is_never_resumed(self):
+        self.record()
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        pr = "https://github.com/o/r/pull/7"
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "pr": pr}}
+        for i, (state, result) in enumerate((("MERGED", "failed"), ("CLOSED", "failed"), (None, "unknown"),
+                                             ("OPEN", "resumed"))):
+            self.world({"boards": {"L1": {"tasks": [task]}}, "pr_states": {pr: state} if state else {}})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            self.assertEqual(reply["result"], result, state)
+            self.assertEqual(len([c for c in self.acts(calls) if c["cmd"] == "rex-agents"]), state == "OPEN", state)
+            if state in ("MERGED", "CLOSED"):
+                self.assertEqual(reply["why"], f"a's PR {pr} is {state.lower()}: cos close a, never resume it")
+
+    def test_a_session_that_exited_cleanly_is_never_resumed(self):
+        self.transcript()
+        mark = self.state / ".sessions" / "ended" / CONV
+        mark.parent.mkdir(parents=True)
+        mark.write_text("prompt_input_exit")
+        reply, calls, _ = self.deliver()
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertEqual(reply["why"], f"{CONV} exited cleanly, so cos never resumes it")
+        mark.unlink()
+        reply, calls, _ = self.deliver(id="d-2")
+        self.assertEqual(reply["result"], "resumed")
+
+    def test_a_lead_known_by_its_task_alone_is_never_resumed_plain(self):
+        self.transcript()
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        pr = "https://github.com/o/r/pull/7"
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        cases = [(dict(task, fields=dict(task["fields"], pr=pr)), {pr: "MERGED"}, "lead-a has no rex-agents record"),
+                 (dict(task, state="done"), {}, "lead-a's task is done, so it is never resumed"),
+                 (task, {}, "lead-a has no rex-agents record here: cos start --recover a")]
+        for i, (t, states, why) in enumerate(cases):
+            self.world({"boards": {"L1": {"tasks": [t]}}, "pr_states": states})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), t)
+            self.assertTrue(reply["why"].startswith(why), reply["why"])
+
+    def test_an_unreadable_ledger_does_not_hide_an_open_lead_found_in_another(self):
+        self.record()
+        for name in ("L0", "L1"):
+            (self.state / name).mkdir()
+            (self.state / name / "events.jsonl").write_text("")
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER}}
+        self.world({"boards": {"L1": {"tasks": [task]}}})
+        reply, calls, _ = self.deliver()
+        self.assertEqual(reply["result"], "resumed")
+
+    def test_a_wake_for_one_conversation_never_resumes_another_under_the_lead_name(self):
+        # CONV's id sits in another worker's record; the task's lead name now maps to a different conversation.
+        h = hashlib.sha256(OWNER.encode()).hexdigest()[:16]
+        workers = self.tmp / "xdg" / "rex-agents" / "workers" / h
+        workers.mkdir(parents=True)
+        (workers / "old-a.json").write_text(json.dumps({"kind": "claude", "id": NATIVE}))
+        (workers / "lead-a.json").write_text(json.dumps({"kind": "claude", "id": "22222222-2222-4333-8444-555555555555"}))
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        self.world({"boards": {"L1": {"tasks": [task]}}})
+        reply, calls, _ = self.deliver()
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("disagree", reply["why"])
 
     def test_a_repeated_id_acts_once_and_replays_its_reply(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})

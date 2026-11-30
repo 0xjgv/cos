@@ -107,12 +107,15 @@ def reach(ledger, t, text, key, live):
         named, mine = effects.lead_panes(t, live)
         if len(mine) <= 1 and not (named and not mine):
             where = "live" if mine else "gone"
-    if where == "live":
-        conv = worker_conversation(owner, t.get("lead") or t["id"])
-        to = effects.conversation_address(conv) if conv else None
+    # A malformed or disputed conversation is None: it gets an inbox item, never a Reason lookup or a resume.
+    conv = effects.lead_conversation(t)
+    if where in ("live", "gone") and conv:
+        # A gone pane's session may run elsewhere: it gets the text there, never a second copy.
+        to = effects.conversation_address(conv)
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
-    if where == "gone" and effects.resume_lead(ledger, t, text):
+        where = "unread" if to else where  # unread, or live elsewhere and the send failed: never a second copy
+    if where == "gone" and conv and effects.resume_lead(ledger, t, text, conv)[0] == "resumed":
         return True, "reopened with it"
     n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
     return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"

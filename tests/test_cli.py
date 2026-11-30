@@ -330,6 +330,14 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(args[:7], ["--model", "claude-sonnet-5-5", "--effort", "high",
                                     "--permission-mode", "bypassPermissions", "--settings"])
 
+    def test_unknown_permission_mode_launches_nothing(self):
+        self.harness("claude")
+        self.profile("yolo", "permission_mode: yolo\n", "- Work.")
+        got = self.launch("yolo")
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("cos profile: profile yolo: unknown permission_mode 'yolo'", got.stderr)
+        self.assertEqual(got.stdout, "")
+
     def test_codex_receives_profile_terms_as_developer_instructions(self):
         self.harness("codex")
         terms = '- Inspect "the change" first.\nCheck it: 🧪\x7f'
@@ -1094,7 +1102,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn(f"<string>{self.root}/tools/cos</string>\n    <string>serve</string>\n"
                           "    <string>--host-only</string>\n  </array>", serve.read_text())
             self.assert_job(serve.read_text(), serve)
-            self.assertIn("cos serve --host-only: the host and doctor", got.stdout)
+            self.assertIn("cos serve --host-only: the host, doctor and revive", got.stdout)
 
     def test_restate_server_missing_fails_only_its_job(self):
         (self.root / "bin/restate-server").unlink()
@@ -1269,8 +1277,8 @@ class LaunchdTests(unittest.TestCase):
         self.loaded("cos")
         got = self.install("--refresh", env=dict(self.env, COS_RESTATE_INGRESS=""))
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host "
-                                     f"and doctor): stopped pid {serving.pid}\n")
+        self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host, "
+                                     f"doctor and revive): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
@@ -1290,7 +1298,7 @@ class LaunchdTests(unittest.TestCase):
         self.loaded("cos")
         got = self.install(env=shell)
         self.assertEqual((got.returncode, got.stdout), (0, f"Unchanged {self.daemons}/com.0xjgv.cos.plist (cos serve "
-                                                           "--host-only: the host and doctor)\n"), got.stderr)
+                                                           "--host-only: the host, doctor and revive)\n"), got.stderr)
         staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])

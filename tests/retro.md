@@ -10,6 +10,7 @@ torn lines and outcomes with no wake skipped,
 mode,
 profile,
 harness,
+permission (from the recorded worker, whatever the harness field says: `bypassPermissions` for a Claude one with none or a cleared one, null for a Codex one or none),
 PR counts,
 nulls when `gh` fails),
 and each lesson's outcome from `distill/outcomes.jsonl` (default `watching`, cause null, count 1;
