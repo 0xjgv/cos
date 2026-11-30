@@ -150,10 +150,17 @@ SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh
 [ "$1 $2" = "who --json" ] || exit 0
+# r's own conversation: live elsewhere only while TMP/elsewhere exists (Reason runs with a stripped environment).
+if [ "${CLAUDE_CODE_SESSION_ID:-}" = conv-r ]; then
+  [ -e "TMP/elsewhere" ] && echo '{"sessions": [{"is_me": true, "status": "active", "address": "me/far", "since": 1}]}' ||
+    echo '{"sessions": []}'
+  exit 0
+fi
 [ -e "$STUB/no-reason" ] && exit 1
 [ "${CLAUDE_CODE_SESSION_ID:-}" = sid-b ] && me=me/second || me=me/cos-chief-home
 echo "{\"sessions\": [{\"address\": \"me/other\"}, {\"address\": \"$me\", \"is_me\": true}]}"
 SH
+sed -i.bak "s#TMP/elsewhere#$tmp/elsewhere#" "$tmp/home/.reason/bin/reason-network" && rm "$tmp/home/.reason/bin/reason-network.bak"
 chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
 export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg"
@@ -695,16 +702,34 @@ echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation" --recover r
 : >"$tmp/workers"
 touch "$tmp/pr-merged"
-refuses "recover merged" "cos-start: task r's PR https://github.com/o/r/pull/7 is merged: run cos close r" --recover r
+refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r
+refuses "recover merged, dry run" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r --dry-run
 rm "$tmp/pr-merged"
 touch "$tmp/pr-flip"
 rm -f "$tmp/log"; status=0
 err=$(recover 2>&1 >/dev/null) || status=$?
-[[ $status -eq 1 && $err == "cos-start: task r's PR https://github.com/o/r/pull/7 is not open now ((MERGED)), so it is not relaunched: run cos close r once it ended" ]] ||
+[[ $status -eq 1 && $err == "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" ]] ||
   fail "recover, PR merged after the first read: exited $status with '$err'"
 ! grep -q 'launch' "$tmp/log" && cmp -s "$tmp/r.before" "$tmp/tasks/r.json" ||
   fail "recover, PR merged after the first read: launched or changed the task: $(cat "$tmp/log")"
 rm "$tmp/pr-flip" "$tmp/pr-flipped"
+# A lead with a rex-agents record: one that exited cleanly or runs elsewhere is never reopened, checked after the refresh.
+owner=claude-code:own-r; oh=$(printf %s "$owner" | shasum -a 256 | cut -c 1-16)
+recs=$tmp/home/.local/state/rex-agents
+mkdir -p "$recs/workers/$oh" "$tmp/state/.sessions/ended"
+echo '{"kind": "claude", "id": "conv-r"}' >"$recs/workers/$oh/r.json"
+jq --arg o "$owner" '.fields.owner = $o' "$tmp/r.before" >"$tmp/tasks/r.json"
+echo logout >"$tmp/state/.sessions/ended/claude-code:conv-r"
+for case in clean far; do
+  [[ $case == far ]] && { rm "$tmp/state/.sessions/ended/claude-code:conv-r"; touch "$tmp/elsewhere"; }
+  want=$([[ $case == clean ]] && echo "cos-start: r's lead exited cleanly, so cos never resumes it" || echo "cos-start: r's lead runs elsewhere (me/far)")
+  rm -f "$tmp/log"; status=0
+  err=$(recover 2>&1 >/dev/null) || status=$?
+  [[ $status -eq 1 && $err == "$want" ]] || fail "recover, $case: exited $status with '$err'"
+  ! grep -qE '^rex-agents|launch' "$tmp/log" || fail "recover, $case: resumed or launched: $(cat "$tmp/log")"
+done
+rm -rf "$recs" "$tmp/state/.sessions" "$tmp/elsewhere"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
 
 touch "$tmp/resumable"
 # The resume is placed by the same rule as a launch: a new tab of the playground (none yet), else --with a lead in a
@@ -745,7 +770,7 @@ cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
-refuses "recover unread PR" "cos-start: task r's PR https://github.com/o/r/pull/7 cannot be read, so it is not reopened: a lead whose PR merged or closed never is" --recover r
+refuses "recover unread PR" "cos-start: r's PR state cannot be read, so it is not resumed" --recover r
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"

@@ -97,7 +97,8 @@ echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
 
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-for n in husk gone lost merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+# lost has no record and no recorded conversation: nothing to check, and its resume says it is lost.
+for n in husk gone merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
 mkdir -p "$st/.sessions/ended"; echo prompt_input_exit >"$st/.sessions/ended/claude-code:c-clean"
 touch "$tmp/live-c-far"
@@ -123,11 +124,11 @@ grep -qE -e '--session|--block|--tab' "$tmp/rex-agents-argv" && fail "a resume a
 [[ $(find "$tmp/xdg" | sort) == "$xdg_before" ]] || fail "cos wrote rex-agents state: $(find "$tmp/xdg")"
 [[ ! -e $tmp/rex-changed ]] || fail "revive changed Rex itself: $(cat "$tmp/rex-changed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
-grep -qx 'cos-a/clean: exited cleanly: not reopened' <<<"$out" || fail "clean: $out"
-grep -qx 'cos-a/far: live elsewhere: lp/elsewhere' <<<"$out" || fail "far: $out"
-grep -qx 'cos-a/merged: closed PR: run cos close merged' <<<"$out" || fail "merged: $out"
-grep -qx 'cos-a/closed: closed PR: run cos close closed' <<<"$out" || fail "closed: $out"
-grep -qx "cos-a/unread: failed: its PR's state cannot be read, so it stays down" <<<"$out" || fail "unread: $out"
+grep -qx "cos-a/clean: skipped: clean's lead exited cleanly, so cos never resumes it" <<<"$out" || fail "clean: $out"
+grep -qx "cos-a/far: skipped: far's lead runs elsewhere (lp/elsewhere)" <<<"$out" || fail "far: $out"
+grep -qx "cos-a/merged: skipped: merged's PR https://github.com/o/r/pull/2 is merged: cos close merged, never resume it" <<<"$out" || fail "merged: $out"
+grep -qx "cos-a/closed: skipped: closed's PR https://github.com/o/r/pull/3 is closed: cos close closed, never resume it" <<<"$out" || fail "closed: $out"
+grep -qx "cos-a/unread: failed: unread's PR state cannot be read, so it is not resumed" <<<"$out" || fail "unread: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"

@@ -245,7 +245,7 @@ class Auto(unittest.TestCase):
         for bad in ("not-a-conversation", "claude-code:other"):
             self.reopened = []
             self.board = {"tasks": [lead_task(fields={"lead_conversation": bad}), b]}
-            with mock.patch.object(revive, "worker_conversation",
+            with mock.patch.object(effects, "worker_conversation",
                                    lambda owner, name: LEAD if name == "a" else None):
                 self.tick(10)
                 self.tick(3)
@@ -363,9 +363,9 @@ class Externals(unittest.TestCase):
             path = self.tmp / "prs.json"
             path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
             self.assertEqual(effects.branch_has_pr(t), want, prs)
-        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid,headRepository,headRepositoryOwner",
+        self.assertIn("pr list -R o/r --head feat-a --state all --json url,state,headRefOid,headRepository,headRepositoryOwner",
                       (self.tmp / "gh.log").read_text())
-        self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
+        self.assertIs(effects.branch_has_pr(lead_task()), False, "no worktree or branch: no PR to find, as lead_pr")
 
     def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
         native = LEAD.split(":")[1]
@@ -375,13 +375,6 @@ class Externals(unittest.TestCase):
         with mock.patch.object(effects, "run", lambda *a, **k: (False, "", "ps: denied")):
             self.assertIsNone(effects.running(native))
 
-    def test_resume_lead_rechecks_the_pr_after_the_refresh(self):
-        t = lead_task(fields={"pr": PR})
-        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
-                mock.patch.object(effects, "pr_state", lambda url, timeout=30: "MERGED"), \
-                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")), \
-                redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
-            self.assertFalse(effects.resume_lead("/s/cos-x", t, "text"))
 
     def test_popup_notifies_this_machines_person_and_reports_a_failed_send(self):
         with mock.patch.object(effects, "REASON", str(self.bin / "reason-network")), \

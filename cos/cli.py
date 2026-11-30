@@ -92,8 +92,8 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, `cos revive --auto` each minute, and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor and `cos revive --auto`",
+            "a minute after start and every 15 minutes, `cos revive --auto` each minute with COS_AUTO_REVIVE=1, and `cos distill` on Saturday and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host, the doctor and, with COS_AUTO_REVIVE=1, `cos revive --auto`",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -236,9 +236,10 @@ HELP = (
          ("revive [--all] [--dry-run]", "revive --auto"), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
             "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one",
-            "a lead whose PR is merged or closed is never reopened: it prints the cos close line",
-            "`--auto`, which `cos serve` runs each minute, reopens a no-PR lead that died uncleanly, with backoff "
-            "and one pop-up")),
+            "never a lead whose PR is merged or closed (it prints the cos close line), that exited cleanly or runs "
+            "elsewhere",
+            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_REVIVE=1, reopens a no-PR lead that died "
+            "uncleanly, with backoff and one pop-up")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (

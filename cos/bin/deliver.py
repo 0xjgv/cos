@@ -153,19 +153,14 @@ def resume(conv, cwd, packet):
         return "failed", "its rex-agents record names no ledger task, so its owner is unknown here"
     if found:
         ledger, t = found
-        lead, pr = t.get("lead") or t["id"], (t.get("fields") or {}).get("pr")
+        lead = t.get("lead") or t["id"]
         if t.get("state") in ("done", "dropped"):
             return "failed", f"{lead}'s task is {t['state']}, so it is never resumed"
         if not record:
             return "failed", f"{lead} has no rex-agents record here: cos start --recover {t['id']}"
-        state = pr and effects.pr_state(pr)
-        if pr and state is None:
-            return "unknown", f"{lead}'s PR {pr} could not be read, so it is not resumed"
-        if pr and state != "OPEN":
-            return "failed", f"{lead}'s PR {pr} is {state.lower()}: cos close {t['id']}, never resume it"
-        if not effects.resume_lead(ledger, t, packet, timeout=RESUME_S):
-            return "failed", f"rex-agents resume of {t.get('lead') or t['id']} failed"
-        return "resumed", f"rex-agents resume of {t.get('lead') or t['id']} in {Path(ledger).name}"
+        # where() found no live Reason session; resume_lead asks the rest of refusal() after its refresh.
+        result, why = effects.resume_lead(ledger, t, packet, conv, timeout=RESUME_S)
+        return result, f"{why} in {Path(ledger).name}" if result == "resumed" else why
     if kind != "claude-code":
         return "failed", f"no resume here for a {kind} session with no rex-agents record"
     home = transcript_home(native)

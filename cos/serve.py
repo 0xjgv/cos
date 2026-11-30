@@ -82,7 +82,9 @@ def main(args):
         return 1
     keep("host", teammate.host)
     keep("doctor", doctor)
-    keep("revive", revive)
+    # Off unless asked: it can close a pane someone just started using, and it reads GitHub beside the Poller.
+    if os.environ.get("COS_AUTO_REVIVE") == "1":
+        keep("revive", revive)
     if args:
         threading.Event().wait()
     keep("distill", distill)
