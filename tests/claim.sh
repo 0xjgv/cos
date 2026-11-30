@@ -168,11 +168,11 @@ EOF
 git push -q origin $branch && git rev-parse HEAD"
 subscribed "a push on the line after a heredoc commit" s-11 "$branch" 7
 git -C "$tmp/wt" commit -q --allow-empty -m multi-line
-hook "a push on a later line, continued" s-12 "$tmp/wt" "set -e
-git rev-parse HEAD
+hook "a push on a later line, after a comment, continued" s-12 "$tmp/wt" "set -e
+git rev-parse HEAD  # it's the head
 git push -q origin \\
   $branch 2>&1 | tail -2"
-subscribed "a push on a later line, continued" s-12 "$branch" 8
+subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 8
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"

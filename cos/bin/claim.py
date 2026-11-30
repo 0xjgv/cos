@@ -31,7 +31,7 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
-HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*['\"]?([\w.-]+)['\"]?")
+CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 
 
 def state_root():
@@ -77,24 +77,18 @@ def git_push(words, here):
     return here, (args[0] if args else None), args[1:]
 
 
-def unheredoc(command):
-    """command with each heredoc's body dropped and each backslash-newline joined, as bash reads it."""
-    lines, ends = [], []
-    for line in command.replace("\\\n", "").split("\n"):
-        if ends:
-            if line.lstrip("\t") == ends[0]:
-                ends.pop(0)
-            continue
-        lines.append(line)
-        ends = [m[1] for m in HEREDOC.finditer(line)]
-    return "\n".join(lines)
-
-
-def pushes(command, cwd):
-    lex = shlex.shlex(unheredoc(command), posix=True, punctuation_chars=";&|()<>\n")
+def tokens(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace, lex.whitespace_split = " \t\r", True
-    here, found, words = cwd, [], []
-    for token in [*lex, ";"]:
+    try:
+        return list(lex)
+    except ValueError:
+        return []
+
+
+def scan(tokens, here, found):
+    words = []
+    for token in [*tokens, ";"]:
         if not re.fullmatch(r"[;&|()<>\n]+", token):
             words.append(token)
             continue
@@ -103,9 +97,20 @@ def pushes(command, cwd):
         if words[:1] == ["cd"] and len(words) > 1:
             here = os.path.join(here, os.path.expanduser(words[1]))
         push = git_push(words, here)
-        if push:
+        if push and push not in found:
             found.append(push)
         words = []
+    return here
+
+
+def pushes(command, cwd):
+    """The command lexes whole, so a quote may span lines, and each line lexes alone, so a heredoc body or a comment
+    that breaks the whole costs only its own line; proven() drops a push such text names that did not happen."""
+    text, found = CONTINUED.sub(r"\1", command), []
+    scan(tokens(text), cwd, found)
+    here = cwd
+    for line in text.split("\n"):
+        here = scan(tokens(line), here, found)
     return found
 
 
