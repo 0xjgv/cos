@@ -601,7 +601,8 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("launchd com.0xjgv.cos: loaded\n", got.stdout)
-        self.assertNotIn("restate", got.stdout.lower())
+        # The checkout and temp dir paths doctor prints may contain the word; no check line may.
+        self.assertNotIn("restate", got.stdout.replace(str(ROOT), "").replace(str(self.dir), "").lower())
         got = self.doctor("--alert")
         self.assertEqual((got.returncode, got.stdout, self.pops()), (0, "", []))
         (self.dir / "com.0xjgv.cos-teammates-loaded").touch()
