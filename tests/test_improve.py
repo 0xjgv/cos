@@ -457,10 +457,19 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         return state
 
     def test_sample_needs_50_of_each(self):
-        state = self.write_turns(13, 200)
+        state = self.write_turns(50, 200)
+        rows = [json.loads(x) for x in (state / "turns.jsonl").read_text().splitlines()]
+        rows[0]["text"] = "# Brief\n\nDo it."  # a cached kickoff is no turn to sample
+        rows[0]["conv"] = "claude-code:lead1"
+        (state / "turns.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (self.tmp / "brief.md").write_text("# Brief\n\nDo it.\n")
+        (self.tmp / "state" / "cos-x").mkdir(parents=True)
+        (self.tmp / "state" / "cos-x" / "events.jsonl").write_text(json.dumps(
+            {"v": 3, "seq": 1, "at": iso(LAST), "kind": "set", "task": "l1",
+             "fields": {"lead_conversation": "claude-code:lead1", "brief": str(self.tmp / "brief.md")}}) + "\n")
         done = self.run_improve("sample")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("13 flagged and 200 unflagged, 50 of each needed", done.stderr)
+        self.assertIn("49 flagged and 200 unflagged, 50 of each needed", done.stderr)
         self.assertEqual(list(state.glob("sample-*")), [])
 
     def test_sample_and_score(self):

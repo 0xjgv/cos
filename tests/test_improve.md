@@ -25,7 +25,7 @@ an answer with no cost stopping the run with exit 1;
 a correction with no fields, a lesson labeled a question or an answer whose id is no string not cached;
 a second run while one holds the lock exiting 1 with no call;
 output under `COS_STATE` even with a `LEDGER_DIR` in a repository, the directory 0700 and the turn and sample files 0600 under umask 022.
-`sample` and `score`: refused with fewer than 50 of either;
+`sample` and `score`: refused with fewer than 50 of either, a cached kickoff not counted;
 50 flagged and 50 unflagged turns shuffled, the sample showing no miner answer or stratum and its key holding them with the stratum sizes;
 no labels exit 1, a second sample refused, a labeled file with no final newline read whole, a line that is no JSON object named;
 precision and the weighted recall, provisional until 50 labels per stratum, and recall 399/499 failing the 80% gate unrounded.

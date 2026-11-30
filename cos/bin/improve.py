@@ -187,6 +187,10 @@ def launches():
     return out
 
 
+def sent_by_cos(conv, text, sent):
+    return text in sent.get(conv, ()) or text == revive.TEXT
+
+
 def read(since):
     """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
     then, the time of the earliest call read, and how many transcripts could not be read). A lead's brief and cos
@@ -196,7 +200,7 @@ def read(since):
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
         if kind == "human" and text and isinstance(t["uuid"], str) and at is not None and at >= since \
-                and text not in sent.get(t["conv"], ()) and text != revive.TEXT:
+                and not sent_by_cos(t["conv"], text, sent):
             turns.append(dict(t, at=at, cwd=cwd, branch=branch, text=text))
     times = [c["at"] for c in calls.values() if c["at"] is not None]
     return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since], min(times, default=None), \
@@ -647,7 +651,9 @@ def mined(since, cap, size):
 
 def sample(args):
     rng = random.Random(int(flags(args, {"--seed": "0"})["--seed"]))
-    rows = list(cached(os.path.join(state(), "turns.jsonl")).values())
+    sent = launches()  # rows cached before kickoffs were told apart
+    rows = [r for r in cached(os.path.join(state(), "turns.jsonl")).values()
+            if not sent_by_cos(r.get("conv"), r["text"], sent)]
     flagged = [r for r in rows if r["type"] == "correction"]
     rest = [r for r in rows if r["type"] != "correction"]
     if len(flagged) < SAMPLE or len(rest) < SAMPLE:
