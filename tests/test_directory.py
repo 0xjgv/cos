@@ -60,7 +60,7 @@ class DirectoryTests(unittest.TestCase):
                         GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         for key in ("LEDGER_AS", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "REX_BLOCK",
-                    "GIT_DIR", "GIT_WORK_TREE"):
+                    "GIT_DIR", "GIT_WORK_TREE", "COS_DEFAULT_PROFILE"):
             self.env.pop(key, None)
         self.stub("ledger", """
 from cos.ledger.cli import main
