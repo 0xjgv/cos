@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -26,8 +27,10 @@ class ChiefTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
-                        COS_RESTATE_INGRESS="http://127.0.0.1:9")
+                        COS_RESTATE_INGRESS="http://127.0.0.1:9", CLAUDE_CONFIG_DIR=str(self.root / "config"))
         self.env.pop("LEDGER_AS", None)
+        self.env.pop("COS_CHIEF_FORCE", None)
+        self.stub_reason()
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -38,6 +41,10 @@ if "--report" in sys.argv:
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE")]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
+conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
+sessions = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions"
+sessions.mkdir(parents=True, exist_ok=True)
+(sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"sessionId": conv}}))
 (Path(os.environ["LEDGER_DIR"]) / "ready").touch()
 print("ready", flush=True)
 sys.stdin.readline()
@@ -113,13 +120,190 @@ sys.stdin.readline()
         self.assertEqual(actor, "driver")
         self.assertEqual((role, profile), ("chief", None))
 
-    def test_a_second_session_on_the_ledger_is_not_refused(self):
-        first = self.start("chief", "--hold")
-        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
-        self.assertIsNone(first.poll(), first.stderr.read() if first.poll() is not None else "")
-        second = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
-        self.assertEqual(second.returncode, 0, second.stderr)
-        args = json.loads(second.stdout.splitlines()[-1])[0]
+    def stub_reason(self, live_convs=()):
+        """Reason's `who` lists each conversation in live_convs online."""
+        self.script("reason", f"""#!{sys.executable}
+import json, os
+me = os.environ.get("CLAUDE_CODE_SESSION_ID")
+print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": "me/" + me + "@mini", "since": 1}}]
+                  if me in {list(live_convs)!r} else []}}))
+""")
+        self.env["REASON_NETWORK"] = str(self.bin / "reason")
+
+    def ps_start(self, pid):
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                              env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+
+    def record(self, live=True, conv="old-chief", **more):
+        """A chief record: live names this test's own process with its start time, dead the same pid with another."""
+        (self.root / "ledger").mkdir(exist_ok=True)
+        rec = {"procs": [{"pid": os.getpid(),
+                          "start": self.ps_start(os.getpid()) if live else "Mon Jan  1 00:00:00 2001"}],
+               "conv": conv, "pane": "block:old", "session": "session:chief", "cwd": str(self.root),
+               "config": str(self.root / "config"), **more}
+        (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
+
+    def recorded(self):
+        return json.loads((self.root / "ledger" / "chief.json").read_text())
+
+    def launched(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout.splitlines()[-1])[0]
+
+    def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
+        result = self.cli("chief", "--report")
+        args = self.launched(result)
         self.assertNotIn("hooks", json.loads(args[args.index("--settings") + 1]))
-        self.assertEqual(first.communicate("\n", timeout=5)[0], "ready\n")
-        self.assertEqual(sorted(p.name for p in (self.root / "ledger").iterdir()), ["ready"])
+        rec = self.recorded()
+        self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
+        self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
+                         ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
+        self.assertTrue(rec["procs"][0]["start"])
+
+    def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
+        self.stub_reason(live_convs=["held"])
+        first = self.start("chief", "--hold", "--session-id", "held")
+        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
+        self.assertIsNone(first.poll())
+        self.assertEqual([p["pid"] for p in self.recorded()["procs"]], [first.pid])
+        second = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second", TZ="Asia/Tokyo"))
+        self.assertEqual((second.returncode, second.stdout), (1, ""))
+        for want in ("already has a live chief", f"pid {first.pid}", "conversation held", "me/held@mini",
+                     "Rex session session:chief-tests, pane block:first", "claude --resume held",
+                     f"LEDGER_DIR={shlex.quote(os.path.realpath(self.root / 'ledger'))} cos chief --resume held"):
+            self.assertIn(want, second.stderr)
+        first.communicate("\n", timeout=5)
+        third = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
+        self.launched(third)
+        self.assertIn("cos chief --resume held", third.stderr)
+        self.assertEqual((self.recorded()["pane"], self.recorded()["previous"]), ("block:second", "held"))
+
+    def test_the_refusal_names_the_conversation_after_clear(self):
+        self.record()
+        self.session_record("cleared")
+        result = self.cli("chief", "--report")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conversation cleared", result.stderr)
+        self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.root / 'config'))} claude --resume cleared",
+                      result.stderr)
+        self.assertEqual(self.recorded()["conv"], "cleared")
+        self.assertEqual(self.cli("chief", "--report", "--resume", "old-chief").returncode, 1)
+        self.launched(self.cli("chief", "--report", "--resume", "cleared"))
+
+    def test_a_program_in_the_old_pane_does_not_block(self):
+        self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
+        self.record(live=False)
+        result = self.cli("chief", "--report")
+        self.launched(result)
+        self.assertIn("cos chief --resume old-chief", result.stderr)
+
+    def test_unreadable_liveness_warns_and_starts(self):
+        self.record()
+        self.script("ps", "#!/bin/sh\nexit 2\n")
+        result = self.cli("chief", "--report")
+        self.launched(result)
+        self.assertIn("warning: cannot read", result.stderr)
+        self.assertNotIn("COS_CHIEF_FORCE", result.stderr)
+        self.assertEqual(self.recorded()["procs"][0]["pid"], os.getpid())
+
+    def session_record(self, conv, pid=None):
+        (self.root / "config" / "sessions").mkdir(parents=True, exist_ok=True)
+        (self.root / "config" / "sessions" / f"{pid or os.getpid()}.json").write_text(json.dumps({"sessionId": conv}))
+
+    def test_resuming_the_ledgers_chief_is_allowed_and_keeps_a_live_record(self):
+        self.record()
+        self.session_record("old-chief")
+        args = self.launched(self.cli("chief", "--report", "--resume", "old-chief"))
+        self.assertNotIn("--session-id", args)
+        self.assertEqual(self.recorded()["pane"], "block:old")
+        self.assertEqual(len(self.recorded()["procs"]), 2)
+
+    def test_a_second_process_of_the_chiefs_conversation_keeps_the_ledger_after_the_first_exits(self):
+        first = self.start("chief", "--hold", "--session-id", "held")
+        self.wait_for(lambda: self.chief_ready() or first.poll() is not None)
+        (self.root / "ledger" / "ready").unlink()
+        second = self.start("chief", "--hold", "--resume", "held")
+        self.wait_for(lambda: self.chief_ready() or second.poll() is not None)
+        self.assertIsNone(second.poll())
+        first.communicate("\n", timeout=5)
+        self.assertEqual(self.cli("chief", "--report").returncode, 1)
+        second.communicate("\n", timeout=5)
+        self.launched(self.cli("chief", "--report"))
+
+    def test_a_chief_from_cos_0_9_0_holding_chief_lock_refuses(self):
+        import fcntl
+        (self.root / "ledger").mkdir()
+        lease = open(self.root / "ledger" / "chief.lock", "a+")
+        self.addCleanup(lease.close)
+        lease.write('{"pid": 7, "block": "block:legacy", "token": "secret"}')
+        lease.flush()
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        result = self.cli("chief", "--report")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("block:legacy", result.stderr)
+        self.assertNotIn("secret", result.stderr)
+        fcntl.flock(lease, fcntl.LOCK_UN)
+        self.launched(self.cli("chief", "--report"))
+
+    def test_resuming_an_exited_chief_records_it(self):
+        self.record(live=False)
+        self.launched(self.cli("chief", "--report", "--resume", "old-chief"))
+        self.assertEqual((self.recorded()["conv"], self.recorded()["pane"], self.recorded()["previous"]),
+                         ("old-chief", "block:first", None))
+
+    def test_anything_else_is_refused_while_the_chief_runs(self):
+        self.record()
+        self.session_record("old-chief")
+        for args in (["--resume", "other"], ["-r", "other"], ["--resume=other"], ["--continue"], ["--resume"],
+                     ["--name", "-p"], [], ["-p", "hi"], ["--resume", "old-chief", "--resume", "other"], ["--resume", "old-chief", "-rother"]):
+            self.assertEqual(self.cli("chief", "--report", *args).returncode, 1, args)
+
+    def test_print_and_help_first_neither_check_nor_record(self):
+        self.record()
+        for args in (["--help"], ["-v"]):
+            self.assertNotIn("--session-id", self.launched(self.cli("chief", *args, "--report")))
+        self.assertEqual(self.recorded()["conv"], "old-chief")
+
+    def test_continue_after_an_exited_chief_starts_unnamed(self):
+        self.record(live=False)
+        self.launched(self.cli("chief", "--report", "--continue"))
+        self.assertEqual((self.recorded()["conv"], self.recorded()["previous"]), (None, "old-chief"))
+
+    def test_a_failed_launch_restores_the_record(self):
+        self.record(live=False)
+        before = (self.root / "ledger" / "chief.json").read_text()
+        env = dict(self.env, PATH=f"{self.root / 'empty'}:/usr/bin:/bin")
+        result = self.cli("chief", "--report", "--resume", "typo", env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual((self.root / "ledger" / "chief.json").read_text(), before)
+
+    def test_a_malformed_record_does_not_block(self):
+        (self.root / "ledger").mkdir()
+        (self.root / "ledger" / "chief.json").write_text('{"procs": [{"pid": "1", "start": 2}]}')
+        self.launched(self.cli("chief", "--report"))
+
+    def test_a_prompt_after_double_dash_is_not_read_as_options(self):
+        args = self.launched(self.cli("chief", "--report", "--", "--resume old"))
+        self.assertLess(args.index("--session-id"), args.index("--"))
+        self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
+
+    def test_forking_the_chief_gets_its_own_session_id(self):
+        args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))
+        self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
+
+    def test_the_override_starts_a_second_chief_that_holds_the_ledger_too(self):
+        self.record()
+        args = self.launched(self.cli("chief", "--report", env=dict(self.env, COS_CHIEF_FORCE="1")))
+        self.assertIn("--session-id", args)
+        self.assertEqual(self.recorded()["conv"], "old-chief")
+        self.assertEqual(len(self.recorded()["procs"]), 2)
+
+    def test_a_search_term_resume_does_not_join_without_claudes_record(self):
+        self.record(conv="some words")
+        self.assertEqual(self.cli("chief", "--report", "--resume", "some words").returncode, 1)
+
+    def test_background_launches_are_refused(self):
+        for flag in ("--bg", "--background"):
+            result = self.cli("chief", "--report", flag)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("foreground", result.stderr)

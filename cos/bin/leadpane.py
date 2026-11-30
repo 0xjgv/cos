@@ -1,13 +1,12 @@
-"""Where a lead's Rex pane opens: beside its parent's pane, in the parent's tab.
+"""Where a lead's Rex pane opens: the ledger's playground, the Rex session <ledger>-leads, never its parent's tab.
 
-The parent is the session that ran `cos start`; its pane is the block the task records (parent_pane), while that
-pane runs a program other than a bare shell. A lead joins the parent's tab while that tab fits it, and the leads
-there are rebalanced after each open; else a launch opens in its own tab of the parent's session (--tab). With no
-running parent pane, each lead opens in its own tab of the Rex session <ledger>-leads (--new-session). A resume
-replays its launch's placement and takes neither flag, so one that does not fit the parent's tab opens beside a
-shell in a new tab of <ledger>-leads, which is closed once the resume returns: the lead keeps the tab.
+Leads share a playground tab as the equal grid rex-agents makes of a tab that holds only its caller's workers
+(2 side by side, 4 as 2x2, 9 as 3x3). A tab takes one more lead while every pane of the grid it would then hold
+stays at least LEAST cells at the tab's size; the lead opens there, --with one of its leads. Else it opens in a new
+tab of the playground (--new-session), which rex-agents creates when there is none. A resume takes the same flags.
+Rex does not rebalance a tab when a pane closes, so after each open the tab's borders are evened out again.
 
-usage: LEDGER_DIR=<ledger> leadpane.py [--beside <block>] rex-agents <launch|resume> ...
+usage: LEDGER_DIR=<ledger> leadpane.py rex-agents <launch|resume> ...
 Runs rex-agents placed so, holding the ledger's leadpane.lock through it, and exits with its status."""
 import fcntl
 import hashlib
@@ -20,13 +19,16 @@ import time
 from pathlib import Path
 
 try:
-    from .identities import owner_hash, worker_record
+    from .identities import owner_hash
 except ImportError:
-    from identities import owner_hash, worker_record
+    from identities import owner_hash
 
 LEADS_SUFFIX = "-leads"
-LEAD_PANES = 6
+LEAST = (80, 24)  # columns and rows each lead keeps, so a Claude Code permission prompt reads whole
+BORDER = 2  # cells each split costs, measured on a 281x71 tab: two panes side by side read 139 columns each
 WORKER = "rex-agents:"
+HUMAN = "-"  # rex-agents' owner for a worker launched from a shell with no agent conversation
+VALID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")  # rex-agents' NAME, for a session label
 NOT_FOUND = re.compile(r'(block|session) target "[^"\n]+" not found')
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 
@@ -70,43 +72,195 @@ def window_of(found, block):
     return None
 
 
-def leaves(node):
+def tips(node):
+    """The leaf nodes of a Rex layout node, left to right and top to bottom."""
     split = node.get("split")
-    return leaves(split["before"]) + leaves(split["after"]) if split else [node["block_id"]]
+    return tips(split["before"]) + tips(split["after"]) if split else [node]
 
 
-def area(window, anchor):
-    """The layout node right of anchor, when the tab is anchor on the left of one horizontal split and nothing
-    floats; {} when anchor is alone; None for any other shape, where rex-agents would split anchor again."""
-    layers = window.get("layers", [])
-    if len(layers) != 1:
+def columns(node):
+    """The side-by-side parts of a Rex layout node, left to right, as rex-agents reads a grid."""
+    split = node.get("split")
+    if split and split["direction"] == "horizontal":
+        return columns(split["before"]) + columns(split["after"])
+    return [node]
+
+
+def layout(window):
+    """The tab's layout when it is one tiled layer (nothing floats), else None."""
+    layers = window.get("layers") or []
+    return layers[0].get("layout") if len(layers) == 1 else None
+
+
+def measure(session, window):
+    """(columns, rows) of a tab, at least: from its panes a Rex client has sized (a desired size), each axis read
+    from the pane with the largest share of it (rect) and rounded down, since Rex rounds each pane to whole cells;
+    None when no pane is sized (a pane no client has shown reads 80x24 with no desired size), and False when Rex
+    cannot size one of them, so a tab read in part is never taken for another tab's size."""
+    best = [(0, 0), (0, 0)]  # (share, cells) per axis
+    for leaf in tips(layout(window)):
+        rect = leaf.get("rect") or ()
+        if len(rect) != 4:
+            continue
+        try:
+            got = rex("block", "call", "-s", session, "-b", leaf["block_id"], "size")
+        except Error:
+            return False
+        cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
+        if not all(isinstance(c, int) and c > 0 for c in cells):
+            continue
+        best = [max(b, (share, c)) for b, share, c in zip(best, rect[2:], cells)]
+    if not all(share > 0 for share, _ in best):
         return None
-    root = layers[0].get("layout") or {}
-    if root.get("block_id") == anchor:
-        return {}
-    split = root.get("split") or {}
-    if split.get("direction") == "horizontal" and split.get("before", {}).get("block_id") == anchor:
-        return split.get("after")
+    return tuple(c if share > 1 - 1e-9 else int((c + 1.5) / share) - BORDER for share, c in best)
+
+
+def grown(counts):
+    """Leads per column, left to right, once rex-agents adds one to a grid tab: below the leftmost shortest column
+    while it holds fewer than there are columns, else in a new column that takes the last column's lowest lead."""
+    counts = list(counts)
+    i = counts.index(min(counts))
+    if counts[i] < len(counts):
+        counts[i] += 1
+    elif counts[i] == 1:
+        counts.append(1)
+    else:
+        counts[-1] -= 1
+        counts.append(2)
+    return counts
+
+
+def usable(counts, size):
+    """Whether a grid of counts leads per column, its columns even and each column's rows even, leaves every pane
+    LEAST cells in a tab of size (columns, rows)."""
+    def cells(total, parts):
+        return (total - BORDER * (parts - 1)) // parts
+    return cells(size[0], len(counts)) >= LEAST[0] and cells(size[1], max(counts)) >= LEAST[1]
+
+
+def leads_label(ledger):
+    """<ledger>-leads as a valid Rex label (a letter or digit, then letters, digits, _ and -, 64 at most): a name
+    that is not one, or too long, is cut to its valid characters and keeps a digest of itself."""
+    name = Path(ledger).name
+    if not VALID.fullmatch(name + LEADS_SUFFIX):
+        name = re.sub(r"[^a-zA-Z0-9_-]", "-", name).lstrip("_-")[:48]
+        name = f"{name}-" if name else ""
+        name += hashlib.sha256(Path(ledger).name.encode()).hexdigest()[:8]
+    return name + LEADS_SUFFIX
+
+
+def spot(ledger, owner, ignore=None):
+    """(name, block) of owner's lead to open the next lead --with, in the first playground tab with room for one
+    more; None for a new tab of the playground. A tab qualifies when it is one tiled layer of owner's leads in
+    columns, each a plain stack, the shape rex-agents grids. Its size is its own panes', else another tab's of the
+    playground, which share their client's window; with none, a new tab. ignore is a pane
+    about to close, such as a husk cos revive replaces."""
+    label = leads_label(ledger)
+    mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
+    sizes = {}  # a tab's blocks -> its measured size, None or False (see measure), read once per placement
+
+    def size_of(session, window):
+        key = tuple(leaf.get("block_id") for leaf in tips(layout(window)))
+        if key not in sizes:
+            sizes[key] = measure(session, window)
+        return sizes[key]
+
+    for s in rex("ls", "--json")["sessions"]:
+        found = view(s["session_id"]) if s.get("label") == label else None
+        windows = [w for w in (found or {}).get("windows") or [] if layout(w)]
+
+        def fallback():
+            return next(filter(None, (size_of(found["session_id"], w) for w in windows)), None)
+
+        for window in windows:
+            labels = {b.get("block_id"): str(b.get("label") or "") for b in window["layers"][0].get("blocks", [])}
+            cols = columns(layout(window))
+            if any(stacked(c) is None for c in cols):
+                continue
+            cols = [c for c in ([b for b in stacked(c) if b != ignore] for c in cols) if c]
+            if not cols or not all(labels.get(b, "").startswith(mine) and ":" not in labels[b][len(mine):]
+                                   for c in cols for b in c):
+                continue
+            size = size_of(found["session_id"], window)
+            if size is False:
+                continue
+            size = size or fallback()
+            if size and usable(grown([len(c) for c in cols]), size):
+                return labels[cols[0][0]][len(mine):], cols[0][0]
     return None
 
 
-def fits(window, anchor, owner, ignore=None):
-    """Whether the tab takes another of owner's panes beside anchor without shrinking it below its share.
+def stacked(node):
+    """The blocks of a column, top to bottom, when it is a plain stack (vertical splits only); else None."""
+    split = node.get("split")
+    if not split:
+        return [node["block_id"]]
+    if split["direction"] != "vertical":
+        return None
+    before, after = stacked(split["before"]), stacked(split["after"])
+    return before + after if before is not None and after is not None else None
 
-    rex-agents grids only its caller's own workers in the area right of its driver, and splits the driver
-    again for any other shape, so the tab fits while it is anchor on the left and owner's workers on the
-    right, fewer than LEAD_PANES of them leads (a worker launched --with a lead does not count). ignore is a
-    pane about to close, such as a husk cos revive replaces."""
-    right = area(window, anchor)
-    if right is None:
-        return False
-    mine = f"{WORKER}{owner_hash(owner)}:"
-    labels = {b.get("block_id"): str(b.get("label") or "") for layer in window["layers"] for b in layer["blocks"]}
-    others = [labels.get(b, "") for b in (leaves(right) if right else []) if b != ignore]
-    if not all(label.startswith(mine) for label in others):
-        return False
-    leads = [label for label in others if not worker_record(owner, label[len(mine):]).get("beside")]
-    return len(leads) < LEAD_PANES
+
+def placed(ledger, command, owner=None, ignore=None):
+    """(argv, block of the lead it opens beside or None): command, a rex-agents launch or resume argv, placed in
+    owner's playground with --with a lead there or --new-session."""
+    owner = owner or caller()
+    if command[1:2] == ["resume"] and not resumes_placed(command[0]):
+        raise Error(f"{command[0]} resume takes no --with or --new-session: update rex-agents to place a resumed lead")
+    try:
+        beside, anchor = spot(ledger, owner, ignore) or (None, None)
+    except (LookupError, TypeError) as exc:
+        raise Error(f"cannot read the playground {leads_label(ledger)} in Rex: {exc!r}") from exc
+    flags = ["--with", beside] if beside else ["--new-session", leads_label(ledger)]
+    return [*command[:2], *flags, *command[2:]], anchor
+
+
+def resumes_placed(program):
+    """Whether program's resume takes --with and --new-session; rex-agents' did not before its resume placement."""
+    try:
+        done = subprocess.run([program, "resume", "--help"], capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Error(f"{program} resume --help failed: {exc}") from exc
+    return "--with" in done.stdout and "--new-session" in done.stdout
+
+
+def panes(anchor):
+    """The blocks of anchor's tab, or [] when Rex has none."""
+    found = view(anchor)
+    window = window_of(found, anchor) if found else None
+    root = layout(window) if window else None
+    return [leaf["block_id"] for leaf in tips(root)] if root else []
+
+
+def even(anchor):
+    """Even out the borders of anchor's tab: equal columns, and equal rows within each column."""
+    found = view(anchor)
+    window = window_of(found, anchor) if found else None
+    root = layout(window) if window else None
+
+    def span(node, direction):
+        split = node.get("split")
+        if split and split["direction"] == direction:
+            return span(split["before"], direction) + span(split["after"], direction)
+        return 1
+
+    def walk(node):
+        split = node.get("split")
+        if not split:
+            return
+        direction, before = split["direction"], span(split["before"], split["direction"])
+        ratio = before / (before + span(split["after"], direction))
+        if abs(split["ratio"] - ratio) > 1e-3:
+            rex("api", "call", "session.resize_pane", "-", parse=False, stdin=json.dumps(dict(
+                session_id=found["session_id"], direction=direction, ratio=ratio,
+                before_block_id=tips(split["before"])[-1]["block_id"],
+                after_block_id=tips(split["after"])[0]["block_id"])))
+        walk(split["before"])
+        walk(split["after"])
+
+    if root:
+        walk(root)
 
 
 def runs(session, block):
@@ -116,117 +270,6 @@ def runs(session, block):
         raise Error(f"rex block call {block}: not an object")
     name = str((got[0].get("foreground") or {}).get("name") or "").lstrip("-")
     return not (name in SHELLS and not got[1].get("records"))
-
-
-def leads_label(ledger):
-    """<ledger>-leads, within Rex's 64 characters: a long ledger name is cut and keeps a digest of itself."""
-    name = Path(ledger).name
-    if len(name) + len(LEADS_SUFFIX) > 64:
-        name = name[:48] + "-" + hashlib.sha256(name.encode()).hexdigest()[:8]
-    return name + LEADS_SUFFIX
-
-
-def scratch(ledger, owner):
-    """(session, block): a shell in a new tab of a <ledger>-leads session holding only owner's workers (made
-    when none does), for one resume to open beside. rex-agents keeps one --new-session session per
-    conversation, so several share the label; they are listed, not named."""
-    label, mine = leads_label(ledger), f"{WORKER}{owner_hash(owner)}:"
-    try:
-        for s in rex("ls", "--json")["sessions"]:
-            found = view(s["session_id"]) if s.get("label") == label else None
-            if found and all(str(b.get("label") or "").startswith(mine) for w in found.get("windows", [])
-                             for layer in w.get("layers", []) for b in layer.get("blocks", [])):
-                return s["session_id"], rex("window", "new", "-s", s["session_id"], "--focus=false",
-                                            "--json")["block_ids"][0]
-        made = rex("new", label, "--json")
-        return made["session_id"], made["initial_windows"][0]["block_ids"][0]
-    except (LookupError, TypeError) as exc:
-        raise Error(f"cannot read the tab Rex made in {label}: {exc}") from exc
-
-
-def placed(ledger, command, owner=None, ignore=None, beside=None):
-    """(argv, scratch block or None, parent's pane to reflow or None): command, a rex-agents launch or resume
-    argv, placed for owner beside the parent's pane, block id beside or None.
-
-    The parent's tab fits only owner's own leads. A resume whose record places it by itself (an older
-    --new-session lead, --with, --group) or that has no record is left as it is."""
-    owner, rec = owner or caller(), {}
-    launch = command[1:2] == ["launch"]
-    if not launch:
-        rec = worker_record(owner, command[command.index("--name") + 1])
-        if not rec or rec.get("new_session") or rec.get("group") or rec.get("beside"):
-            return command, None, None
-    block = beside if isinstance(beside, str) and beside.startswith("block:") else None
-    found = view(block) if block else None
-    window = window_of(found, block) if found else None
-    if window and not runs(found["session_id"], block):
-        window = None
-    at = [command[0], "--session", found["session_id"], "--block", block, *command[1:]] if window else None
-    if window and fits(window, block, owner, ignore):
-        return at, None, block
-    if launch:
-        if window:
-            return at + ["--tab"], None, None
-        return [command[0], "launch", "--new-session", leads_label(ledger), *command[2:]], None, None
-    if window and rec.get("tab"):
-        return at, None, None
-    session, temp = scratch(ledger, owner)
-    return [command[0], "--session", session, "--block", temp, *command[1:]], temp, None
-
-
-def reflow(anchor, owner):
-    """Rebalance the leads right of anchor into columns of up to three, as rex-agents opens them, so an open
-    after a close leaves no uneven cell. anchor's own border stays where it is. Owner's workers only."""
-    found = view(anchor)
-    window = window_of(found, anchor) if found else None
-    right = area(window, anchor) if window else None
-    if not right:
-        return
-    mine = f"{WORKER}{owner_hash(owner)}:"
-    labels = {b["block_id"]: str(b.get("label") or "") for layer in window["layers"] for b in layer["blocks"]}
-    panes = sorted(leaves(right))  # Rex block IDs are UUIDv7: launch order
-    if not all(labels.get(b, "").startswith(mine) for b in panes):
-        return
-
-    def chain(parts, direction):
-        return parts[0] if len(parts) == 1 else dict(direction=direction, ratio=1 / len(parts), before=parts[0],
-                                                    after=chain(parts[1:], direction))
-
-    n = len(panes)
-    ncols = -(-n // 3)
-    cols, start = [], 0
-    for c in range(ncols):
-        size = n // ncols + (c < n % ncols)
-        cols.append(chain(panes[start:start + size], "vertical"))
-        start += size
-    target = chain(cols, "horizontal")
-
-    def same(node, want):
-        if isinstance(want, str):
-            return node.get("block_id") == want
-        split = node.get("split") or {}
-        return (split.get("direction") == want["direction"] and abs(split.get("ratio", 0) - want["ratio"]) < 1e-6
-                and same(split["before"], want["before"]) and same(split["after"], want["after"]))
-
-    if same(right, target):
-        return
-
-    def tips(node):
-        return [node] if isinstance(node, str) else tips(node["before"]) + tips(node["after"])
-
-    def arrange(node, seed):
-        if isinstance(node, str):
-            return
-        first = seed in tips(node["before"])
-        held, other = (node["before"], node["after"]) if first else (node["after"], node["before"])
-        moved = tips(other)[0]
-        rex("api", "call", "session.move_block", "-", parse=False, stdin=json.dumps(dict(
-            session_id=found["session_id"], block_id=moved, anchor_block_id=seed, direction=node["direction"],
-            side="after" if first else "before", ratio=node["ratio"])))
-        arrange(held, seed)
-        arrange(other, moved)
-
-    arrange(target, panes[0])
 
 
 def lock(ledger, wait=60):
@@ -241,24 +284,24 @@ def lock(ledger, wait=60):
     raise Error(f"another placement has held {Path(ledger) / 'leadpane.lock'} for {wait}s")
 
 
-def run(ledger, command, execute, owner=None, ignore=None, beside=None):
-    """execute(argv) for command placed for owner beside its parent's pane, under the ledger's lock; then
-    rebalances the parent's tab it joined, or closes the scratch tab's shell, so the resumed lead has the tab. A
-    failed reflow or close costs a stderr line, never the result."""
+def run(ledger, command, execute, owner=None, ignore=None):
+    """execute(argv) for command placed in owner's playground, under the ledger's lock; then, when a new pane opened
+    in the tab it joined, evens that tab out. A failed evening costs a stderr line, never the result."""
     owner = owner or caller()
     with lock(ledger):
-        argv, temp, anchor = placed(ledger, command, owner, ignore, beside)
+        argv, anchor = placed(ledger, command, owner, ignore)
+        try:
+            before = set(panes(anchor)) if anchor else set()
+        except (Error, LookupError, TypeError):
+            anchor = None  # cannot tell a new pane, so leave the tab as rex-agents makes it
         try:
             return execute(argv)
         finally:
             try:
-                if temp:
-                    rex("block", "close", "-s", temp, temp, parse=False)
-                elif anchor:
-                    reflow(anchor, owner)
+                if anchor and set(panes(anchor)) - before:
+                    even(anchor)
             except (Error, LookupError, TypeError) as exc:
-                print(f"leadpane: {'the shell ' + temp + ' stays open' if temp else 'no reflow'}: {exc}",
-                      file=sys.stderr)
+                print(f"leadpane: the tab stays uneven: {exc}", file=sys.stderr)
 
 
 def caller():
@@ -271,13 +314,11 @@ def caller():
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    beside = args[1] if args[:1] == ["--beside"] and len(args) > 1 else None
-    args = args[2:] if beside is not None else args
     if len(args) < 2 or not os.environ.get("LEDGER_DIR"):
-        print("usage: LEDGER_DIR=<ledger> leadpane.py [--beside <block>] rex-agents <launch|resume> ...", file=sys.stderr)
+        print("usage: LEDGER_DIR=<ledger> leadpane.py rex-agents <launch|resume> ...", file=sys.stderr)
         sys.exit(2)
     try:
-        sys.exit(run(os.environ["LEDGER_DIR"], args, lambda argv: subprocess.run(argv).returncode, beside=beside))
+        sys.exit(run(os.environ["LEDGER_DIR"], args, lambda argv: subprocess.run(argv).returncode))
     except (Error, OSError) as exc:
         print(f"leadpane: {exc}", file=sys.stderr)
         sys.exit(1)

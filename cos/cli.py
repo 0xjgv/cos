@@ -118,15 +118,19 @@ HELP = (
         ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
          ("chief [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
-            "any number of sessions may share a ledger: each lead's parent is the session that ran its `cos start`",
-            "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
+            "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
+            "that exited does not block, and `cos chief --resume <id>` reopens it",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief",
+            "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
+            "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]",
+            "[--profile <name>|default] [--harness <spec>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
+            "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
         ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
             "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
@@ -230,7 +234,7 @@ HELP = (
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger",
-            "a lead reopens beside its parent's pane while that pane runs, else in a tab of Rex session <ledger>-leads")),
+            "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -271,6 +275,8 @@ ENV = """the environment cos reads
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
+  COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
+                          `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
@@ -281,6 +287,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
@@ -946,6 +953,11 @@ def doctor(args):
             domain = _launchd_domain(label)
             line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
                  f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
+            daemon, boot = LAUNCH_DAEMONS / f"{label}.plist", profile_config.state_root() / "boot"
+            staged = _plist(boot / f"{label}.plist")
+            if domain == "system" and staged and _unset_dropped(_plist(daemon)) != _unset_dropped(staged):
+                line(f"launchd {label}: {daemon} differs from the job `cos install-launchd` staged in {boot}; "
+                     "as an admin, run the commands `cos install-launchd` prints", problem=True)
         for label in RETIRED_LABELS:
             domain = _launchd_domain(label)
             if domain == "gui":
@@ -1139,9 +1151,11 @@ def install_launchd(args):
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "COS_RESTATE_INGRESS", "SSH_AUTH_SOCK")}
-    if refresh:
-        for label in (*RETIRED_LABELS, COS_LABEL):
-            env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
+    # --refresh keeps the installed job's values; a plain install takes this shell's, but not its blanks: a shell
+    # with no ssh agent must not stage a daemon that drops the one it has.
+    for label in (*RETIRED_LABELS, COS_LABEL):
+        saved = (mine.get(label) or {}).get("EnvironmentVariables", {})
+        env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
     try:
         state = Path((_plist(folder / f"{RESTATE_LABEL}.plist") or {})["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
     except (KeyError, TypeError):

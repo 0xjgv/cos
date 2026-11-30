@@ -96,10 +96,9 @@ CLAUDE_CODE_SESSION_ID=s-2 hook "git -C, no refspec, session id from the environ
 subscribed "git -C push, a second session's push" s-2 "$branch" 2 "$tmp/elsewhere"
 [[ ! -e $tmp/reason.log ]] || fail "machine.json names the person, yet reason-network ran: $(cat "$tmp/reason.log")"
 
-echo x >"$tmp/wt/f" && git -C "$tmp/wt" add f
+# A clean tree: the stash is a no-op, or refused under a lead's cos/shims; the hook sees the same either way.
 hook "git stash push" s-3 "$tmp/wt" "git stash push -q"
 none "git stash push" 2
-git -C "$tmp/wt" stash pop -q
 
 git -C "$tmp/wt" reset -q --hard HEAD~1
 git -C "$tmp/wt" commit -q --allow-empty -m other-line
@@ -160,10 +159,29 @@ git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m lead
 LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=a-lead hook "a lead's push" s-10 "$tmp/wt" "git push origin $branch"
 subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch" 6
+hook "a push on the line after a heredoc commit" s-11 "$tmp/wt" "git commit -q --allow-empty -F - <<'EOF'
+fix: the reader's claim
+
+it's renewed
+EOF
+git push -q origin $branch && git rev-parse HEAD"
+subscribed "a push on the line after a heredoc commit" s-11 "$branch" 7
+git -C "$tmp/wt" commit -q --allow-empty -m multi-line
+hook "a push on a later line, after a comment, continued" s-12 "$tmp/wt" "set -e
+git rev-parse HEAD  # it's the head
+git push -q origin \\
+  $branch 2>&1 | tail -2"
+subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 8
+git -C "$tmp/wt" commit -q --allow-empty -m heredoc-cd
+hook "a push after a heredoc whose body says cd" s-13 "$tmp/wt" "cat >/dev/null <<'EOF'
+cd /nonexistent/example
+EOF
+true && git push -q origin $branch"
+subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 7
+subscribed "restate-server refuses: sent" s-9 "$branch" 10
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"

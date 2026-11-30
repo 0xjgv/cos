@@ -12,6 +12,7 @@
 a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
 for a LaunchDaemon,
 its `sudo launchctl bootout`;
+a loaded LaunchDaemon that differs from the job `cos install-launchd` staged in `<state root>/boot/` a problem naming the admin's commands, one that only lacks a variable staged empty none;
 on the orchestrator alone `restate-server` on PATH,
 the Restate admin API answering,
 each registered endpoint answering its `/health` (a down one, or no deployment serving `PR`, a problem line),
@@ -68,6 +69,7 @@ a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
 and the admin's commands printed in order (bootout and rm of each loaded retired daemon, then bootout of a loaded changed one, install and bootstrap);
 a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
+a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
 this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
 `cos watch` against a stub ingress (`PR.get`,
 then `PR.subscribe` with the session's conversation,

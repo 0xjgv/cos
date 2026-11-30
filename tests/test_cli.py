@@ -581,6 +581,26 @@ class DoctorTests(unittest.TestCase):
                                     "system/com.0xjgv.cos-durable` and remove "
                                     "/Library/LaunchDaemons/com.0xjgv.cos-durable.plist"], got.stdout)
 
+    def test_a_launch_daemon_that_differs_from_the_staged_one_is_a_problem(self):
+        stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.restate-server) echo loaded;; '
+                                    '*) exit 113;; esac')
+        daemons, boot = self.dir / "daemons", self.state / "boot"
+        daemons.mkdir()
+        boot.mkdir()
+        job = {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"], "EnvironmentVariables": {"PATH": "/bin"}}
+        (daemons / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(job))
+        # launchd treats an empty value as unset, so a staged job that only adds one is the installed one.
+        (boot / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(job, EnvironmentVariables={"PATH": "/bin",
+                                                                                                "REX_SERVER": ""})))
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=daemons)
+        self.assertEqual(got.returncode, 0, got.stdout)
+        (boot / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(job, ProgramArguments=["cos", "serve", "-x"])))
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=daemons)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
+            f"PROBLEM launchd com.0xjgv.cos: {daemons}/com.0xjgv.cos.plist differs from the job `cos install-launchd` "
+            f"staged in {boot}; as an admin, run the commands `cos install-launchd` prints"], got.stdout)
+
     def test_a_machine_that_is_not_the_orchestrator_checks_no_restate(self):
         (self.state / "machine.json").write_text(LAPTOP)
         self.env["COS_RESTATE_ADMIN"] = closed_port()
@@ -589,7 +609,8 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn("launchd com.0xjgv.cos: loaded\n", got.stdout)
-        self.assertNotIn("restate", got.stdout.lower())
+        # The checkout and temp dir paths doctor prints may contain the word; no check line may.
+        self.assertNotIn("restate", got.stdout.replace(str(ROOT), "").replace(str(self.dir), "").lower())
         got = self.doctor("--alert")
         self.assertEqual((got.returncode, got.stdout, self.pops()), (0, "", []))
         (self.dir / "com.0xjgv.cos-teammates-loaded").touch()
@@ -1265,6 +1286,21 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(got.stdout.splitlines()[1:], ["  sudo launchctl bootout system/com.0xjgv.cos",
                                                        f"  sudo install -m 644 -o root -g wheel {staged} {daemon}",
                                                        f"  sudo launchctl bootstrap system {daemon}"])
+        self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
+
+    def test_a_shell_lacking_a_variable_keeps_the_installed_daemons_value(self):
+        (self.root / "gui").unlink()
+        self.role(LAPTOP)
+        shell = {k: v for k, v in self.env.items() if k != "SSH_AUTH_SOCK"}
+        self.assertEqual(self.install(env=dict(shell, SSH_AUTH_SOCK="/agent.sock")).returncode, 0)
+        self.daemons.mkdir(parents=True, exist_ok=True)
+        (self.daemons / "com.0xjgv.cos.plist").write_bytes((self.boot / "com.0xjgv.cos.plist").read_bytes())
+        self.loaded("cos")
+        got = self.install(env=shell)
+        self.assertEqual((got.returncode, got.stdout), (0, f"Unchanged {self.daemons}/com.0xjgv.cos.plist (cos serve "
+                                                           "--host-only: the host and doctor)\n"), got.stderr)
+        staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
+        self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
 
 

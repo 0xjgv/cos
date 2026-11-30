@@ -1,5 +1,6 @@
 """Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and, after its first wait,
-`cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, the orchestrator also running the endpoint on port 19080
+`cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
+refused while one runs, the orchestrator also running the endpoint on port 19080
 and distill, and distill's weekend schedule on a fixed clock."""
 
 import datetime
@@ -113,6 +114,23 @@ sys.exit(serve.main([]))
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()), ["distill", "doctor --alert", "endpoint 19080"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
+
+    def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
+        listening = lambda: {"listen --as teammates", "listen --as cos-actions"} <= {" ".join(c.split()[:3])
+                                                                                     for c in self.calls()}
+        first = self.spawn("--host-only")
+        wait_for(listening)
+        second = self.spawn("--host-only")
+        _, err = second.communicate(timeout=30)
+        self.assertEqual((second.returncode, err),
+                         (1, f"cos serve: another cos serve holds {self.dir / 'state/serve.lock'}\n"))
+        self.assertIsNone(first.poll())
+        first.kill()
+        first.communicate()
+        (self.dir / "reason.log").unlink()
+        third = self.spawn("--host-only")
+        wait_for(listening)
+        self.assertIsNone(third.poll())
 
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):

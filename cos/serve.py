@@ -1,5 +1,6 @@
 import calendar
 import datetime
+import fcntl
 import os
 import subprocess
 import sys
@@ -62,6 +63,15 @@ def main(args):
     if args not in ([], ["--host-only"]):
         print(USAGE, file=sys.stderr)
         return 2
+    # One per machine, or two hosts read the same Reason sessions. The kernel drops the lock when this process dies.
+    path = profiles.state_root() / "serve.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
+        return 1
     keep("host", teammate.host)
     keep("doctor", doctor)
     if args:
