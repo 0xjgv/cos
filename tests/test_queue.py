@@ -78,7 +78,7 @@ class Queue(unittest.TestCase):
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
-                                 f'resume) shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
+                                 f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f"\"api graphql\") echo '{merge_method}' ;; "

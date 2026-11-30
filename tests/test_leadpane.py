@@ -105,6 +105,18 @@ class Case(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("REX_BLOCK", None)
+        self.bin = Path(tmp.name) / "bin"
+        self.bin.mkdir()
+        self.rex_agents("--tab | --new-session [LABEL] | --with WORKER")
+        path = mock.patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def rex_agents(self, resume_usage):
+        """A stub rex-agents whose `resume --help` prints resume_usage."""
+        stub = self.bin / "rex-agents"
+        stub.write_text(f"#!/bin/sh\necho 'usage: rex-agents resume --name NAME {resume_usage}'\n")
+        stub.chmod(0o755)
 
     def placed(self, fake, command=LAUNCH, ignore=None):
         with mock.patch.object(leadpane, "rex", fake):
@@ -218,6 +230,24 @@ class Launch(Case):
             argv, _ = leadpane.placed(str(self.ledger), LAUNCH, "", None)
         self.assertEqual(argv[2:4], ["--with", "l1"])
 
+    def test_the_callers_fallback_is_its_own_tab_not_its_sessions_first(self):
+        chief = json.loads(json.dumps(VIEWS["two-tabs"]).replace("01a22cb8", "c41ef000"))
+        chief["label"] = "core"
+        wide = {b["block_id"] for b in chief["windows"][0]["layers"][0]["blocks"]}
+        here = {"REX_BLOCK": chief["windows"][1]["layers"][0]["blocks"][0]["block_id"]}  # the 120x40 tab
+        playground = {b["block_id"] for b in blocks(view("grid-1"))}
+        with mock.patch.dict(os.environ, here):
+            fake = FakeRex(chief, view("grid-1"), screen=lambda b: (281, 71) if b in wide else (120, 40),
+                           shown=lambda b: b not in playground)
+            argv, _ = self.placed(fake)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_a_tab_with_a_grouped_worker_takes_no_lead(self):
+        v = view("grid-1")
+        blocks(v)[0]["label"] += ":group"
+        argv, _ = self.placed(FakeRex(v))
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
     def test_a_tab_holding_any_other_pane_takes_no_lead(self):
         for label in ("shell", "rex-agents:0123456789abcdef:theirs"):
             with self.subTest(label=label):
@@ -260,6 +290,16 @@ class Resume(Case):
                 argv, _ = self.placed(FakeRex(view(name)), RESUME)
                 self.assertEqual(argv, ["rex-agents", "resume", *flags, *RESUME[2:]])
 
+    def test_a_rex_agents_resume_without_placement_flags_is_refused_before_anything_runs(self):
+        self.rex_agents("[--task TASK]")
+        ran = []
+        with mock.patch.object(leadpane, "rex", FakeRex(view("grid-3"))):
+            with self.assertRaisesRegex(leadpane.Error, "rex-agents resume takes no --with"):
+                leadpane.run(str(self.ledger), RESUME, ran.append, OWNER)
+        self.assertEqual(ran, [])
+        argv, _ = self.placed(FakeRex(view("grid-3")))  # a launch needs no such check
+        self.assertEqual(argv[2:4], ["--with", "l1"])
+
     def test_a_resume_leaves_rex_agents_records_alone(self):
         path = self.state / "rex-agents" / "workers" / leadpane.owner_hash(OWNER) / "x.json"
         path.parent.mkdir(parents=True)
@@ -270,34 +310,56 @@ class Resume(Case):
 
 
 class Run(Case):
-    def run_with(self, fake, command=LAUNCH):
+    def run_with(self, fake, command=LAUNCH, opens=True, status=0):
+        """leadpane.run with an execute that, when opens, adds a pane below the last of the anchor tab's panes."""
         ran = []
+
+        def execute(argv):
+            ran.append(argv)
+            if opens:
+                v = fake.views[-1]
+                layer = v["windows"][0]["layers"][0]
+                last = leaves(layer["layout"])[-1]
+                old = dict(last)
+                last.clear()
+                last["split"] = {"direction": "vertical", "ratio": 0.5, "before": old,
+                                 "after": {"block_id": "block:new"}}
+                layer["blocks"].append({"block_id": "block:new", "label": f"rex-agents:{leadpane.owner_hash(OWNER)}:x"})
+            return status
         with mock.patch.object(leadpane, "rex", fake):
-            status = leadpane.run(str(self.ledger), command, lambda argv: ran.append(argv) or 0, OWNER)
-        return status, ran
+            got = leadpane.run(str(self.ledger), command, execute, OWNER)
+        return got, ran
 
     def test_the_tab_a_lead_joined_is_evened_out_after_it_opens(self):
         v = view("grid-4")  # 2x2, its column border dragged to 0.3 since
         root = v["windows"][0]["layers"][0]["layout"]
         root["split"]["ratio"] = 0.3
+        left, right = (leaves(c)[-1]["block_id"] for c in leadpane.columns(root))
         fake = FakeRex(v)
         status, ran = self.run_with(fake)
         self.assertEqual((status, ran[0][2:4]), (0, ["--with", "l1"]))
-        left, right = leadpane.columns(root)
-        self.assertEqual(fake.resizes(), [dict(session_id=v["session_id"], direction="horizontal", ratio=0.5,
-                                               before_block_id=leaves(left)[-1]["block_id"],
-                                               after_block_id=leaves(right)[0]["block_id"])])
+        self.assertEqual(fake.resizes()[0], dict(session_id=v["session_id"], direction="horizontal", ratio=0.5,
+                                                 before_block_id=left, after_block_id=leaves(
+                                                     leadpane.columns(root)[1])[0]["block_id"]))
+        self.assertIn("vertical", [r["direction"] for r in fake.resizes()])  # the grown column's rows even too
+
+    def test_a_run_that_opened_no_pane_resizes_nothing(self):
+        v = view("grid-4")
+        v["windows"][0]["layers"][0]["layout"]["split"]["ratio"] = 0.3
+        fake = FakeRex(v)
+        status, _ = self.run_with(fake, opens=False, status=1)
+        self.assertEqual((status, fake.resizes()), (1, []))
 
     def test_even_rows_and_columns_need_no_resize(self):
         for name in ("grid-3", "grid-5", "grid-9"):
             with self.subTest(name=name):
                 fake = FakeRex(view(name))
-                self.run_with(fake)
+                self.run_with(fake, opens=False)
                 self.assertEqual(fake.resizes(), [])
 
     def test_a_new_tab_needs_no_evening(self):
         fake = FakeRex(view("grid-6"))
-        status, ran = self.run_with(fake)
+        status, ran = self.run_with(fake, opens=False)
         self.assertEqual(ran[0][2:4], ["--new-session", "pg-leads"])
         self.assertFalse([args for args, _ in fake.calls if args[:2] == ("api", "call")])
 

@@ -28,6 +28,8 @@ world = json.loads((box / "world.json").read_text())
 conv = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
 if cmd == "rex":
     args = [a for a in args if a not in ("--autostart=false", "--timeout", "8s")]
+if cmd == "rex-agents" and args == ["resume", "--help"]:
+    sys.exit(print("--tab | --new-session [LABEL] | --with WORKER"))
 with (box / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"cmd": cmd, "argv": args, "conv": conv}) + "\n")
 def out(value):

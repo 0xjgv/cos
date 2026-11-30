@@ -16,6 +16,7 @@ cat >"$tmp/bin/ledger" <<'SH'
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
+[ "$1 $2" = "resume --help" ] && { echo "--tab | --new-session [LABEL] | --with WORKER"; exit; }
 echo "$*" >>"$STUB/rex-agents-argv"
 case $1 in
   status) cat "$STUB/workers.json" ;;

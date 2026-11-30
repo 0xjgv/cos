@@ -85,6 +85,7 @@ me=$(printf '%s' "claude-code:${CLAUDE_CODE_SESSION_ID:-}" | shasum -a 256 | cut
 if [ "$1" = status ]; then
   jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: (.[1] // "")}]}' "$STUB/workers"; exit
 fi
+[ "$1 $2" = "resume --help" ] && { echo "  --with WORKER"; echo "  --new-session [LABEL]"; exit; }
 if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
   [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"

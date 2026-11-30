@@ -153,7 +153,7 @@ def spot(ledger, owner, ignore=None):
     """(name, block) of owner's lead to open the next lead --with, in the first playground tab with room for one
     more; None for a new tab of the playground. A tab qualifies when it is one tiled layer of owner's leads in
     columns, each a plain stack, the shape rex-agents grids. Its size is its own panes', else another tab's of the
-    playground, which share their client's window, else the caller's own Rex window ($REX_BLOCK's). ignore is a pane
+    playground, which share their client's window, else the caller's own tab's ($REX_BLOCK's). ignore is a pane
     about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
@@ -167,7 +167,8 @@ def spot(ledger, owner, ignore=None):
                 here = os.environ.get("REX_BLOCK")
                 near = view(here) if here else None
                 tabs = [(found["session_id"], w) for w in windows]
-                tabs += [(near["session_id"], w) for w in (near or {}).get("windows") or [] if layout(w)]
+                mine_tab = window_of(near, here) if near else None
+                tabs += [(near["session_id"], mine_tab)] if mine_tab and layout(mine_tab) else []
                 shared.append(next(filter(None, (measure(*tab) for tab in tabs)), None))
             return shared[0]
 
@@ -177,7 +178,8 @@ def spot(ledger, owner, ignore=None):
             if any(stacked(c) is None for c in cols):
                 continue
             cols = [c for c in ([b for b in stacked(c) if b != ignore] for c in cols) if c]
-            if not cols or not all(labels.get(b, "").startswith(mine) for c in cols for b in c):
+            if not cols or not all(labels.get(b, "").startswith(mine) and not labels[b].endswith(":group")
+                                   for c in cols for b in c):
                 continue
             size = measure(found["session_id"], window) or fallback()
             if size and usable(grown([len(c) for c in cols]), size):
@@ -200,12 +202,32 @@ def placed(ledger, command, owner=None, ignore=None):
     """(argv, block of the lead it opens beside or None): command, a rex-agents launch or resume argv, placed in
     owner's playground with --with a lead there or --new-session."""
     owner = owner or caller()
+    if command[1:2] == ["resume"] and not resumes_placed(command[0]):
+        raise Error(f"{command[0]} resume takes no --with or --new-session: update rex-agents to place a resumed lead")
     try:
         beside, anchor = spot(ledger, owner, ignore) or (None, None)
     except (LookupError, TypeError) as exc:
         raise Error(f"cannot read the playground {leads_label(ledger)} in Rex: {exc!r}") from exc
     flags = ["--with", beside] if beside else ["--new-session", leads_label(ledger)]
     return [*command[:2], *flags, *command[2:]], anchor
+
+
+def resumes_placed(program):
+    """Whether program's resume takes --with and --new-session; rex-agents' did not before its resume placement."""
+    try:
+        done = subprocess.run([program, "resume", "--help"], capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Error(f"{program} resume --help failed: {exc}") from exc
+    return "--with" in done.stdout and "--new-session" in done.stdout
+
+
+def panes(anchor):
+    """The blocks of anchor's tab, or [] when Rex has none."""
+    found = view(anchor)
+    window = window_of(found, anchor) if found else None
+    root = layout(window) if window else None
+    return [leaf["block_id"] for leaf in tips(root)] if root else []
 
 
 def even(anchor):
@@ -260,16 +282,17 @@ def lock(ledger, wait=60):
 
 
 def run(ledger, command, execute, owner=None, ignore=None):
-    """execute(argv) for command placed in owner's playground, under the ledger's lock; then evens out the tab it
-    joined. A failed evening costs a stderr line, never the result."""
+    """execute(argv) for command placed in owner's playground, under the ledger's lock; then, when the tab it joined
+    gained a pane, evens that tab out. A failed evening costs a stderr line, never the result."""
     owner = owner or caller()
     with lock(ledger):
         argv, anchor = placed(ledger, command, owner, ignore)
+        before = len(set(panes(anchor)) - {ignore}) if anchor else 0
         try:
             return execute(argv)
         finally:
             try:
-                if anchor:
+                if anchor and len(panes(anchor)) > before:
                     even(anchor)
             except (Error, LookupError, TypeError) as exc:
                 print(f"leadpane: the tab stays uneven: {exc}", file=sys.stderr)
