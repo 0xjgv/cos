@@ -260,7 +260,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         runs = [c for c in self.acts(calls) if c["cmd"] == "rex-agents"]
         self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["argv"][4:], ["resume", "--name", "lead-a", "--task", "WAKE ci-failed · PR #7"])
+        self.assertEqual(runs[0]["argv"], ["resume", "--name", "lead-a", "--task", "WAKE ci-failed · PR #7"])
         self.assertEqual(runs[0]["conv"], OWNER.split(":")[1])
         # Its record without an open task to name its owner: no resume at all, not a plain one.
         self.world({"boards": {"L1": {"tasks": [dict(task, state="done")]}}})

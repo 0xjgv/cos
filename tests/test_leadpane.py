@@ -141,6 +141,21 @@ class Launch(Case):
                 argv, _ = self.placed(fake)
                 self.assertEqual(argv[2:4], ["--with", "l1"] if room else ["--new-session", "pg-leads"])
 
+    def test_a_pane_rex_cannot_size_is_skipped_and_a_bad_layout_is_an_error(self):
+        v = view("two-tabs")
+        first = blocks(v)[0]["block_id"]
+        fake = FakeRex(v)
+
+        def flaky(*args, **kw):
+            if args[-1] == "size" and first in args:
+                raise leadpane.Error("rex block call timed out")
+            return fake(*args, **kw)
+        argv, _ = self.placed(flaky)
+        self.assertEqual(argv[2:4], ["--with", "m1"])
+        del v["windows"][1]["layers"][0]["layout"]["block_id"]
+        with self.assertRaisesRegex(leadpane.Error, "cannot read the playground pg-leads"):
+            self.placed(FakeRex(v))
+
     def test_a_tab_holding_any_other_pane_takes_no_lead(self):
         for label in ("shell", "rex-agents:0123456789abcdef:theirs"):
             with self.subTest(label=label):
@@ -195,6 +210,8 @@ class Resume(Case):
                     self.assertEqual((rec["tab"], rec["group"], rec["beside"], rec["new_session"]),
                                      (False, None, beside, False if beside else "pg-leads"))
                     self.assertEqual((rec["id"], rec["cwd"]), ("conv-x", "/w"))
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["x.json"])
 
     def test_a_resume_with_no_record_is_left_for_rex_agents_to_report(self):
         argv, _ = self.placed(FakeRex(view("grid-3")), RESUME)

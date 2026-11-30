@@ -94,10 +94,13 @@ def layout(window):
 def measure(found):
     """(columns, rows) of found's tabs, which share their Rex client's window: from the first pane a client has
     sized, scaled up by the pane's share of its tab (rect); None when no client has sized one. A pane no client
-    has shown reads 80x24 with no desired size, so it does not count."""
+    has shown reads 80x24 with no desired size, and one Rex cannot size, none: neither counts."""
     for root in filter(None, map(layout, found.get("windows") or [])):
         for leaf in tips(root):
-            got = rex("block", "call", "-s", found["session_id"], "-b", leaf["block_id"], "size")
+            try:
+                got = rex("block", "call", "-s", found["session_id"], "-b", leaf["block_id"], "size")
+            except Error:
+                continue
             cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
             rect = leaf.get("rect") or ()
             if len(rect) == 4 and rect[2] > 0 and rect[3] > 0 and all(isinstance(c, int) and c > 0 for c in cells):
@@ -167,7 +170,10 @@ def placed(ledger, command, owner=None, ignore=None):
     owner's playground. A launch takes the placement as flags. A resume replays its record's, so the record is
     rewritten first; a missing one is left for rex-agents to report."""
     owner = owner or caller()
-    beside, anchor = spot(ledger, owner, ignore) or (None, None)
+    try:
+        beside, anchor = spot(ledger, owner, ignore) or (None, None)
+    except (LookupError, TypeError) as exc:
+        raise Error(f"cannot read the playground {leads_label(ledger)} in Rex: {exc!r}") from exc
     if command[1:2] == ["launch"]:
         flags = ["--with", beside] if beside else ["--new-session", leads_label(ledger)]
         return [command[0], "launch", *flags, *command[2:]], anchor

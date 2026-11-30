@@ -83,7 +83,7 @@ class Queue(unittest.TestCase):
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f"\"api graphql\") echo '{merge_method}' ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
-        stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
+        stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$*" >>{t}/sent ;; esac')

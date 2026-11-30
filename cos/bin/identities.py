@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
@@ -48,9 +49,14 @@ def worker_record(owner, name):
 def write_worker_record(owner, name, rec):
     """Replace owner's record of name whole, as rex-agents writes it."""
     path = worker_record_path(owner, name)
-    temp = path.with_name(f".{path.name}.cos")
-    temp.write_text(json.dumps(rec, indent=2) + "\n")
-    os.replace(temp, path)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(rec, indent=2) + "\n")
+        os.replace(temp, path)
+    except BaseException:
+        os.unlink(temp)
+        raise
 
 
 def record_conversation(record):
