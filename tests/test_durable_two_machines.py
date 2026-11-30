@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -224,6 +225,12 @@ class AutoCloseTests(Wakes, unittest.TestCase):
                                            else "watch", "person": "far", "pane": f"block:far-{n}-{k}",
                                            "cwd": str(self.far.cwd)}})
 
+    def reap_again(self, n):
+        """A second trigger for the lead's reap, at the told time it was scheduled with."""
+        told = self.state(n)["told"][conv(n, 1)]
+        self.h.wait_completed(self.h.send("Owner", conv(n, 1), "reap", {"pr": URL.format(n), "told": told,
+                                                                        "person": "far"}))
+
     def closes(self, n, k):
         return wait_until(lambda: (self.owner(n, k) or {}).get("close"), timeout=30)
 
@@ -250,8 +257,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual(self.items(801), [])
         self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
         # A later trigger, as a chief that already ran cos close leaves it: nothing to close, nothing run.
-        self.h.wait_completed(self.h.send("Owner", conv(801, 1), "reap", {"pr": URL.format(801), "end": "again",
-                                                                          "person": "far"}))
+        self.reap_again(801)
         again = self.closes(801, 1)
         self.assertNotEqual(again["id"], lead["id"])
         self.assertEqual(again["why"], f"no open task here has {conv(801, 1)} as the lead of {URL.format(801)}; "
@@ -279,12 +285,29 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual((got["result"], got["why"]), ("failed", why))
         self.assertEqual((self.show(803)["state"], len(self.panes(803)), wt.is_dir()), ("review", 1, True))
         [item] = self.items(803)
-        self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "cos", "auto-close:t803"))
+        self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", "auto-close:t803"))
         self.assertIn(why, item["text"])
-        self.h.wait_completed(self.h.send("Owner", conv(803, 1), "reap", {"pr": URL.format(803), "end": "again",
-                                                                          "person": "far"}))
+        self.reap_again(803)
         wait_until(lambda: self.owner(803, 1)["close"]["id"] != got["id"])
         self.assertEqual(len(self.items(803)), 1, "a repeat refusal asks no second time")
+
+    def test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human(self):
+        bad = Path(self.far.env["COS_STATE"]) / "unreadable"
+        bad.mkdir()
+        (bad / "events.jsonl").write_text("not json\n{}\n")
+        self.addCleanup(shutil.rmtree, bad)
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(804, 1)
+        self.observe(804, state="MERGED", flags=())
+        popup = wait_until(lambda: [e for e in self.sends(804) if e.startswith("send --notify me ")], timeout=60)
+        self.assertEqual(len(popup), 1)
+        self.assertIn(f"{URL.format(804)} ended, and the task {conv(804, 1)} leads on it was not closed on far: "
+                      "a ledger board could not be read", popup[0])
+        self.assertEqual([r["status"] for r in self.h.invocations(f"Owner/{conv(804, 1)}/reap")], ["completed"] * 3)
+        # A reap from an earlier end, after the PR reopened and ended again, does nothing.
+        self.h.wait_completed(self.h.send("Owner", conv(804, 1), "reap", {"pr": URL.format(804), "told": "stale",
+                                                                          "person": "far"}))
+        self.assertEqual(len([e for e in self.sends(804) if e.startswith("send --notify me ")]), 1)
 
 
 if __name__ == "__main__":

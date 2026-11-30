@@ -51,7 +51,7 @@ def parse(r):
     """r when it is a deliver or close request, else a ValueError naming what is wrong."""
     if "close" in r:
         checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
-                  ("close", pr_key(r["close"]) == r["close"], "a PR URL"),
+                  ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"),
                   ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
         for key, ok, want in checks:
             if not ok:
@@ -129,11 +129,13 @@ def lead_of(conv):
 
 def lead_task(url, conv):
     """(ledger, task) of the open task whose pr is url and whose lead is conv; None when no task's is;
-    effects.READ_FAILED when a ledger's board cannot be read."""
+    effects.READ_FAILED when none is and a ledger's board cannot be read."""
+    unread = False
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
-            return effects.READ_FAILED
+            unread = True
+            continue
         for t in board["tasks"]:
             fields = t.get("fields") or {}
             if t.get("state") in ("done", "dropped") or pr_key(fields.get("pr")) != url:
@@ -141,7 +143,7 @@ def lead_task(url, conv):
             lead = identities.worker_conversation(fields.get("owner") or "", t.get("lead") or t.get("id") or "")
             if conv in (fields.get("lead_conversation"), lead):
                 return ledger, t
-    return None
+    return effects.READ_FAILED if unread else None
 
 
 CLOSE = Path(__file__).resolve().parent / "cos-close"
@@ -161,8 +163,7 @@ def close(url, conv):
         return "delivered", " ".join(out.split())
     why = " ".join(err.split())[-300:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} refused, so its pane and worktree stay: {why}"
-    asked = effects.run("ledger", "ask", t["id"], text, "--to", "driver", "--as", "cos",
-                        "--key", f"auto-close:{t['id']}", env=env, timeout=20)[0]
+    asked = effects.ask(t["id"], text, "driver", f"auto-close:{t['id']}", env=env, timeout=20)
     return "failed", why if asked else f"{why}; the ledger item to its driver failed too"
 
 

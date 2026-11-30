@@ -7,8 +7,8 @@ import restate
 from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.prstate import pr_key
-from .objects import (RETENTION, RUN, WHERE, EndReport, ask_reviewers, deliver, held, iso, keep, my_person, popup,
-                      pr_label, wake_text)
+from .objects import (RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, held, iso, keep,
+                      my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
 
@@ -166,18 +166,24 @@ async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear_all()
 
 
+# A reap whose close got no answer goes again an ack delay later, this many times in all, then pops up the human.
+REAPS = 3
+
+
 @owner.handler()
 async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, end, person}:
-    while the PR still reads merged or closed and still counts this session told, the cos-actions session of its
-    machine closes the ledger task it leads on the PR (cos close), if any. The reply is kept as close."""
+    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, told, person, try}:
+    while the PR still reads merged or closed and still counts this session told at told, the cos-actions session of
+    its machine closes the ledger task it leads on the PR (cos close), if any. The reply is kept as close. An unknown
+    reply reaps again, up to REAPS in all; the last one, or a host too old to know a close request, pops up the human.
+    A refusal is the host's to report: it asks the task's driver."""
     session_key(ctx.key(), "reap")
-    url, end = (arg.get(k) for k in ("pr", "end")) if isinstance(arg, dict) else (None, None)
-    if not isinstance(url, str) or pr_key(url) != url or not isinstance(end, str) \
-            or not isinstance(arg.get("person") or "", str):
-        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, end, person}}")
-    me, state = ctx.key(), await ctx.object_call(pr_get, key=url, arg=None)
-    if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or me not in (state.get("told") or {}):
+    url, told, tried = (arg.get(k) for k in ("pr", "told", "try")) if isinstance(arg, dict) else (None,) * 3
+    if not isinstance(url, str) or pr_key(url) != url or not isinstance(told, str) \
+            or not isinstance(arg.get("person") or "", str) or not isinstance(tried or 1, int):
+        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, person, try}}")
+    me, tried, state = ctx.key(), tried or 1, await ctx.object_call(pr_get, key=url, arg=None)
+    if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or (state.get("told") or {}).get(me) != told:
         return
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": me, "close": url}
@@ -185,6 +191,13 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
         {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
     prs = await ctx.get("prs", type_hint=dict) or {}
     ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=dict(reply, to=person, at=int(await ctx.time())))})
+    if reply["result"] == "unknown" and tried < REAPS:
+        ctx.object_send(reap, key=me, arg={**arg, "try": tried + 1}, send_delay=ack_delay(),
+                        idempotency_key=f"reap:{url}:{me}:{told}:{tried + 1}")
+    elif reply["result"] == "unknown" or reply["result"] == "failed" and reply["why"].startswith("bad request"):
+        await ctx.run_typed("reap-popup", popup, RUN,
+                            f"cos {pr_label(url)}: {url} ended, and the task {me} leads on it was not closed on "
+                            f"{person or 'its machine'}: {reply['why']}; run cos close <task> there by hand")
 
 
 def unanswered(state, me):

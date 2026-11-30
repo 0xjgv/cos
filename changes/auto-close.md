@@ -5,5 +5,6 @@ so its pane,
 processes and worktree go and the task reads `done` (`dropped` for a closed PR) with no chief live.
 A `cos watch` session leads no task and closes nothing, and a task a chief already closed is left alone.
 A refused close (a dirty worktree, say) leaves the task and asks its driver once, `--key auto-close:<task>`, naming why.
+A close the machine cannot answer goes again an ack delay later, three times in all, then pops up the human.
 The chief's prompt runs `cos close` by hand only after such a refusal; the lead's prompt says cos closes it 15 minutes after its end notice.
-The close request is new to the deliver protocol: a host on an earlier build answers it `failed` (bad request, no `cwd`) and closes nothing, so update each machine after the orchestrator, as before.
+The close request is new to the deliver protocol: a host on an earlier build answers it `failed` (bad request, no `cwd`) and closes nothing, which pops up the human, so update each machine after the orchestrator, as before.

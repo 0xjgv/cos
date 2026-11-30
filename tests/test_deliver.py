@@ -70,6 +70,8 @@ if cmd == "rex":
     if args[0] in ("run", "window"):
         out({"window_id": "window:w2", "block_ids": ["block:run"]})
     sys.exit(0)
+if cmd == "ledger" and args[:1] == ["ask"]:
+    out({"seq": 5})
 if cmd == "ledger":
     board = world.get("boards", {}).get(pathlib.Path(os.environ.get("LEDGER_DIR", "")).name)
     sys.exit(1) if board is None else out(board)
@@ -303,7 +305,9 @@ class Deliver(unittest.TestCase):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR + "/", "lead_conversation": CONV}}
         other = {"id": "b", "lead": "lead-b", "state": "review", "fields": {"owner": OWNER, "pr": PR + "0"}}
-        self.world({"boards": self.ledgers(L1=[other], L2=[lead])})
+        boards = self.ledgers(L0=[], L1=[other], L2=[lead])
+        del boards["L0"]  # unreadable, which a task found in a later ledger outlives
+        self.world({"boards": boards})
         reply, calls, err = self.close()
         self.assertEqual(reply, {"id": "c-1", "result": "delivered", "why": "closed a: done"})
         self.assertEqual([(c["argv"], c["ledger"], c["as"]) for c in calls], [(["a"], str(self.state / "L2"), None)])
@@ -342,13 +346,15 @@ class Deliver(unittest.TestCase):
         self.assertEqual(calls[1]["argv"], [
             "ask", "a", f"{PR} ended, and cos close a refused, so its pane and worktree stay: "
                         "cos-close: a: worktree /w has uncommitted changes",
-            "--to", "driver", "--as", "cos", "--key", "auto-close:a"])
+            "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a"])
 
     def test_an_unread_ledger_or_a_bad_close_request_closes_nothing(self):
         self.world({"boards": {}})
         self.ledgers(L1=[])
         reply, calls, _ = self.close()
         self.assertEqual((reply["result"], calls), ("unknown", []))
+        reply, calls, _ = self.close(close=None, id="c-3")
+        self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
         reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-2")
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
 
