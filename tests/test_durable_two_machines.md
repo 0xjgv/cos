@@ -59,6 +59,7 @@ COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 pyth
 Three runs took 4.91 s to 4.97 s.
 Starting `restate-server` and the endpoint takes 1.4 s, starting `far`'s host takes 0.5 s, and each test takes 0.35 s to 1.0 s.
 A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails in seconds.
+`AutoCloseTests` starts its own server and host and waits out its 4 s ack delay in each test, three of them in the retry test, so it adds about 40 s.
 
 ## Not covered
 
