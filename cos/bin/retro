@@ -65,8 +65,8 @@ tasks() {
                 actions: ($act[.id | tostring] // null | if . then {labels, status, end} else null end)}],
      decisions: [.[] | select(.kind == "decision" and .v == 3) | {item, verdict, reason, at, sha}],
      pr: $f.pr, mode: ($f.mode // "default"), profile: ($f.profile // "default"), harness: ($f.harness // "default"),
-     # A Codex lead takes no permission mode, and a task with no worktree never had a lead.
-     permission: (if ($f.harness // "" | startswith("codex:")) or $f.worktree == null then null
+     # A Codex lead takes no permission mode; a task with no lead_conversation never recorded a launched worker.
+     permission: (if ($f.harness // "" | startswith("codex:")) or ($f.lead_conversation // "") == "" then null
                   elif ($f.permission // "") == "" then "bypassPermissions" else $f.permission end)}' "$2"
 }
 

@@ -10,7 +10,7 @@ torn lines and outcomes with no wake skipped,
 mode,
 profile,
 harness,
-permission (`bypassPermissions` for a lead with none or a cleared one, null for a Codex lead or a task with no worktree),
+permission (`bypassPermissions` for a Claude lead with none or a cleared one, null for a Codex lead or a task with no `lead_conversation`),
 PR counts,
 nulls when `gh` fails),
 and each lesson's outcome from `distill/outcomes.jsonl` (default `watching`, cause null, count 1;

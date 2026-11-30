@@ -539,7 +539,6 @@ grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPer
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
-grep -q -- ' permission=' "$tmp/log" && fail "default permission: recorded on the task: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
 git -C "$repo" worktree add -q -b feat-w "$repo/.worktrees/feat-w"
 mkdir -p "$repo/.worktrees/feat-w/.claude/skills/wtonly"
@@ -561,7 +560,8 @@ start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
-# A profile's permission_mode sets the lead's; only a mode other than bypassPermissions goes on the task.
+# A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
+# covered in tests/test_directory.py).
 mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
 printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
 printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
@@ -571,22 +571,6 @@ grep -qF -- "--effort medium --permission-mode auto --task-file" <<<"$(start am 
 rm -f "$tmp/log"
 start am --profile autolead >/dev/null || fail "auto profile: exited $?"
 grep -qF -- "--effort medium --permission-mode auto --task-file" "$tmp/log" || fail "auto profile: launch $(cat "$tmp/log")"
-grep -qF -- "profile=autolead harness=claude:opus:medium owner=" "$tmp/log" || fail "auto profile: fields $(cat "$tmp/log")"
-[[ $(grep -A1 -- '--permission-mode auto' "$tmp/log" | tail -n 1) == "ledger set am permission=auto" ]] ||
-  fail "auto profile: permission not recorded after the launch: $(cat "$tmp/log")"
-# A failed launch records no mode; its rerun does.
-printf 'Try auto again.\n' >"$tmp/brief an.md"
-touch "$tmp/launch-down"
-rm -f "$tmp/log"
-start an --profile autolead >/dev/null 2>&1 && fail "auto retry: the launch did not fail"
-grep -q 'permission=' "$tmp/log" && fail "auto retry: recorded a mode it never ran: $(cat "$tmp/log")"
-rm "$tmp/launch-down"
-start an --profile autolead >/dev/null || fail "auto retry: rerun exited $?"
-grep -qxF "ledger set an permission=auto" "$tmp/log" || fail "auto retry: rerun recorded no mode: $(cat "$tmp/log")"
-# A rerun that finds the live worker records the mode a failed write after its launch left out.
-rm -f "$tmp/log"
-[[ $(start am --profile autolead) == "cos-start: am already has a live worker" ]] || fail "auto live rerun: wrong output"
-grep -qxF "ledger set am permission=auto" "$tmp/log" || fail "auto live rerun: recorded no mode: $(cat "$tmp/log")"
 printf 'Try yolo.\n' >"$tmp/brief bm.md"
 refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
   bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
@@ -848,35 +832,28 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
-# --recover takes the permission mode from the task's profile and records it once the launch succeeds.
+# --recover takes the permission mode from the task's profile.
 jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-: >"$tmp/workers"
-touch "$tmp/launch-down"
-rm -f "$tmp/log"
-recover >/dev/null 2>&1 && fail "failed auto recover: the launch did not fail"
-grep -q 'permission=' "$tmp/log" && fail "failed auto recover: recorded a mode it never ran: $(cat "$tmp/log")"
-rm "$tmp/launch-down"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "auto recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
-[[ $(grep -A1 -- '--permission-mode auto' "$tmp/log" | tail -n 1) == "ledger set r permission=auto" ]] ||
-  fail "auto recover: field $(cat "$tmp/log")"
-# A task that recorded a mode its profile no longer sets clears it on recover.
-jq '.fields.profile = "trial" | .fields.permission = "auto"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-: >"$tmp/workers"
-rm -f "$tmp/log"
-recover >/dev/null || fail "reverted recover: exited $?"
-grep -qF -- "--permission-mode bypassPermissions --task-file" "$tmp/log" && grep -qxF "ledger set r permission=" "$tmp/log" ||
-  fail "reverted recover: $(cat "$tmp/log")"
-# An unknown mode refuses --recover before wt-impl refreshes the worktree.
+# An unknown mode refuses --recover of a lost conversation before wt-impl refreshes the worktree,
+# and lets a resumable one resume with the flags rex-agents recorded.
 jq '.fields.profile = "badmode"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 printf '.env\n' >"$repo/.worktreeinclude"
 echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
 : >"$tmp/workers"
-refuses "recover, unknown mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" --recover r
+rm -f "$tmp/log"
+err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode: exited 0"
+[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
+  fail "recover, unknown mode: stderr $err"
 [[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
-jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+grep -q -e '^wt-impl' -e '^ledger' "$tmp/log" && fail "recover, unknown mode: changed state: $(cat "$tmp/log")"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
+rm "$tmp/resumable"
 # A deleted profile still lets --recover reopen a resumable conversation.
 jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 touch "$tmp/resumable"
