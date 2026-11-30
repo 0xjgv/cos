@@ -148,7 +148,7 @@ async def back_off(ctx, key, who):
     b = await ctx.get("backoff", type_hint=dict) or {}
     to = b["to"] if b.get("key") == key else {}
     n = (to.get(who) or {}).get("n", 0) + 1
-    until = await ctx.time() + min(HOT.total_seconds() * 2 ** (n - 1), BACKOFF_MAX.total_seconds())
+    until = await ctx.time() + min(HOT.total_seconds() * 2 ** min(n - 1, 20), BACKOFF_MAX.total_seconds())
     ctx.set("backoff", {"key": key, "to": {**to, who: {"n": n, "until": until}}})
 
 
@@ -293,11 +293,18 @@ async def nobody(ctx, key, wake_key, base, subs):
 
 
 async def offer(ctx, wake, tried=(), failover=False, first=None):
+    """Offers the wake to the next candidate (walk), first first. A candidate backed off from this wake (back_off), other
+    than first, is skipped when its offer failed (offline), and holds the wake when it went unread (active): nothing is
+    offered and the next read due for it tries again."""
     from .owner import offer as owner_offer
     key, subs = ctx.key(), await entries_of(ctx)
-    found = walk(subs, await ctx.get("owner", type_hint=str), tried, first)
+    found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
+             if s["owner"] == first or s["status"] == "active" or not await backed_off(ctx, wake["key"], s["owner"])]
     if not found:
         return await nobody(ctx, key, wake["key"], wake["packet"], subs)
+    if found[0]["owner"] != first and await backed_off(ctx, wake["key"], found[0]["owner"]):
+        ctx.clear("pending")
+        return False
     target, gen = found[0], ctx.request().id
     ctx.set("wake", wake)
     pending: Pending = {"key": wake["key"], "to": target["owner"], "at": iso(await ctx.time()), "gen": gen,
@@ -549,6 +556,8 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("backoff")
         return
     wake_key = s["wake_key"]
+    if (await ctx.get("backoff", type_hint=dict) or {}).get("key", wake_key) != wake_key:
+        ctx.clear("backoff")
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
     pending = await ctx.get("pending", type_hint=dict)
@@ -558,9 +567,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
         return
     tried = pending.get("tried", []) if same else []
-    found = walk(await entries_of(ctx), await ctx.get("owner", type_hint=str), tried)
-    if found and await backed_off(ctx, wake_key, found[0]["owner"]):
-        return
     ctx.clear("pending")
     if not await settled(ctx, key, s):
         return
@@ -647,7 +653,7 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     if phase == "delivered":
         ctx.set("subscribers", offline(await entries_of(ctx), pending["to"], "no ack", iso(await ctx.time())))
         tried = [*tried, pending["to"]]
-    await offer(ctx, wake, tried, failover=True)
+    await offer(ctx, wake, tried, failover=True, first=pending["to"] if phase == "retry" else None)
 
 
 @pr.handler()

@@ -114,7 +114,10 @@ a new key held to settle retiring the pending wake so its ack timer fails nobody
 and the read after a failed send due at once (the settle kept until delivery).
 Then with `COS_POLL_S` at an hour, so `COS_POLL_HOT_S`, the backoff base, is 60 s: an unreachable subscriber offered a wake once over five reads, again only once its backoff is due, then at 120 s, and at the hour cap, the human popped up once;
 an unread subscriber's wake waiting for it rather than skipping to the next;
-the backoff reset by the session's live hook, its push, its ack, and a new wake key (a healthy read clearing it);
+the backoff reset by the session's live hook, its push, its ack, and a new wake key (a healthy read clearing it, and a key back after another starting over);
+a failed target still backed off passed over for one back live and in a handoff;
+a failed pop-up tried again at the next read with no offer;
+2000 misses staying at the cap;
 with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time.
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 The rest is skipped without `restate-server` on PATH.

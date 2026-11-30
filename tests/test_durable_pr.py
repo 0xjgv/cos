@@ -441,6 +441,61 @@ class BackoffTests(Wakes, unittest.TestCase):
         self.observe(505, "c3", flags=())
         self.assertNotIn("backoff", self.state(505))
 
+    def test_a_failed_target_backed_off_does_not_hold_the_wake_from_one_back_live(self):
+        self.subscribe(507, 1, 2)
+        self.live(507, 1, live=False)
+        reply = self.unread(507, 2)
+        self.observe(507)
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(507)], [conv(507, 1), conv(507, 2)])
+        reply.unlink()
+        self.call(507, "session", {"conv": conv(507, 2), "live": True, "person": "me", "pane": "block:507-2",
+                                   "cwd": "/w/507/2"})
+        self.observe(507, "c2")
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(507)], [conv(507, 1), conv(507, 2), conv(507, 2)])
+        self.assertEqual(self.state(507)["owner"], conv(507, 2))
+
+    def test_a_handoff_skips_a_failed_target_still_backed_off(self):
+        self.subscribe(508, 1, 2)
+        self.live(508, 1, live=False)
+        self.live(508, 2, live=False)
+        self.observe(508)
+        self.call(508, "subscribe", {"sub": sub(508, 1, via="push", push={"sha": "aaaaaaa1", "at": 9})})
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(508)], [conv(508, 1), conv(508, 2), conv(508, 1)])
+        self.assertIn("missed", self.state(508))
+
+    def test_a_wake_key_back_after_another_starts_its_backoff_over(self):
+        self.subscribe(509, 1)
+        self.live(509, 1, live=False)
+        s = self.observe(509)
+        other = pr_state(509, sha="bbbbbbb2")
+        self.put(509, lambda st: st.update(delivered={other["wake_key"]: conv(509, 1)}))
+        self.observe(509, "c2", sha="bbbbbbb2")
+        self.assertNotIn("backoff", self.state(509))
+        self.observe(509, "c3")
+        self.assertEqual(len(self.deliveries(509)), 2)
+        self.assertEqual(self.state(509)["backoff"]["key"], s["wake_key"])
+
+    def test_a_failed_pop_up_is_tried_again_at_the_next_read_with_no_offer(self):
+        self.subscribe(510, 1)
+        self.live(510, 1, live=False)
+        self.flag("fail---notify")
+        self.observe(510)
+        self.assertNotIn("notified", self.state(510))
+        self.flag("fail---notify", False)
+        self.observe(510, "c2")
+        self.assertEqual((len(self.deliveries(510)), len(self.popups(510))), (1, 2))
+        self.assertEqual(self.state(510)["notified"], {"aaaaaaa1": True})
+
+    def test_a_long_run_of_misses_stays_at_the_cap(self):
+        self.subscribe(512, 1)
+        self.live(512, 1, live=False)
+        self.observe(512)
+        self.due_now(512, 1, n=2000)
+        self.observe(512, "c2")
+        got = self.backoff(512, 1)
+        self.assertEqual(got["n"], 2001)
+        self.assertAlmostEqual(got["until"] - time.time(), 3600, delta=15)
+
     def test_the_backoff_resets_on_an_ack(self):
         self.subscribe(506, 1)
         s = self.observe(506)
