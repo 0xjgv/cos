@@ -7,6 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The asker's agent session: a nested claude refuses CLAUDECODE, and a headless claude (a teammate,
+# cos improve's miner) is no lead, chief or child session.
+SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
+               "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
+               "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
+               "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR",
+               "CODEX_THREAD_ID")
 OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
 
 

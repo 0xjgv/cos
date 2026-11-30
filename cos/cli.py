@@ -27,7 +27,8 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py"}
+           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
+           "improve": "improve.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -254,6 +255,17 @@ HELP = (
             "the summary covers the PRs merged since the date (default 7 days ago): median and p90 units, human "
             "prompts and decisions per PR, and the share spent in wake windows",
             "exits 1 when the Restate admin API or a gh read fails, still printing the rest; it writes nothing")),
+        ("improve", "metrics|mine|sample|score", "Phase 0's turn metrics and correction miner, from this machine's "
+         "transcripts", "w", ("improve metrics [--weeks <n>]",
+                              "improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]",
+                              "improve sample [--seed <n>]", "improve score <sample file>"), (
+            "metrics writes <state root>/improve/metrics/<ISO week>.json: product and overhead typed turns, merged "
+            "product changes, turns per change and the guardrails",
+            "mine labels each new typed turn with one `claude -p` on Sonnet per batch, under --max-budget-usd "
+            "(default 5); a rerun labels only turns it has not",
+            "sample writes 100 turns to label (50 the miner flagged as corrections, 50 not); score prints precision "
+            "and recall on corrections",
+            "product repos: ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {\"product\": [\"<owner>/<repo>\", ...]}")),
     )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",

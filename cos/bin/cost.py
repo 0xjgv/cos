@@ -183,10 +183,10 @@ def resolve(prs, at, gh):
     return live[0] if live else max((u for u in prs if at <= ended[u] + AFTER_END), key=ended.get, default=None)
 
 
-def transcripts(since):
-    """Each session transcript changed since `since`, once."""
+def transcripts(since, homes=None):
+    """Each session transcript changed since `since`, once, under each home (default: actions.homes())."""
     found = {}
-    for home in actions.homes():
+    for home in actions.homes() if homes is None else homes:
         for f in sorted(glob.glob(os.path.join(glob.escape(home), "projects", "*", "*.jsonl"))):
             try:
                 if os.path.getmtime(f) >= since:
@@ -196,15 +196,16 @@ def transcripts(since):
     return list(found.values())
 
 
-def read(paths):
-    """Each call by message id ({conv, cwd, branch, at, wake, usage}); the prompts that end a wake window and the
-    WAKE receipts, each (cwd, branch, at, origin kind or PR number) and once by its record's uuid, since a forked
-    transcript copies its parent's; and how many transcripts raised on read. A main-chain call is in a wake window by
+def read(paths, text=False):
+    """Each call by message id ({conv, cwd, branch, at, wake, usage}); the prompts that end a wake window, each
+    (cwd, branch, at, origin kind, and with `text` {uuid, conv, text, suggestion, prev}, prev the agent's last reply
+    before it, else None), and the WAKE receipts, each (cwd, branch, at, PR number), each once by its record's uuid,
+    since a forked transcript copies its parent's; and how many transcripts raised on read. A main-chain call is in a wake window by
     file order, a subagent's by its time, since its records sit in a file of their own."""
     calls, prompts, receipts, unreadable, uuids = {}, [], [], 0, set()
     for path in paths:
         conv, base = "claude-code:" + os.path.basename(path)[:-6], path[:-6]
-        windows, waking, start, ids = [], False, None, set()
+        windows, waking, start, ids, reply, reply_id = [], False, None, set(), "", None
         for f in [path] + sorted(glob.glob(os.path.join(glob.escape(base), "subagents", "*.jsonl"))):
             try:
                 recs = actions.lines(f)
@@ -232,12 +233,21 @@ def read(paths):
                         waking, start = True, start if waking else at
                     elif p and not hdr and actions.classify(p[0], p[1], None) == "end":
                         if new:
-                            prompts.append((cwd, branch, at, p[1]))
+                            prompts.append((cwd, branch, at, p[1], {
+                                "uuid": uuid, "conv": conv, "text": p[0], "prev": reply,
+                                "suggestion": r.get("promptSource") == "suggestion_accepted"} if text else None))
                         if waking:
                             windows.append((start, at))
                         waking = False
                     wake = waking
                 m = r.get("message")
+                if text and not subagent and r.get("type") == "assistant" and r.get("isSidechain") is not True \
+                        and isinstance(m, dict) and isinstance(m.get("content"), list):
+                    said = [b["text"] for b in m["content"] if isinstance(b, dict) and b.get("type") == "text"
+                            and isinstance(b.get("text"), str)]
+                    if said:  # one reply streams one record per block, all under its message id
+                        reply = (reply + "\n" if m.get("id") == reply_id else "") + "\n".join(said)
+                        reply_id = m.get("id")
                 u = m.get("usage") if r.get("type") == "assistant" and isinstance(m, dict) else None
                 if isinstance(u, dict) and isinstance(m.get("id"), str):
                     u = {k: u[v] if isinstance(u.get(v), int) else 0 for k, v in FIELDS.items()}
@@ -438,7 +448,7 @@ def main(argv):
         if c["wake"]:
             add(r["tokens"]["in_wakes"], c["usage"])
         r["sessions"].add(c["conv"])
-    for cwd, branch, at, kind in prompts:
+    for cwd, branch, at, kind, _ in prompts:
         url = resolve(cands[(cwd, branch)], at, gh)
         if url:
             row(url)["prompts"][kind] += 1
