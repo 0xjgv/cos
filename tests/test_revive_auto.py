@@ -46,6 +46,7 @@ class Auto(unittest.TestCase):
         self.items = []
         self.chief_at = "gone"
         self.address = None
+        self.untracked, self.branch_pr, self.popup_ok, self.opened = set(), False, True, None
         self.reopened, self.chiefs, self.popups = [], [], []
         patches = [
             mock.patch.object(effects, "live_workers", lambda env=None: []),
@@ -55,10 +56,13 @@ class Auto(unittest.TestCase):
             mock.patch.object(revive, "now", lambda: self.t),
             mock.patch.object(revive, "inbox", lambda env: self.items),
             mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: self.reopened.append(t["id"])),
-            mock.patch.object(revive, "chief_resume",
-                              lambda ledger, conv, packet: (self.chiefs.append((conv, packet)), (True, "ok"))[1]),
-            mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), True)[1]),
-            mock.patch.object(deliver, "where", lambda conv, pane: (self.chief_at, None)),
+            mock.patch.object(revive, "chief_resume", lambda ledger, conv, packet: (
+                self.chiefs.append((conv, packet)), (True, "ok", self.opened))[1]),
+            mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), self.popup_ok)[1]),
+            mock.patch.object(deliver, "where", lambda conv, pane: (
+                self.chief_at(conv, pane) if callable(self.chief_at) else self.chief_at, None)),
+            mock.patch.object(revive, "tracked", lambda conv: conv not in self.untracked),
+            mock.patch.object(effects, "branch_has_pr", lambda t, timeout=30: self.branch_pr),
         ]
         for p in patches:
             p.start()
@@ -136,7 +140,7 @@ class Auto(unittest.TestCase):
         for _ in range(40):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
-        revive.forget(str(self.ledger))
+        revive.forget(LEAD)
         self.tick()
         self.tick(3)
         self.assertEqual(len(self.reopened), 4)
@@ -161,7 +165,7 @@ class Auto(unittest.TestCase):
         boards = {"cos-x": self.board, "cos-y": {"tasks": [{"id": "b", "state": "active"}]}}
         with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
                 mock.patch.object(revive, "inbox", lambda env: [self.item(20)] if "cos-y" in env["LEDGER_DIR"] else []), \
-                mock.patch.object(revive, "chief_of", side_effect=RuntimeError("boom")):
+                mock.patch.object(revive, "chiefs", side_effect=RuntimeError("boom")):
             self.tick()
             self.tick(3)
             self.assertEqual(self.reopened, ["a"])
@@ -239,11 +243,76 @@ class Auto(unittest.TestCase):
 
     def test_a_chief_is_the_owner_of_a_task_never_a_lead(self):
         sub = lead_task(id="b", lead="b", fields={"owner": LEAD, "lead_conversation": "claude-code:b"})
-        self.assertEqual(revive.chief_of({"tasks": [lead_task(), sub]}, [{"task": "b"}]), (CHIEF, "block:chief"))
+        want = {CHIEF: ("block:chief", [{"task": "b"}])}
+        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}]), want)
         # A lead known only by its rex-agents record is a lead too.
         old = lead_task(fields={"lead_conversation": ""})
         with mock.patch.object(revive, "worker_conversation", lambda owner, name: LEAD if name == "a" else None):
-            self.assertEqual(revive.chief_of({"tasks": [old, sub]}, [{"task": "b"}]), (CHIEF, "block:chief"))
+            self.assertEqual(revive.chiefs({"tasks": [old, sub]}, [{"task": "b"}]), want)
+
+    def test_each_item_goes_to_its_own_chief_and_a_taskless_one_to_its_senders(self):
+        other = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
+        b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b",
+                                                "parent_pane": "block:other"})
+        items = [{"task": "a", "n": 1}, {"task": None, "from": "b", "n": 2}, {"task": None, "from": "heartbeat", "n": 3}]
+        self.assertEqual(revive.chiefs({"tasks": [lead_task(), b]}, items),
+                         {CHIEF: ("block:chief", [items[0]]), other: ("block:other", [items[1]])})
+
+    def test_a_live_chief_does_not_hold_back_another_dead_one(self):
+        other = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
+        b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b", "pr": PR})
+        self.board = {"tasks": [lead_task(fields={"pr": PR}), b]}
+        self.items = [self.item(20, n=1), dict(self.item(20, n=2), task="b")]
+        self.chief_at = lambda conv, pane: "live" if conv == CHIEF else "gone"
+        self.tick()
+        self.assertEqual([c for c, _ in self.chiefs], [other])
+        self.assertIn("#2 on b", self.chiefs[0][1])
+        self.assertNotIn("#1 on a", self.chiefs[0][1])
+
+    def test_a_reopened_chief_is_looked_for_in_its_new_pane(self):
+        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
+        self.items = [self.item(20)]
+        self.opened = "block:new"
+        self.chief_at = lambda conv, pane: "live" if pane == "block:new" else "gone"
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(len(self.chiefs), 1)
+
+    def test_an_untracked_session_is_never_resumed(self):
+        self.untracked = {LEAD, CHIEF}
+        self.board = {"tasks": [lead_task()]}
+        self.items = [self.item(20)]
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((self.reopened, self.chiefs), ([], []))
+
+    def test_a_lead_whose_branch_has_a_pr_or_cannot_be_read_is_not_resumed(self):
+        for has in (True, None):
+            self.branch_pr = has
+            for _ in range(10):
+                self.tick(1)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_failed_pop_up_keeps_the_stop_and_is_sent_again(self):
+        self.popup_ok = False
+        self.tick()
+        for _ in range(120):
+            self.tick(1)
+        self.assertEqual(len(self.reopened), 3, "no resume past the cap while the pop-up fails")
+        self.assertGreater(len(self.popups), 50)
+        self.popup_ok, sent = True, len(self.popups)
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, sent + 1))
+
+    def test_a_try_is_on_disk_before_its_resume_runs(self):
+        seen = []
+        path = self.tmp / ".sessions" / "revives.json"
+        with mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: seen.append(
+                json.loads(path.read_text())[LEAD]["tries"])):
+            self.tick()
+            self.tick(3)
+        self.assertEqual(seen, [[self.t]])
 
 
 
@@ -261,10 +330,36 @@ class ChiefResume(unittest.TestCase):
         with mock.patch.object(deliver, "transcript_home", lambda n: str(home)), \
                 mock.patch.object(deliver, "open_tab", lambda conv, where, argv: tabs.append((conv, where, argv))):
             self.assertEqual(revive.chief_resume("/s/cos-x", CHIEF, "items wait")[0], True)
+            # A last record over the first read window is read whole.
+            path = home / "projects" / "-repo" / f"{native}.jsonl"
+            path.write_text(json.dumps({"cwd": "/old"}) + "\n" + json.dumps({"cwd": str(cwd), "big": "x" * 200000}) + "\n")
+            self.assertEqual(revive.transcript_cwd(str(home), native), str(cwd))
             self.assertEqual(tabs, [(CHIEF, str(cwd), ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={home}", "LEDGER_DIR=/s/cos-x",
                                                        "cos", "chief", "--resume", native, "items wait"])])
         with mock.patch.object(deliver, "transcript_home", lambda n: None):
             self.assertEqual(revive.chief_resume("/s/cos-x", CHIEF, "p")[0], False)
+
+
+
+class Tracked(unittest.TestCase):
+    def test_only_a_claude_session_written_since_auto_first_ran_is_tracked(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        native = LEAD.split(":")[1]
+        transcript = tmp / "home" / "projects" / "-wt" / f"{native}.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text("{}\n")
+        os.utime(transcript, (1000, 1000))
+        with mock.patch.dict(os.environ, {"COS_STATE": str(tmp)}), \
+                mock.patch.object(deliver, "transcript_home", lambda n: str(tmp / "home")):
+            os.environ.pop("LEDGER_DIR", None)
+            self.assertFalse(revive.tracked(LEAD), "ended before --auto first ran")
+            self.assertTrue((tmp / ".sessions" / "revive-since").exists())
+            transcript.touch()
+            self.assertTrue(revive.tracked(LEAD))
+            self.assertFalse(revive.tracked(f"codex:{native}"))
+            transcript.unlink()
+            self.assertFalse(revive.tracked(LEAD))
 
 
 if __name__ == "__main__":

@@ -147,7 +147,7 @@ fi
 if [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ]; then
   echo "GraphQL: Could not resolve to a Repository" >&2; exit 1
 fi
-[ "$1 $2" = "pr view" ] && echo OPEN
+[ "$1 $2" = "pr view" ] && { [ -e "$STUB/pr-merged" ] && echo MERGED || echo OPEN; }
 SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh
@@ -690,6 +690,9 @@ cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation" --recover r
 : >"$tmp/workers"
+touch "$tmp/pr-merged"
+refuses "recover merged" "cos-start: task r's PR https://github.com/o/r/pull/7 is merged: run cos close r" --recover r
+rm "$tmp/pr-merged"
 
 touch "$tmp/resumable"
 # rex-agents' record of r: launched beside its driver, so its resume needs a pane.

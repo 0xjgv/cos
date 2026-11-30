@@ -112,7 +112,8 @@ def reach(ledger, t, text, key, live):
         to = effects.conversation_address(conv) if conv else None
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
-    if where == "gone" and effects.resume_lead(ledger, t, text):
+    pr = (t.get("fields") or {}).get("pr")
+    if where == "gone" and (not pr or effects.pr_state(pr) == "OPEN") and effects.resume_lead(ledger, t, text):
         return True, "reopened with it"
     n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
     return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"

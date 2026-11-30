@@ -276,6 +276,9 @@ hooklog=$COS_STATE/.sessions/hook.log
   sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionStart: POST $COS_RESTATE_ADMIN/query: HTTP 500: " &&
   sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: " ||
   fail "session hooks with restate-server down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+session "SessionEnd, a session id with a path" '{"hook_event_name": "SessionEnd", "session_id": "x/../../escaped", "reason": "logout"}' ""
+[[ -e "$COS_STATE/.sessions/ended/claude-code:x%2F..%2F..%2Fescaped" && ! -e "$COS_STATE/escaped" ]] ||
+  fail "a session id with a path writes outside .sessions/ended: $(find "$COS_STATE" -name '*escaped*')"
 
 log=$tmp/stop.log
 export COS_STATE=$tmp/stop-state

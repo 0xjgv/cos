@@ -245,6 +245,11 @@ if (( recover )); then
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
   profile=$(field profile) harness=$(field harness)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
+  if [[ -n $pr ]]; then
+    pr_now=$(cd "$wt" 2>/dev/null; "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>/dev/null)
+    [[ $pr_now != MERGED && $pr_now != CLOSED ]] ||
+      die "task $lead's PR $pr is $(tr '[:upper:]' '[:lower:]' <<<"$pr_now"): run cos close $lead"
+  fi
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
   first_brief=$cur

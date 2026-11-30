@@ -6,6 +6,7 @@ closes a husk pane (a bare shell with no status records) and resumes its lead as
 resumes a lead with no pane,
 reports a lost conversation with its recover line,
 never resumes a gone lead whose PR is merged or closed (`closed PR: run cos close <task>`) and fails one whose PR cannot be read (exit 1, `--dry-run` too) while one whose PR is open resumes,
+skips a lead that exited cleanly (naming `cos start --recover`) and one live elsewhere on Reason,
 skips another conversation's pane,
 a task with no owner and one not active/review/blocked,
 fails on an unreadable pane,

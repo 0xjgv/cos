@@ -43,6 +43,20 @@ def pr_state(url, timeout=30):
     return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
 
 
+def branch_has_pr(t, timeout=30):
+    """Whether GitHub has a PR, in any state, from the lead's branch: a lead can open one before its task records it.
+    None when it cannot be read."""
+    import claim
+    f = t.get("fields") or {}
+    repo = claim.github_repo(f["worktree"], "origin") if f.get("worktree") and f.get("branch") else ""
+    if not repo:
+        return None
+    ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
+                     "-R", repo, "--head", f["branch"], "--state", "all", "--json", "number", "-q", "length",
+                     timeout=timeout)
+    return out.strip() != "0" if ok and out.strip().isdigit() else None
+
+
 def request_reviewers(pr, number, who, timeout=None):
     m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]

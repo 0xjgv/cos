@@ -82,6 +82,7 @@ class Queue(unittest.TestCase):
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f"\"api graphql\") echo '{merge_method}' ;; "
+                         f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
@@ -344,6 +345,12 @@ class Queue(unittest.TestCase):
         self.assertIn("g me cos decide: the human rejected your PR https://github.com/o/r/pull/2 @ 2222222: wrong base",
                       self.read("resumed"))
         self.assertEqual(self.read("sent"), "")
+
+    def test_reject_never_reopens_a_gone_lead_whose_pr_merged_meanwhile(self):
+        (self.tmp / "pr-merged").touch()
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached", out)
+        self.assertEqual(self.read("resumed"), "")
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)

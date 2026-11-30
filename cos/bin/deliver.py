@@ -36,7 +36,7 @@ import identities
 import ingress
 import leadpane
 import machine
-from claim import state_root
+from claim import end_mark, state_root
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -101,18 +101,19 @@ def has_record(native):
 
 
 def lead_of(conv):
-    """(ledger, task) of the open task whose lead's rex-agents record holds conv; None when no task's does;
-    effects.READ_FAILED when a ledger's board cannot be read."""
+    """(ledger, task) of the task conv leads, by its lead_conversation or its rex-agents record, an open one first;
+    None when no task's does; effects.READ_FAILED when a ledger's board cannot be read."""
+    found = []
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             return effects.READ_FAILED
         for t in board["tasks"]:
-            owner = (t.get("fields") or {}).get("owner") or ""
-            if t.get("state") in ("active", "review", "blocked") \
-                    and identities.worker_conversation(owner, t.get("lead") or t.get("id") or "") == conv:
-                return ledger, t
-    return None
+            f = t.get("fields") or {}
+            if conv in (f.get("lead_conversation"),
+                        identities.worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")):
+                found.append((ledger, t))
+    return min(found, key=lambda lt: lt[1].get("state") in ("done", "dropped"), default=None)
 
 
 def transcript_home(native):
@@ -126,26 +127,35 @@ def transcript_home(native):
 
 
 def open_tab(conv, cwd, argv):
-    """argv in a new tab of the Rex session cos-sessions, made when there is none, labeled conv."""
+    """argv in a new tab of the Rex session cos-sessions, made when there is none, labeled conv; its block id, or
+    None when Rex names none."""
     sessions = leadpane.rex("ls", "--json")["sessions"]
     found = next((s["session_id"] for s in sessions if s.get("label") == SESSIONS), None)
     if found:
-        leadpane.rex("run", "-s", found, "-c", cwd, "--focus=false", "--label", conv, "--json", "--", *argv)
+        got = leadpane.rex("run", "-s", found, "-c", cwd, "--focus=false", "--label", conv, "--json", "--", *argv)
     else:
-        leadpane.rex("new", SESSIONS, "-c", cwd, "--window", conv, "--json", "--", *argv)
+        got = (leadpane.rex("new", SESSIONS, "-c", cwd, "--window", conv, "--json", "--", *argv)
+               .get("initial_windows") or [{}])[0]
+    return next(iter(got.get("block_ids") or []), None) if isinstance(got, dict) else None
 
 
 def resume(conv, cwd, packet):
     """(result, why) of reopening the gone session conv with packet as its next prompt."""
     kind, native = identities.OWNER.fullmatch(conv).groups()
-    if has_record(native):
-        found = lead_of(conv)
-        if found is effects.READ_FAILED:
-            return "unknown", "a ledger board could not be read, so its rex-agents owner is unknown"
-        if not found:
-            return "failed", "its rex-agents record names no open ledger task, so its owner is unknown here"
+    if end_mark(conv).exists():
+        return "failed", f"{conv} exited cleanly, so cos never resumes it"
+    found, record = lead_of(conv), has_record(native)
+    if found is effects.READ_FAILED:
+        return "unknown", "a ledger board could not be read, so whether it leads a task is unknown"
+    if record and not found:
+        return "failed", "its rex-agents record names no ledger task, so its owner is unknown here"
+    if found:
         ledger, t = found
         lead, pr = t.get("lead") or t["id"], (t.get("fields") or {}).get("pr")
+        if t.get("state") in ("done", "dropped"):
+            return "failed", f"{lead}'s task is {t['state']}, so it is never resumed"
+        if not record:
+            return "failed", f"{lead} has no rex-agents record here: cos start --recover {t['id']}"
         state = pr and effects.pr_state(pr)
         if pr and state is None:
             return "unknown", f"{lead}'s PR {pr} could not be read, so it is not resumed"

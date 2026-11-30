@@ -93,6 +93,11 @@ def reopen(ledger, t, pane, text, say):
     return bool(ok)
 
 
+def lead_conv(t):
+    f = t.get("fields") or {}
+    return f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+
+
 def revive_ledger(ledger, live, dry):
     env = dict(os.environ, LEDGER_DIR=ledger)
     label = Path(ledger).name
@@ -100,8 +105,6 @@ def revive_ledger(ledger, live, dry):
     if board is None:
         print(f"{label}: ledger read failed")
         return 1
-    if not dry:
-        forget(ledger)
     failed = 0
     for t in board["tasks"]:
         task, lead, f = t.get("id"), t.get("lead") or t.get("id"), t.get("fields") or {}
@@ -122,10 +125,26 @@ def revive_ledger(ledger, live, dry):
             if state != "OPEN":
                 say(f"closed PR: run cos close {task}")
                 continue
+        conv = lead_conv(t)
+        if conv and end_mark(conv).exists():
+            say(f"exited cleanly: not reopened; cos start --recover {task} reopens it")
+            continue
+        address = effects.conversation_address(conv) if conv else None
+        if address is effects.READ_FAILED:
+            say("failed: Reason cannot be read, so whether it runs elsewhere is unknown")
+            failed += 1
+            continue
+        if address:
+            say(f"live elsewhere: {address}")
+            continue
         if pane:
             say(f"husk: {shlex.join(['rex', '--autostart=false', 'block', 'close', '-s', pane['session'], pane['block']])}")
         say(f"resume as {f['owner']}: {shlex.join(['rex-agents', 'resume', '--name', lead])}")
-        if not dry and not reopen(ledger, t, pane, TEXT, say):
+        if dry:
+            continue
+        if conv:
+            forget(conv)
+        if not reopen(ledger, t, pane, TEXT, say):
             failed += 1
     return failed
 
@@ -136,7 +155,8 @@ def now():
 
 @contextmanager
 def records():
-    """The --auto record, {conv: {ledger, dead, tries, popped}}, under its lock, written back on exit."""
+    """(the --auto record, {conv: {ledger, dead, tries, stopped, popped, pane}}, and a function that writes it), under
+    its lock; it is written on exit too."""
     path = Path(state_root()) / ".sessions" / "revives.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_suffix(".lock"), "a") as lock:
@@ -146,17 +166,19 @@ def records():
         except (OSError, ValueError):
             recs = {}
         recs = recs if isinstance(recs, dict) else {}
-        yield recs
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(recs) + "\n")
-        os.replace(tmp, path)
+
+        def save():
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(recs) + "\n")
+            os.replace(tmp, path)
+        yield recs, save
+        save()
 
 
-def forget(ledger):
-    """A hand-run cos revive is the human or chief acting: --auto starts over for the ledger's sessions."""
-    with records() as recs:
-        for conv in [c for c, r in recs.items() if r.get("ledger") == ledger]:
-            del recs[conv]
+def forget(conv):
+    """A hand-run cos revive of conv is the human or chief acting: --auto starts over for it."""
+    with records() as (recs, _):
+        recs.pop(conv, None)
 
 
 def popup(text):
@@ -165,27 +187,47 @@ def popup(text):
     return isinstance(to, str) and bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
 
 
-def gate(recs, conv, ledger, first_s, act, stuck, say):
-    """Resumes the dead session conv through act when its backoff allows, or pops up stuck once at the cap."""
+def tracked(conv):
+    """Whether cos tracks conv's exits: a Claude Code session whose transcript was written since --auto first ran.
+    One that ended before then may have exited cleanly with no record of it, and a Codex session records none."""
+    kind, native = OWNER.fullmatch(conv).groups()
+    since = Path(state_root()) / ".sessions" / "revive-since"
+    if not since.exists():
+        since.parent.mkdir(parents=True, exist_ok=True)
+        since.touch()
+    home = deliver.transcript_home(native) if kind == "claude-code" else None
+    path = home and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
+    try:
+        return bool(path) and path.stat().st_mtime >= since.stat().st_mtime
+    except OSError:
+        return False
+
+
+def gate(recs, save, conv, ledger, first_s, act, stuck, say):
+    """Resumes the dead session conv through act when its backoff allows; at the cap it stops resuming it and pops up
+    stuck, again each pass until the pop-up goes."""
     t0 = now()
-    r = recs.setdefault(conv, {"ledger": ledger, "dead": None, "tries": [], "popped": None})
+    r = recs.setdefault(conv, {"ledger": ledger, "dead": None, "tries": []})
     r["dead"] = r.get("dead") or t0
     tries = r["tries"] = [x for x in r.get("tries") or [] if t0 - x < HOUR]
-    if r.get("popped") or t0 - r["dead"] < first_s or tries and t0 - tries[-1] < RETRY_S[len(tries) - 1]:
-        return
-    if len(tries) >= CAP:
-        if popup(stuck):
-            r["popped"] = t0
-            say(f"popped up: still down after {CAP} resume attempts in an hour; cos stops resuming it")
-        return
-    tries.append(t0)
-    act()
+    if not r.get("stopped"):
+        if t0 - r["dead"] < first_s or tries and t0 - tries[-1] < RETRY_S[len(tries) - 1]:
+            return
+        if len(tries) < CAP:
+            tries.append(t0)
+            save()  # the try is kept even if this process dies during it
+            act(r)
+            return
+        r["stopped"] = t0
+    if not r.get("popped") and popup(stuck):
+        r["popped"] = t0
+        say(f"popped up: still down after {CAP} resume attempts in an hour; cos stops resuming it")
 
 
 def alive(recs, conv):
     """A session seen live: its death ends, and a session cos stopped resuming was started by someone else."""
     r = recs.get(conv)
-    if r and r.get("popped"):
+    if r and r.get("stopped"):
         del recs[conv]
     elif r:
         r["dead"] = None
@@ -195,60 +237,72 @@ def inbox(env):
     return effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env, timeout=20)
 
 
-def chief_of(board, waiting):
-    """(conversation, pane) of the ledger's chief: the owner of a waiting item's task, else of the newest task with
-    one, never a lead's own conversation."""
+def chiefs(board, waiting):
+    """{chief conversation: (its pane, its items)}: each item goes to the owner of its task (a taskless one, of its
+    sender's), up through each task a lead owns to the session that owns no lead's task; an item with neither
+    waits for its chief by hand."""
     tasks = {t.get("id"): t for t in board["tasks"]}
-    leads = {c for t in board["tasks"] for f in [t.get("fields") or {}]
-             for c in (f.get("lead_conversation"), worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or ""))}
-    newest = sorted(board["tasks"], key=lambda t: t.get("updated") or "", reverse=True)
-    for t in [tasks.get(i.get("task")) or {} for i in waiting] + newest:
-        f = t.get("fields") or {}
-        if OWNER.fullmatch(f.get("owner") or "") and f["owner"] not in leads:
-            return f["owner"], f.get("parent_pane") or None
-    return None, None
+    led = {c: t for t in board["tasks"] for c in [lead_conv(t)] if c}
+    out = {}
+    for i in waiting:
+        t, seen = tasks.get(i.get("task")) or tasks.get(i.get("from")), set()
+        while t and t.get("id") not in seen:
+            seen.add(t.get("id"))
+            f = t.get("fields") or {}
+            owner = f.get("owner") or ""
+            if not OWNER.fullmatch(owner):
+                break
+            if owner in led:
+                t = led[owner]
+                continue
+            out.setdefault(owner, (f.get("parent_pane") or None, []))[1].append(i)
+            break
+    return out
 
 
 def transcript_cwd(home, native):
-    """The cwd the transcript of native last recorded, from its tail."""
+    """The cwd the transcript of native last recorded, read back from its end in growing windows."""
     path = next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
     try:
         with open(path, "rb") as f:
-            f.seek(max(0, f.seek(0, os.SEEK_END) - 65536))
-            lines = f.read().decode(errors="replace").splitlines()
+            size = f.seek(0, os.SEEK_END)
+            span = 65536
+            while True:
+                f.seek(max(0, size - span))
+                lines = f.read().decode(errors="replace").splitlines()
+                for line in reversed(lines[1:] if span < size else lines):
+                    try:
+                        cwd = json.loads(line).get("cwd")
+                    except (ValueError, AttributeError):
+                        continue
+                    if isinstance(cwd, str) and cwd:
+                        return cwd
+                if span >= size:
+                    return None
+                span *= 8
     except (OSError, TypeError):
         return None
-    for line in reversed(lines):
-        try:
-            cwd = json.loads(line).get("cwd")
-        except (ValueError, AttributeError):
-            continue
-        if isinstance(cwd, str) and cwd:
-            return cwd
-    return None
 
 
 def chief_resume(ledger, conv, packet):
-    """(ok, why) of reopening the chief conv as `cos chief --resume` on its ledger, in a tab of cos-sessions."""
-    kind, native = OWNER.fullmatch(conv).groups()
-    if kind != "claude-code":
-        return False, f"no resume here for a {kind} chief"
+    """(ok, why, pane) of reopening the chief conv as `cos chief --resume` on its ledger, in a tab of cos-sessions."""
+    native = OWNER.fullmatch(conv)[2]
     home = deliver.transcript_home(native)
     cwd = home and transcript_cwd(home, native)
     if not cwd or not os.path.isdir(cwd):
-        return False, f"no transcript of {conv} with a directory on this machine"
+        return False, f"no transcript of {conv} with a directory on this machine", None
     config = [] if home == str(Path.home() / ".claude") else [f"CLAUDE_CONFIG_DIR={home}"]
     try:
-        deliver.open_tab(conv, cwd, ["/usr/bin/env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", "--resume",
-                                     native, packet])
+        pane = deliver.open_tab(conv, cwd, ["/usr/bin/env", *config, f"LEDGER_DIR={ledger}", "cos", "chief",
+                                            "--resume", native, packet])
     except (leadpane.Error, LookupError, TypeError) as exc:
-        return False, f"Rex did not open its tab: {exc}"
-    return True, f"cos chief --resume in a new tab of the Rex session {deliver.SESSIONS}"
+        return False, f"Rex did not open its tab: {exc}", None
+    return True, f"cos chief --resume in a new tab of the Rex session {deliver.SESSIONS}", pane
 
 
-def auto_ledger(ledger, live, recs):
-    """One --auto pass over a ledger: its active no-PR leads that died uncleanly, and its chief when it died
-    uncleanly while a driver item waits over ACK_S."""
+def auto_ledger(ledger, live, recs, save):
+    """One --auto pass over a ledger: its active no-PR leads that died uncleanly, and each chief that died uncleanly
+    while a driver item for it waits over ACK_S. Only a tracked session (tracked()) is resumed."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     if board is None:
@@ -256,14 +310,14 @@ def auto_ledger(ledger, live, recs):
         return
     seen = set()
     for t in board["tasks"]:
-        f, lead = t.get("fields") or {}, t.get("lead") or t.get("id")
+        f = t.get("fields") or {}
         if t.get("state") != "active" or f.get("pr"):
             continue
-        conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", lead or "")
-        what, pane = look(t, live)
+        conv = lead_conv(t)
         if not conv or end_mark(conv).exists():
             continue
         seen.add(conv)
+        what, pane = look(t, live)
         if what in ("skipped", "failed"):
             continue
         address = None if what == "live" else effects.conversation_address(conv)
@@ -272,40 +326,50 @@ def auto_ledger(ledger, live, recs):
         if what == "live" or address:  # live here, or elsewhere
             alive(recs, conv)
             continue
+        if not (recs.get(conv) or {}).get("stopped"):
+            if not tracked(conv):
+                continue
+            has = effects.branch_has_pr(t)
+            if has is not False:  # a PR its task does not record yet wakes it; an unread one waits
+                continue
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         stuck = (f"cos: {label}/{t.get('id')}, a lead with no PR, is still down after {CAP} resume attempts in an "
                  f"hour, so cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
-        gate(recs, conv, ledger, GRACE_S, lambda t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say), stuck,
-             say)
+        gate(recs, save, conv, ledger, GRACE_S, lambda r, t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say),
+             stuck, say)
     t0, items = now(), inbox(env)
-    if items is None:  # an unread inbox keeps every record: the chief's may hold its backoff or its stop
+    if items is None:  # an unread inbox keeps every record: a chief's may hold its backoff or its stop
         seen.update(recs)
     waiting = [i for i in items or [] if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
                and t0 - (prstate.epoch(i.get("at")) or t0) > ACK_S]
-    conv, pane = chief_of(board, waiting) if waiting else (None, None)
-    if conv and not end_mark(conv).exists():
+    for conv, (pane, mine) in chiefs(board, waiting).items():
+        if end_mark(conv).exists():
+            continue
         seen.add(conv)
-        at, _ = deliver.where(conv, pane)
+        at, _ = deliver.where(conv, (recs.get(conv) or {}).get("pane") or pane)
         if at in ("live", "elsewhere"):
             alive(recs, conv)
-        elif at == "gone":
-            say = lambda msg: print(f"{label}/chief: {msg}")
-            items = "; ".join(f"#{i.get('n')} on {i.get('task') or '-'}: {' '.join(str(i.get('text')).split())[:120]}"
-                              for i in waiting)
-            packet = (f"cos resumed you: {len(waiting)} ledger inbox item(s) for driver waited over "
-                      f"{ACK_S // 60} minutes while this session was down: {items}. Read ledger inbox, act, and "
-                      "answer what you handled.")
-            stuck = (f"cos: the chief of {label} ({conv}) is still down after {CAP} resume attempts in an hour while "
-                     f"{len(waiting)} inbox item(s) wait, so cos stopped resuming it; start it with cos chief "
-                     f"--resume {OWNER.fullmatch(conv)[2]}")
+            continue
+        if at != "gone" or not (recs.get(conv) or {}).get("stopped") and not tracked(conv):
+            continue
+        say = lambda msg, c=conv: print(f"{label}/chief {c}: {msg}")
+        listed = "; ".join(f"#{i.get('n')} on {i.get('task') or '-'}: {' '.join(str(i.get('text')).split())[:120]}"
+                           for i in mine)
+        packet = (f"cos resumed you: {len(mine)} ledger inbox item(s) for driver waited over {ACK_S // 60} minutes "
+                  f"while this session was down: {listed}. Read ledger inbox, act, and answer what you handled.")
+        stuck = (f"cos: the chief {conv} of {label} is still down after {CAP} resume attempts in an hour while "
+                 f"{len(mine)} inbox item(s) wait, so cos stopped resuming it; start it with cos chief --resume "
+                 f"{OWNER.fullmatch(conv)[2]}")
 
-            def act():
-                ok, why = chief_resume(ledger, conv, packet)
-                say(("resumed: " if ok else "failed: ") + why)
-            gate(recs, conv, ledger, 0, act, stuck, say)
+        def act(r, conv=conv, packet=packet, say=say):
+            ok, why, opened = chief_resume(ledger, conv, packet)
+            if opened:
+                r["pane"] = opened
+            say(("resumed: " if ok else "failed: ") + why)
+        gate(recs, save, conv, ledger, 0, act, stuck, say)
     # A session not looked at this pass keeps its stop and its tries in the hour: only seen live or a hand-run
     # cos revive lifts them, so a chief whose items were answered meanwhile stays stopped for the next one.
-    for c in [c for c, r in recs.items() if r.get("ledger") == ledger and c not in seen and not r.get("popped")
+    for c in [c for c, r in recs.items() if r.get("ledger") == ledger and c not in seen and not r.get("stopped")
               and not any(t0 - x < HOUR for x in r.get("tries") or [])]:
         del recs[c]
 
@@ -319,10 +383,10 @@ def main(argv):
         if live is None:
             print("cos revive --auto: rex-agents status --all failed", file=sys.stderr)
             return 1
-        with records() as recs:
+        with records() as (recs, save):
             for ledger in effects.ledgers()[1]:
                 try:
-                    auto_ledger(ledger, live, recs)
+                    auto_ledger(ledger, live, recs, save)
                 except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
                     print(f"{Path(ledger).name}: cos revive --auto failed: {type(exc).__name__}: {exc}")
         return 0

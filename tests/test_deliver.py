@@ -288,6 +288,33 @@ class Deliver(unittest.TestCase):
             if state in ("MERGED", "CLOSED"):
                 self.assertEqual(reply["why"], f"lead-a's PR {pr} is {state.lower()}: cos close a, never resume it")
 
+    def test_a_session_that_exited_cleanly_is_never_resumed(self):
+        self.transcript()
+        mark = self.state / ".sessions" / "ended" / CONV
+        mark.parent.mkdir(parents=True)
+        mark.write_text("prompt_input_exit")
+        reply, calls, _ = self.deliver()
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertEqual(reply["why"], f"{CONV} exited cleanly, so cos never resumes it")
+        mark.unlink()
+        reply, calls, _ = self.deliver(id="d-2")
+        self.assertEqual(reply["result"], "resumed")
+
+    def test_a_lead_known_by_its_task_alone_is_never_resumed_plain(self):
+        self.transcript()
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        pr = "https://github.com/o/r/pull/7"
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        cases = [(dict(task, fields=dict(task["fields"], pr=pr)), {pr: "MERGED"}, "lead-a has no rex-agents record"),
+                 (dict(task, state="done"), {}, "lead-a's task is done, so it is never resumed"),
+                 (task, {}, "lead-a has no rex-agents record here: cos start --recover a")]
+        for i, (t, states, why) in enumerate(cases):
+            self.world({"boards": {"L1": {"tasks": [t]}}, "pr_states": states})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), t)
+            self.assertTrue(reply["why"].startswith(why), reply["why"])
+
     def test_a_repeated_id_acts_once_and_replays_its_reply(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
         first, calls, _ = self.deliver()

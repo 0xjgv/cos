@@ -43,12 +43,19 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 SH
+# Reason runs with a stripped environment, so the stub holds its own path.
+cat >"$tmp/bin/reason-network" <<SH
+#!/bin/sh
+if [ -e "$tmp/live-\$CLAUDE_CODE_SESSION_ID" ]; then
+  echo '{"sessions": [{"is_me": true, "status": "active", "address": "lp/elsewhere", "since": 1}]}'
+else echo '{"sessions": []}'; fi
+SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-${3##*/}" ] && cat "$STUB/pr-${3##*/}"
 SH
 chmod +x "$tmp/bin/"*
-export STUB=$tmp PATH="$tmp/bin:$PATH"
+export STUB=$tmp PATH="$tmp/bin:$PATH" REASON_NETWORK=$tmp/bin/reason-network COS_STATE=$tmp/state
 
 me=claude-code:aaaa other=claude-code:bbbb
 st=$tmp/state; a=$st/cos-a; b=$st/cos-b
@@ -65,6 +72,8 @@ task() {
   task merged review "$me" "" https://github.com/o/r/pull/2; echo ,
   task closed blocked "$me" "" https://github.com/o/r/pull/3; echo ,
   task unread active "$me" "" https://github.com/o/r/pull/4; echo ,
+  task clean active "$me"; echo ,
+  task far active "$me"; echo ,
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
@@ -91,8 +100,10 @@ echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
 # rex-agents' records: each lead launched beside its driver, so its resume is placed.
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-for n in husk gone lost merged closed unread; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+for n in husk gone lost merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
+mkdir -p "$st/.sessions/ended"; echo prompt_input_exit >"$st/.sessions/ended/claude-code:c-clean"
+touch "$tmp/live-c-far"
 
 rc=0; out=$(LEDGER_DIR=$a revive --dry-run) || rc=$?
 [[ $rc == 1 ]] || fail "dry run with an unreadable PR must exit 1, got $rc: $out"
@@ -110,6 +121,8 @@ grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort -u "$tmp/resumed-beside") == $'block:parent\nblock:scratch' && $(sort -u "$tmp/rex-new") == cos-a-leads && $(grep -c . "$tmp/rex-closed") == 2 ]] ||
   fail "resumed beside: $(cat "$tmp/resumed-beside") in a tab of $(cat "$tmp/rex-new"), closed $(cat "$tmp/rex-closed")"
 grep -qF "cos-a/lost: failed: conversation lost; recover it from its parent: LEDGER_DIR=$a cos start --recover lost" <<<"$out" || fail "lost: $out"
+grep -qx 'cos-a/clean: exited cleanly: not reopened; cos start --recover clean reopens it' <<<"$out" || fail "clean: $out"
+grep -qx 'cos-a/far: live elsewhere: lp/elsewhere' <<<"$out" || fail "far: $out"
 grep -qx 'cos-a/merged: closed PR: run cos close merged' <<<"$out" || fail "merged: $out"
 grep -qx 'cos-a/closed: closed PR: run cos close closed' <<<"$out" || fail "closed: $out"
 grep -qx "cos-a/unread: failed: its PR's state cannot be read, so it stays down" <<<"$out" || fail "unread: $out"

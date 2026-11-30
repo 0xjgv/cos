@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 try:
     import ingress
@@ -45,7 +46,7 @@ def end_mark(conv):
     """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
     --auto never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
     which is not clean."""
-    return Path(state_root()) / ".sessions" / "ended" / conv
+    return Path(state_root()) / ".sessions" / "ended" / quote(conv, safe=":")
 
 
 def git(here, *args):
