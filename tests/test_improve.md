@@ -19,6 +19,7 @@ a `UTF-8` title no ticket,
 a revert by full PR URL joining nothing and counted as a revert,
 a shared prerequisite joining neither PR that names it (2 ambiguous),
 a one-to-one companion joined,
+a link to a revert joining nothing,
 a PR naming two targets (one outside the search) joining neither,
 a ticket-bearing revert joining nothing,
 a lowercase ticket prefix in `improve.json` read as uppercase.
@@ -33,9 +34,9 @@ the budget cap passing what is left to each call rounded down to the cent and st
 an answer with no cost stopping the run with exit 1;
 a correction with no fields, a lesson labeled a question or an answer whose id is no string not cached;
 a second run while one holds the lock exiting 1 with no call;
-output under `COS_STATE` even with a `LEDGER_DIR` in a repository, the directory 0700 and the turn and sample files 0600 under umask 022.
+output under `COS_STATE` and lessons read from every ledger under it even with a `LEDGER_DIR` in a repository, the directory 0700 and the turn and sample files 0600 under umask 022.
 `sample` and `score`: refused with fewer than 50 of either, a cached kickoff not counted;
 50 flagged and 50 unflagged turns shuffled, the sample showing no miner answer or stratum and its key holding them with the stratum sizes;
 no labels exit 1, a second sample refused, a key left behind when only the labels moved surviving a new sample byte for byte, a labeled file with no final newline read whole, a line that is no JSON object named;
-precision and the weighted recall, provisional until 50 labels per stratum, and recall 399/499 failing the 80% gate unrounded.
+precision and the weighted recall, provisional until 50 labels per stratum, recall 399/499 failing the 80% gate unrounded, and exactly 0.8 both ways (which floating point puts at 0.7999999999999999) passing.
 Bad usage.

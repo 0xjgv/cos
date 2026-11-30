@@ -303,12 +303,14 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.sessions(NOW)
         repo_ledger = self.tmp / "code" / "cos" / "ledger"
         repo_ledger.mkdir()
+        self.lesson()  # under the state root, read though LEDGER_DIR names another ledger
         self.env["LEDGER_DIR"] = str(repo_ledger)
         os.chmod(self.tmp, 0o755)
         done = subprocess.run(["sh", "-c", f"umask 022; exec {sys.executable} {SCRIPT} mine"], capture_output=True,
                               text=True, env=self.env)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertFalse((self.tmp / "code" / "cos" / "improve").exists())
+        self.assertIn("ledger lessons 1:", done.stdout)
         d = self.tmp / "state" / "improve"
         self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE((d / "turns.jsonl").stat().st_mode), 0o600)
@@ -396,15 +398,16 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
                p("O/b", 10, body="needs O/a#20"), p("O/b", 11, body="needs O/a#20"), p("O/a", 20),
                p("O/b", 12, body="Follows O/a#21"), p("O/a", 21),
                p("O/a", 30, "COR-77: ship"), p("O/a", 31, 'Revert "COR-77: ship"', branch="cor-77-revert"),
-               p("O/b", 32, body="Needs O/a#33 and O/a#99"), p("O/a", 33)]
+               p("O/b", 32, body="Needs O/a#33 and O/a#99"), p("O/a", 33),
+               p("O/b", 34, body="Follows O/a#35"), p("O/a", 35, 'Revert "y"')]
         got, ambiguous = improve.changes(prs, {"COR"})
         groups = sorted(sorted(x["number"] for x in g) for g in got)
         # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing (by link or
         # ticket), a shared prerequisite joining neither PR that names it, a one-to-one companion joined, a PR naming
         # two targets (one outside the search) joining neither
         self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9], [10], [11], [12, 21], [20], [30], [31],
-                                  [32], [33]])
-        self.assertEqual(ambiguous, 3)
+                                  [32], [33], [34], [35]])
+        self.assertEqual(ambiguous, 4)  # 10, 11, 32, and 34, whose one link names a revert
         cfg = self.tmp / "config" / "cos"
         cfg.mkdir(parents=True)
         (cfg / "improve.json").write_text(json.dumps({"product": ["O/a"], "tickets": ["cor"]}))
@@ -603,6 +606,20 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         edge = self.run_improve("score", str(path))
         self.assertIn("recall 0.8 weighted", edge.stdout)
         self.assertIn("per stratum) fail", edge.stdout)
+        # exactly 0.8 both ways passes: 40/50 flagged right of 51, 6/50 unflagged missed of 85 (40.8 / 51), which
+        # floating point puts at 0.7999999999999999
+        for i, r in enumerate(flagged):
+            r["label"] = "correction" if i < 40 else "other"
+            key[r["id"]]["stratum_size"] = 51
+        for i, r in enumerate(rest):
+            r["label"] = "correction" if i < 6 else "question"
+            key[r["id"]]["stratum_size"] = 85
+        save()
+        Path(str(path)[:-6] + ".key.jsonl").write_text("".join(json.dumps(k) + "\n" for k in key.values()))
+        exact = self.run_improve("score", str(path))
+        self.assertIn("precision 0.8 (40/50", exact.stdout)
+        self.assertIn("recall 0.8 weighted", exact.stdout)
+        self.assertIn("per stratum) pass", exact.stdout)
         path.write_text("not json\n")
         bad = self.run_improve("score", str(path))
         self.assertEqual(bad.returncode, 1)

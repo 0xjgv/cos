@@ -72,11 +72,11 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 
 import actions
 import claim
 import cost
-import effects
 import identities
 import prstate
 import revive
@@ -112,6 +112,14 @@ def state():
     root = os.environ.get("COS_STATE") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cos")
     return os.path.join(root, "improve")
+
+
+def ledgers():
+    """Every ledger under the state root (a folder holding events.jsonl), whatever LEDGER_DIR names."""
+    root = os.path.dirname(state())
+    names = sorted(os.listdir(root)) if os.path.isdir(root) else []
+    return [os.path.join(root, n) for n in names
+            if not n.startswith(".") and os.path.isfile(os.path.join(root, n, "events.jsonl"))]
 
 
 def private(path=None):
@@ -175,7 +183,7 @@ def launches():
     """The texts cos sent leads as human prompts: every brief any ledger task ever named, read now. Matched by text,
     not conversation, since a fork or a recovery moves a kickoff to another one; a brief deleted since is lost."""
     briefs = set()
-    for d in effects.ledgers()[1]:
+    for d in ledgers():
         for e in actions.lines(os.path.join(d, "events.jsonl")):
             f = e.get("fields") if e.get("kind") == "set" else None
             if isinstance(f, dict) and isinstance(f.get("brief"), str):
@@ -312,6 +320,8 @@ def changes(prs, teams):
         return u
     by_num = {(p["repo"], p["number"]): p["url"] for p in prs}
     cross = {p["url"]: {k for k in links(p) if k[0] != p["repo"]} for p in prs if not reverting(p)}
+    reverts = {p["url"] for p in prs if reverting(p)}
+    by_num = {k: u for k, u in by_num.items() if u not in reverts}  # nor is a revert anyone's companion
     named = Counter(u for targets in cross.values() for u in targets)
     tickets, ambiguous = {}, 0
     for p in prs:
@@ -432,8 +442,10 @@ def metrics(args):
                          "a hot-fix is a PR with hotfix in its title or branch that names the PR",
                          "turns typed to a chief on a default branch count as overhead, even when they drive "
                          "product work"]}
-        with open(os.path.join(out, f"{k}.json"), "w") as fh:
+        path = os.path.join(out, f"{k}.json")
+        with open(path + ".tmp", "w") as fh:  # replaced whole, since it may hold the only whole-week measure
             json.dump(doc, fh, indent=2)
+        os.replace(path + ".tmp", path)
         print(f"{k} (transcripts {covered}): product turns {doc['product_turns']} overhead {doc['overhead_turns']} "
               f"(accepted suggestions {w['accepted_suggestions']['product']}+"
               f"{w['accepted_suggestions']['overhead']}), changes "
@@ -457,7 +469,7 @@ def lessons(since):
     """Each `ledger say "lesson: ..."` since `since`: {id, at, cwd, branch, text, prev, task}, cwd and branch its
     task's worktree and branch when the ledger records them."""
     out = []
-    for d in effects.ledgers()[1]:
+    for d in ledgers():
         fields = {}
         for e in actions.lines(os.path.join(d, "events.jsonl")):
             text, at, task = e.get("text"), prstate.epoch(e.get("at")), e.get("task")
@@ -746,18 +758,19 @@ def score(args):
         sizes[r["stratum"]]["size"] = r["stratum_size"]
         sizes[r["stratum"]]["hit"] += r["label"] == "correction"
     f, u = sizes["flagged"], sizes["unflagged"]
-    precision = f["hit"] / f["n"] if f["n"] else None
-    tp = f["hit"] * f["size"] / f["n"] if f["n"] else 0
-    fn = u["hit"] * u["size"] / u["n"] if u["n"] else 0
+    # exact fractions, so a score of exactly 0.8 meets the gate
+    precision = Fraction(f["hit"], f["n"]) if f["n"] else None
+    tp = Fraction(f["hit"] * f["size"], f["n"]) if f["n"] else 0
+    fn = Fraction(u["hit"] * u["size"], u["n"]) if u["n"] else 0
     recall = tp / (tp + fn) if f["n"] and u["n"] and tp + fn else None  # no unflagged label, no evidence of misses
     if f["n"] < SAMPLE or u["n"] < SAMPLE or len(rows) < len(sampled):
         gate = f"provisional (labeled flagged {f['n']}/{SAMPLE}, unflagged {u['n']}/{SAMPLE})"
     else:
-        gate = "pass" if precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8 \
+        gate = "pass" if precision is not None and recall is not None and min(precision, recall) >= Fraction(4, 5) \
             else "fail"
 
     def shown(x):
-        return None if x is None else round(x, 3)
+        return None if x is None else round(float(x), 3)
     print(f"labeled {len(rows)} of {len(sampled)}: precision {shown(precision)} ({f['hit']}/{f['n']} flagged are "
           f"corrections), recall {shown(recall)} weighted (raw {f['hit']}/{f['hit'] + u['hit']}; "
           f"{u['hit']}/{u['n']} unflagged are corrections, of {u['size']}); gate (both >= 0.8 on "
