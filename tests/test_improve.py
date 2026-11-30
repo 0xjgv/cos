@@ -211,7 +211,8 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         prompts = [x for x in (self.tmp / "claude-stdin").read_text().split("\0") if x]
         self.assertIn('"prev": "Done: the export works."', prompts[0])
         self.assertNotIn("noise", prompts[0])
-        rows = {r["id"]: r for r in map(json.loads, (self.tmp / "state" / "improve" / "turns.jsonl").read_text().splitlines())}
+        lines = (self.tmp / "state" / "improve" / "turns.jsonl").read_text().splitlines()
+        rows = {r["id"]: r for r in map(json.loads, lines)}
         self.assertEqual(sorted(rows), ["u1", "u2", "u3", "u4", "u5"])
         self.assertEqual(rows["u1"]["type"], "correction")
         self.assertEqual(rows["u1"]["correction"]["theme"], "Misread intent or requirement")

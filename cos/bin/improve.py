@@ -20,8 +20,9 @@ Corgea/test-doghouse; a local repository matches by its directory name.
 metrics writes <state root>/improve/metrics/<ISO week>.json for each of the last n complete ISO weeks (UTC, default
 4): how much of the week the transcripts cover (full, partial or none, from the first API call read), product turns,
 overhead turns, accepted suggestions, merged product changes and PRs, product turns per change for the week and the
-4 weeks to it (none unless the transcripts cover all 4), and the guardrails: product PRs reverted or hot-fixed within 14 days of merging,
-reviews requesting changes per merged product PR, and token units (cos cost's weights) on product and overhead calls.
+4 weeks to it (none unless the transcripts cover all 4), and the guardrails: product PRs reverted or hot-fixed within
+14 days of merging, reviews requesting changes per merged product PR, and token units (cos cost's weights) on product
+and overhead calls.
 A change is one merged task: merged product PRs join when one's body links another in a different repository (a
 test-doghouse PR naming its doghouse PR) or their titles or branches share a ticket key (COR-123); it lands in the
 week its last PR merged. The PRs come from one paginated GitHub search per product repository, as its owner's gh
@@ -137,7 +138,8 @@ def week_starts(n, now):
 
 
 def merged_prs(repos, since):
-    """Every PR merged in repos since `since`: {url, repo, number, title, body, branch, merged_at, changes_requested}."""
+    """Every PR merged in repos since `since`: {url, repo, number, title, body, branch, merged_at,
+    changes_requested}."""
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
     out = []
     for full in repos:
@@ -285,7 +287,8 @@ def metrics(args):
         with open(os.path.join(out, f"{k}.json"), "w") as fh:
             json.dump(doc, fh, indent=2)
         print(f"{k} (transcripts {covered}): product turns {doc['product_turns']} overhead {doc['overhead_turns']} "
-              f"(accepted suggestions {w['accepted_suggestions']['product']}+{w['accepted_suggestions']['overhead']}), changes "
+              f"(accepted suggestions {w['accepted_suggestions']['product']}+"
+              f"{w['accepted_suggestions']['overhead']}), changes "
               f"{doc['merged_product_changes']} ({doc['merged_product_prs']} PRs), per change "
               f"{doc['product_turns_per_change']}, rolling 4w {doc['rolling_4w']['product_turns_per_change']}")
     print(f"wrote {out}")
@@ -489,7 +492,8 @@ def sample(args):
 def score(args):
     if len(args) != 1:
         return usage()
-    rows = [r for r in actions.lines(args[0]) if r.get("label") in TYPES and r.get("stratum") in ("flagged", "unflagged")]
+    rows = [r for r in actions.lines(args[0])
+            if r.get("label") in TYPES and r.get("stratum") in ("flagged", "unflagged")]
     if not rows:
         print(f"cos improve: {args[0]}: no labeled rows", file=sys.stderr)
         return 1
