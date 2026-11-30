@@ -70,7 +70,7 @@ set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
@@ -218,7 +218,7 @@ launch_steps() {
   local launch=(python3 "$pkg/bin/leadpane.py" --beside "$parent_pane" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
-  [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
+  [[ $kind != claude ]] || launch+=(--permission-mode "${permission:-bypassPermissions}")
   launch+=(--task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH"
@@ -368,7 +368,10 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")
+# Only a mode other than the default goes on the task, for cos retro to split out.
+permission_field=""
+[[ ${permission:-bypassPermissions} == bypassPermissions ]] || permission_field=$permission
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${permission_field:+"permission=$permission_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

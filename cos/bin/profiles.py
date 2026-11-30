@@ -20,6 +20,8 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
 CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
+# shortcut: the choices `claude --help` lists for --permission-mode; update when Claude Code adds one.
+PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual", "plan")
 
 
 class Error(Exception):
@@ -213,6 +215,9 @@ def resolve(name="", harness=None, worktree=None):
     else:
         if "codex_plugin" in meta:
             raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
+        if out["permission_mode"] and out["permission_mode"] not in PERMISSION_MODES:
+            raise Error(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
+                        f"use one of {', '.join(PERMISSION_MODES)}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
         out["settings"] = settings(meta, name, path, worktree)
     out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])

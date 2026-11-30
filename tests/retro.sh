@@ -49,7 +49,7 @@ JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)
 [[ $(wc -l <<<"$out") -eq 1 ]] || fail "expected one record, got: $out"
-want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":[{"seq":5,"at":"2026-11-10T09:40:00Z","text":"chief overruled port choice; brief named 8031","outcome":{"status":"watching","cause":null,"count":1,"last":"2026-11-10T09:40:00Z"}}],"wakes":[],"decisions":[{"item":"cos-x:ready:a","verdict":"reject","reason":"split the migration","at":"2026-11-10T13:00:00Z","sha":"abc1234abc"}],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default","profile":"default","harness":"default"}'
+want='{"ledger":"cos-x","task":"a","title":"Task A","repo":"~/r","sha":"abc1234","outcome":"done","created":"2026-11-10T08:00:00Z","closed":"2026-11-10T14:00:00Z","hours":6,"blocked":1,"asks":1,"lessons":[{"seq":5,"at":"2026-11-10T09:40:00Z","text":"chief overruled port choice; brief named 8031","outcome":{"status":"watching","cause":null,"count":1,"last":"2026-11-10T09:40:00Z"}}],"wakes":[],"decisions":[{"item":"cos-x:ready:a","verdict":"reject","reason":"split the migration","at":"2026-11-10T13:00:00Z","sha":"abc1234abc"}],"pr":"https://github.com/o/r/pull/1","pr_commits_after_open":1,"pr_reviews":2,"pr_review_comments":3,"mode":"default","profile":"default","harness":"default","permission":"default"}'
 [[ $(jq -cS . <<<"$out") == "$(jq -cS . <<<"$want")" ]] || { diff <(jq -S . <<<"$out") <(jq -S . <<<"$want") >&2 || true; fail "record"; }
 
 [[ $("$root/bin/retro" | jq -r .task | paste -sd, -) == "a,old" ]] || fail "all closed tasks"
@@ -62,9 +62,9 @@ cat >"$COS_STATE/cos-y/events.jsonl" <<'JSONL'
 JSONL
 [[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | .mode') == codemode ]] ||
   fail "code mode record"
-jq -c 'if .kind == "set" and .fields.mode then .fields.profile = "poteto" | .fields.harness = "claude:sonnet:high" else . end' "$COS_STATE/cos-y/events.jsonl" >"$COS_STATE/cos-y/e" &&
+jq -c 'if .kind == "set" and .fields.mode then .fields.profile = "poteto" | .fields.harness = "claude:sonnet:high" | .fields.permission = "auto" else . end' "$COS_STATE/cos-y/events.jsonl" >"$COS_STATE/cos-y/e" &&
   mv "$COS_STATE/cos-y/e" "$COS_STATE/cos-y/events.jsonl"
-[[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | "\(.profile) \(.harness)"') == "poteto claude:sonnet:high" ]] ||
+[[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | "\(.profile) \(.harness) \(.permission)"') == "poteto claude:sonnet:high auto" ]] ||
   fail "profile record"
 rm -r "$COS_STATE/cos-y"
 

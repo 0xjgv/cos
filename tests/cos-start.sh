@@ -553,6 +553,7 @@ grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPer
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
+grep -q -- ' permission=' "$tmp/log" && fail "default permission: recorded on the task: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
 git -C "$repo" worktree add -q -b feat-w "$repo/.worktrees/feat-w"
 mkdir -p "$repo/.worktrees/feat-w/.claude/skills/wtonly"
@@ -574,6 +575,21 @@ start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
+# A profile's permission_mode sets the lead's; only a mode other than bypassPermissions goes on the task.
+mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
+printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
+printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
+printf 'Try auto.\n' >"$tmp/brief am.md"
+grep -qF -- "--effort medium --permission-mode auto --task-file" <<<"$(start am --profile autolead --dry-run)" ||
+  fail "auto profile: dry run $(start am --profile autolead --dry-run)"
+rm -f "$tmp/log"
+start am --profile autolead >/dev/null || fail "auto profile: exited $?"
+grep -qF -- "--effort medium --permission-mode auto --task-file" "$tmp/log" || fail "auto profile: launch $(cat "$tmp/log")"
+grep -qF -- "profile=autolead harness=claude:opus:medium permission=auto owner=" "$tmp/log" || fail "auto profile: field $(cat "$tmp/log")"
+printf 'Try yolo.\n' >"$tmp/brief bm.md"
+refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
+  bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
+[[ ! -e $tmp/tasks/bm.json ]] && ! git -C "$repo" rev-parse -q --verify feat-bm >/dev/null || fail "unknown permission mode: changed state"
 
 # Codex profiles with inline files require the developer-instruction channel, even with a legacy brief.
 export CODEX_HOME="$tmp/codex settings"
@@ -827,6 +843,12 @@ jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+# --recover takes the permission mode from the task's profile.
+jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "auto recover: exited $?"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"

@@ -177,6 +177,13 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve()["permission_mode"], "")
         self.assertEqual(profiles.resolve("poteto")["permission_mode"], "bypassPermissions")
 
+    def test_unknown_permission_mode_is_refused(self):
+        self.profile("yolo", "permission_mode: yolo\n")
+        with self.assertRaises(profiles.Error) as caught:
+            profiles.resolve("yolo")
+        self.assertEqual(str(caught.exception), "profile yolo: unknown permission_mode 'yolo': use one of "
+                         "acceptEdits, auto, bypassPermissions, dontAsk, manual, plan")
+
     def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
         meta, terms = profiles.parse(profiles.find("poteto"))
         for text in (meta["description"], terms):
