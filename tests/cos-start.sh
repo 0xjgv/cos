@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS COS_DEFAULT_PROFILE
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -575,6 +575,29 @@ grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --a
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
 
+# COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default, an empty variable and an explicit profile beat it.
+printf 'Default profile.\n' >"$tmp/brief dp.md"
+dp_args=(dp --repo "$repo" --branch feat-dp --title "Lead dp" --brief "$tmp/brief dp.md" --done D)
+COS_DEFAULT_PROFILE=nope refuses "unknown default profile" "cos-start: no profile 'nope': cos profiles lists them" "${dp_args[@]}"
+[[ ! -e $tmp/tasks/dp ]] || fail "unknown default profile: made the task"
+plain=$(start dp --dry-run) || fail "plain dry run: exited $?"
+[[ $(COS_DEFAULT_PROFILE=poteto start dp --profile default --dry-run) == "$plain" ]] || fail "--profile default: not the plain lead"
+[[ $(COS_DEFAULT_PROFILE= start dp --dry-run) == "$plain" ]] || fail "empty COS_DEFAULT_PROFILE: not the plain lead"
+grep -q 'profile=' <<<"$plain" && fail "plain dry run: a profile field: $plain"
+[[ $(COS_DEFAULT_PROFILE=poteto start dp --dry-run) == "$(start dp --profile poteto --dry-run)" ]] ||
+  fail "default profile dry run: not --profile poteto's"
+[[ $(COS_DEFAULT_PROFILE=poteto start dp --profile trial --dry-run) == "$(start dp --profile trial --dry-run)" ]] ||
+  fail "default profile: --profile trial did not win"
+grep -qF -- "profile=poteto harness=claude:fable:max owner=" <<<"$(COS_DEFAULT_PROFILE=poteto start dp --harness claude:fable:max --dry-run)" ||
+  fail "default profile: --harness did not override its harness"
+rm -f "$tmp/log"
+COS_DEFAULT_PROFILE=poteto start dp >/dev/null || fail "default profile: exited $?"
+grep -qF -- "sha=$sha profile=poteto harness=claude:opus:medium owner=" "$tmp/log" || fail "default profile: fields $(cat "$tmp/log")"
+grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode" "$tmp/log" || fail "default profile: harness $(cat "$tmp/log")"
+grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log" ||
+  fail "default profile: launch $(cat "$tmp/log")"
+[[ $(grep -cxF -- "$profile_heading" "$tmp/brief dp.terms.md") == 1 ]] || fail "default profile: terms $(cat "$tmp/brief dp.terms.md")"
+
 # Codex profiles with inline files require the developer-instruction channel, even with a legacy brief.
 export CODEX_HOME="$tmp/codex settings"
 sol_skill="$CODEX_HOME/plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
@@ -770,7 +793,9 @@ cmp -s "$terms1" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") || 
   fail "recover brief: want one unpushed commit in $(cat "$new1")"
 
 rm "$tmp/launch-down" "$tmp/log"
-out=$(recover) || fail "recover rerun: exited $?"
+# A task with no profile field keeps none: --recover never reads COS_DEFAULT_PROFILE.
+[[ $(jq -r '.fields.profile // ""' "$tmp/tasks/r.json") == "" ]] || fail "recover rerun: task r has a profile"
+out=$(COS_DEFAULT_PROFILE=poteto recover) || fail "recover rerun: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: recovered r in $rwt from $new1" ]] || fail "recover rerun: got '$out'"
 [[ ! -e $rbrief.recover-2.md ]] || fail "recover rerun: wrote a second brief"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
