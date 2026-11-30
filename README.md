@@ -726,7 +726,7 @@ the rule broken (file:line in the CLAUDE.md and AGENTS.md shown to it, else none
 a theme and a draft replay case.
 It stops before a batch once the run spent the cap (default $5) and prints counts by type and theme and its cost; a rerun labels only new turns.
 `cos improve sample [--seed <n>]` writes `sample-<date>.jsonl`, 50 turns the miner flagged as corrections and 50 it did not, for you to set each `label`;
-`cos improve score <file>` prints precision and recall on corrections, recall weighted by each stratum's size, and whether both reach Phase 0's 80%.
+`cos improve score <file>` prints precision and recall on corrections, recall weighted by each stratum's size, and whether both reach Phase 0's 80%, a pass only once every sampled row has a label.
 `cos serve` does not run it yet.
 
 ## Files

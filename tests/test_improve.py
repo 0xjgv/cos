@@ -186,6 +186,16 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual((w["product_turns"], w["overhead_turns"]), (1, 4))
         self.assertIn("repo:0xjgv/cos ", (self.tmp / "gh-calls").read_text())
 
+    def test_coverage_counts_transcripts_older_than_the_window(self):
+        self.sessions(LAST)
+        old = monday(9) + timedelta(days=1)  # before the 4 weeks a 1-week report reads
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        done = self.run_improve("metrics", "--weeks", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual((w["transcripts"], w["rolling_4w"]["transcripts_full"]), ("full", True))
+        self.assertEqual(w["rolling_4w"]["product_turns"], 3)
+
     def lesson(self):
         d = self.tmp / "state" / "cos-x"
         d.mkdir(parents=True)
@@ -272,8 +282,17 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
             r["label"] = "correction"
         path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
         half = self.run_improve("score", str(path))
+        self.assertIn("labeled 50 of 100", half.stdout)
         self.assertIn("recall None weighted", half.stdout)
-        self.assertIn("gate (both >= 0.8) fail", half.stdout)
+        self.assertIn("every row labeled) incomplete", half.stdout)
+        for r in flagged + rest:
+            r["label"] = None
+        flagged[0]["label"], rest[0]["label"] = "correction", "question"
+        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        two = self.run_improve("score", str(path))  # perfect on 2 rows is no pass
+        self.assertIn("precision 1.0", two.stdout)
+        self.assertIn("recall 1.0", two.stdout)
+        self.assertIn("every row labeled) incomplete", two.stdout)
         for i, r in enumerate(flagged):
             r["label"] = "correction" if i < 40 else "other"
         for i, r in enumerate(rest):
@@ -284,7 +303,8 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         # precision 40/50; recall weights each stratum by its size: 40*60/50 = 48 found, 5*200/50 = 20 missed
         self.assertIn("precision 0.8 (40/50", done.stdout)
         self.assertIn("recall 0.706 weighted (raw 40/45", done.stdout)
-        self.assertIn("gate (both >= 0.8) fail", done.stdout)
+        self.assertIn("labeled 100 of 100", done.stdout)
+        self.assertIn("every row labeled) fail", done.stdout)
 
     def test_bad_config_and_gh_reply(self):
         (self.tmp / "config" / "cos").mkdir(parents=True)

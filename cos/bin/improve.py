@@ -38,7 +38,7 @@ each call, and prints the counts by type and theme over the window and the run's
 sample writes <state root>/improve/sample-<date>.jsonl: 50 turns the miner labeled correction and 50 it did not
 (fewer when there are fewer), each with its stratum's size, and an empty `label` for you to set to a type. score reads
 one and prints precision and recall on corrections, recall weighted by stratum size, since the sample oversamples
-corrections.
+corrections; the gate passes only once every sampled row has a label.
 
 Everything it writes stays under <state root>/improve/, since turns quote customer code. Runs under the system
 python3 (3.9); stdlib only.
@@ -115,14 +115,16 @@ def homes():
 
 
 def read(since):
-    """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, and the calls)."""
+    """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
+    then, and the time of the earliest call read at all, where the transcripts begin)."""
     calls, prompts, _, _ = cost.read(cost.transcripts(since, homes()))
     turns = []
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
         if kind == "human" and text and isinstance(t["uuid"], str) and at is not None and at >= since:
             turns.append(dict(t, at=at, cwd=cwd, branch=branch, text=text))
-    return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since]
+    times = [c["at"] for c in calls.values() if c["at"] is not None]
+    return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since], min(times, default=None)
 
 
 def week_of(at):
@@ -228,7 +230,7 @@ def metrics(args):
     starts = week_starts(n + 3, now)
     repos = product_repos()
     names = {r.split("/")[1].lower() for r in repos}
-    turns, calls = read(starts[0])
+    turns, calls, first = read(starts[0])
     prs = merged_prs(repos, starts[0])
     weeks = {}
     for s in starts:
@@ -254,7 +256,6 @@ def metrics(args):
         if w:
             w["prs"].append(p)
     reverted = broken(prs)
-    first = min((c["at"] for c in calls), default=None)
     for w in weeks.values():
         end = w["start"] + WEEK_S
         w["transcripts"] = "none" if first is None or first >= end else "partial" if first > w["start"] else "full"
@@ -441,7 +442,7 @@ def mine(args):
         raise ValueError(size)
     os.makedirs(state(), exist_ok=True)
     names = {r.split("/")[1].lower() for r in product_repos()}
-    turns, _ = read(since)
+    turns, _, _ = read(since)
     for t in turns:
         t["product"] = is_product(t["cwd"], t["branch"], names)
     tpath, lpath = os.path.join(state(), "turns.jsonl"), os.path.join(state(), "lessons.jsonl")
@@ -492,8 +493,8 @@ def sample(args):
 def score(args):
     if len(args) != 1:
         return usage()
-    rows = [r for r in actions.lines(args[0])
-            if r.get("label") in TYPES and r.get("stratum") in ("flagged", "unflagged")]
+    sampled = [r for r in actions.lines(args[0]) if r.get("stratum") in ("flagged", "unflagged")]
+    rows = [r for r in sampled if r.get("label") in TYPES]
     if not rows:
         print(f"cos improve: {args[0]}: no labeled rows", file=sys.stderr)
         return 1
@@ -509,10 +510,11 @@ def score(args):
     tp = f["hit"] * f["size"] / f["n"] if f["n"] else 0
     fn = u["hit"] * u["size"] / u["n"] if u["n"] else 0
     recall = ratio(tp, tp + fn, 3) if f["n"] and u["n"] else None  # no unflagged label, no evidence of misses
-    gate = precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8
-    print(f"labeled {len(rows)}: precision {precision} ({f['hit']}/{f['n']} flagged are corrections), recall "
+    gate = "incomplete" if len(rows) < len(sampled) else \
+        "pass" if precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8 else "fail"
+    print(f"labeled {len(rows)} of {len(sampled)}: precision {precision} ({f['hit']}/{f['n']} flagged are corrections), recall "
           f"{recall} weighted (raw {f['hit']}/{f['hit'] + u['hit']}; {u['hit']}/{u['n']} unflagged are "
-          f"corrections, of {u['size']}); gate (both >= 0.8) {'pass' if gate else 'fail'}")
+          f"corrections, of {u['size']}); gate (both >= 0.8, every row labeled) {gate}")
     return 0
 
 
