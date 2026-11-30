@@ -49,21 +49,17 @@ KEEP_S = 7 * 86400
 
 def parse(r):
     """r when it is a deliver or close request, else a ValueError naming what is wrong."""
-    if "close" in r:
-        checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
-                  ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"),
-                  ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
-        for key, ok, want in checks:
-            if not ok:
-                raise ValueError(f"{key} must be {want}")
-        return r
     pane = r.get("pane")
-    checks = (("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>"),
-              ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
-              ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
-              ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
-              ("resume", isinstance(r.get("resume"), bool), "true or false"),
-              ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
+    conv = ("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>")
+    reply = ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id")
+    if "close" in r:
+        checks = (conv, ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"), reply)
+    else:
+        checks = (conv,
+                  ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
+                  ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
+                  ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
+                  ("resume", isinstance(r.get("resume"), bool), "true or false"), reply)
     for key, ok, want in checks:
         if not ok:
             raise ValueError(f"{key} must be {want}")

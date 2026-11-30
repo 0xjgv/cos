@@ -95,7 +95,7 @@ A `round <k>: …` line under the header means the same checks failed on your la
 
 `<flags>` joins what needs you: `conflict` (the PR conflicts with its base), `ci-failed`, `changes-requested` (a review requested changes on this head), `review-threads` (unresolved review threads), `pr-comments` (a PR comment or review body you have not answered). A message carries only the lines for its flags. You get one wake per head SHA, set of flags and open threads; a push, a new flag, a new thread, a reviewer's answer in an open thread or a base that moved while your PR conflicts wakes you again; your own reply does not. Green checks, a pending review, running checks or a base that moved without conflict never wake you; the human finds the PR in `cos queue` once it is ready to merge.
 
-Record your `lesson:` lines before the PR merges, since cos closes you after it. When the PR merges or closes, you get one line saying so. Send `DONE: PR <url> merged` (or `closed`) to `CHIEF`, then end your turn: 15 minutes after that line, cos runs `cos close` on your task, which ends your session and removes your worktree. Leave the worktree clean, or the close is refused and goes to `CHIEF`.
+Record your `lesson:` lines before the PR merges, since cos closes you after it. When the PR merges or closes, you get one line saying so. Send `DONE: PR <url> merged` (or `closed`) to `CHIEF`, then end your turn: 15 minutes after the line that told you, cos runs `cos close` on your task, which ends your session and removes your worktree. Leave the worktree clean, or the close is refused and goes to `CHIEF`.
 
 Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, review and open threads.
 
