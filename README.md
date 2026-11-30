@@ -722,11 +722,10 @@ and token units on product and overhead calls.
 A change is one merged task: PRs join when they share a ticket key (a Linear issue link, or a key with a configured prefix leading the title or branch) or by a companion link, one PR's body naming exactly one PR in another repository that no other PR names (a revert links nothing);
 a shared prerequisite joins nothing, and `ambiguous_links` counts such PRs.
 A change lands in the week its last PR merged; a revert joins nothing.
-A rerun that sees less of a week than an earlier run measured whole keeps the earlier transcript measures and refreshes the GitHub ones.
+Each week a run reads, the earlier weeks of a rolling total included, is saved in `metrics/measured.json`, so a rerun that sees less of a week than an earlier run measured whole keeps the earlier transcript measures and refreshes the GitHub ones.
 Known limits: a hot-fix is a PR with hotfix in its title or branch that names the PR; turns typed to a chief on a default branch count as overhead even when they drive product work; a human message whose record also carries a WAKE or cos notice is lost with it.
 More known limits, from the self-review: a brief edited or deleted after launch no longer marks its kickoff, and `cos start --recover`'s resume text is counted;
 two tasks whose PRs link the same Linear issue join, and a companion link is judged within the PRs the search found, so `--weeks` can change it;
-a rerun keeps a whole week only for weeks it writes, not the earlier weeks in a rolling total;
 a closed worktree's turns are shown the main checkout's rules, and every batch sees the CLAUDE.md of every Claude home;
 a subagent transcript is read only when its parent changed since the cutoff;
 change-request rounds read a PR's first 100 such reviews.

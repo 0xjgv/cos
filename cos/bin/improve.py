@@ -400,19 +400,29 @@ def metrics(args):
     keys = list(weeks)
     out = os.path.join(private(), "metrics")
     os.makedirs(out, exist_ok=True)
+    # every week this run read, the earlier weeks of each rolling total too, so a rerun after Claude Code deleted
+    # their sessions keeps what an earlier run measured whole and refreshes only what GitHub gives
+    store = os.path.join(out, "measured.json")
+    try:
+        with open(store) as fh:
+            measured = json.load(fh)
+    except (OSError, ValueError):
+        measured = {}
     for k, w in weeks.items():
-        w["turns_measured"] = day(now)
-        try:
-            with open(os.path.join(out, f"{k}.json")) as fh:
-                old = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        # once Claude Code deletes a week's sessions, a rerun sees less of it than an earlier run did: keep the
-        # earlier run's transcript measures, and refresh only what GitHub gives
+        old = measured.get(k) if isinstance(measured.get(k), dict) else {}
         if old.get("transcripts") == "full" and w["transcripts"] != "full" and old.get("product_repos") == repos:
             w.update(transcripts="full", product_turns=old["product_turns"], overhead_turns=old["overhead_turns"],
-                     accepted_suggestions=old["accepted_suggestions"], turns_measured=old.get("turns_measured"),
-                     units={s: {"units": old["guardrails"]["units"][s]} for s in ("product", "overhead")})
+                     accepted_suggestions=old["accepted_suggestions"], turns_measured=old["turns_measured"],
+                     units={s: {"units": old["units"][s]} for s in ("product", "overhead")})
+        else:
+            w["turns_measured"] = day(now)
+        measured[k] = {"transcripts": w["transcripts"], "product_repos": repos, "turns_measured": w["turns_measured"],
+                       "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
+                       "accepted_suggestions": w["accepted_suggestions"],
+                       "units": {s: w["units"][s]["units"] for s in ("product", "overhead")}}
+    with open(store + ".tmp", "w") as fh:
+        json.dump(measured, fh, indent=2, sort_keys=True)
+    os.replace(store + ".tmp", store)
     for i in range(3, len(keys)):
         k, w = keys[i], weeks[keys[i]]
         span = [weeks[x] for x in keys[i - 3:i + 1]]

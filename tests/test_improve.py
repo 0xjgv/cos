@@ -179,7 +179,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         done = self.run_improve("metrics")
         self.assertEqual(done.returncode, 0, done.stderr)
         out = self.tmp / "state" / "improve" / "metrics"
-        self.assertEqual(sorted(p.name for p in out.iterdir()),
+        self.assertEqual(sorted(p.name for p in out.glob("*-W*.json")),
                          sorted(f"{week(monday(k))}.json" for k in (1, 2, 3, 4)))
         w = json.loads((out / f"{week(monday(1))}.json").read_text())
         self.assertEqual((w["product_turns"], w["overhead_turns"]), (4, 2))
@@ -244,6 +244,23 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         again = json.loads(f.read_text())
         self.assertEqual((again["transcripts"], again["product_turns"], again["overhead_turns"]), ("full", 4, 2))
         self.assertEqual(again["guardrails"]["units"], first["guardrails"]["units"])
+
+    def test_a_rerun_keeps_every_week_of_a_rolling_total(self):
+        self.sessions(LAST)
+        self.keep(365)
+        old = monday(9) + timedelta(days=1)
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        earlier = monday(3) + timedelta(days=2)  # a week inside the rolling span, not the reported one
+        self.transcript("claude", "s6", [user("u8", "add a filter", self.wt, "feat-x", earlier),
+                                         reply("m8", "added", self.wt, "feat-x", earlier, out=100)])
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        f = self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json"
+        first = json.loads(f.read_text())
+        self.assertEqual((first["rolling_4w"]["transcripts_full"], first["rolling_4w"]["product_turns"]), (True, 5))
+        for name in ("s0", "s6"):  # Claude Code deleted the earlier weeks' sessions since
+            (self.tmp / "claude" / "projects" / "-p" / f"{name}.jsonl").unlink()
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        self.assertEqual(json.loads(f.read_text())["rolling_4w"], first["rolling_4w"])
 
     def test_a_turn_before_its_reply_counts_for_coverage(self):
         self.keep(365)
