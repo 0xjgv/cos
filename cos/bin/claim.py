@@ -86,9 +86,9 @@ def tokens(text):
         return []
 
 
-def scan(tokens, here, found):
+def scan(lexed, here, found):
     words = []
-    for token in [*tokens, ";"]:
+    for token in [*lexed, ";"]:
         if not re.fullmatch(r"[;&|()<>\n]+", token):
             words.append(token)
             continue
