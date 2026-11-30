@@ -2,7 +2,8 @@
 to this machine's cos-actions Reason session.
 
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
-          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>}
+          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>,
+          and for a session in a Herdr terminal its "hc_name", "hc_terminal", "hc_machine" and "hc_launch">
 Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
          value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
 
@@ -14,7 +15,13 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
+A Herdr session's terminal on this machine's core stands for the pane: live while the core runs it with the
+request's name, launch and conversation, gone once it finished, is missing or holds another launch or conversation.
+A request naming another machine's core fails; this host never reads or sends through another core, and it never
+types into a terminal: a live Herdr session gets the packet over Reason like any other.
+
+Either read failing gives unknown. A gone Herdr session resumes on this core as its open ledger task's lead
+(effects.resume_herdr_assignment). Any other gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
 
@@ -31,6 +38,7 @@ import time
 from pathlib import Path
 
 import effects
+import herdr
 import identities
 import ingress
 import leadpane
@@ -50,6 +58,8 @@ def parse(r):
               ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
               ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
               ("resume", isinstance(r.get("resume"), bool), "true or false"),
+              ("hc_name", not any(r.get(k) for k in herdr.HC_LOCATION) or herdr.valid_hc_location(r),
+               "a whole Herdr location (hc_name, hc_terminal, hc_machine, hc_launch) or none"),
               ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id"))
     for key, ok, want in checks:
         if not ok:
@@ -85,6 +95,23 @@ def where(conv, pane):
     # No pane known (an entry written before panes were recorded): Reason's live session is the only evidence, so
     # it is live; with a pane known, a live Reason session whose pane does not run is another process's.
     return ("live" if runs or (address and not pane) else "elsewhere" if address else "gone"), address
+
+
+def herdr_where(r):
+    """(live | gone | elsewhere | unknown | another core, the session's Reason address or None), by the table above
+    with r's Herdr terminal on this machine's core for the pane."""
+    try:
+        with herdr.client() as call:
+            if herdr.core_id(call=call) != r["hc_machine"]:
+                return "another core", None
+            herdr.read_terminal(r, call=call)
+        runs = True
+    except herdr.HerdrError as e:
+        runs = False if e.kind in herdr.GONE else None
+    address = None if runs is None else effects.conversation_address(r["conv"])
+    if runs is None or address is effects.READ_FAILED:
+        return "unknown", None
+    return ("live" if runs else "elsewhere" if address else "gone"), address
 
 
 def has_record(native):
@@ -165,20 +192,26 @@ def resume(conv, cwd, packet):
 
 def act(r):
     """(result, why) of delivering the request r."""
-    conv, pane = r["conv"], r.get("pane")
-    at, address = where(conv, pane)
+    conv, pane, terminal = r["conv"], r.get("pane"), r.get("hc_name")
+    at, address = herdr_where(r) if terminal else where(conv, pane)
+    if at == "another core":
+        return "failed", f"Herdr terminal {terminal} is on core {r['hc_machine']}, not on this machine's"
     if at == "unknown":
-        return "unknown", "Rex or Reason could not be read here"
+        return "unknown", f"{'Herdr' if terminal else 'Rex'} or Reason could not be read here"
     if at == "elsewhere":
-        return "failed", f"{conv} has a live Reason session, but not in pane {pane or '(none given)'} here"
+        there = f"Herdr terminal {terminal}" if terminal else f"pane {pane or '(none given)'}"
+        return "failed", f"{conv} has a live Reason session, but not in {there} here"
     if at == "live":
         if not address:
-            return "failed", f"pane {pane} runs a program, but Reason has no live session for {conv}"
+            runs = f"Herdr terminal {terminal}" if terminal else f"pane {pane}"
+            return "failed", f"{runs} runs a program, but Reason has no live session for {conv}"
         ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
         return ("delivered", f"sent to {address}") if ok else \
             ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
     if not r["resume"]:
         return "failed", f"{conv} is gone here and the request does not resume it"
+    if terminal:
+        return effects.resume_herdr_assignment(r)
     return resume(conv, r["cwd"], r["packet"])
 
 

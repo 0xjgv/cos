@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socketserver
 import subprocess
 import tempfile
@@ -39,7 +40,7 @@ class StubHandler(socketserver.StreamRequestHandler):
             self.wfile.write(json.dumps(dict(data, id=request["id"], jsonrpc="2.0")).encode() + b"\n")
 
 
-class Delivery(unittest.TestCase):
+class Terminal(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="hc-test-", dir="/tmp")
         self.addCleanup(tmp.cleanup)
@@ -50,7 +51,7 @@ class Delivery(unittest.TestCase):
         self.server.calls = []
         self.server.results = {"server.status": {"core": {"id": LOCAL}},
                                "machine.list": {"machines": []}, "terminal.get": TERMINAL,
-                               "terminal.send": {"started": True, "turn": 7}, "terminal.label": TERMINAL}
+                               "terminal.label": TERMINAL}
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
@@ -60,110 +61,43 @@ class Delivery(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def test_done_terminal_without_view_and_replay(self):
-        first = herdr.deliver_hc(REQUEST)
-        self.assertEqual(first["result"], "delivered")
-        self.assertEqual(self.server.calls[-1], ("terminal.send", {"terminal": "t1", "text": REQUEST["packet"]}))
-        self.assertEqual(herdr.deliver_hc(REQUEST), first)
-        self.assertEqual(herdr.deliver_hc(dict(REQUEST, conv="codex:other"))["result"], "failed")
-        self.assertEqual([method for method, _ in self.server.calls],
-                         ["server.status", "terminal.get", "terminal.send"])
-
-    def test_remote_uses_permanent_id_and_atomic_idle_guard(self):
+    def test_a_local_terminal_reads_by_its_id_and_a_remote_one_by_its_permanent_core_id(self):
+        self.assertEqual(herdr.read_terminal(REQUEST)["routed_address"], "t1")
         self.server.results["machine.list"] = {"machines": [{"id": REMOTE, "name": "air", "state": "connected"}]}
-        self.server.results["terminal.get"] = dict(TERMINAL, address="air/t1", status={"state": "idle"})
-        remote = dict(REQUEST, hc_machine=REMOTE)
-        self.assertEqual(herdr.read_terminal(remote)["address"], "air/t1")
-        self.assertEqual(herdr.deliver_hc(remote)["result"], "delivered")
-        self.assertEqual(self.server.calls[-1], ("terminal.send", {"terminal": f"{REMOTE}/t1", "if": "idle",
-                                                                 "text": REQUEST["packet"]}))
+        self.server.results["terminal.get"] = dict(TERMINAL, address="air/t1")
+        got = herdr.read_terminal(dict(REQUEST, hc_machine=REMOTE))
+        self.assertEqual((got["address"], got["routed_address"]), ("air/t1", f"{REMOTE}/t1"))
 
-    def test_disconnected_core_never_redirects_to_local(self):
+    def test_a_disconnected_or_misnamed_core_is_never_read_as_the_local_one(self):
         self.server.results["machine.list"] = {"machines": [{"id": REMOTE, "name": "air", "state": "unreachable"}]}
-        self.assertEqual(herdr.deliver_hc(dict(REQUEST, hc_machine=REMOTE))["result"], "unknown")
+        with self.assertRaises(herdr.HerdrError) as caught:
+            herdr.read_terminal(dict(REQUEST, hc_machine=REMOTE))
+        self.assertEqual(caught.exception.kind, "machine_unknown")
         self.assertEqual([method for method, _ in self.server.calls], ["server.status", "machine.list"])
-
-    def test_remote_id_must_not_resolve_as_the_local_name(self):
+        self.server.calls.clear()
         self.server.results["server.status"]["core"]["name"] = REMOTE
-        self.assertEqual(herdr.deliver_hc(dict(REQUEST, hc_machine=REMOTE))["result"], "unknown")
+        with self.assertRaises(herdr.HerdrError) as caught:
+            herdr.read_terminal(dict(REQUEST, hc_machine=REMOTE))
+        self.assertEqual(caught.exception.kind, "machine_unknown")
         self.assertEqual([method for method, _ in self.server.calls], ["server.status"])
 
-    def test_identity_mismatch_and_gone_terminal_fail_without_sending(self):
-        for index, row in enumerate((dict(TERMINAL, labels=dict(TERMINAL["labels"], **{"cos.conv": "codex:other"})),
-                                     dict(TERMINAL, name="somebody-else"),
-                                     dict(TERMINAL, keep=True),
-                                     "not_found", dict(TERMINAL, state="finished"))):
+    def test_another_conversation_or_launch_and_a_gone_terminal_are_gone(self):
+        for row in (dict(TERMINAL, labels=dict(TERMINAL["labels"], **{"cos.conv": "codex:other"})),
+                    dict(TERMINAL, name="somebody-else"), dict(TERMINAL, keep=True),
+                    "not_found", dict(TERMINAL, state="finished")):
             with self.subTest(row=row):
                 self.server.results["terminal.get"] = row
-                self.assertEqual(herdr.deliver_hc(dict(REQUEST, id=f"wake-{index}"))["result"], "failed")
-        self.assertNotIn("terminal.send", [method for method, _ in self.server.calls])
+                with self.assertRaises(herdr.HerdrError) as caught:
+                    herdr.read_terminal(REQUEST)
+                self.assertIn(caught.exception.kind, herdr.GONE)
 
-    def test_confirmed_gone_reason_survives_replay(self):
-        self.server.results["terminal.get"] = "not_found"
-        first = herdr.deliver_hc(REQUEST)
-        self.assertEqual(first["kind"], "not_found")
-        self.assertEqual(herdr.deliver_hc(REQUEST), first)
-        self.assertEqual([method for method, _ in self.server.calls], ["server.status", "terminal.get"])
-
-    def test_different_foreground_and_blocked_agent_do_not_receive_input(self):
-        for index, row in enumerate((dict(TERMINAL, foreground={"name": "zsh", "pid": 123}),
-                                     dict(TERMINAL, foreground={"name": "codex", "pid": 124}),
-                                     dict(TERMINAL, status={"state": "blocked"}))):
-            with self.subTest(row=row):
-                self.server.results["terminal.get"] = row
-                self.assertEqual(herdr.deliver_hc(dict(REQUEST, id=f"wake-{index}"))["result"], "unknown")
-        self.assertNotIn("terminal.send", [method for method, _ in self.server.calls])
-
-    def test_send_error_or_malformed_success_is_unknown(self):
-        for index, reply in enumerate(("status_mismatch", None, {"started": True})):
-            with self.subTest(reply=reply):
-                self.server.results["terminal.send"] = reply
-                self.assertEqual(herdr.deliver_hc(dict(REQUEST, id=f"wake-{index}"))["result"], "unknown")
-
-    def test_send_success_without_new_turn_uses_the_ack_timer(self):
-        for index, observed in enumerate((False, None)):
-            with self.subTest(observed=observed):
-                self.server.results["terminal.send"] = {"started": observed, "turn": 7}
-                request = dict(REQUEST, id=f"wake-{index}")
-                reply = herdr.deliver_hc(request)
-                self.assertEqual(reply["result"], "delivered")
-                self.assertIn("Herdr did not observe a new agent turn", reply["why"])
-                self.assertEqual(herdr.deliver_hc(request), reply)
-        self.assertEqual([method for method, _ in self.server.calls].count("terminal.send"), 2)
-
-    def test_terminal_control_codes_are_visible_text(self):
-        packet = "WAKE\nlog:\t\x1b[201~cmd\r"
-        self.assertEqual(herdr.deliver_hc(dict(REQUEST, packet=packet))["result"], "delivered")
-        self.assertEqual(self.server.calls[-1][1]["text"], r"WAKE" + "\nlog:\t" + r"\x1b[201~cmd\r")
-
-    def test_interrupted_attempt_will_not_send_again(self):
-        with patch.object(herdr, "_send", side_effect=RuntimeError("simulated process death")):
-            with self.assertRaisesRegex(RuntimeError, "simulated process death"):
-                herdr.deliver_hc(REQUEST)
-        self.assertEqual(herdr.deliver_hc(REQUEST)["result"], "unknown")
-        self.assertEqual(self.server.calls, [])
-
-    def test_concurrent_attempt_cannot_send_twice(self):
-        entered, resume = threading.Event(), threading.Event()
-        reply = []
-
-        def send(_):
-            entered.set()
-            resume.wait(2)
-            return "delivered", "first caller", None
-
-        with patch.object(herdr, "_send", side_effect=send) as transport:
-            t = threading.Thread(target=lambda: reply.append(herdr.deliver_hc(REQUEST)))
-            t.start()
-            try:
-                self.assertTrue(entered.wait(2))
-                self.assertEqual(herdr.deliver_hc(REQUEST)["result"], "unknown")
-            finally:
-                resume.set()
-                t.join(2)
-        transport.assert_called_once_with(REQUEST)
-        self.assertEqual(reply[0]["result"], "delivered")
-        self.assertEqual(herdr.deliver_hc(REQUEST), reply[0])
+    def test_nothing_in_cos_types_into_a_terminal(self):
+        # hc's terminal.send pastes over a person's draft and submits both as one message: WAKEs go over Reason.
+        package = Path(herdr.__file__).resolve().parents[1]
+        typed = [str(path.relative_to(package)) for path in sorted(package.rglob("*"))
+                 if path.is_file() and path.suffix in ("", ".py", ".md", ".sh")
+                 and re.search(r"terminal\.send|\bhc send\b", path.read_text(errors="replace"))]
+        self.assertEqual(typed, [])
 
     def test_label_must_match_terminal_launch(self):
         conv = "codex:new-thread"
@@ -212,7 +146,8 @@ class Delivery(unittest.TestCase):
         self.server.results["terminal.get"] = dict(
             TERMINAL, labels=dict(TERMINAL["labels"], **{"cos.conv": conv}),
             foreground={"name": "2.1.332", "pid": 123, "argv": ["/opt/bin/claude"]})
-        self.assertEqual(herdr.deliver_hc(dict(REQUEST, conv=conv))["result"], "delivered")
+        herdr.label_conversation(REQUEST, conv)
+        self.assertNotIn("terminal.label", [method for method, _ in self.server.calls])
 
 
 class Connection(unittest.TestCase):

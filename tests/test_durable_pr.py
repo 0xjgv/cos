@@ -723,7 +723,7 @@ class SessionTests(Wakes, unittest.TestCase):
                                 "result": "failed", "why": "deliver failed", "address": "", "hc_launch": "a" * 32})
         self.assertEqual(self.statuses(n), [("1", "active", None)])
         self.assertNotEqual(self.owner(n, 1)["delivery"]["id"], before)
-        self.assertEqual((self.sends(n), self.deliveries(n)), ([], []))
+        self.assertEqual(self.deliveries(n)[-1]["request"]["hc_terminal"], "t2")
 
     def test_a_resume_leaves_a_live_owner_its_pr(self):
         self.subscribe(204, 1, 2)
@@ -889,13 +889,18 @@ class DeliverTests(Wakes, unittest.TestCase):
         path = self.h.stubs / f"reply-c{n}-{k}"
         path.write_text(result) if result else path.unlink()
 
-    def test_an_unreachable_herdr_core_leaves_the_wake_unread_without_reason_delivery(self):
+    def test_a_herdr_session_gets_its_wake_from_its_machines_host_with_its_terminal_and_no_pane(self):
         n = 419
-        self.subscribe(n, 1, person="", address="", pane="terra-lead", **hc_route())
+        (self.h.stubs / f"who-c{n}-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(n, "subscribe", {"sub": sub(n, 1, address="", via="push", person="far", pane="terra-lead",
+                                              **hc_route())})
         self.observe(n)
-        self.assertEqual(self.owner(n, 1)["delivery"]["result"], "unknown")
-        self.assertEqual((self.sends(n), self.deliveries(n)), ([], []))
-        self.assertNotIn("pending", self.state(n))
+        [got] = self.deliveries(n)
+        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
+        self.assertEqual({k: got["request"][k] for k in ("pane", *hc_route())}, {"pane": None, **hc_route()})
+        self.assertEqual([e.split()[1] for e in self.sends(n)], ["far/s1"])
+        self.assertEqual(self.state(n)["owner"], conv(n, 1))
 
     def test_a_live_session_gets_its_wake_from_its_machines_host(self):
         self.subscribe(401, 1, 2)

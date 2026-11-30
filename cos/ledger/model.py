@@ -75,8 +75,7 @@ def _set(s, e, fields):
     if (("lead" in fields and (fields["lead"] or None) != t["lead"])
             or ("owner" in fields and (fields["owner"] or None) != t["fields"].get("owner"))):
         for key in ("lead_conversation", "lead_profile", "lead_terminal", "lead_machine",
-                    "lead_launch", "lead_pane", "lead_home", "lead_terms", "lead_resume",
-                    "parent_hc_name", "parent_hc_terminal", "parent_hc_machine", "parent_hc_launch"):
+                    "lead_launch", "lead_pane", "lead_home", "lead_terms", "lead_resume"):
             t["fields"].pop(key, None)
     for key, value in fields.items():
         if key in ("state", "lead", "title"):

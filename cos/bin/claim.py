@@ -158,9 +158,10 @@ def log(line):
 
 
 def hc_where():
+    """This session's Herdr terminal, from the environment its launch set, or None when it is incomplete."""
     route = {"hc_name": os.environ.get("COS_HC_NAME", ""), "hc_terminal": os.environ.get("HC_TERMINAL_ID", ""),
              "hc_machine": os.environ.get("COS_HC_MACHINE", ""), "hc_launch": os.environ.get("COS_HC_LAUNCH", "")}
-    return dict(route, person="", pane=route["hc_name"]) if valid_hc_location(route) else None
+    return route if valid_hc_location(route) else None
 
 
 def rex_block(value):
@@ -184,20 +185,14 @@ def hc_pane(route):
                     return pane
         except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
             pass
-    block = os.environ.get("REX_BLOCK")
-    if os.environ.get("COS_ROLE") == "chief" and rex_block(block):
-        try:
-            result = subprocess.run(["rex", "--autostart=false", "block", "inspect", block, "--json"],
-                                    capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
-            if result.returncode == 0 and json.loads(result.stdout).get("block", {}).get("label") == route["hc_name"]:
-                return block
-        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
-            pass
     return route["hc_name"]
 
 
 def where(cwd, conv=None, *, session_start=False):
-    """The session location used to deliver PR events."""
+    """This session's machine (its Reason person: machine.json's, else reason-network who's), its Rex pane (REX_BLOCK)
+    or, in a Herdr terminal, that terminal with conv bound to it, and its real cwd, for its PR entries: the
+    orchestrator delivers each wake through that machine's cos-actions."""
+    route = {}
     if os.environ.get("COS_HC_NAME"):
         if not (route := hc_where()):
             raise ingress.Error("incomplete Herdr session location")
@@ -206,7 +201,6 @@ def where(cwd, conv=None, *, session_start=False):
                 label_conversation(route, conv, session_start=session_start)
             except HerdrError as exc:
                 raise ingress.Error(f"Herdr did not register {conv}: {exc}") from exc
-        return dict(route, cwd=os.path.realpath(cwd), pane=hc_pane(route))
     try:
         person = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
     except (OSError, ValueError, AttributeError):
@@ -218,8 +212,8 @@ def where(cwd, conv=None, *, session_start=False):
                                                stdin=subprocess.DEVNULL).stdout).get("person")
         except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
             person = None
-    return {"person": person if isinstance(person, str) else "", "pane": os.environ.get("REX_BLOCK") or "",
-            "cwd": os.path.realpath(cwd)}
+    return {"person": person if isinstance(person, str) else "",
+            "pane": hc_pane(route) if route else os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd), **route}
 
 
 def remember_conversation(route, conv):

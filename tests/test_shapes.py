@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import typing
 import unittest
 from pathlib import Path
@@ -17,8 +18,8 @@ from cos.bin.herdr import HerdrError, valid_hc_location
 
 FIELDS = typing.get_type_hints(ingress.Subscriber)
 HC_ENV = {"COS_HC_NAME": "terra-lead", "HC_TERMINAL_ID": "t4", "COS_HC_MACHINE": "a" * 32, "COS_HC_LAUNCH": "b" * 32}
-HC_ROUTE = {"hc_name": "terra-lead", "hc_terminal": "t4", "hc_machine": "a" * 32, "hc_launch": "b" * 32,
-            "pane": "terra-lead", "person": ""}
+TERMINAL = {"hc_name": "terra-lead", "hc_terminal": "t4", "hc_machine": "a" * 32, "hc_launch": "b" * 32}
+HC_ROUTE = dict(TERMINAL, pane="terra-lead", person="near")
 ENTRY = {"owner": "claude-code:c1", "conv": "claude-code:c1", "address": "far/s1", "worktree": "/w/1", "via": "watch",
          "person": "near", "pane": "block:1", "cwd": "/w/1/sub", "status": "offline", "since": "2026-11-29T00:00:00Z",
          "hc_name": "", "hc_terminal": "", "hc_machine": "", "hc_launch": "",
@@ -72,6 +73,13 @@ class SubscriberTests(unittest.TestCase):
 
 
 class HerdrHookTests(unittest.TestCase):
+    def setUp(self):
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        # The hook names this machine's Reason person from machine.json, so a host can deliver to its sessions.
+        (Path(state.name) / "machine.json").write_text(json.dumps({"person": "near"}))
+        self.hc_env = dict(HC_ENV, COS_STATE=state.name)
+
     def test_claim_hook_cli_accepts_codex(self):
         def call(*args):
             return subprocess.run([sys.executable, "-m", "cos.cli", "claim-hook", *args], cwd=ROOT, input="{}",
@@ -83,7 +91,7 @@ class HerdrHookTests(unittest.TestCase):
     def test_a_codex_push_binds_its_conversation_and_records_its_location(self):
         payload = {"session_id": "new-conversation", "cwd": "/work", "hook_event_name": "PostToolUse",
                    "tool_input": {"cmd": "git push origin feat", "workdir": "/work/sub"}}
-        with mock.patch.dict(os.environ, HC_ENV, clear=True), \
+        with mock.patch.dict(os.environ, self.hc_env, clear=True), \
                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
                 mock.patch.object(claim, "git", return_value="/work"), \
                 mock.patch.object(claim, "proven", return_value=[("o/r", "feat", "sha", 10)]), \
@@ -91,7 +99,7 @@ class HerdrHookTests(unittest.TestCase):
                 mock.patch.object(claim, "label_conversation") as label, \
                 mock.patch.object(ingress, "send") as send:
             claim.main("codex")
-        label.assert_called_once_with(HC_ROUTE, "codex:new-conversation", session_start=False)
+        label.assert_called_once_with(TERMINAL, "codex:new-conversation", session_start=False)
         send.assert_called_once_with("Branch", "o/r feat", "subscribe", {
             "sub": {"conv": "codex:new-conversation", "worktree": "/work", "via": "push",
                     "push": {"sha": "sha", "at": 10}, "cwd": os.path.realpath("/work/sub"), **HC_ROUTE}},
@@ -100,7 +108,7 @@ class HerdrHookTests(unittest.TestCase):
     def test_a_subagent_push_subscribes_its_lead_but_its_session_events_do_not_count(self):
         payload = {"session_id": "lead", "agent_id": "sub-1", "cwd": "/work", "hook_event_name": "PostToolUse",
                    "tool_input": {"command": "git push origin feat"}}
-        with mock.patch.dict(os.environ, HC_ENV, clear=True), \
+        with mock.patch.dict(os.environ, self.hc_env, clear=True), \
                 mock.patch.object(claim, "git", return_value="/work"), \
                 mock.patch.object(claim, "proven", return_value=[("o/r", "feat", "sha", 10)]), \
                 mock.patch.object(claim, "first", return_value=True), \
@@ -112,13 +120,13 @@ class HerdrHookTests(unittest.TestCase):
             start = dict(payload, hook_event_name="SessionStart", source="startup")
             with mock.patch("sys.stdin", io.StringIO(json.dumps(start))):
                 claim.main()
-        label.assert_called_once_with(HC_ROUTE, "claude-code:lead", session_start=False)
+        label.assert_called_once_with(TERMINAL, "claude-code:lead", session_start=False)
         self.assertEqual(send.call_args.args[:3], ("Branch", "o/r feat", "subscribe"))
         self.assertEqual(send.call_args.args[3]["sub"]["conv"], "claude-code:lead")
         resumed.assert_not_called()
 
     def test_a_failed_herdr_registration_does_not_use_reason(self):
-        with mock.patch.dict(os.environ, HC_ENV, clear=True), \
+        with mock.patch.dict(os.environ, self.hc_env, clear=True), \
                 mock.patch.object(claim, "label_conversation", side_effect=HerdrError("identity", "wrong terminal")), \
                 mock.patch.object(claim.subprocess, "run") as run:
             with self.assertRaisesRegex(ingress.Error, "wrong terminal"):
@@ -126,7 +134,7 @@ class HerdrHookTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_a_reopened_viewer_updates_the_pane_without_changing_delivery_identity(self):
-        env = dict(HC_ENV, COS_ROLE="lead", LEDGER_AS="task", LEDGER_DIR="/w/ledger")
+        env = dict(self.hc_env, COS_ROLE="lead", LEDGER_AS="task", LEDGER_DIR="/w/ledger")
         task = {"id": "task", "lead": "terra-lead", "fields": {"runner": "hc", "lead_terminal": "t4",
                 "lead_machine": "a" * 32, "lead_launch": "b" * 32, "lead_pane": "block:first"}}
         result = subprocess.CompletedProcess([], 0, json.dumps(task))
@@ -141,15 +149,6 @@ class HerdrHookTests(unittest.TestCase):
         self.assertEqual(first, dict(second, pane="block:first"))
         self.assertEqual(second, dict(fallback, pane="block:reopened"))
         self.assertEqual(fallback["pane"], "terra-lead")
-
-    def test_the_inherited_chief_pane_must_have_its_herdr_name(self):
-        env = dict(HC_ENV, COS_ROLE="chief", REX_BLOCK="block:inherited")
-        result = subprocess.CompletedProcess([], 0, '{"block":{"label":"unrelated"}}')
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(claim.subprocess, "run", return_value=result):
-            self.assertEqual(claim.where("/work")["pane"], "terra-lead")
-            result.stdout = '{"block":{"label":"terra-lead"}}'
-            self.assertEqual(claim.where("/work")["pane"], "block:inherited")
-
 
 if __name__ == "__main__":
     unittest.main()

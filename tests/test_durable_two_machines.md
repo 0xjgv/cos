@@ -65,3 +65,5 @@ A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails
 - A lead resumed with `rex-agents resume` is not exercised on `far`.
 
 The remote doctor fixture reads a private Herdr socket when comparing cos builds.
+A lead in a Herdr terminal on `far` (a stub core at far's `HC_SOCKET`, its terminal live with the lead's launch and conversation) gets its wake from far's host over Reason, after that host read only `server.status` and `terminal.get` from far's own core;
+nothing reaches `me` and nothing is typed into the terminal.

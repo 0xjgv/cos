@@ -431,8 +431,8 @@ rm "$tmp/no-reason"
   fail "no parent: stderr '$err'"
 grep -qF -- "owner=claude-code:chief-conv parent= parent_pane=" "$tmp/log" || fail "no parent: fields $(cat "$tmp/log")"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p10 "* ]] || fail "no parent: $(tail -n 1 "$tmp/argv")"
-grep -qF 'has address `none`' "$tmp/brief p10.terms.md" &&
-  grep -qF 'If your parent has address `none`' "$tmp/brief p10.terms.md" &&
+grep -qF 'is at the Reason address `none`' "$tmp/brief p10.terms.md" &&
+  grep -qF 'Your parent is gone when its address is `none`' "$tmp/brief p10.terms.md" &&
   grep -qF 'ledger ask - "$LEDGER_AS: <the full message>" --to driver' "$tmp/brief p10.terms.md" ||
   fail "no parent: terms do not send to the inbox: $(head -c 600 "$tmp/brief p10.terms.md")"
 # cos revive replaces a husk: the husk's pane does not count against the six.
@@ -480,7 +480,7 @@ grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-
 [[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
-[[ $(grep -c 'has address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
 cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
 
 profile_heading='## Profile: poteto'
@@ -520,7 +520,7 @@ grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
 grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "profile: no chief in the lead-only terms"
-[[ $(grep -c 'has address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
 grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- "$skill_line" "$tmp/brief p.terms.md") == 1 && $(grep -cxF -- "$adapter_line" "$tmp/brief p.terms.md") == 1 ]] ||
   fail "profile: inlined files not once: $(cat "$tmp/brief p.terms.md")"
@@ -632,7 +632,7 @@ start d --code-mode >/dev/null 2>&1 || fail "old rex rerun: exited $?"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex: passed the flag: $(cat "$tmp/log")"
 [[ ! -e "$tmp/brief d.terms.md" ]] || fail "old rex: wrote a terms file"
 head -1 "$tmp/brief d.md" | grep -qxF 'Old rex.' || fail "old rex: brief lost its text"
-[[ $(grep -c 'has address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
 ends_with_addendum "$tmp/brief d.md" || fail "old rex: brief $(cat "$tmp/brief d.md")"
 rm "$tmp/old-rex"
 : >"$tmp/workers"

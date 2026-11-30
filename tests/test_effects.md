@@ -9,9 +9,7 @@ A Herdr lead stays live with no Rex viewer.
 A terminal with the same name and a different identity blocks close and recovery.
 Closing kills the verified terminal by ID and confirms it has ended before allowing worktree removal.
 Resuming uses Herdr on the owning core after confirming the previous terminal has ended.
-Automatic WAKE recovery requires a confirmed exit and a matching open ledger assignment under the lock.
+Recovery for a WAKE (`resume_herdr_assignment`, which the deliver host calls) requires a confirmed exit and a matching open ledger assignment under the lock, and a launch recorded since fails.
 A staged resume can be reconciled while the departed assignment still matches the request.
 The state reader recognizes a verified replacement and reports an unconfirmed attempt as unknown.
 An attempt older than `RESUME_ATTEMPT_S` with no terminal reads the recorded terminal instead, so close can finish.
-A repeated request replays its result without launching again.
-Remote recovery sends JSON to a fixed command and treats an incomplete receipt as unknown.

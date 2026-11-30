@@ -16,6 +16,8 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import effects  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from herdr_harness import herdr_server  # noqa: E402
 
 from cos import teammate  # noqa: E402
 
@@ -72,6 +74,8 @@ if cmd == "rex":
     sys.exit(0)
 if cmd == "ledger":
     board = world.get("boards", {}).get(pathlib.Path(os.environ.get("LEDGER_DIR", "")).name)
+    if board is not None and args[:1] == ["show"]:
+        out(next(t for t in board["tasks"] if t["id"] == args[-1]))
     sys.exit(1) if board is None else out(board)
 if cmd == "rex-agents":
     sys.exit(world.get("rex_agents_rc", 0))
@@ -86,6 +90,11 @@ PANE = "block:01a22268-7ec4-77b4-835c-3259bbd2a7e5"
 AGENT = {"process": {"foreground": {"name": "2.1.332"}},
          "program_status": {"records": [{"state": "idle", "updated_at": "2026-11-28T14:45:00+01:00"}]}}
 HUSK = {"process": {"foreground": {"name": "zsh"}}, "program_status": {"records": []}}
+CORE = "a" * 32
+ROUTE = {"hc_name": "lead-a", "hc_terminal": "t4", "hc_machine": CORE, "hc_launch": "b" * 32}
+TERMINAL = {"address": "t4", "state": "live", "name": "lead-a", "keep": False, "pid": 7,
+            "labels": {"cos.launch": ROUTE["hc_launch"], "cos.conv": CONV},
+            "foreground": {"name": "claude", "pid": 7}, "status": {"state": "idle"}}
 
 
 class Deliver(unittest.TestCase):
@@ -243,6 +252,66 @@ class Deliver(unittest.TestCase):
             self.world(world)
             reply, calls, _ = self.deliver(id=json.dumps(world))
             self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []), world)
+
+    def herdr(self, **results):
+        """This machine's Herdr core: a stub socket answering as CORE, with results by method."""
+        endpoint, core = herdr_server(self)
+        os.environ["HC_SOCKET"] = endpoint
+        core.results.update({"server.status": {"core": {"id": CORE}}, **results})
+        return core
+
+    def test_a_live_herdr_session_gets_the_packet_over_reason_and_nothing_is_typed(self):
+        core = self.herdr(**{"terminal.get": TERMINAL})
+        self.world({"live": [NATIVE]})
+        reply, calls, _ = self.deliver(pane=None, **ROUTE)
+        self.assertEqual(reply, {"id": "d-1", "result": "delivered", "why": f"sent to lp/s-{NATIVE}"})
+        self.assertEqual([c["argv"] for c in self.acts(calls)], [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]])
+        self.assertEqual({r["method"] for r in core.requests}, {"server.status", "terminal.get"})
+        self.assertEqual({r["params"].get("terminal") for r in core.requests if r["method"] == "terminal.get"}, {"t4"})
+
+    def test_a_live_herdr_terminal_with_no_reason_session_or_another_conversation_is_failed(self):
+        core = self.herdr(**{"terminal.get": TERMINAL})
+        reply, calls, _ = self.deliver(pane=None, **ROUTE)
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("Reason has no live session", reply["why"])
+        self.world({"live": [NATIVE]})
+        core.results["terminal.get"] = dict(TERMINAL, labels=dict(TERMINAL["labels"], **{"cos.conv": OWNER}))
+        reply, calls, _ = self.deliver(id="d-2", pane=None, **ROUTE)
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("not in Herdr terminal lead-a", reply["why"])
+
+    def test_a_gone_herdr_lead_resumes_on_this_core_as_its_open_task(self):
+        core = self.herdr()
+        (self.state / "L1").mkdir()
+        (self.state / "L1" / "events.jsonl").write_text("")
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {
+            "runner": "hc", "lead_machine": CORE, "lead_terminal": "t4", "lead_launch": ROUTE["hc_launch"],
+            "lead_conversation": CONV}}
+        self.world({"boards": {"L1": {"tasks": [task]}}})
+        with mock.patch.object(effects.leadpane, "resume_hc", return_value={"hc_terminal": "t5"}) as resume:
+            reply, calls, _ = self.deliver(pane=None, **ROUTE)
+            self.assertEqual(reply, {"id": "d-1", "result": "resumed", "why": "reopened lead-a at t5"})
+            self.assertEqual(self.acts(calls), [])
+            ledger, got, packet = resume.call_args.args
+            self.assertEqual((Path(ledger).name, got["id"], packet), ("L1", "a", "WAKE ci-failed · PR #7"))
+            reply, _, _ = self.deliver(id="d-2", pane=None, resume=False, **ROUTE)
+            self.assertEqual(reply["result"], "failed")
+            self.assertEqual(resume.call_count, 1)
+        self.assertNotIn("terminal.send", {r["method"] for r in core.requests})
+
+    def test_a_herdr_session_on_another_core_an_unread_core_or_a_partial_route_acts_on_nothing(self):
+        core = self.herdr(**{"terminal.get": TERMINAL})
+        self.world({"live": [NATIVE]})
+        reply, calls, _ = self.deliver(pane=None, **dict(ROUTE, hc_machine="c" * 32))
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("not on this machine's", reply["why"])
+        self.assertEqual([r["method"] for r in core.requests], ["server.status"])
+        os.environ["HC_SOCKET"] = str(self.tmp / "absent.sock")
+        reply, calls, _ = self.deliver(id="d-2", pane=None, **ROUTE)
+        self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []))
+        reply, calls, _ = self.deliver(id="d-3", pane=None, hc_name="lead-a")
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("bad request: hc_name must be a whole Herdr location", reply["why"])
 
     def record(self, **fields):
         h = hashlib.sha256(OWNER.encode()).hexdigest()[:16]

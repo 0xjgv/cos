@@ -1,8 +1,8 @@
-# Herdr delivery
+# Herdr terminals
 
-A temporary Unix socket stub exercises core discovery, stable remote routing, and terminal identity checks.
-The tests cover live terminals without a Rex viewer, blocked foreground programs, and stale subscriptions.
-They also cover lost replies, request replay after interruption, and terminal escape handling in a wake packet.
-A successful native send counts as delivered even if Herdr observes no new agent turn.
+A temporary Unix socket stub exercises core discovery, stable remote reads by the permanent core ID, and terminal identity checks.
+A disconnected core, or one whose ID is the local core's name, is never read as the local core.
+A terminal with another conversation, name or launch, one that can restart as a shell, and a finished or missing one all read as gone.
 The terminal's native harness must own the first conversation binding and any change to it.
 A conversation change additionally requires SessionStart.
+No file in the `cos` package calls Herdr's `terminal.send` or tells an agent to run `hc send`: it pastes over a person's draft, so every WAKE and report goes over Reason.

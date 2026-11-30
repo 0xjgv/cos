@@ -45,8 +45,8 @@ Moved from `~/.utils` at 5cda6bf.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  For Herdr agents, use the registered core, terminal and launch identity for delivery.
-  The Rex pane has the terminal’s name and can close while the agent remains subscribed.
+  Herdr launches, reads and resumes a lead; every WAKE and report goes over Reason, and no code calls Herdr's `terminal.send` or tells an agent to run `hc send` (`tests/test_herdr.py` scans for both).
+  A Herdr session's entry holds its core, terminal and launch, which the host on its machine checks before it sends or resumes; its Rex pane is only a viewer and can close while the agent stays subscribed.
   Nothing supervises a lead, so the chief runs `cos revive`, `cos evidence` and `cos close` by hand.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).

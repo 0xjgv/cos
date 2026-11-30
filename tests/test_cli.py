@@ -562,8 +562,8 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 1, got.stdout)
         self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("PROBLEM ")], [
-            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server to wake legacy sessions; "
-            "run `reason-network setup` from this shell"], got.stdout)
+            f"PROBLEM claude code {config}/.claude.json: no reason-network MCP server, so cos cannot wake its "
+            "sessions; run `reason-network setup` from this shell"], got.stdout)
         (config / ".claude.json").write_text('{"mcpServers": {"reason-network": {"command": "reason-network"}}}')
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
@@ -830,8 +830,8 @@ class DoctorTests(unittest.TestCase):
         (self.logs / "who.json").write_text(json.dumps({"person": "the-human", "machine": machine, "sessions": [
             *rows, {"agent": "claude-code", "machine": "air", "is_me": False}]}))
 
-    MISSING = ("legacy agent sessions here missing from Reason Network ({}): "
-               "in each session run `/mcp` and reconnect reason-network, or restart the session; "
+    MISSING = ("agent sessions here missing from Reason Network ({}): cos sends every WAKE over Reason, so they cannot "
+               "be woken; in each session run `/mcp` and reconnect reason-network, or restart the session; "
                "`reason-network doctor` checks the daemon")
 
     def set_herdr_session(self, pid, *, address="t1", conv="codex:terra"):
@@ -839,14 +839,16 @@ class DoctorTests(unittest.TestCase):
             {"state": "live", "address": address, "pid": pid, "foreground": {"pid": pid}, "keep": False,
              "labels": {"cos.conv": conv, "cos.launch": "a" * 32}}]
 
-    def test_herdr_session_is_reachable_without_reason_registration(self):
+    def test_a_herdr_session_must_be_on_reason_too(self):
         self.ps.write_text("  31 ttys001 codex\n")
         self.set_herdr_session(31)
-        (self.logs / "who.json").unlink()
+        self.sessions()
         got = self.doctor()
-        self.assertEqual(got.returncode, 0, got.stdout)
-        self.assertFalse((self.logs / "reason.log").exists())
-        self.assertEqual([r["method"] for r in self.herdr.requests], ["terminal.list"])
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("1 codex running, 0 on Reason"), got.stdout)
+        self.sessions("codex")
+        self.assertEqual(self.doctor().returncode, 0)
+        self.assertEqual({r["method"] for r in self.herdr.requests}, {"terminal.list"})
 
     def test_unregistered_herdr_session_identifies_its_hook_instead_of_reason(self):
         self.ps.write_text("  31 ttys001 codex\n")
@@ -854,18 +856,8 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 1, got.stdout)
         self.assertIn("PROBLEM Herdr terminal t1 (t1) has no registered codex conversation", got.stdout)
-        self.assertFalse((self.logs / "reason.log").exists())
 
-    def test_herdr_reason_overlap_cannot_hide_a_missing_legacy_session(self):
-        self.ps.write_text("  31 ttys001 codex\n  32 ttys002 codex\n")
-        self.set_herdr_session(31)
-        (self.logs / "who.json").write_text(json.dumps({"machine": "mini", "sessions": [
-            {"agent": "codex", "machine": "mini", "is_me": True, "status": "idle", "address": "me/terra"}]}))
-        got = self.doctor()
-        self.assertEqual(got.returncode, 1, got.stdout)
-        self.assertIn("PROBLEM " + self.MISSING.format("1 codex running, 0 on Reason"), got.stdout)
-
-    def test_remote_herdr_pid_cannot_hide_a_local_legacy_session(self):
+    def test_remote_herdr_pid_cannot_hide_a_local_session(self):
         self.ps.write_text("  31 ttys001 codex\n")
         self.set_herdr_session(31, address="air/t1")
         self.sessions()
@@ -883,7 +875,7 @@ class DoctorTests(unittest.TestCase):
         self.assertFalse(self.hc_calls.exists())
         self.assertEqual(self.herdr.requests, [])
 
-    def test_a_stopped_herdr_core_still_checks_legacy_sessions_on_reason(self):
+    def test_a_stopped_herdr_core_still_checks_sessions_on_reason(self):
         self.env["HC_SOCKET"] = str(self.dir / "absent.sock")
         self.ps.write_text("  31 ttys001 claude\n")
         self.sessions()
@@ -1454,13 +1446,11 @@ class WatchTests(unittest.TestCase):
         self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
         self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
 
-    def test_watch_registers_a_herdr_route_without_reason_and_checks_the_read_back(self):
+    def test_watch_in_a_herdr_terminal_registers_its_reason_address_and_terminal_and_checks_the_read_back(self):
         endpoint, hc = herdr_server(self)
         route = {"hc_name": "review", "hc_machine": "a" * 32, "hc_launch": "b" * 32, "hc_terminal": "t2"}
         env = dict(self.env, HC_SOCKET=endpoint, HC_TERMINAL_ID="t2", COS_HC_NAME="review",
                    COS_HC_MACHINE=route["hc_machine"], COS_HC_LAUNCH=route["hc_launch"])
-        called = self.root / "reason-called"
-        stub(self.root / "bin", "reason-network", f'touch "{called}"; exit 1')
         hc.results.update({"server.status": {"core": {"id": route["hc_machine"]}},
                            "terminal.get": {"name": "review", "address": "t2", "state": "live", "keep": False,
                                             "labels": {"cos.launch": route["hc_launch"], "cos.conv": self.ME["conv"]},
@@ -1471,12 +1461,16 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         sub = self.server.seen[0][3]["sub"]
         self.assertEqual({k: sub[k] for k in route}, route)
-        self.assertEqual((sub["pane"], sub["address"]), ("review", ""))
+        self.assertEqual((sub["pane"], sub["address"], sub["person"]), ("review", "me/fix-login", "me"))
         got = self.run_cos("watch", self.URL, env=env, replies=replies(self.ME))
         self.assertEqual(got.returncode, 1)
         self.assertIn("did not retain this Herdr route", got.stderr)
         got = self.run_cos("watch", self.URL, env=dict(env, HC_TERMINAL_ID=""), replies={})
-        self.assertEqual((got.returncode, self.server.seen, called.exists()), (1, [], False))
+        self.assertEqual((got.returncode, self.server.seen), (1, []))
+        stub(self.root / "bin", "reason-network", "exit 1")
+        got = self.run_cos("watch", self.URL, env=env, replies={})
+        self.assertEqual((got.returncode, self.server.seen), (1, []))
+        self.assertIn("no Reason session", got.stderr)
 
     def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
         declined = dict(self.ME, status="declined")

@@ -14,6 +14,12 @@ with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claud
 failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
 Rex or Reason unread `unknown`, nothing done);
+a session in a Herdr terminal (a stub core on a private socket): its terminal live with its launch and conversation `delivered` with one Reason send and only `server.status` and `terminal.get` read from the core,
+nothing typed,
+`failed` with no Reason session or with another conversation in the terminal (elsewhere),
+gone and resumed on this core as its open ledger task (`leadpane.resume_hc` stubbed) with no Reason send and none for `resume: false`,
+a route naming another core `failed` after one `server.status` read and nothing read through that core,
+an unreadable core `unknown` and a partial route a bad request;
 a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain;
 each reply resolving the request's awakeable at a stub ingress and none sent over Reason;
 a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`;

@@ -8,10 +8,6 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest import mock
-
-from cos import chief
-from cos.bin import tell
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -127,97 +123,3 @@ sys.stdin.readline()
         self.assertNotIn("hooks", json.loads(args[args.index("--settings") + 1]))
         self.assertEqual(first.communicate("\n", timeout=5)[0], "ready\n")
         self.assertEqual(sorted(p.name for p in (self.root / "ledger").iterdir()), ["ready"])
-
-    def test_managed_chief_starts_in_herdr_and_attaches_in_the_current_pane(self):
-        viewer_env = dict(self.env, HC_SOCKET=str(self.root / "hc.sock"))
-        config = str(self.root / "claude account")
-        with mock.patch.dict(os.environ, dict(self.env, CLAUDE_CONFIG_DIR=config, CLAUDE_CODE_SESSION_ID="old"),
-                             clear=True), \
-                mock.patch.object(chief.herdr, "hc_env", return_value=viewer_env), \
-                mock.patch.object(chief.herdr, "core_id", return_value="a" * 32), \
-                mock.patch.object(chief.herdr, "rpc", return_value={"state": "live", "address": "t3"}) as rpc, \
-                mock.patch.object(chief, "label_view") as label, \
-                mock.patch.object(chief.shutil, "which", return_value="/stub/hc"), \
-                mock.patch.object(chief.subprocess, "call", return_value=0) as attach:
-            self.assertEqual(chief.launch(["--hc", "--resume", "native-id"]), 0)
-        args, params = rpc.call_args
-        self.assertEqual(args, ("terminal.run",))
-        self.assertEqual(params["env"]["COS_ROLE"], "chief")
-        self.assertEqual(params["env"]["LEDGER_AS"], "driver")
-        self.assertEqual(params["env"]["COS_HC_MACHINE"], "a" * 32)
-        self.assertEqual(params["env"]["COS_HC_NAME"], params["name"])
-        self.assertEqual(params["env"]["COS_HC_LAUNCH"], params["labels"]["cos.launch"])
-        self.assertEqual(params["env"]["CLAUDE_CONFIG_DIR"], config)
-        self.assertNotIn("CLAUDE_CODE_SESSION_ID", params["env"])
-        command = params["argv"]
-        self.assertEqual(command[command.index("--resume") + 1], "native-id")
-        settings = json.loads(command[command.index("--settings") + 1])
-        self.assertEqual(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"], "cos claim-hook")
-        label.assert_called_once_with("block:first", params["name"])
-        attach.assert_called_once_with(["/stub/hc", "attach", "t3"], env=viewer_env)
-
-    def test_managed_chief_requires_a_viewer_before_spawn(self):
-        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(chief.shutil, "which", return_value=None), \
-                mock.patch.object(chief.herdr, "rpc") as rpc, mock.patch("sys.stderr"):
-            self.assertEqual(chief.launch(["--hc"]), 1)
-        rpc.assert_not_called()
-
-    def test_managed_chief_prints_address_on_viewer_failure(self):
-        with mock.patch.dict(os.environ, self.env, clear=True), \
-                mock.patch.object(chief.herdr, "hc_env", return_value=self.env), \
-                mock.patch.object(chief.herdr, "core_id", return_value="a" * 32), \
-                mock.patch.object(chief.herdr, "rpc", return_value={"state": "live", "address": "t3"}), \
-                mock.patch.object(chief, "label_view"), mock.patch.object(chief.shutil, "which", return_value="/stub/hc"), \
-                mock.patch.object(chief.subprocess, "call", return_value=42), mock.patch("sys.stderr") as err:
-            self.assertEqual(chief.launch(["--hc"]), 42)
-        self.assertIn("hc attach t3", "".join(c.args[0] for c in err.write.call_args_list))
-
-    def test_managed_chief_reuses_a_custom_pane_label(self):
-        result = subprocess.CompletedProcess([], 0, stdout='{"block":{"label":"My existing pane"}}')
-        with mock.patch.object(chief.subprocess, "run", return_value=result) as rex:
-            chief.label_view("block:first", "cos-name")
-        self.assertEqual(len(rex.call_args_list), 1)
-        self.assertEqual(rex.call_args.args[0][-3:], ["inspect", "block:first", "--json"])
-
-
-class CommunicationTests(unittest.TestCase):
-    parent = {"hc_name": "chief", "hc_terminal": "t3", "hc_machine": "a" * 32, "hc_launch": "f" * 32}
-    child = {"hc_name": "lead", "hc_terminal": "t7", "hc_machine": "a" * 32, "hc_launch": "b" * 32}
-
-    def setUp(self):
-        self.task = {"id": "lead", "lead": "lead", "fields": {
-            "runner": "hc", "lead_machine": self.child["hc_machine"], "lead_terminal": self.child["hc_terminal"],
-            "lead_launch": self.child["hc_launch"], "lead_conversation": "codex:child", "owner": "claude-code:parent",
-            **{f"parent_{key}": value for key, value in self.parent.items()}}}
-
-    def test_send_routes_to_a_live_lead_or_its_recorded_parent(self):
-        packet = "DONE: one line\nAnother line."
-        reply = {"result": "delivered", "why": "sent"}
-        for target, route, conv in (("--parent", self.parent, "claude-code:parent"),
-                                    ("lead", self.child, "codex:child")):
-            with self.subTest(target=target), mock.patch.dict(os.environ, LEDGER_AS="lead"), \
-                    mock.patch.object(tell, "read_task", return_value=self.task) as ledger, \
-                    mock.patch.object(tell.herdr, "deliver_hc", return_value=reply) as send, \
-                    mock.patch("sys.stdout"):
-                self.assertEqual(tell.main([target, packet]), 0)
-                ledger.assert_called_once_with("lead")
-                request = send.call_args.args[0]
-                self.assertTrue(request.pop("id"))
-                self.assertEqual(request, dict(route, packet=packet, conv=conv))
-
-    def test_incomplete_route_does_not_send(self):
-        del self.task["fields"]["lead_terminal"]
-        with mock.patch.object(tell, "read_task", return_value=self.task), \
-                mock.patch.object(tell.herdr, "deliver_hc") as send, mock.patch("sys.stderr"):
-            self.assertEqual(tell.main(["lead", "message"]), 1)
-            send.assert_not_called()
-
-    def test_launcher_recovers_parent_conversation_from_bound_terminal(self):
-        row = {"state": "live", "name": "chief", "labels": {"cos.launch": self.parent["hc_launch"],
-                                                             "cos.conv": "claude-code:parent"}}
-        with mock.patch.object(tell.claim, "hc_where", return_value=self.parent), \
-                mock.patch.object(tell.herdr, "core_id", return_value=self.parent["hc_machine"]), \
-                mock.patch.object(tell.herdr, "rpc", return_value=row):
-            self.assertEqual(tell.parent_route(""), dict(self.parent, conv="claude-code:parent"))
-            with self.assertRaisesRegex(ValueError, "no verified Herdr terminal"):
-                tell.parent_route("claude-code:other")

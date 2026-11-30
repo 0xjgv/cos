@@ -459,13 +459,6 @@ def attach_hc(ledger, name, terminal, beside):
     return block
 
 
-def named_view(name):
-    sessions = rex("ls", "--json")["sessions"]
-    matches = [b["block_id"] for s in sessions for w in (view(s["session_id"]) or {}).get("windows", [])
-               for layer in w.get("layers", []) for b in layer.get("blocks", []) if b.get("label") == name]
-    return matches[0] if len(matches) == 1 else ""
-
-
 def open_hc_view(ledger, task, address, beside):
     fields = task["fields"]
     route = route_of(task, address)
@@ -598,9 +591,6 @@ def hc_main(args, ledger):
         Path(ledger).mkdir(parents=True, exist_ok=True)
         with lock(ledger):
             return subprocess.call([name, "--hc-locked", *args[2:]])
-    if command == "hc-pane":
-        print(named_view(name))
-        return 0
     if command == "hc-check":
         action, owner = args[2:]
         task = {"id": name, "fields": {}, **json.load(sys.stdin)}
@@ -636,7 +626,7 @@ def hc_main(args, ledger):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args and args[0] in ("hc-check", "hc-start", "hc-resume", "hc-lock", "hc-pane"):
+    if args and args[0] in ("hc-check", "hc-start", "hc-resume", "hc-lock"):
         try:
             sys.exit(hc_main(args, os.environ["LEDGER_DIR"]))
         except MissingConversation as exc:

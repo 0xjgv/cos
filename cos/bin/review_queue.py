@@ -77,11 +77,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
-import herdr
 import ingress
 import prstate
 from effects import read_json, run
-from identities import herdr_route, owner_hash, worker_conversation
+from identities import owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 VERDICTS = ("approve", "reject", "note")
@@ -111,23 +110,21 @@ def herdr_state(ledger, task, reads):
 
 
 def reach(ledger, t, text, key, live):
-    owner = (t.get("fields") or {}).get("owner") or ""
-    where = "unread"
-    if (t.get("fields") or {}).get("runner") == "hc":
-        where, _ = effects.herdr_lead(ledger, t)
-        if where == "live":
-            reply = herdr.deliver_hc(dict(herdr_route(t), id=key, packet=text))
-            if reply["result"] == "delivered":
-                return True, "sent to its Herdr terminal"
+    fields = t.get("fields") or {}
+    owner = fields.get("owner") or ""
+    where, conv = "unread", None
+    if fields.get("runner") == "hc":
+        # A Herdr lead's terminal stands for its pane; its message goes over Reason like any other lead's.
+        where, conv = effects.herdr_lead(ledger, t)[0], fields.get("lead_conversation")
     elif live is not None and owner_hash(owner) is not None:
         named, mine = effects.lead_panes(t, live)
         if len(mine) <= 1 and not (named and not mine):
             where = "live" if mine else "gone"
-            if where == "live":
-                conv = worker_conversation(owner, t.get("lead") or t["id"])
-                to = effects.conversation_address(conv) if conv else None
-                if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
-                    return True, "sent to its session"
+        conv = worker_conversation(owner, t.get("lead") or t["id"])
+    if where == "live":
+        to = effects.conversation_address(conv) if conv else None
+        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+            return True, "sent to its session"
     if where == "gone" and effects.resume_lead(ledger, t, text):
         return True, "reopened with it"
     n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)

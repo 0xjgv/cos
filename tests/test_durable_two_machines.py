@@ -112,6 +112,26 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.arrived("far", 705)), 1)
         self.assertEqual(self.delivery(705), got)
 
+    def test_a_live_herdr_lead_on_far_gets_its_wake_over_reason_from_fars_host_and_nothing_is_typed(self):
+        n, core_id = 706, "a" * 32
+        route = {"hc_name": "far-lead", "hc_terminal": "t4", "hc_machine": core_id, "hc_launch": "b" * 32}
+        _, core = herdr_server(self, self.far.env["HC_SOCKET"])
+        core.results.update({"server.status": {"core": {"id": core_id}}, "terminal.get": {
+            "address": "t4", "state": "live", "name": "far-lead", "keep": False, "pid": 7,
+            "labels": {"cos.launch": route["hc_launch"], "cos.conv": conv(n, 1)},
+            "foreground": {"name": "claude", "pid": 7}}})
+        self.live_on_far(n, pane=False)
+        self.call(n, "subscribe", {"sub": {"conv": conv(n, 1), "worktree": str(self.far.cwd), "via": "push",
+                                           "person": "far", "pane": "far-lead", "cwd": str(self.far.cwd), **route}})
+        self.observe(n)
+        got = self.delivery(n)
+        self.assertEqual((got["to"], got["result"]), ("far", "delivered"), got)
+        [(to, text)] = self.arrived("far", n)
+        self.assertEqual(to, f"far/s{n}")
+        self.assert_a_wake(text, n)
+        self.assertEqual(self.arrived("me", n), [])
+        self.assertEqual({r["method"] for r in core.requests}, {"server.status", "terminal.get"})
+
     def doctor_on_far(self, commit, socket):
         ps = self.h.dir / "far-ps" / "ps"
         ps.parent.mkdir(exist_ok=True)

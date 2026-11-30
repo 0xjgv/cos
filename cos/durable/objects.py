@@ -27,6 +27,8 @@ BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
 REPLIES = ("delivered", "resumed", "failed", "unknown")
+# Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane, its cwd and, for a
+# session in a Herdr terminal, that terminal's core, ID, name and launch.
 WHERE = ("person", "pane", "cwd", *HC_LOCATION)
 VERDICTS = ("approve", "reject", "note")
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
@@ -96,7 +98,7 @@ def as_sub(s):
 
 
 def location(sub: Subscriber):
-    """Where the Owner reaches the session, as recorded by its hook."""
+    """Where deliver finds the subscriber's session: its machine's Reason person, its pane or terminal and its cwd."""
     return {name: sub[name] for name in WHERE}
 
 
@@ -119,9 +121,8 @@ def merge(subs, new, take=False):
         push = new["push"] if new["push"] and (old.get("push") or {}).get("at", -1) <= new["push"]["at"] \
             else old.get("push")
         declined = old["status"] == "declined" and not take
-        route = where(new, old)
-        entry = dict(old, conv=new["conv"], address="" if route["hc_name"] else new["address"] or old["address"],
-                     worktree=new["worktree"] or old["worktree"], **route, push=push,
+        entry = dict(old, conv=new["conv"], address=new["address"] or old["address"],
+                     worktree=new["worktree"] or old["worktree"], **where(new, old), push=push,
                      status="declined" if declined else "active",
                      via="watch" if new["via"] == "watch" else old["via"], offline=old.get("offline") if declined else None)
     if i is not None and not take:
@@ -241,7 +242,7 @@ def offline(subs, owner, why, at):
 
 
 def footer_next(rest):
-    return (rest[0]["hc_name"] or rest[0]["address"] or rest[0]["owner"]) if rest else "none"
+    return (rest[0]["address"] or rest[0]["owner"]) if rest else "none"
 
 
 def wake_text(key, base, nxt):
@@ -351,14 +352,8 @@ async def duty(ctx, s, cycle):
 
 
 async def reach(ctx, sha, text):
-    from .owner import reject as owner_reject
-
     subs = await entries_of(ctx)
     for target in candidates(subs, await ctx.get("owner", type_hint=str)):
-        if target["hc_name"]:
-            if await ctx.object_call(owner_reject, key=target["owner"], arg={"packet": text, **location(target)}):
-                return target["hc_name"]
-            continue
         looked = await ctx.run_typed(f"addr:decide:{sha}:{target['owner']}", lookup, RUN, target["conv"]) \
             if target["conv"] else {"address": ""}
         address = looked["address"] or target["address"]
@@ -651,7 +646,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:
-        subs = mark(subs, me, status="active", offline=None, address="" if at["hc_name"] else entry["address"], **at)
+        subs = mark(subs, me, status="active", offline=None, **at)
         ctx.set("subscribers", subs)
     missed = await ctx.get("missed", type_hint=dict)
     if not missed or owner or await ctx.get("pending", type_hint=dict):
@@ -746,7 +741,7 @@ async def branch_session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if entry:
         at = where(arg, entry)
         if at != location(entry):
-            ctx.set("subscribers", mark(subs, conv, address="", **at))
+            ctx.set("subscribers", mark(subs, conv, **at))
     promoted = await ctx.get("pr", type_hint=dict)
     if promoted:
         url = promoted["url"]

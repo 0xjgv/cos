@@ -115,6 +115,6 @@ and the read after a failed send due at once (the settle kept until delivery).
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 The rest is skipped without `restate-server` on PATH.
 
-An unreachable Herdr core leaves the wake unread and makes no Reason delivery.
+A subscriber in a Herdr terminal on another machine gets its wake as a deliver request to that machine's `cos-actions`, carrying its terminal and a null pane, and that host's Reason send; the orchestrator reads no Herdr core.
 A resume refreshes the Herdr route before or after branch promotion.
-Late exits and failed delivery reports from the previous terminal leave its replacement active.
+Late exits and failed delivery reports from the previous terminal leave its replacement active, and the wake is offered again to its new terminal.

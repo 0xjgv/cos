@@ -19,10 +19,14 @@ class HerdrRequest(socketserver.StreamRequestHandler):
             self.wfile.write(json.dumps(response).encode() + b"\n")
 
 
-def herdr_server(test):
-    folder = tempfile.TemporaryDirectory(prefix="cos-hc.")
-    test.addCleanup(folder.cleanup)
-    endpoint = Path(folder.name) / "hc.sock"
+def herdr_server(test, endpoint=None):
+    """(socket, server): a stub core at endpoint, else in a private directory, for the test's lifetime."""
+    if endpoint is None:
+        folder = tempfile.TemporaryDirectory(prefix="cos-hc.")
+        test.addCleanup(folder.cleanup)
+        endpoint = Path(folder.name) / "hc.sock"
+    else:
+        test.addCleanup(Path(endpoint).unlink, missing_ok=True)
     server = socketserver.ThreadingUnixStreamServer(str(endpoint), HerdrRequest)
     server.results = {"terminal.list": {"terminals": []}}
     server.requests = []

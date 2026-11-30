@@ -8,5 +8,4 @@ a new head sha popping up again and listing the item, whose approve merges at th
 a PR with no checks kept out until the no-checks wait (`COS_NO_CHECKS_S=2`) ends, then popping up once, its wait restarting with no `ready` at a new head;
 a PR subscribed by a push alone neither popping up nor listed until that session runs `cos watch`, which records it `via: watch`.
 
-A Herdr rejection goes through the subscriber's `Owner`.
-An earlier Stop hook can read the same PR while the decision waits for delivery.
+A rejection for a subscriber in a Herdr terminal goes over Reason to its session's address, as any other's does, and nothing is typed into the terminal.

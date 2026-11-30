@@ -57,8 +57,7 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X", "--lead", "review")
         self.run_l("set", "x", "owner=codex:old", "runner=hc", "lead_conversation=codex:lead",
                    "lead_launch=nonce", "lead_terminal=t1", "lead_pane=block:1", "lead_machine=core",
-                   "lead_home=/accounts/lead", "lead_terms=/old/terms.md", "lead_resume=pending", "parent_hc_name=first",
-                   "parent_hc_terminal=t2", "parent_hc_machine=core", "parent_hc_launch=launch")
+                   "lead_home=/accounts/lead", "lead_terms=/old/terms.md", "lead_resume=pending")
         self.run_l("set", "x", "owner=codex:new")
         self.assertEqual(self.json("show", "x")["fields"], {"owner": "codex:new", "runner": "hc"})
 

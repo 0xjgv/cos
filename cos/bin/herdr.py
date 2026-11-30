@@ -1,13 +1,11 @@
-"""Herdr's Unix-socket API for cos-managed terminals and wakes."""
-import hashlib
+"""Herdr's Unix-socket API for cos-managed terminals: launch, liveness, viewing and resume. WAKEs go over Reason."""
 import json
 import os
 import re
 import socket
-import sqlite3
 import subprocess
 import time
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
@@ -24,10 +22,8 @@ SESSION = re.compile(r'[^\x00-\x1f\x7f/\\:*?"<>|]+')
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 GONE = ("not_found", "finished", "identity")
 READ_S = 5
-SEND_S = 75
 FOREGROUND_SETTLE_S = 0.55
 MAX_REPLY = 16 * 1024 * 1024
-KEEP_S = 8 * 86400
 HARNESSES = {"claude-code": "claude", "codex": "codex"}
 
 
@@ -238,87 +234,3 @@ def _foreground_agent(address, row, kind):
     commands = (foreground.get("name"), argv[0] if isinstance(argv, list) and argv else None)
     if not any(isinstance(cmd, str) and Path(cmd).name == expected for cmd in commands):
         raise HerdrError("unavailable", f"Herdr terminal {address} is not running {expected} in the foreground")
-
-
-def _send(request):
-    # PR comments and check logs may contain terminal escapes. Send their visible spelling with the text.
-    packet = CONTROL.sub(lambda m: repr(m[0])[1:-1], request["packet"])
-    try:
-        with client() as call:
-            address, row, kind = _bound_terminal(call, request)
-            _foreground_agent(address, row, kind)
-            status = row.get("status")
-            state = status.get("state") if isinstance(status, dict) else None
-            if state not in ("idle", "done", "working"):
-                raise HerdrError("unavailable", f"Herdr terminal {address} is not ready for a message ({state})")
-            # Herdr validates idle/working atomically before typing. Its send guard has no done option.
-            guard = {"if": state} if state != "done" else {}
-            sent = call("terminal.send", terminal=address, text=packet, timeout=SEND_S, **guard)
-    except HerdrError as exc:
-        return ("failed" if exc.kind in (*GONE, "invalid_params") else "unknown"), str(exc), exc.kind
-    if type(sent.get("turn")) is not int:
-        return "unknown", f"Herdr did not confirm sending to {address}", None
-    why = f"sent to {address}"
-    if sent.get("started") is not True:
-        why += ". Herdr did not observe a new agent turn"
-    return "delivered", why, None
-
-
-def _receipt_path():
-    # Import here because claim's hook also uses Herdr to bind a conversation.
-    if __package__:
-        from .claim import state_root
-    else:
-        from claim import state_root
-    return Path(state_root()) / "hc-deliveries.sqlite3"
-
-
-def _reserve_receipt(db, key, fingerprint):
-    """Commit ownership of the send before it can reach the terminal."""
-    with db:
-        db.execute("CREATE TABLE IF NOT EXISTS receipt (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, "
-                   "at INTEGER NOT NULL, result TEXT, why TEXT, kind TEXT)")
-        now = int(time.time())
-        db.execute("DELETE FROM receipt WHERE at < ?", (now - KEEP_S,))
-        change = db.execute("INSERT OR IGNORE INTO receipt (id, fingerprint, at) VALUES (?, ?, ?)",
-                            (key, fingerprint, now))
-        if change.rowcount == 1:
-            return None
-        return db.execute("SELECT fingerprint, result, why, kind FROM receipt WHERE id = ?", (key,)).fetchone()
-
-
-def once(request, action, *, operation):
-    """Return the receipt for a send or resume even when Restate replays the step."""
-    key, packet = request.get("id"), request.get("packet")
-    result, why = "failed", "Herdr delivery needs a request ID and message"
-    kind = None
-    if isinstance(key, str) and key and isinstance(packet, str) and packet.strip():
-        receipt = f"{operation}:{key}"
-        fields = ("hc_machine", "hc_terminal", "hc_name", "hc_launch", "conv", "packet")
-        fingerprint = hashlib.sha256(json.dumps([request.get(field) for field in fields]).encode()).hexdigest()
-        try:
-            db_path = _receipt_path()
-            db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            db_path.touch(mode=0o600)
-            with closing(sqlite3.connect(db_path, timeout=READ_S)) as db:
-                prior = _reserve_receipt(db, receipt, fingerprint)
-                if prior is None:
-                    result, why, kind = action(request)
-                    with db:
-                        db.execute("UPDATE receipt SET result = ?, why = ?, kind = ? WHERE id = ?",
-                                   (result, why, kind, receipt))
-                elif prior[0] != fingerprint:
-                    result, why = "failed", "Herdr request ID has a different destination or message"
-                else:
-                    result, why, kind = prior[1:] if prior[1] else (
-                        "unknown", "a previous Herdr send reserved this request", None)
-        except (OSError, sqlite3.Error) as exc:
-            result, why = "unknown", f"Herdr delivery receipt unavailable: {exc}"
-            kind = None
-    reply = {"id": key, "result": result, "why": why}
-    return dict(reply, kind=kind) if kind else reply
-
-
-def deliver_hc(request):
-    """Deliver to the bound terminal once per request ID."""
-    return once(request, _send, operation="send")

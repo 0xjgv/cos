@@ -1,6 +1,6 @@
 ## Terms
 
-You own this work until its PR merges. Your parent, the session that launched you with `cos start`, has address `CHIEF`. Send reports only to your parent. For an address starting with `hc:`, run `cos tell --parent '<message>'`. For a Reason address, use the Reason Network `send_message` tool. Open the first line with one of:
+You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
 
 - `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you.
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
@@ -8,9 +8,9 @@ You own this work until its PR merges. Your parent, the session that launched yo
 
 Before each send, leave the same message in the ledger, so your parent, or a session that opens this ledger after it ends, still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
 
-If your parent has address `none`, or delivery fails or Reason queues the message for an offline session, the report is still in the ledger inbox. Send the message with `notify: true` to your user before you go idle.
+Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
-Foreground commands can delay messages from your parent. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you. Let the command report completion.
+`CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
 
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
@@ -48,7 +48,7 @@ Before publishing changes, review the work you own. A new feature needs its full
 Follow repository-required review gates. For new work, run these in order before opening the PR. For maintenance of an existing PR, self-review the assigned changes; add a fresh reviewer only for material new behavior, unresolved risk, or a required gate.
 
 1. **Self-review.** Use the repo's pre-PR review skill if it has one, else `code-review`, with the scope above. Fix relevant findings before pushing. Record inherited findings separately with evidence and an owner; ask `CHIEF` once if a material risk needs a scope decision. Do not silently discard them or commission a full review whose results nobody owns.
-2. **Other-harness review**, only if your brief names a reviewer from the other harness. Find a Herdr reviewer with `hc get <name>` and send its worktree, scope and evidence paths with `hc send <name> '<message>'`. For a legacy Reason reviewer, use `list_team` and `send_message`. Wait for findings and fix them. It is the one session besides your parent you message.
+2. **Other-harness review**, only if your brief names a reviewer from the other harness. Find it by name with `list_team`, send it the worktree, exact scope and evidence paths, wait for findings, and fix them. It is the one session besides `CHIEF` you message.
 3. **Brief check.** Run a fresh-context subagent with the Agent tool and this prompt, filled in:
 
    ```
