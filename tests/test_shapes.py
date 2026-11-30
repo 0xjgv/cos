@@ -97,6 +97,26 @@ class HerdrHookTests(unittest.TestCase):
                     "push": {"sha": "sha", "at": 10}, "cwd": os.path.realpath("/work/sub"), **HC_ROUTE}},
             idem="sub:o/r:feat:codex:new-conversation:sha:10")
 
+    def test_a_subagent_push_subscribes_its_lead_but_its_session_events_do_not_count(self):
+        payload = {"session_id": "lead", "agent_id": "sub-1", "cwd": "/work", "hook_event_name": "PostToolUse",
+                   "tool_input": {"command": "git push origin feat"}}
+        with mock.patch.dict(os.environ, HC_ENV, clear=True), \
+                mock.patch.object(claim, "git", return_value="/work"), \
+                mock.patch.object(claim, "proven", return_value=[("o/r", "feat", "sha", 10)]), \
+                mock.patch.object(claim, "first", return_value=True), \
+                mock.patch.object(claim, "label_conversation") as label, \
+                mock.patch.object(claim, "resumed") as resumed, \
+                mock.patch.object(ingress, "send") as send:
+            with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                claim.main()
+            start = dict(payload, hook_event_name="SessionStart", source="startup")
+            with mock.patch("sys.stdin", io.StringIO(json.dumps(start))):
+                claim.main()
+        label.assert_called_once_with(HC_ROUTE, "claude-code:lead", session_start=False)
+        self.assertEqual(send.call_args.args[:3], ("Branch", "o/r feat", "subscribe"))
+        self.assertEqual(send.call_args.args[3]["sub"]["conv"], "claude-code:lead")
+        resumed.assert_not_called()
+
     def test_a_failed_herdr_registration_does_not_use_reason(self):
         with mock.patch.dict(os.environ, HC_ENV, clear=True), \
                 mock.patch.object(claim, "label_conversation", side_effect=HerdrError("identity", "wrong terminal")), \

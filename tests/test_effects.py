@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -248,7 +249,7 @@ class HerdrLead(unittest.TestCase):
     def test_recovery_in_progress_counts_as_live_only_after_its_own_verified_spawn(self):
         nonce = "f" * 32
         self.task["fields"]["lead_resume"] = json.dumps(
-            {"launch": nonce, "prompt": effects.leadpane.prompt_digest("reopen")})
+            {"launch": nonce, "prompt": effects.leadpane.prompt_digest("reopen"), "at": int(time.time())})
         labels = dict(effects.leadpane.launch_labels(self.ledger, self.task, nonce),
                       **{"cos.conv": self.task["fields"]["lead_conversation"]})
         new = dict(self.terminal, address="t5", pid=101, labels=labels)
@@ -256,6 +257,18 @@ class HerdrLead(unittest.TestCase):
         self.rpc.side_effect = [core_info, {"terminals": []}, core_info, {"terminals": [new]}]
         self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("unknown", None))
         self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("live", dict(new, routed_address="t5")))
+
+    def test_an_abandoned_recovery_reads_the_recorded_terminal_so_close_can_finish(self):
+        self.task["fields"]["lead_resume"] = json.dumps(
+            {"launch": "f" * 32, "prompt": effects.leadpane.prompt_digest("reopen"),
+             "at": int(time.time()) - effects.leadpane.RESUME_ATTEMPT_S})
+        missing = effects.herdr.HerdrError("not_found", "no such terminal")
+        core_info = {"core": {"id": self.core}}
+        self.rpc.side_effect = [core_info, {"terminals": []}, missing, missing]
+        self.assertEqual(effects.herdr_lead(self.ledger, self.task), ("gone", None))
+        self.rpc.side_effect = [{"terminals": []}, missing, missing]
+        with mock.patch.object(effects.herdr, "core_id", return_value=self.core):
+            effects.close_herdr(self.ledger, self.task)
 
 
 class HerdrWake(unittest.TestCase):

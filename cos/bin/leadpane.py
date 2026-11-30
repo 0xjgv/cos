@@ -39,6 +39,10 @@ WORKER = "rex-agents:"
 NOT_FOUND = re.compile(r'(block|session) target "[^"\n]+" not found')
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 HC_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+# A resume's terminal.run waits 20 s. A staged resume Herdr still does not list after this long is abandoned:
+# the next resume clears it and launches again, and reads fall back to the recorded terminal.
+# shortcut: a time bound, not proof that Herdr dropped the request; replace it once Herdr can cancel a run.
+RESUME_ATTEMPT_S = 600
 
 
 class Error(Exception):
@@ -316,11 +320,18 @@ def resume_attempt(task):
         return None
     try:
         staged = json.loads(raw)
-        if herdr.LAUNCH.fullmatch(staged["launch"]) and re.fullmatch(r"[0-9a-f]{64}", staged["prompt"]):
+        if herdr.LAUNCH.fullmatch(staged["launch"]) and re.fullmatch(r"[0-9a-f]{64}", staged["prompt"]) \
+                and type(staged.get("at", 0)) is int:
             return staged
     except (TypeError, KeyError, ValueError):
         pass
     raise Error(f"{task['id']}: invalid pending Herdr resume")
+
+
+def resume_expired(task):
+    """A staged resume older than RESUME_ATTEMPT_S. One staged with no time counts as old."""
+    staged = resume_attempt(task)
+    return bool(staged) and time.time() - staged.get("at", 0) >= RESUME_ATTEMPT_S
 
 
 def resumed_terminal(ledger, task, call=None):
@@ -366,11 +377,12 @@ def finish_resume(ledger, task, address, beside, *, live=True):
     return open_hc_view(ledger, updated, address, beside) if live else route_of(updated, address)
 
 
-def adopt_resume(ledger, task, packet, beside):
+def adopt_resume(ledger, task, packet, beside, row):
+    """Take over the terminal a staged resume made: row is resumed_terminal's answer for it."""
     staged = resume_attempt(task)
-    row = resumed_terminal(ledger, task)
     if not row or (row["state"] == "live" and type(row.get("pid")) is not int):
-        raise Error(f"{task['id']}: previous Herdr resume is unconfirmed")
+        raise Error(f"{task['id']}: previous Herdr resume is unconfirmed; "
+                    f"a resume {RESUME_ATTEMPT_S // 60} minutes after it was staged launches again")
     if row["state"] == "finished":
         finish_resume(ledger, task, row["address"], beside, live=False)
         raise ResumeEnded(f"{task['id']}: previous Herdr resume ended at {row['address']}")
@@ -482,7 +494,12 @@ def start_hc(ledger, task, *, spec, packet, terms=None, beside=None, resume=None
         if resume and resume_attempt(task):
             if fields.get("lead_machine") != herdr.core_id():
                 raise Error(f"{name} belongs to a different Herdr core")
-            return adopt_resume(ledger, task, packet, beside)
+            row = resumed_terminal(ledger, task)
+            if row or not resume_expired(task):
+                return adopt_resume(ledger, task, packet, beside, row)
+            clear_resume(ledger, task)
+            fields = dict(fields, lead_resume="")
+            task = dict(task, fields=fields)
         machine, address = running_hc(ledger, task, name)
         if address:
             if resume:
@@ -525,7 +542,8 @@ def start_hc(ledger, task, *, spec, packet, terms=None, beside=None, resume=None
             labels["cos.conv"] = conv
         params = {"argv": argv, "name": name, "cwd": worktree, "no_parent": True, "labels": labels}
         if resume:
-            staged = json.dumps({"launch": nonce, "prompt": prompt_digest(packet)}, separators=(",", ":"))
+            staged = json.dumps({"launch": nonce, "prompt": prompt_digest(packet), "at": int(time.time())},
+                                separators=(",", ":"))
             # Keep the departed terminal's binding usable until Herdr confirms its replacement.
             ledger_set(ledger, task, conditions, {"lead_resume": staged})
             task = dict(task, fields={**fields, "lead_resume": staged})
@@ -535,10 +553,10 @@ def start_hc(ledger, task, *, spec, packet, terms=None, beside=None, resume=None
                 if run_rejected(exc):
                     clear_resume(ledger, task)
                     raise
-                return adopt_resume(ledger, task, packet, beside)
+                return adopt_resume(ledger, task, packet, beside, resumed_terminal(ledger, task))
             address = spawned.get("address")
             if not isinstance(address, str) or not herdr.TERMINAL_ID.fullmatch(address):
-                return adopt_resume(ledger, task, packet, beside)
+                return adopt_resume(ledger, task, packet, beside, resumed_terminal(ledger, task))
             return finish_resume(ledger, task, address, beside)
         new = {"runner": "hc", "lead_machine": machine, "lead_launch": nonce, "lead_terminal": "", "lead_pane": "",
                "lead_profile": fields.get("profile"), "lead_home": account, "lead_terms": terms,

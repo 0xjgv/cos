@@ -836,10 +836,9 @@ def _managed_herdr_sessions(terminals):
 
 
 def _session_problems(procs, terminals):
-    """Check interactive sessions for registration with their wake transport."""
-    if terminals is None:
-        return {}
-    managed = _managed_herdr_sessions(terminals)
+    """Check interactive sessions for registration with their wake transport.
+    With no Herdr terminal list, every session counts as legacy and must be on Reason."""
+    managed = _managed_herdr_sessions(terminals or [])
     problems = {}
     herdr_convs = set()
     running = {"claude-code": 0, "codex": 0}

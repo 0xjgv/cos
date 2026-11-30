@@ -222,8 +222,9 @@ def read_herdr_lead(ledger, t, call):
                 return "unknown", None
             staged = leadpane.resumed_terminal(ledger, t, call=call)
             if not staged:
-                return "unknown", None
-            if staged["state"] == "live":
+                if not leadpane.resume_expired(t):
+                    return "unknown", None
+            elif staged["state"] == "live":
                 if type(staged.get("pid")) is not int:
                     return "unknown", None
                 return "live", dict(staged, routed_address=staged["address"])

@@ -298,12 +298,13 @@ def resumed(conv, cwd):
 def main(kind="claude-code"):
     hook = json.load(sys.stdin)
     managed = bool(os.environ.get("COS_HC_NAME"))
-    if managed and hook.get("agent_id"):
-        return
     env_id = "CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(env_id) or ''}"
     event = hook.get("hook_event_name")
     if event in ("SessionStart", "SessionEnd", "Stop"):
+        # A subagent's session events are not its lead's. Its pushes are: they carry the lead's session_id.
+        if managed and hook.get("agent_id"):
+            return
         # A stop the gate refused comes back with stop_hook_active: it stands.
         wanted = {"SessionStart": managed or hook.get("source") == "resume", "SessionEnd": True,
                   "Stop": not hook.get("stop_hook_active")}[event]

@@ -19,6 +19,7 @@ Herdr's terminal list read through a fixture Unix socket and an unavailable core
 a live local terminal with the registered conversation and matching foreground PID exempt from Reason coverage,
 a missing conversation on a managed terminal reported as a hook problem,
 an overlapping Reason registration counted once and a remote terminal's PID ignored,
+every session counted as legacy and checked against Reason when the core is unavailable,
 more remaining interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
 equal counts none,
 `-p`,

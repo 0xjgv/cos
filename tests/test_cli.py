@@ -883,6 +883,15 @@ class DoctorTests(unittest.TestCase):
         self.assertFalse(self.hc_calls.exists())
         self.assertEqual(self.herdr.requests, [])
 
+    def test_a_stopped_herdr_core_still_checks_legacy_sessions_on_reason(self):
+        self.env["HC_SOCKET"] = str(self.dir / "absent.sock")
+        self.ps.write_text("  31 ttys001 claude\n")
+        self.sessions()
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM herdr-core: cannot read the terminal list; check the core on this machine", got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("1 claude-code running, 0 on Reason"), got.stdout)
+
     def test_hc_is_required_to_launch_and_attach(self):
         (self.bin / "hc").unlink()
         got = self.doctor()

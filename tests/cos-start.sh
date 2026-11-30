@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 unset LEDGER_DIR LEDGER_AS
+# A lead running this file directly must not reach its own Herdr core; `make test` sets the same.
+unset COS_HC_NAME COS_HC_LAUNCH COS_HC_MACHINE HC_TERMINAL_ID HC_SESSION
+export HC_SOCKET=/nonexistent/cos-test/hc.sock
 export COS_RUNNER=rex-agents
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 

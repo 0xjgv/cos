@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -204,6 +205,26 @@ class HerdrLaunch(unittest.TestCase):
                                                 "pid": 120, "labels": labels}]}
         self.assertEqual(leadpane.resume_hc(self.ledger, self.task, "WAKE test")["hc_terminal"], "t8")
         self.rpc.assert_called_once_with("terminal.list", labels=labels, all=True)
+
+    def test_an_abandoned_resume_is_cleared_and_launched_again(self):
+        self.saved_conversation()
+        staged = {"launch": "5" * 32, "prompt": leadpane.prompt_digest("WAKE test"), "at": int(time.time())}
+        self.task["fields"]["lead_resume"] = json.dumps(staged)
+        self.rpc.return_value = {"terminals": []}
+        with self.assertRaisesRegex(leadpane.Error, "unconfirmed; a resume 10 minutes after it was staged"):
+            leadpane.resume_hc(self.ledger, self.task, "WAKE test")
+        self.ledger_set.assert_not_called()
+        staged["at"] -= leadpane.RESUME_ATTEMPT_S
+        self.task["fields"]["lead_resume"] = json.dumps(staged)
+        self.rpc.reset_mock(return_value=True)
+        self.rpc.side_effect = [{"terminals": []}, {"terminals": []}, {"address": "t8"}]
+        with mock.patch.object(profiles.shutil, "which", return_value="/bin/codex"):
+            route = leadpane.resume_hc(self.ledger, self.task, "WAKE test")
+        self.assertEqual(route["hc_terminal"], "t8")
+        cleared, restaged = (c.args[-2:] for c in self.ledger_set.call_args_list[:2])
+        self.assertEqual((cleared[0]["lead_resume"], cleared[1]), (json.dumps(staged), {"lead_resume": ""}))
+        self.assertEqual(restaged[0]["lead_resume"], "")
+        self.assertNotEqual(json.loads(restaged[1]["lead_resume"])["launch"], staged["launch"])
 
     def test_finished_resume_is_recorded_without_replaying_its_prompt(self):
         self.saved_conversation()
