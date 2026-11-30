@@ -57,6 +57,7 @@ class EndReport(TypedDict):
     owner: str
     end: str
     ok: bool
+    heard: NotRequired[bool]
 
 
 pr = restate.VirtualObject("PR", idempotency_retention=RETENTION)
@@ -173,7 +174,8 @@ async def deliver(ctx, person: str, request: dict) -> dict:
     if not isinstance(reply, dict) or reply.get("id") != request["id"] or reply.get("result") not in REPLIES \
             or not isinstance(reply.get("why"), str):
         return unknown(f"{person}/cos-actions sent no deliver reply")
-    return {"id": reply["id"], "result": reply["result"], "why": reply["why"]}
+    gone = {"gone": True} if reply.get("gone") is True else {}
+    return {"id": reply["id"], "result": reply["result"], "why": reply["why"], **gone}
 
 
 def send(address: str, text: str) -> bool:
@@ -369,14 +371,14 @@ async def end(ctx, s, cycle):
     await close(ctx, subs, told, telling, now)
 
 
-def reap_later(ctx, who, told, subs):
+def reap_later(ctx, who, told, heard):
     """An ack delay after who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it,
-    if any, on who's machine: the delay is the lead's chance to answer its end notice."""
+    if any, on who's machine: the delay is the lead's chance to answer its end notice. heard is false when the
+    notice did not reach a live session (a failed send, a session elsewhere): the host then leaves the close to the
+    task's driver."""
     from .owner import reap as owner_reap
-    entry = next((s for s in subs if s["owner"] == who), None)
-    if entry:
-        ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "person": entry["person"]},
-                        send_delay=ack_delay(), idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
+    ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "heard": heard},
+                    send_delay=ack_delay(), idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
 
 
 async def close(ctx, subs, told, telling, now):
@@ -535,7 +537,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     if not isinstance(who, str) or not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
     if "end" in arg:
-        if not isinstance(arg["end"], str) or not isinstance(arg.get("ok"), bool):
+        if not isinstance(arg["end"], str) or not isinstance(arg.get("ok"), bool) \
+                or not isinstance(arg.get("heard", True), bool):
             raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, end: <its end's at>, ok}}")
         telling = await ctx.get("telling", type_hint=dict) or {}
         if telling.get(who) != arg["end"]:
@@ -549,7 +552,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         if arg["ok"]:
             told = {**told, who: now}
             ctx.set("told", told)
-            reap_later(ctx, who, now, subs)
+            reap_later(ctx, who, now, arg.get("heard", True))
         await close(ctx, subs, told, telling, now)
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))

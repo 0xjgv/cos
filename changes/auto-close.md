@@ -4,6 +4,8 @@ cos closes the lead itself: an ack delay (`COS_ACK_MIN`, 15 minutes) after the l
 so its pane,
 processes and worktree go and the task reads `done` (`dropped` for a closed PR) with no chief live.
 A `cos watch` session leads no task and closes nothing, and a task a chief already closed is left alone.
+A lead that never heard its end notice (a failed send), or whose rex-agents worker belongs to another task, is not closed: its driver gets the item instead.
+A Codex lead subscribes with `cos watch <PR url>`, as its terms now say, since the push hook sees Claude Code sessions only.
 A refused close (a dirty worktree, say) leaves the task and asks its driver once, `--key auto-close:<task>`, naming why.
 A close the machine cannot answer goes again an ack delay later, three times in all, then pops up the human.
 The chief's prompt runs `cos close` by hand only after such a refusal; the lead's prompt says cos closes it 15 minutes after its end notice.

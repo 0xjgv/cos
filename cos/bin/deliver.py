@@ -14,10 +14,13 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-Close request: {"id", "conv", "close": <the ended PR's pr_key>, "reply"}, the same reply. The open
+A gone session not resumed replies with "gone": true too.
+
+Close request: {"id", "conv", "close": <the ended PR's pr_key>, "heard": <bool>, "reply"}, the same reply. The open
 ledger task whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
-task is here, failed when `cos close` refused, which also puts one item to the task's driver naming why (unknown
-when that item cannot be written, so the orchestrator tries again).
+task is here, failed when `cos close` refused, or did not run because the lead never heard its end notice (heard:
+false) or its rex-agents worker is another task's; each puts one item to the task's driver naming why (unknown when
+that item cannot be written, so the orchestrator tries again).
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
@@ -57,7 +60,8 @@ def parse(r):
         checks = (conv, ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"), reply)
     else:
         checks = (conv,
-                  ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"), "a Rex block id or null"),
+                  ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),
+                   "a Rex block id or null"),
                   ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
                   ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
                   ("resume", isinstance(r.get("resume"), bool), "true or false"), reply)
@@ -146,8 +150,10 @@ def lead_task(url, conv):
 CLOSE = Path(__file__).resolve().parent / "cos-close"
 
 
-def close(url, conv):
-    """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would."""
+def close(url, conv, heard):
+    """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would. Not when the
+    lead never heard its end notice, nor when the rex-agents worker cos close would stop by name belongs to another
+    task: those, like a refusal, go to the task's driver."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
         return "unknown", "a ledger board could not be read, so its lead task is unknown"
@@ -155,11 +161,17 @@ def close(url, conv):
         return "delivered", f"no open task here has {conv} as the lead of {url}; nothing to close"
     ledger, t = found
     env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
-    ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
-    if ok:
-        return "delivered", " ".join(out.split())
-    why = " ".join(err.split())[-300:] or "cos close failed with no message"
-    text = f"{url} ended, and cos close {t['id']} refused, so its pane and worktree stay: {why}"
+    name = t.get("lead") or t["id"]
+    if not heard:
+        why = f"{conv} did not get the end notice of {url}; run cos close {t['id']} once it has answered"
+    elif identities.worker_record(t["fields"].get("owner") or "", name) and not identities.task_worker(ledger, t)[0]:
+        why = f"the rex-agents worker {name} is another ledger's, task's or worktree's, and cos close would stop it"
+    else:
+        ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
+        if ok:
+            return "delivered", " ".join(out.split())
+        why = " ".join(err.split())[-300:] or "cos close failed with no message"
+    text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
     asked = effects.ask(t["id"], text, "driver", f"auto-close:{t['id']}", env=env, timeout=20)
     return ("failed", why) if asked else ("unknown", f"{why}; the ledger item to its driver failed too")
 
@@ -214,9 +226,9 @@ def resume(conv, cwd, packet):
 
 
 def act(r):
-    """(result, why) of delivering the request r."""
+    """(result, why) of delivering the request r, and {"gone": true} for a gone session it does not resume."""
     if "close" in r:
-        return close(r["close"], r["conv"])
+        return close(r["close"], r["conv"], r.get("heard") is not False)
     conv, pane = r["conv"], r.get("pane")
     at, address = where(conv, pane)
     if at == "unknown":
@@ -230,7 +242,7 @@ def act(r):
         return ("delivered", f"sent to {address}") if ok else \
             ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
     if not r["resume"]:
-        return "failed", f"{conv} is gone here and the request does not resume it"
+        return "failed", f"{conv} is gone here and the request does not resume it", {"gone": True}
     return resume(conv, r["cwd"], r["packet"])
 
 
@@ -303,10 +315,10 @@ def serve(sender, body):
     else:
         keep(seen, key, None, time.time())
         try:
-            result, why = act(r)
+            result, why, *more = act(r)
         except Exception as e:  # the orchestrator hears unknown now, not after its wait
-            result, why = "unknown", f"deliver failed here: {type(e).__name__}: {e}"
-        reply = {"id": key, "result": result, "why": why}
+            result, why, more = "unknown", f"deliver failed here: {type(e).__name__}: {e}", []
+        reply = {"id": key, "result": result, "why": why, **(more[0] if more else {})}
     keep(replies(), key, reply, time.time())
     say(f"{key} {r.get('conv')}: {reply['result']}: {reply['why']}")
     answer(r, reply)

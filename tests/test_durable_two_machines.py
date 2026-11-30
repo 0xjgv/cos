@@ -228,8 +228,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
     def reap_again(self, n):
         """A second trigger for the lead's reap, at the told time it was scheduled with."""
         told = self.state(n)["told"][conv(n, 1)]
-        self.h.wait_completed(self.h.send("Owner", conv(n, 1), "reap", {"pr": URL.format(n), "told": told,
-                                                                        "person": "far"}))
+        self.h.wait_completed(self.h.send("Owner", conv(n, 1), "reap", {"pr": URL.format(n), "told": told}))
 
     def closes(self, n, k):
         return wait_until(lambda: (self.owner(n, k) or {}).get("close"), timeout=30)
@@ -299,15 +298,42 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         (self.far.stubs / "pr-state").write_text("MERGED\n")
         self.on_far(804, 1)
         self.observe(804, state="MERGED", flags=())
-        popup = wait_until(lambda: [e for e in self.sends(804) if e.startswith("send --notify me ")], timeout=60)
+        reaps = lambda: [r["status"] for r in self.h.invocations(f"Owner/{conv(804, 1)}/reap")]
+        wait_until(lambda: reaps() == ["completed"] * 3, timeout=60)
+        popup = [e for e in self.sends(804) if e.startswith("send --notify me ")]
         self.assertEqual(len(popup), 1)
         self.assertIn(f"{URL.format(804)} ended, and the task {conv(804, 1)} leads on it was not closed on far: "
                       "a ledger board could not be read", popup[0])
-        self.assertEqual([r["status"] for r in self.h.invocations(f"Owner/{conv(804, 1)}/reap")], ["completed"] * 3)
         # A reap from an earlier end, after the PR reopened and ended again, does nothing.
-        self.h.wait_completed(self.h.send("Owner", conv(804, 1), "reap", {"pr": URL.format(804), "told": "stale",
-                                                                          "person": "far"}))
+        self.h.wait_completed(self.h.send("Owner", conv(804, 1), "reap", {"pr": URL.format(804), "told": "stale"}))
         self.assertEqual(len([e for e in self.sends(804) if e.startswith("send --notify me ")]), 1)
+
+    def test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed(self):
+        wt = self.task(805)
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(805, 1)
+        fail = self.far.stubs / "fail-far_s805-1"
+        fail.touch()
+        self.addCleanup(fail.unlink, missing_ok=True)
+        self.observe(805, state="MERGED", flags=())
+        self.assertIn(conv(805, 1), self.state(805)["told"], "a failed notice is given up, as before")
+        got = self.closes(805, 1)
+        why = f"{conv(805, 1)} did not get the end notice of {URL.format(805)}; run cos close t805 once it has answered"
+        self.assertEqual((got["result"], got["why"]), ("failed", why))
+        self.assertEqual((self.show(805)["state"], len(self.panes(805)), wt.is_dir()), ("review", 1, True))
+        [item] = self.items(805)
+        self.assertIn(why, item["text"])
+
+    def test_an_entry_that_names_no_machine_pops_up_the_human_instead_of_closing_on_the_orchestrator(self):
+        self.call(806, "subscribe", {"sub": {"conv": conv(806, 1), "worktree": "/w", "via": "push"}})
+        self.observe(806, state="MERGED", flags=())
+        reaps = lambda: [r["status"] for r in self.h.invocations(f"Owner/{conv(806, 1)}/reap")]
+        wait_until(lambda: reaps() == ["completed"], timeout=30)
+        self.assertEqual(self.owner(806, 1)["close"]["why"], "its subscriber entry names no machine")
+        self.assertEqual([r for r in self.deliveries(806) if "close" in r["request"]], [])
+        [popup] = [e for e in self.sends(806) if e.startswith("send --notify me ")]
+        self.assertIn(f"{URL.format(806)} ended, and the task {conv(806, 1)} leads on it was not closed on its machine",
+                      popup)
 
 
 if __name__ == "__main__":
