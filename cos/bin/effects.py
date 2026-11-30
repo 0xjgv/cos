@@ -243,10 +243,14 @@ def lead_panes(t, workers):
 
 def resume_lead(ledger, t, text, conv, timeout=None):
     """(resumed | failed | unknown, why) of refreshing the lead's include files, then reopening conv, the
-    conversation its rex-agents record holds, in the playground as the task's owner, unless refusal() objects after
-    the refresh."""
-    refresh_includes(t)
+    conversation its rex-agents record holds, in the playground as the task's owner, unless refusal() objects before
+    the refresh or after it."""
     no = refusal(t, conv, elsewhere=False)
+    if no:
+        return no
+    refresh_includes(t)
+    # The refresh can wait minutes on the root lock: ask again, Reason too, before anything launches.
+    no = refusal(t, conv)
     if no:
         return no
     owner, lead = t["fields"]["owner"], t.get("lead") or t["id"]
@@ -264,17 +268,21 @@ READ_FAILED = object()
 
 def lead_pr(t, timeout=30):
     """(url, state) of the lead's PR: its recorded pr, else the one GitHub has from its repository's branch, open or
-    at the branch's pushed head, which a lead opens before it records it; (None, "NONE") when it has none, as a branch
-    never pushed has not; state None when it cannot be read."""
+    at the branch's pushed head (its local head when no tracking ref is left), which a lead opens before it records
+    it; (None, "NONE") when it has none or its task names no worktree and branch; state None when it cannot be
+    read."""
     f = t.get("fields") or {}
     if f.get("pr"):
         return f["pr"], pr_state(f["pr"], timeout)
     wt, branch = f.get("worktree") or "", f.get("branch") or ""
-    ok, pushed, _ = git(wt, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}") if wt and branch \
-        else (False, "", "")
-    repo = github_repo(wt, "origin") if ok else ""
-    if not repo:
+    if not (wt and branch):
         return None, "NONE"
+    repo = github_repo(wt, "origin")
+    if not repo:
+        return None, None
+    # No tracking ref: never pushed, or pruned after a merge deleted the branch; GitHub tells, at the local head.
+    ok, pushed, _ = git(wt, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}")
+    pushed = pushed if ok else git(wt, "rev-parse", "HEAD")[1]
     prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
                     str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
                     "-R", repo, "--head", branch, "--state", "all", "--json",
@@ -305,6 +313,8 @@ def refusal(t, conv=None, elsewhere=True):
     its rex-agents record holds (one its task records too), it exited cleanly, it runs elsewhere on Reason (when
     elsewhere), or its PR is merged or closed. Every resume path asks it."""
     task, worker = t.get("id"), lead_conversation(t)
+    if not worker and not conv and not (t.get("fields") or {}).get("lead_conversation"):
+        return pr_refusal(t)  # no conversation known: a resume by name finds none, and says the conversation is lost
     if not worker or conv and conv != worker:
         return "failed", f"{task}'s task, rex-agents record and conversation disagree, so cos resumes none of them"
     if end_mark(worker).exists():
@@ -353,38 +363,11 @@ def packet(s, ci=None):
                 + (prstate.round_line(k) + "\n" if k >= 2 else "")
                 + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
 
-
-def as_reason(conv):
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "REASON_NETWORK_HOME") if k in os.environ}
-    return as_conversation(conv, env)
-
-
-def conversation_address(conv, timeout=60):
-    who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
-                    REASON, "who", "--json", env=as_reason(conv), timeout=timeout)
-    if who is None:
-        return READ_FAILED
-    live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
-    return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
-
-
-def packet(s, ci=None):
-    k = ci["round"] if ci else 0
-    try:
-        return prstate.packet(s, k)
-    except Exception:
-        return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
-                + (prstate.round_line(k) + "\n" if k >= 2 else "")
-                + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
-
 if __name__ == "__main__":
-    # cos start --recover: the task's JSON on stdin; `pr` (before a relaunch) asks pr_refusal(), `resume` refusal() for
-    # a lead with a rex-agents record (one with none is lost, and its relaunch is a new conversation). Prints why its
-    # lead must not come back and exits 1, or exits 0.
+    # cos start --recover: the task's JSON on stdin; `pr` (before the refresh and a relaunch) asks pr_refusal(),
+    # `resume` refusal(). Prints why its lead must not come back and exits 1 (failed) or 2 (unknown), or exits 0.
     t = json.load(sys.stdin)
-    f = t.get("fields") or {}
-    has = worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
-    got = refusal(t) if sys.argv[1:] == ["resume"] and has else pr_refusal(t)
+    got = refusal(t) if sys.argv[1:] == ["resume"] else pr_refusal(t)
     if got:
         print(got[1])
-    sys.exit(1 if got else 0)
+    sys.exit({None: 0, "failed": 1, "unknown": 2}[got and got[0]])

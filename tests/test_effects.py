@@ -273,6 +273,7 @@ class Guards(unittest.TestCase):
         record.parent.mkdir(parents=True)
         record.write_text(json.dumps({"kind": "claude", "id": "1ead"}))
         self.address = None
+        self.prs()
         patch = mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address)
         patch.start()
         self.addCleanup(patch.stop)
@@ -289,7 +290,12 @@ class Guards(unittest.TestCase):
         (self.tmp / "state").write_text("MERGED")
         self.assertEqual(effects.lead_pr(self.task(pr=PR)), (PR, "MERGED"))
         self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"), "a branch never pushed has no PR")
-        self.assertNotIn("pr list", (self.tmp / "gh.log").read_text())
+        self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
+        self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"), "its tracking ref pruned after the merge")
+        self.assertEqual(effects.lead_pr(self.task(worktree=str(self.tmp / "gone"))), (None, None),
+                         "an unreadable worktree is unknown")
+        self.assertEqual(effects.lead_pr({"id": "a", "fields": {}}), (None, "NONE"), "no worktree or branch recorded")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "y")
         self.git("update-ref", "refs/remotes/origin/feat", self.pushed)
         fork = {"headRepositoryOwner": {"login": "someone"}}
         for prs, want in (([], (None, "NONE")),
@@ -337,6 +343,21 @@ class Guards(unittest.TestCase):
         with mock.patch.object(effects, "refresh_includes", lambda t: None), \
                 mock.patch.object(effects.leadpane, "run", lambda *a, **k: True):
             self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), ("resumed", "rex-agents resume of a"))
+
+    def test_resume_lead_refreshes_nothing_for_an_ended_pr_and_asks_reason_after_the_refresh(self):
+        refreshed = []
+        (self.tmp / "state").write_text("MERGED")
+        with mock.patch.object(effects, "refresh_includes", refreshed.append), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):
+            self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "failed")
+            self.assertEqual(refreshed, [], "an ended PR is refused before the worktree is touched")
+
+            def comes_back(t):
+                refreshed.append(t)
+                self.address = "lp/far"
+            with mock.patch.object(effects, "refresh_includes", comes_back):
+                self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD),
+                                 ("failed", "a's lead runs elsewhere (lp/far)"))
 
     def test_run_as_a_script_it_prints_the_refusal_for_cos_start(self):
         """resume asks refusal() for a lead with a rex-agents record; pr only its PR part."""

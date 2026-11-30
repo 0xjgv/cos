@@ -97,7 +97,8 @@ echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
 
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
-for n in husk gone lost merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+# lost has no record and no recorded conversation: nothing to check, and its resume says it is lost.
+for n in husk gone merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
 revive() { python3 "$root/bin/revive.py" "$@"; }
 mkdir -p "$st/.sessions/ended"; echo prompt_input_exit >"$st/.sessions/ended/claude-code:c-clean"
 touch "$tmp/live-c-far"

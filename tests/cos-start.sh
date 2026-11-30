@@ -688,6 +688,7 @@ refuses "recover live" "cos-start: r has a live worker: recovery is for a lost c
 : >"$tmp/workers"
 touch "$tmp/pr-merged"
 refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r
+refuses "recover merged, dry run" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r --dry-run
 rm "$tmp/pr-merged"
 touch "$tmp/pr-flip"
 rm -f "$tmp/log"; status=0

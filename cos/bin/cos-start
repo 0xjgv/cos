@@ -246,7 +246,8 @@ if (( recover )); then
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
   # effects.py's refusal(): a lead whose PR merged or closed (recorded, or found from its pushed branch), that exited
   # cleanly or runs elsewhere never comes back. pr before the refresh, resume after it, pr again before a relaunch.
-  refused() { (( dry )) && return 1; why=$(python3 "$pkg/bin/effects.py" "$1" <<<"$shown") && return 1; return 0; }
+  # A dry run refuses only a definite no (exit 1), and still previews an unreadable state.
+  refused() { local rc=0; why=$(python3 "$pkg/bin/effects.py" "$1" <<<"$shown") || rc=$?; (( rc == 1 || (rc && !dry) )); }
   ! refused pr || die "$why"
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
