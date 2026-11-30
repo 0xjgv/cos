@@ -96,10 +96,9 @@ CLAUDE_CODE_SESSION_ID=s-2 hook "git -C, no refspec, session id from the environ
 subscribed "git -C push, a second session's push" s-2 "$branch" 2 "$tmp/elsewhere"
 [[ ! -e $tmp/reason.log ]] || fail "machine.json names the person, yet reason-network ran: $(cat "$tmp/reason.log")"
 
-echo x >"$tmp/wt/f" && git -C "$tmp/wt" add f
+# A clean tree: the stash is a no-op, or refused under a lead's cos/shims; the hook sees the same either way.
 hook "git stash push" s-3 "$tmp/wt" "git stash push -q"
 none "git stash push" 2
-git -C "$tmp/wt" stash pop -q
 
 git -C "$tmp/wt" reset -q --hard HEAD~1
 git -C "$tmp/wt" commit -q --allow-empty -m other-line
