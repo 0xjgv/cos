@@ -8,6 +8,8 @@ a branch promoted to the PR at its subscriber's push, its subscribers landing on
 a reused branch promoted to its new PR, not the older merged one;
 a branch with no open PR promoted to the merged PR the poller reads at its push, and not to one at another sha;
 `Branch.prune` clearing a branch a week past its last push and keeping a live one;
+a PR leaving the poller when it closes, a reopen with no push not read, a push bringing it back through its branch, promoted and read open, and a `PR.subscribe` with nothing new reading it again after it closed once more;
+an ended PR added again read once and removed;
 `Branch.promote` refusing another repo's PR;
 with `COS_POLL_S=60` and `COS_POLL_HOT_S=1`,
 an owner read again at the hot delay for a PR with a check running or a head committed now,

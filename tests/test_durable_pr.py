@@ -143,6 +143,10 @@ class Wakes:
             k: list(json.dumps(v).encode()) for k, v in st.items()}}, method="POST", timeout=10)
         wait_until(lambda: self.state(n) == st)
 
+    def backoff_due(self, n):
+        """The time a failed or unread offer's backoff waits passes: the next read offers that wake again."""
+        self.put(n, lambda st: [b.update(until=0) for b in st["backoff"]["to"].values()])
+
     def ack(self, n, k, reason="nothing to push", ask=False, idem=None):
         got = self.h.call("PR", URL.format(n), "ack", {"conv": conv(n, k), "reason": reason, "ask": ask}, idem)
         self.wait_undelayed(n)
@@ -200,6 +204,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([k for k in ("owner", "delivered", "pending", "missed", "notified") if k in st], [])
         self.assertEqual(self.statuses(104), [("1", "active", None), ("2", "active", None)])
         self.flag("who-down", False)
+        self.backoff_due(104)
         self.observe(104, "c2")
         self.assertEqual(len(self.sends(104)), 1)
 
@@ -280,7 +285,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])
-        self.assertIn(URL.format(113), self.h.state("Poller", "o")["keys"])
+        wait_until(lambda: URL.format(113) not in self.h.state("Poller", "o")["keys"])
         self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(113)}/prune")], ["scheduled"])
         self.observe(113, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.sends(113)), 2)
@@ -326,11 +331,12 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(116, flags=())
         self.assertEqual(self.sends(116), [])
 
-    def test_prune_clears_an_ended_pr_at_its_own_end_and_its_poller_key_and_keeps_a_live_one(self):
+    def test_prune_clears_an_ended_pr_at_its_own_end_and_keeps_a_live_one(self):
         self.subscribe(117, 1)
         self.subscribe(118, 1)
         self.observe(117, state="MERGED", flags=())
-        wait_until(lambda: {URL.format(117), URL.format(118)} <= set(self.h.state("Poller", "o").get("keys", [])))
+        wait_until(lambda: URL.format(118) in (keys := self.h.state("Poller", "o").get("keys", []))
+                   and URL.format(117) not in keys)
         at = self.state(117)["ended"]["at"]
         self.h.wait_completed(self.h.send("PR", URL.format(117), "prune", {"at": "2026-01-01T00:00:00Z"}))
         self.wait_undelayed(117)
@@ -339,7 +345,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
             self.h.wait_completed(self.h.send("PR", URL.format(n), "prune", {"at": at}))
         self.assertEqual(self.state(117), {})
         self.assertIn("subscribers", self.state(118))
-        wait_until(lambda: URL.format(117) not in self.h.state("Poller", "o")["keys"])
         self.assertIn(URL.format(118), self.h.state("Poller", "o")["keys"])
 
     def test_a_reopened_pr_wakes_again_for_the_same_state(self):
@@ -353,6 +358,115 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1", "a119/s1"])
         self.assertTrue(self.sends(119)[2].split(" ", 2)[2].startswith("WAKE ci-failed"))
 
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class BackoffTests(Wakes, unittest.TestCase):
+    """A target that cannot be reached gets the same wake again at a doubling delay from COS_POLL_HOT_S (60 here)."""
+    POLL_S, DELIVER_S = "3600", "2"
+
+    def unread(self, n, k):
+        path = self.h.stubs / f"reply-c{n}-{k}"
+        path.write_text("unknown")
+        self.addCleanup(path.unlink, missing_ok=True)
+        return path
+
+    def backoff(self, n, k):
+        return ((self.state(n).get("backoff") or {}).get("to") or {}).get(conv(n, k))
+
+    def due_now(self, pr, k, **more):
+        self.put(pr, lambda st: st["backoff"]["to"][conv(pr, k)].update(until=0, **more))
+
+    def test_an_unreachable_target_is_offered_the_wake_again_only_at_its_doubling_backoff(self):
+        self.subscribe(501, 1)
+        self.live(501, 1, live=False)
+        s = self.observe(501)
+        for c in range(2, 6):
+            self.observe(501, f"c{c}")
+        self.assertEqual(len(self.deliveries(501)), 1)
+        self.assertEqual(self.state(501)["backoff"]["key"], s["wake_key"])
+        got = self.backoff(501, 1)
+        self.assertEqual(got["n"], 1)
+        self.assertAlmostEqual(got["until"] - time.time(), 60, delta=15)
+        self.due_now(501, 1)
+        self.observe(501, "c6")
+        self.observe(501, "c7")
+        self.assertEqual(len(self.deliveries(501)), 2)
+        got = self.backoff(501, 1)
+        self.assertEqual(got["n"], 2)
+        self.assertAlmostEqual(got["until"] - time.time(), 120, delta=15)
+        self.due_now(501, 1, n=9)
+        self.observe(501, "c8")
+        self.assertAlmostEqual(self.backoff(501, 1)["until"] - time.time(), 3600, delta=15)
+        self.assertEqual(len(self.popups(501)), 1, "the human hears of the head once")
+
+    def test_an_unread_target_is_not_skipped_for_the_next_subscriber(self):
+        self.subscribe(502, 1, 2)
+        self.unread(502, 1)
+        self.observe(502)
+        self.observe(502, "c2")
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(502)], [conv(502, 1)])
+        self.assertNotIn("owner", self.state(502))
+
+    def test_the_backoff_resets_when_the_session_shows_up_live(self):
+        self.subscribe(503, 1)
+        reply = self.unread(503, 1)
+        self.observe(503)
+        self.assertIsNotNone(self.backoff(503, 1))
+        reply.unlink()
+        self.call(503, "session", {"conv": conv(503, 1), "live": True, "person": "me", "pane": "block:503-1",
+                                   "cwd": "/w/503/1"})
+        self.assertIsNone(self.backoff(503, 1))
+        self.observe(503, "c2")
+        self.assertEqual(len(self.deliveries(503)), 2)
+        self.assertEqual(self.state(503)["owner"], conv(503, 1))
+
+    def test_the_backoff_resets_on_a_push(self):
+        self.subscribe(504, 1)
+        reply = self.unread(504, 1)
+        self.observe(504)
+        reply.unlink()
+        self.call(504, "subscribe", {"sub": sub(504, 1, push={"sha": "aaaaaaa1", "at": 9})})
+        self.assertIsNone(self.backoff(504, 1))
+        self.observe(504, "c2")
+        self.assertEqual(len(self.deliveries(504)), 2)
+
+    def test_a_new_wake_key_is_offered_at_once(self):
+        self.subscribe(505, 1)
+        self.live(505, 1, live=False)
+        self.observe(505)
+        self.observe(505, "c2", sha="bbbbbbb2")
+        self.assertEqual(len(self.deliveries(505)), 2)
+        self.assertEqual(self.state(505)["backoff"]["key"], pr_state(505, sha="bbbbbbb2")["wake_key"])
+        self.observe(505, "c3", flags=())
+        self.assertNotIn("backoff", self.state(505))
+
+    def test_the_backoff_resets_on_an_ack(self):
+        self.subscribe(506, 1)
+        s = self.observe(506)
+        self.put(506, lambda st: st.update(backoff={"key": s["wake_key"], "to": {conv(506, 1): {"n": 3, "until": 0}}}))
+        self.assertTrue(self.ack(506, 1)["acked"])
+        self.assertNotIn("backoff", self.state(506))
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class BackoffFailoverTests(Wakes, unittest.TestCase):
+    ACK_S, POLL_S = "1", "3600"
+
+    def test_a_backed_off_target_still_gets_the_failover_and_the_human_the_pop_up_at_the_ack_timeout(self):
+        self.subscribe(511, 1, 2)
+        self.live(511, 1, live=False)
+        s = self.observe(511)
+        self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(511)],
+                         [(conv(511, 1), "failed"), (conv(511, 2), "delivered")])
+        self.assertEqual(self.backoff(511, 1)["n"], 1)
+        self.settled(511, 1)
+        wait_until(lambda: "missed" in self.state(511))
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(511)], [conv(511, 1), conv(511, 2)])
+        self.assertEqual(self.statuses(511), [("1", "offline", "deliver failed"), ("2", "offline", "no ack")])
+        self.assertEqual((self.state(511)["missed"]["key"], len(self.popups(511))), (s["wake_key"], 1))
+
+    backoff = BackoffTests.backoff
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -899,6 +1013,7 @@ class DeliverTests(Wakes, unittest.TestCase):
                 self.assertEqual(self.statuses(n), [("1", "active", None), ("2", "active", None)])
                 self.assertEqual((self.sends(n), self.owner(n, 1)["delivery"]["result"]), ([], "unknown"))
                 self.reply(n, 1, None)
+                self.backoff_due(n)
                 self.observe(n, "c2")
                 first, second = self.deliveries(n)
                 self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
@@ -1199,6 +1314,7 @@ class SettleTests(Wakes, unittest.TestCase):
         self.observe(206, "c2")
         self.assertEqual(self.statuses(206), [("1", "offline", "deliver failed")])
         self.flag("fail-a206_s1", False)
+        self.backoff_due(206)
         self.observe(206, "c3")
         self.assertEqual([e.split()[1] for e in self.sends(206) if not e.startswith("send --notify")],
                          ["a206/s1", "a206/s1"])

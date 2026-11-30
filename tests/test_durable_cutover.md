@@ -16,7 +16,7 @@ an unwatch after a take declining again,
 everyone declined outside a session,
 a pushed branch's subscriber declined outside a session before the poller promotes it and promoted declined with no send,
 no send for a healthy PR);
-a merged PR kept in the poller, so its reopening wakes the owner again.
+a closed PR leaving the poller once its owner is told, and its reopening waking the owner again once the owner runs `cos watch`.
 Skipped without `restate-server` on PATH.
 With its own harness (`COS_DELIVER_S=5`, one poll an hour),
 on macOS: a wake whose host never replies leaves `Owner.offer` running on its deliver wait,

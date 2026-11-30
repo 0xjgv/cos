@@ -35,10 +35,10 @@ the last leaving it no state,
 a session packet's `round <k>` line from 2 (no chief told at 3) and a green read starting the rounds over,
 an earlier build's state (entries with no `owner`, a `pending` with no `phase` and its scheduled ack timer, the PR's `popped` and `rerequested` marks) read as before,
 the marks moved to the duty `Owner` and the entries rewritten by the next write,
-a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` to or never answered retried for that subscriber only, the PR kept in the poller and a `prune` scheduled),
+a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` to or never answered retried for that subscriber only, the PR leaving the poller once every one is told and a `prune` scheduled),
 `prune` clearing only an ended PR,
 at its own end (one scheduled for an earlier end leaves it),
-and removing it from the poller,
+and leaving a live PR in the poller,
 a late end report after the PR reopened ending nothing (no `ended`, `told`, `telling` or prune),
 a `--take` while another session's offer waits on its report offering the wake again so the late report changes nothing,
 a reopened PR waking again for the same state,
@@ -112,5 +112,9 @@ a hung check held until the cap,
 a conflict alone sent at once,
 a new key held to settle retiring the pending wake so its ack timer fails nobody over,
 and the read after a failed send due at once (the settle kept until delivery).
+Then with `COS_POLL_S` at an hour, so `COS_POLL_HOT_S`, the backoff base, is 60 s: an unreachable subscriber offered a wake once over five reads, again only once its backoff is due, then at 120 s, and at the hour cap, the human popped up once;
+an unread subscriber's wake waiting for it rather than skipping to the next;
+the backoff reset by the session's live hook, its push, its ack, and a new wake key (a healthy read clearing it);
+with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time.
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 The rest is skipped without `restate-server` on PATH.
