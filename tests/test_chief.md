@@ -1,10 +1,15 @@
 `tests/test_chief.py`: `cos chief`'s launch (claude with its model and name, `cos.md` appended and the caller's arguments, the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`, `LEDGER_AS=driver`, `COS_ROLE=chief`, no `COS_PROFILE` and no hooks in its settings),
 and `cos chief` sending nothing to a stub ingress.
-One chief per ledger, with Reason's `who` and Rex stubbed: a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
-a second chief is refused while the recorded one is live (in its pane, only in Reason, or started outside Rex under a minute ago), naming its Reason address, Rex session and pane and its resume line;
-a dead recorded chief does not block, nor one recorded in the caller's own pane, nor a malformed record, and its resume is offered;
-unreadable liveness refuses without naming the override;
-`--resume` of the recorded chief starts, `--resume`, `-r`, `--resume=` of another conversation is refused while it lives, and `--continue`, `-c` and a bare `--resume` always;
-`-p` and `--help` neither check nor record;
+One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
+a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
+the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
+a program in an exited chief's old pane does not block;
+`ps` failing warns and starts, without naming the override;
+`--resume` of the recorded chief starts and keeps a live record, and records an exited one;
+anything else (another `--resume`, `--continue`, the picker, `--name -p`, no arguments) is refused while the chief runs;
+`-p` or `--help` first neither checks nor records;
+`--continue` after an exited chief starts unnamed, keeping the old conversation as previous;
+a failed launch restores the record;
+a malformed record does not block;
 `--fork-session` gets its own `--session-id`;
-and `COS_CHIEF_FORCE=1` starts a second chief, leaving the live one's record, or records itself when none lives.
+and the human's override starts a second chief, leaving the live one's record.

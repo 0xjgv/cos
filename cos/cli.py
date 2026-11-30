@@ -118,10 +118,9 @@ HELP = (
         ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
          ("chief [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
-            "one chief per ledger: refused while the ledger's recorded chief is live (Rex runs its pane or Reason "
-            "has it), naming it; a chief that exited does not block, and `cos chief --resume <id>` reopens it",
-            "arguments go to claude: `cos chief --resume <id>` reopens a chief; `--continue` and a bare `--resume` "
-            "are refused, since their conversation cannot be recorded",
+            "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
+            "that exited does not block, and `cos chief --resume <id>` reopens it",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it goes unrecorded, and the record keeps "
             "naming the live one")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
