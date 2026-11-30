@@ -212,6 +212,19 @@ class Auto(unittest.TestCase):
             self.tick(1)
         self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
 
+    def test_a_stopped_chief_stays_stopped_after_its_items_are_answered_and_a_new_one_waits(self):
+        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
+        self.items = [self.item(20)]
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
+        self.items = []
+        self.tick(1)
+        self.items = [self.item(20, n=14)]
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
+
     def test_a_chief_live_elsewhere_or_clean_or_with_nothing_waiting_is_not_resumed(self):
         self.board = {"tasks": [lead_task(fields={"pr": PR})]}
         for at in ("live", "elsewhere", "unknown"):

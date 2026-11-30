@@ -303,7 +303,10 @@ def auto_ledger(ledger, live, recs):
                 ok, why = chief_resume(ledger, conv, packet)
                 say(("resumed: " if ok else "failed: ") + why)
             gate(recs, conv, ledger, 0, act, stuck, say)
-    for c in [c for c, r in recs.items() if r.get("ledger") == ledger and c not in seen]:
+    # A session not looked at this pass keeps its stop and its tries in the hour: only seen live or a hand-run
+    # cos revive lifts them, so a chief whose items were answered meanwhile stays stopped for the next one.
+    for c in [c for c, r in recs.items() if r.get("ledger") == ledger and c not in seen and not r.get("popped")
+              and not any(t0 - x < HOUR for x in r.get("tries") or [])]:
         del recs[c]
 
 
