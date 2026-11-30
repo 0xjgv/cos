@@ -158,9 +158,40 @@ else:
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         self.stub_liveness()
         args = self.launched(self.cli("chief", "--report"))
+        self.assertNotIn("hooks", json.loads(args[args.index("--settings") + 1]))
         conv = args[args.index("--session-id") + 1]
-        self.assertEqual(self.recorded(), {"conv": f"claude-code:{conv}", "pane": "block:first",
-                                           "session": "session:chief-tests", "cwd": str(self.root.resolve())})
+        rec = self.recorded()
+        self.assertLess(time.time() - rec.pop("started"), 30)
+        self.assertEqual(rec, {"conv": f"claude-code:{conv}", "pane": "block:first",
+                               "session": "session:chief-tests", "cwd": os.path.realpath(self.root)})
+
+    def test_a_chief_just_started_outside_rex_counts_as_live(self):
+        self.stub_liveness()
+        env = {k: v for k, v in self.env.items() if k not in ("REX_BLOCK", "REX_SESSION")}
+        self.launched(self.cli("chief", "--report", env=env))
+        result = self.cli("chief", "--report", env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("try again in a minute", result.stderr)
+
+    def test_print_and_help_neither_check_nor_record(self):
+        self.stub_liveness(live_convs=["old-chief"], live_panes=["block:old"])
+        self.record()
+        for args in (["-p", "hi"], ["--help"]):
+            self.assertNotIn("--session-id", self.launched(self.cli("chief", "--report", *args)))
+        self.assertEqual(self.recorded()["conv"], "claude-code:old-chief")
+
+    def test_continue_and_the_picker_are_refused(self):
+        self.stub_liveness()
+        for args in (["--continue"], ["-c"], ["--resume"], ["--resume", "--verbose"]):
+            result = self.cli("chief", "--report", *args)
+            self.assertEqual(result.returncode, 1, args)
+            self.assertIn("name the conversation", result.stderr)
+
+    def test_a_malformed_record_does_not_block(self):
+        self.stub_liveness()
+        (self.root / "ledger").mkdir()
+        (self.root / "ledger" / "chief.json").write_text('{"conv": "claude-code:x", "cwd": 1}')
+        self.launched(self.cli("chief", "--report"))
 
     def test_a_second_chief_is_refused_while_the_first_lives(self):
         self.stub_liveness(live_convs=["old-chief"], live_panes=["block:old"])
@@ -217,8 +248,15 @@ else:
         args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))
         self.assertEqual(self.recorded()["conv"], "claude-code:" + args[args.index("--session-id") + 1])
 
-    def test_the_escape_hatch_starts_a_second_chief(self):
+    def test_the_escape_hatch_starts_a_second_chief_and_keeps_the_record(self):
         self.stub_liveness(live_convs=["old-chief"], live_panes=["block:old"])
+        self.record()
+        args = self.launched(self.cli("chief", "--report", env=dict(self.env, COS_CHIEF_FORCE="1")))
+        self.assertIn("--session-id", args)
+        self.assertEqual(self.recorded()["conv"], "claude-code:old-chief")
+
+    def test_the_escape_hatch_records_a_chief_when_none_lives(self):
+        self.stub_liveness()
         self.record()
         args = self.launched(self.cli("chief", "--report", env=dict(self.env, COS_CHIEF_FORCE="1")))
         self.assertEqual(self.recorded()["conv"], "claude-code:" + args[args.index("--session-id") + 1])
