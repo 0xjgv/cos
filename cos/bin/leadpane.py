@@ -153,7 +153,7 @@ def spot(ledger, owner, ignore=None):
     """(name, block) of owner's lead to open the next lead --with, in the first playground tab with room for one
     more; None for a new tab of the playground. A tab qualifies when it is one tiled layer of owner's leads in
     columns, each a plain stack, the shape rex-agents grids. Its size is its own panes', else another tab's of the
-    playground, which share their client's window, else the caller's own tab's ($REX_BLOCK's). ignore is a pane
+    playground, which share their client's window; with none, a new tab. ignore is a pane
     about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
@@ -170,11 +170,7 @@ def spot(ledger, owner, ignore=None):
         windows = [w for w in (found or {}).get("windows") or [] if layout(w)]
 
         def fallback():
-            got = next(filter(None, (size_of(found["session_id"], w) for w in windows)), None)
-            here = os.environ.get("REX_BLOCK")
-            near = view(here) if here and not got else None
-            tab = window_of(near, here) if near else None
-            return got or (size_of(near["session_id"], tab) if tab and layout(tab) else None)
+            return next(filter(None, (size_of(found["session_id"], w) for w in windows)), None)
 
         for window in windows:
             labels = {b.get("block_id"): str(b.get("label") or "") for b in window["layers"][0].get("blocks", [])}

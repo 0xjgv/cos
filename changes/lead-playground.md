@@ -1,5 +1,5 @@
 Leads open in the ledger's playground, the Rex session `<ledger>-leads` (`cos-cos-leads` for `cos-cos`), never in the chief's tab.
-Leads share a playground tab as rex-agents' equal grid (`rex-agents launch --with` a lead there) while every pane keeps at least 80x24 cells at the tab's size, read from the sizes a Rex client gave the tab's panes, else another playground tab's, else the caller's own Rex window;
+Leads share a playground tab as rex-agents' equal grid (`rex-agents launch --with` a lead there) while every pane keeps at least 80x24 cells at the tab's size, read from the sizes a Rex client gave the tab's panes, else another playground tab's; a playground no client has shown takes a tab per lead.
 the next lead opens a new tab of the playground (`--new-session`).
 At 281x71 a tab holds six leads, at 200x55 four.
 After each open cos evens out the tab's borders, since Rex does not rebalance on a close.

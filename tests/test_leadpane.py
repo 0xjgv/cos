@@ -159,15 +159,13 @@ class Launch(Case):
         argv, _ = self.placed(FakeRex(view("grid-1"), shown=lambda block: False))
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
-    def test_an_unsized_playground_takes_the_size_of_the_callers_window(self):
+    def test_an_unsized_playground_never_takes_the_callers_window_size(self):
+        # The caller's tab may be another size than the playground's: only the playground's own panes count.
         chief = chief_view()
         playground = {b["block_id"] for b in blocks(view("grid-2"))}
-        here = {"REX_BLOCK": blocks(chief)[0]["block_id"]}
-        for screen, room in (((281, 71), True), ((120, 40), False)):
-            with self.subTest(screen=screen), mock.patch.dict(os.environ, here):
-                fake = FakeRex(chief, view("grid-2"), screen=screen, shown=lambda b: b not in playground)
-                argv, _ = self.placed(fake)
-                self.assertEqual(argv[2:4], ["--with", "l1"] if room else ["--new-session", "pg-leads"])
+        with mock.patch.dict(os.environ, {"REX_BLOCK": blocks(chief)[0]["block_id"]}):
+            argv, _ = self.placed(FakeRex(chief, view("grid-2"), shown=lambda b: b not in playground))
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
     def test_a_pane_rex_cannot_size_is_skipped_and_a_bad_layout_is_an_error(self):
         v = view("two-tabs")
@@ -238,18 +236,6 @@ class Launch(Case):
                 os.environ.pop(key, None)
             argv, _ = leadpane.placed(str(self.ledger), LAUNCH, "", None)
         self.assertEqual(argv[2:4], ["--with", "l1"])
-
-    def test_the_callers_fallback_is_its_own_tab_not_its_sessions_first(self):
-        chief = json.loads(json.dumps(VIEWS["two-tabs"]).replace("01a22cb8", "c41ef000"))
-        chief["label"] = "core"
-        wide = {b["block_id"] for b in chief["windows"][0]["layers"][0]["blocks"]}
-        here = {"REX_BLOCK": chief["windows"][1]["layers"][0]["blocks"][0]["block_id"]}  # the 120x40 tab
-        playground = {b["block_id"] for b in blocks(view("grid-1"))}
-        with mock.patch.dict(os.environ, here):
-            fake = FakeRex(chief, view("grid-1"), screen=lambda b: (281, 71) if b in wide else (120, 40),
-                           shown=lambda b: b not in playground)
-            argv, _ = self.placed(fake)
-        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
     def test_a_tab_with_a_grouped_worker_takes_no_lead(self):
         v = view("grid-1")
