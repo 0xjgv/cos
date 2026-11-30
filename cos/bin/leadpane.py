@@ -157,12 +157,13 @@ def spot(ledger, owner, ignore=None):
     about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
-    sizes = {}  # window id -> its measured size or None, read once per placement
+    sizes = {}  # a tab's blocks -> its measured size or None, read once per placement
 
     def size_of(session, window):
-        if window["window_id"] not in sizes:
-            sizes[window["window_id"]] = measure(session, window)
-        return sizes[window["window_id"]]
+        key = tuple(leaf.get("block_id") for leaf in tips(layout(window)))
+        if key not in sizes:
+            sizes[key] = measure(session, window)
+        return sizes[key]
 
     for s in rex("ls", "--json")["sessions"]:
         found = view(s["session_id"]) if s.get("label") == label else None
