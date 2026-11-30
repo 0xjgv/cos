@@ -101,7 +101,6 @@ parent=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
 [[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
   { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
-parent_pane=${REX_BLOCK-}
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
@@ -219,7 +218,7 @@ terms_steps() {
     step codemode-terms "sed $(q "s#CHIEF#${parent:-none}#g" "$codemode_terms") >> $(q "$dest")"
 }
 launch_steps() {
-  local launch=(python3 "$pkg/bin/leadpane.py" --beside "$parent_pane" rex-agents launch --name "$lead" --cwd "$1"
+  local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
   [[ $kind != claude ]] || launch+=(--permission-mode bypassPermissions)
@@ -283,7 +282,7 @@ if (( recover )); then
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
       echo "cos-start: wt-impl did not refresh $wt: $(tail -n 1 "$errf")" >&2
   fi
-  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" --beside "$(field parent_pane)" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+  resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   q "${resume[@]}"; echo
   if (( ! dry )); then
     if "${resume[@]}" >/dev/null 2>"$errf"; then
@@ -355,7 +354,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -382,7 +381,7 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent" "parent_pane=$parent_pane")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

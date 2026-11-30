@@ -8,7 +8,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `watches.py`,
 `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`),
-`cos start` runs `leadpane.py --beside <parent pane>` (which aims `rex-agents launch` and `resume` at the parent's pane, else a tab of the Rex session `<ledger>-leads`; `revive.py` imports it and `deliver.py`),
+`cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it and `deliver.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `distill.py` imports `actions.py`,

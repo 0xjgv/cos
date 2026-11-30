@@ -73,10 +73,9 @@ def reopen(ledger, t, pane, text, say):
                 return None, f"closing its husk: {err.strip()}"
         return effects.run(*argv, env=as_conversation(owner, env), timeout=deliver.RESUME_S)[::2]
     try:
-        ok, err = leadpane.run(ledger, resume, run, owner, ignore=pane["block"] if close else None,
-                               beside=f.get("parent_pane"))
+        ok, err = leadpane.run(ledger, resume, run, owner, ignore=pane["block"] if close else None)
     except (leadpane.Error, OSError) as exc:
-        say(f"failed: no pane to open it beside: {exc}")
+        say(f"failed: no place in the playground: {exc}")
         return False
     if ok is None:
         say(f"failed: {err}")
