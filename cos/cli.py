@@ -118,8 +118,10 @@ HELP = (
         ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
          ("chief [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
-            "any number of sessions may share a ledger: each lead's parent is the session that ran its `cos start`",
-            "arguments go to claude: `cos chief --resume <id>` reopens a chief")),
+            "one chief per ledger: refused while the ledger's recorded chief is live (Rex runs its pane or Reason "
+            "has it), naming it; a chief that exited does not block, and `cos chief --resume <id>` reopens it",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief",
+            "COS_CHIEF_FORCE=1 starts a chief anyway, and it becomes the ledger's chief")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--profile <name>|default] [--harness <spec>] [--code-mode] [--dry-run]",
@@ -284,6 +286,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 

@@ -1,9 +1,68 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+import uuid
 from pathlib import Path
+
+PKG = Path(__file__).parent
+
+
+def conversation(args):
+    """(the conversation id claude will run as, or None when claude picks it; args, with --session-id added when
+    claude would make a new id)."""
+    def value(flags):
+        for i, a in enumerate(args):
+            for f in flags:
+                if a.startswith(f + "="):
+                    return a.split("=", 1)[1]
+                if a == f:
+                    nxt = args[i + 1] if i + 1 < len(args) else ""
+                    return "" if not nxt or nxt.startswith("-") else nxt
+        return None
+    given = value(["--session-id"])
+    if given:
+        return given, args
+    resumed = value(["--resume", "-r"])
+    if resumed == "" or "--continue" in args or "-c" in args:
+        return None, args
+    if resumed and "--fork-session" not in args:
+        return resumed, args
+    new = str(uuid.uuid4())
+    return new, [*args, "--session-id", new]
+
+
+def check(ledger, conv):
+    """None when a chief may start as conv on ledger, else the refusal. A recorded chief blocks only while Rex runs
+    its pane or Reason has its conversation live (cos/bin/deliver.py's where)."""
+    try:
+        rec = json.loads((ledger / "chief.json").read_text())
+        old = rec["conv"].split(":", 1)[1]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, IndexError):
+        return None
+    if conv == old:
+        return None
+    sys.path.insert(0, str(PKG / "bin"))
+    import deliver
+    # This pane runs this command, so a chief recorded in it has exited unless Reason still has it live elsewhere.
+    pane = None if rec.get("pane") == os.environ.get("REX_BLOCK") else rec.get("pane")
+    at, address = deliver.where(rec["conv"], pane)
+    cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
+    resume = f"{cd} && cos chief --resume {old}"
+    if at == "gone":
+        print(f"cos chief: {ledger.name}'s last chief {rec['conv']} has exited; `{resume}` reopens it. "
+              "Starting a new chief.", file=sys.stderr)
+        return None
+    where = f"Rex session {rec.get('session') or '(none)'}, pane {rec.get('pane') or '(none)'}"
+    if at == "unknown":
+        return (f"cos chief: cannot tell whether {ledger.name}'s chief {rec['conv']} is live: Rex or Reason could "
+                f"not be read.\n  {where}\n  if it has exited: {resume}\n  `cos help chief` names the override")
+    return (f"cos chief: {ledger.name} already has a live chief: {rec['conv']}\n"
+            f"  Reason: {address or '(no live session; its pane runs)'}\n  {where}\n"
+            f"  open it there; reopen it elsewhere with: {cd} && claude --resume {old}\n"
+            f"  if it has exited: {resume}")
 
 
 def launch(args):
@@ -17,10 +76,21 @@ def launch(args):
     ledger = Path(os.environ.get("LEDGER_DIR") or state / "cos" / name).resolve()
     try:
         ledger.mkdir(parents=True, exist_ok=True)
+        conv, args = conversation(list(args))
+        refusal = None if os.environ.get("COS_CHIEF_FORCE") == "1" else check(ledger, conv)
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 1
+        if conv:
+            tmp = ledger / "chief.json.tmp"
+            tmp.write_text(json.dumps({"conv": f"claude-code:{conv}", "pane": os.environ.get("REX_BLOCK"),
+                                       "session": os.environ.get("REX_SESSION"), "cwd": str(Path(root).resolve())}))
+            tmp.replace(ledger / "chief.json")
         env = dict(os.environ, LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver",
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
-        prompt = (Path(__file__).parent / "agents" / "cos.md").read_text().rstrip("\n")
+        env.pop("COS_CHIEF_FORCE", None)
+        prompt = (PKG / "agents" / "cos.md").read_text().rstrip("\n")
         settings = {"outputStyle": "Concise", "advisorModel": "off"}
         command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),
                    "--append-system-prompt", prompt, "--dangerously-skip-permissions"]

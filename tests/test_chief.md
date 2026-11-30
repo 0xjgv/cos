@@ -1,4 +1,8 @@
-`tests/test_chief.py`: `cos chief`'s thin launch (claude with its model and name, `cos.md` appended and the caller's arguments, the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`, `LEDGER_AS=driver`, `COS_ROLE=chief` and no `COS_PROFILE`),
-a second session on one ledger not refused,
-with no SessionStart hook in its settings and nothing written to the ledger,
-and `cos chief` sending nothing to a stub ingress.
+`tests/test_chief.py`: `cos chief`'s launch (claude with its model and name, `cos.md` appended and the caller's arguments, the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`, `LEDGER_AS=driver`, `COS_ROLE=chief` and no `COS_PROFILE`), and `cos chief` sending nothing to a stub ingress.
+One chief per ledger, with Reason's `who` and Rex stubbed: a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
+a second chief is refused while the recorded one is live (in its pane, or only in Reason), naming its Reason address, Rex session and pane and its resume line;
+a dead recorded chief does not block, nor one recorded in the caller's own pane, and its resume is offered;
+unreadable liveness refuses without naming the override;
+`--resume` of the recorded chief starts, `--resume`, `-r`, `--resume=` of another conversation or `--continue` is refused while it lives;
+`--fork-session` gets its own `--session-id`;
+and `COS_CHIEF_FORCE=1` starts a second chief and records it.
