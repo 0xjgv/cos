@@ -173,10 +173,16 @@ git rev-parse HEAD  # it's the head
 git push -q origin \\
   $branch 2>&1 | tail -2"
 subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 8
+git -C "$tmp/wt" commit -q --allow-empty -m heredoc-cd
+hook "a push after a heredoc whose body says cd" s-13 "$tmp/wt" "cat >/dev/null <<'EOF'
+cd /nonexistent/example
+EOF
+true && git push -q origin $branch"
+subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 9
+subscribed "restate-server refuses: sent" s-9 "$branch" 10
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
