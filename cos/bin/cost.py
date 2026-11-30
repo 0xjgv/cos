@@ -241,8 +241,8 @@ def read(paths):
                         waking = False
                     wake = waking
                 m = r.get("message")
-                if not subagent and r.get("type") == "assistant" and isinstance(m, dict) \
-                        and isinstance(m.get("content"), list):
+                if not subagent and r.get("type") == "assistant" and r.get("isSidechain") is not True \
+                        and isinstance(m, dict) and isinstance(m.get("content"), list):
                     said = [b["text"] for b in m["content"] if isinstance(b, dict) and b.get("type") == "text"
                             and isinstance(b.get("text"), str)]
                     if said:  # one reply streams one record per block, all under its message id

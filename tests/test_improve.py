@@ -83,9 +83,10 @@ print(json.dumps({{"data": {{"search": {{"pageInfo": {{"hasNextPage": more, "end
 import json, os, sys
 args = sys.argv[1:]
 open({str(t / 'claude-calls')!r}, "a").write(json.dumps(args) + "\\n")
+text = sys.stdin.read()
+open({str(t / 'claude-stdin')!r}, "a").write(text + "\\0")
 if os.path.exists({str(t / 'claude-garbage')!r}):
     print("not json"); sys.exit(1)
-text = args[args.index("-p") + 1]
 items = json.loads(text.split("Items:\\n", 1)[1].rsplit("\\n\\nAnswer", 1)[0])
 out = []
 for x in items:
@@ -163,11 +164,14 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual(w["guardrails"]["reverted_or_hotfixed"], {"prs": 1, "window_complete": False})
         self.assertEqual(w["guardrails"]["changes_requested_per_pr"], 0.33)
         self.assertEqual(w["guardrails"]["units"], {"product": 300.0, "overhead": 5100.0})
-        self.assertEqual(w["rolling_4w"], {"weeks": [week(monday(k)) for k in (4, 3, 2, 1)], "product_turns": 3,
-                                           "merged_product_changes": 5, "product_turns_per_change": 0.6})
+        # the span's older weeks have no transcripts, so no rolling ratio
+        self.assertEqual(w["rolling_4w"], {"weeks": [week(monday(k)) for k in (4, 3, 2, 1)], "transcripts_full": False,
+                                           "product_turns": 3, "merged_product_changes": 5,
+                                           "product_turns_per_change": None})
         w2 = json.loads((out / f"{week(monday(2))}.json").read_text())
         self.assertEqual((w2["product_turns"], w2["merged_product_changes"], w2["merged_product_prs"]), (0, 0, 1))
         self.assertEqual((w["transcripts"], w2["transcripts"]), ("partial", "none"))
+        self.assertIsNone(w2["product_turns_per_change"])
         calls = [c for c in map(json.loads, (self.tmp / "gh-calls").read_text().splitlines()) if c[:1] == ["api"]]
         self.assertEqual(len(calls), 4)  # doghouse's 4 PRs on two pages, test-doghouse's 3 on two
         self.assertIn("after=c1", calls[1])
@@ -204,8 +208,9 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual(calls[0][calls[0].index("--model") + 1], "claude-sonnet-5-5")
         self.assertEqual(calls[0][calls[0].index("--tools") + 1], "")
         self.assertIn("--no-session-persistence", calls[0])
-        self.assertIn('"prev": "Done: the export works."', calls[0][1])
-        self.assertNotIn("noise", calls[0][1])
+        prompts = [x for x in (self.tmp / "claude-stdin").read_text().split("\0") if x]
+        self.assertIn('"prev": "Done: the export works."', prompts[0])
+        self.assertNotIn("noise", prompts[0])
         rows = {r["id"]: r for r in map(json.loads, (self.tmp / "state" / "improve" / "turns.jsonl").read_text().splitlines())}
         self.assertEqual(sorted(rows), ["u1", "u2", "u3", "u4", "u5"])
         self.assertEqual(rows["u1"]["type"], "correction")
@@ -259,6 +264,15 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertTrue(all(r["label"] is None for r in got))
         empty = self.run_improve("score", str(path))
         self.assertEqual(empty.returncode, 1)
+        again = self.run_improve("sample")  # never over a file that may hold labels
+        self.assertEqual(again.returncode, 1)
+        self.assertIn("exists", again.stderr)
+        for r in flagged:
+            r["label"] = "correction"
+        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        half = self.run_improve("score", str(path))
+        self.assertIn("recall None weighted", half.stdout)
+        self.assertIn("gate (both >= 0.8) fail", half.stdout)
         for i, r in enumerate(flagged):
             r["label"] = "correction" if i < 40 else "other"
         for i, r in enumerate(rest):
@@ -270,6 +284,19 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertIn("precision 0.8 (40/50", done.stdout)
         self.assertIn("recall 0.706 weighted (raw 40/45", done.stdout)
         self.assertIn("gate (both >= 0.8) fail", done.stdout)
+
+    def test_bad_config_and_gh_reply(self):
+        (self.tmp / "config" / "cos").mkdir(parents=True)
+        cfg = self.tmp / "config" / "cos" / "improve.json"
+        cfg.write_text('{"product": ["Corgea/doghouse",]}')
+        done = self.run_improve("metrics")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("improve.json", done.stderr)
+        cfg.write_text('{"product": ["Corgea/doghouse"]}')
+        (self.tmp / "prs.json").write_text('"not a list"')
+        done = self.run_improve("metrics")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("gh search of Corgea/doghouse", done.stderr)
 
     def test_bad_usage(self):
         for args in ([], ["nope"], ["metrics", "--weeks"], ["mine", "--days", "x"], ["mine", "--bogus", "1"],

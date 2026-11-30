@@ -55,6 +55,7 @@ import actions
 import claim
 import cost
 import effects
+import identities
 import prstate
 
 USAGE = __doc__.split("\n\n")[1]
@@ -72,6 +73,7 @@ LINK = re.compile(r"(?:github\.com/|\b)([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)")
 REVERTS = re.compile(r"\bReverts? ([\w.-]+/[\w.-]+)?#(\d+)")
 HOTFIX = re.compile(r"hot-?fix", re.I)
 WEEK_S, AFTER = 7 * 86400, 14 * 86400
+MIN_USD = 0.01  # a call passed less than this would stop before labeling anything
 TEXT_MAX, PREV_MAX, RULE_LINES = 3000, 1500, 300
 SEARCH = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){
 pageInfo{hasNextPage endCursor} nodes{... on PullRequest{url number title body headRefName mergedAt
@@ -89,6 +91,8 @@ def product_repos():
             listed = json.load(fh)["product"]
     except FileNotFoundError:
         return DEFAULT_PRODUCT
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(f"cos improve: {path}: {exc!r}")
     if not isinstance(listed, list) or not all(isinstance(x, str) and x.count("/") == 1 for x in listed):
         raise SystemExit(f"cos improve: {path}: product must be a list of <owner>/<repo>")
     return listed
@@ -113,7 +117,7 @@ def read(since):
     turns = []
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
-        if kind == "human" and text and at is not None and at >= since:
+        if kind == "human" and text and isinstance(t["uuid"], str) and at is not None and at >= since:
             turns.append(dict(t, at=at, cwd=cwd, branch=branch, text=text))
     return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since]
 
@@ -141,7 +145,10 @@ def merged_prs(repos, since):
             raw = prstate.gh(f"https://github.com/{full}", *args, *(["-f", f"after={after}"] if after else []))
             if raw is None:
                 raise SystemExit(f"cos improve: gh search of {full} failed")
-            page = json.loads(raw)["data"]["search"]
+            try:
+                page = json.loads(raw)["data"]["search"]
+            except (ValueError, KeyError, TypeError):
+                raise SystemExit(f"cos improve: gh search of {full}: {raw.strip()[-300:]}")
             for n in page["nodes"]:
                 if n and n.get("mergedAt"):
                     out.append({"url": n["url"], "repo": n["repository"]["nameWithOwner"].lower(),
@@ -244,6 +251,9 @@ def metrics(args):
             w["prs"].append(p)
     reverted = broken(prs)
     first = min((c["at"] for c in calls), default=None)
+    for w in weeks.values():
+        end = w["start"] + WEEK_S
+        w["transcripts"] = "none" if first is None or first >= end else "partial" if first > w["start"] else "full"
     keys = list(weeks)
     out = os.path.join(state(), "metrics")
     os.makedirs(out, exist_ok=True)
@@ -251,16 +261,17 @@ def metrics(args):
         k, w = keys[i], weeks[keys[i]]
         span = [weeks[x] for x in keys[i - 3:i + 1]]
         rt, rc = sum(x["product_turns"] for x in span), sum(x["changes"] for x in span)
-        end = w["start"] + WEEK_S
-        covered = "none" if first is None or first >= end else "partial" if first > w["start"] else "full"
+        end, covered = w["start"] + WEEK_S, w["transcripts"]
+        whole = all(x["transcripts"] == "full" for x in span)
         doc = {"week": k, "from": day(w["start"]), "to": day(end), "product_repos": repos,
                "transcripts": covered,
                "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
                "accepted_suggestions": w["accepted_suggestions"],
                "merged_product_changes": w["changes"], "merged_product_prs": len(w["prs"]),
-               "product_turns_per_change": ratio(w["product_turns"], w["changes"]),
-               "rolling_4w": {"weeks": keys[i - 3:i + 1], "product_turns": rt, "merged_product_changes": rc,
-                              "product_turns_per_change": ratio(rt, rc)},
+               "product_turns_per_change": ratio(w["product_turns"], w["changes"]) if covered != "none" else None,
+               "rolling_4w": {"weeks": keys[i - 3:i + 1], "transcripts_full": whole, "product_turns": rt,
+                              "merged_product_changes": rc,
+                              "product_turns_per_change": ratio(rt, rc) if whole else None},
                "guardrails": {
                    "reverted_or_hotfixed": {"prs": sum(p["url"] in reverted for p in w["prs"]),
                                             "window_complete": end + AFTER <= now},
@@ -346,14 +357,15 @@ Answer with only a JSON array, one object per item: {{"id", "type", and for a co
 
 def ask(text, budget):
     """(the parsed JSON array, the cost in USD) of one claude -p on MODEL with no tools, in a scratch directory."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_CODE_")
-           and k not in ("CLAUDECODE", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR")}
+    env = {k: v for k, v in os.environ.items() if k not in identities.SESSION_ENV}
     with tempfile.TemporaryDirectory() as tmp:
-        done = subprocess.run(["claude", "-p", text, "--output-format", "json", "--model", MODEL, "--tools", "",
-                               "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
-                               "--max-budget-usd", f"{budget:.2f}"],
-                              cwd=tmp, env=env, capture_output=True, text=True, timeout=900,
-                              stdin=subprocess.DEVNULL)
+        try:  # the prompt rides stdin, since one argv string has a size limit
+            done = subprocess.run(["claude", "-p", "--output-format", "json", "--model", MODEL, "--tools", "",
+                                   "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
+                                   "--max-budget-usd", f"{budget:.2f}"],
+                                  input=text, cwd=tmp, env=env, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return None, 0.0, type(exc).__name__
     try:
         result = json.loads(done.stdout)
     except ValueError:
@@ -377,7 +389,7 @@ def label(items, path, cap, size, lesson, spent):
     batches = [g[i:i + size] for g in groups.values() for i in range(0, len(g), size)]
     labeled, failed = 0, 0
     for n, batch in enumerate(batches):
-        if spent >= cap:
+        if cap - spent < MIN_USD:
             return labeled, failed, spent, sum(len(b) for b in batches[n:])
         got, paid, code = ask(prompt(batch, rules(batch[0]["cwd"]), lesson), cap - spent)
         spent += paid
@@ -461,7 +473,10 @@ def sample(args):
             out.append({"id": r["id"], "at": r["at"], "repo": r["repo"], "prev": r["prev"], "text": r["text"],
                         "miner_type": r["type"], "stratum": stratum, "stratum_size": len(pool), "label": None})
     path = os.path.join(state(), f"sample-{day(time.time())}.jsonl")
-    with open(path, "w") as fh:
+    if os.path.exists(path):  # it may hold your labels
+        print(f"cos improve: {path} exists; label and score it, or move it away", file=sys.stderr)
+        return 1
+    with open(path, "x") as fh:
         fh.writelines(json.dumps(r) + "\n" for r in out)
     print(f"wrote {path}: {sum(r['stratum'] == 'flagged' for r in out)} flagged of {len(flagged)}, "
           f"{sum(r['stratum'] == 'unflagged' for r in out)} unflagged of {len(rest)}; "
@@ -487,7 +502,7 @@ def score(args):
     precision = ratio(f["hit"], f["n"], 3)
     tp = f["hit"] * f["size"] / f["n"] if f["n"] else 0
     fn = u["hit"] * u["size"] / u["n"] if u["n"] else 0
-    recall = ratio(tp, tp + fn, 3)
+    recall = ratio(tp, tp + fn, 3) if f["n"] and u["n"] else None  # no unflagged label, no evidence of misses
     gate = precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8
     print(f"labeled {len(rows)}: precision {precision} ({f['hit']}/{f['n']} flagged are corrections), recall "
           f"{recall} weighted (raw {f['hit']}/{f['hit'] + u['hit']}; {u['hit']}/{u['n']} unflagged are "
