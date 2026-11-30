@@ -1,9 +1,11 @@
 """Covers `cos improve` (cos/bin/improve.py) on synthetic transcripts in temp config homes, a stub gh and a stub
 claude: the typed-turn rule, the product and overhead split, the change join and guardrails in metrics, the miner's
 cache, budget cap and failures, the sample's strata and the score's precision and weighted recall."""
+import fcntl
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -47,10 +49,21 @@ def reply(mid, text, cwd, branch, at, out=10):
                                   "cache_creation_input_tokens": 0, "output_tokens": out}}}
 
 
-def pr(repo, n, merged, title="t", branch="b", body="", requested=0):
+def git_repo(d, origin, default=None):
+    """A git repository at d whose origin is the GitHub repo `origin`, its origin/HEAD at `default` when given."""
+    d.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(d), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(d), "remote", "add", "origin", f"https://github.com/{origin}.git"], check=True)
+    if default:
+        subprocess.run(["git", "-C", str(d), "symbolic-ref", "refs/remotes/origin/HEAD",
+                        f"refs/remotes/origin/{default}"], check=True)
+    return str(d)
+
+
+def pr(repo, n, merged, title="t", branch="b", body="", requested=()):
     return {"url": f"https://github.com/{repo}/pull/{n}", "number": n, "title": title, "body": body,
             "headRefName": branch, "mergedAt": merged.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "repository": {"nameWithOwner": repo}, "reviews": {"totalCount": requested}}
+            "repository": {"nameWithOwner": repo}, "reviews": {"nodes": [{"commit": {"oid": c}} for c in requested]}}
 
 
 class Improve(unittest.TestCase):
@@ -58,9 +71,8 @@ class Improve(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         t = self.tmp
-        for repo in ("doghouse", "cos"):
-            (t / "code" / repo).mkdir(parents=True)
-            subprocess.run(["git", "-C", str(t / "code" / repo), "init", "-q"], check=True)
+        git_repo(t / "code" / "doghouse", "Corgea/doghouse")
+        git_repo(t / "code" / "cos", "0xjgv/cos")
         (t / "code" / "doghouse" / ".worktrees" / "feat-x").mkdir(parents=True)
         self.dog = str(t / "code" / "doghouse")
         self.wt = self.dog + "/.worktrees/feat-x"
@@ -90,7 +102,10 @@ if os.path.exists({str(t / 'claude-garbage')!r}):
 items = json.loads(text.split("Items:\\n", 1)[1].rsplit("\\n\\nAnswer", 1)[0])
 out = []
 for x in items:
-    if "wrong" in x["text"] or x["text"].startswith("lesson:"):
+    if os.path.exists({str(t / 'claude-thin')!r}):
+        out.append({{"id": x["id"], "type": "question" if x["text"].startswith("lesson:") else
+                    "correction" if "wrong" in x["text"] else "question"}})
+    elif "wrong" in x["text"] or x["text"].startswith("lesson:"):
         out.append({{"id": x["id"], "type": "correction", "did": "d", "wanted": "w", "rule": "none",
                     "theme": "Misread intent or requirement", "replay": "r"}})
     else:
@@ -136,11 +151,14 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.transcript("claude", "s1", s1)
         self.transcript("claude", "s1-fork", s1[:2])  # a fork copies u1: counted once
         self.transcript("home/.claude", "s2", [user("u5", "add the badge", wt, "feat-x", at)])
+        self.transcript("home/.claude-work", "s3", [user("u6", "add the icon", wt, "feat-x", at)])
 
     def test_metrics_counts_typed_turns_splits_product_and_joins_changes(self):
         self.sessions(LAST)
         before = monday(2) + timedelta(days=1)
-        prs = [pr("Corgea/doghouse", 10, LAST, "COR-100: thing", "cor-100-thing", requested=2),
+        # two reviews requesting changes on one commit and one on the next: 2 rounds
+        prs = [pr("Corgea/doghouse", 10, LAST, "COR-100: thing", "cor-100-thing", requested=("a1", "a1", "b2"),
+                  body="[COR-100](https://linear.app/corgea/issue/COR-100)"),
                pr("Corgea/doghouse", 11, LAST, "Other", "juan/other"),
                pr("Corgea/doghouse", 12, LAST + timedelta(hours=1), 'Revert "Other"', "revert-11",
                   "Reverts Corgea/doghouse#11"),
@@ -156,17 +174,18 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual(sorted(p.name for p in out.iterdir()),
                          sorted(f"{week(monday(k))}.json" for k in (1, 2, 3, 4)))
         w = json.loads((out / f"{week(monday(1))}.json").read_text())
-        self.assertEqual((w["product_turns"], w["overhead_turns"]), (3, 2))
+        self.assertEqual((w["product_turns"], w["overhead_turns"]), (4, 2))
+        self.assertEqual(w["unreadable_transcripts"], 0)
         self.assertEqual(w["accepted_suggestions"], {"product": 1, "overhead": 0})
         # {10, 5 (links #10), 13 (shares COR-100, lands in the week its last PR merged)}, {11}, {12}, {6}, {7}
         self.assertEqual((w["merged_product_changes"], w["merged_product_prs"]), (5, 6))
-        self.assertEqual(w["product_turns_per_change"], 0.6)
+        self.assertEqual(w["product_turns_per_change"], 0.8)
         self.assertEqual(w["guardrails"]["reverted_or_hotfixed"], {"prs": 1, "window_complete": False})
-        self.assertEqual(w["guardrails"]["changes_requested_per_pr"], 0.33)
+        self.assertEqual(w["guardrails"]["change_request_rounds_per_pr"], 0.33)
         self.assertEqual(w["guardrails"]["units"], {"product": 300.0, "overhead": 5100.0})
         # the span's older weeks have no transcripts, so no rolling ratio
         self.assertEqual(w["rolling_4w"], {"weeks": [week(monday(k)) for k in (4, 3, 2, 1)], "transcripts_full": False,
-                                           "product_turns": 3, "merged_product_changes": 5,
+                                           "product_turns": 4, "merged_product_changes": 5,
                                            "product_turns_per_change": None})
         w2 = json.loads((out / f"{week(monday(2))}.json").read_text())
         self.assertEqual((w2["product_turns"], w2["merged_product_changes"], w2["merged_product_prs"]), (0, 0, 1))
@@ -183,18 +202,94 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         done = self.run_improve("metrics", "--weeks", "1")
         self.assertEqual(done.returncode, 0, done.stderr)
         w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
-        self.assertEqual((w["product_turns"], w["overhead_turns"]), (1, 4))
+        self.assertEqual((w["product_turns"], w["overhead_turns"]), (1, 5))
         self.assertIn("repo:0xjgv/cos ", (self.tmp / "gh-calls").read_text())
 
     def test_coverage_counts_transcripts_older_than_the_window(self):
         self.sessions(LAST)
         old = monday(9) + timedelta(days=1)  # before the 4 weeks a 1-week report reads
         self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        f = self.tmp / "claude" / "projects" / "-p" / "s0.jsonl"
+        os.utime(f, (old.timestamp(), old.timestamp()))  # untouched since, so no read picks it up
         done = self.run_improve("metrics", "--weeks", "1")
         self.assertEqual(done.returncode, 0, done.stderr)
         w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
         self.assertEqual((w["transcripts"], w["rolling_4w"]["transcripts_full"]), ("full", True))
-        self.assertEqual(w["rolling_4w"]["product_turns"], 3)
+        self.assertEqual(w["rolling_4w"]["product_turns"], 4)
+        two = self.run_improve("metrics", "--weeks", "2")
+        self.assertEqual(two.returncode, 0, two.stderr)
+        again = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual(again["rolling_4w"], w["rolling_4w"])
+
+    def test_product_is_the_origin_repo_off_its_default_branch(self):
+        t = self.tmp
+        fork = git_repo(t / "code" / "fork" / "doghouse", "someone/doghouse")
+        renamed = git_repo(t / "code" / "dh", "Corgea/doghouse")
+        trunk = git_repo(t / "code" / "tr", "Corgea/doghouse", default="trunk")
+        self.transcript("claude", "s9", [user("f1", "a", fork, "feat", LAST), user("r1", "b", renamed, "feat", LAST),
+                                         user("t1", "c", trunk, "trunk", LAST), user("t2", "d", trunk, "main", LAST),
+                                         user("t3", "e", trunk, "feat", LAST)])
+        done = self.run_improve("metrics", "--weeks", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        w = json.loads((t / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        # the fork and trunk overhead; the renamed checkout, main in a trunk repo and a feature branch product
+        self.assertEqual((w["product_turns"], w["overhead_turns"]), (3, 2))
+
+    def test_unreadable_transcript_is_reported(self):
+        self.sessions(LAST)
+        f = self.tmp / "claude" / "projects" / "-p" / "s1-fork.jsonl"
+        f.chmod(0)
+        self.addCleanup(f.chmod, 0o644)
+        done = self.run_improve("metrics", "--weeks", "1")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("1 transcripts could not be read", done.stderr)
+        w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual(w["unreadable_transcripts"], 1)
+
+    def test_output_ignores_ledger_dir_and_is_private(self):
+        self.sessions(NOW)
+        repo_ledger = self.tmp / "code" / "cos" / "ledger"
+        repo_ledger.mkdir()
+        self.env["LEDGER_DIR"] = str(repo_ledger)
+        os.chmod(self.tmp, 0o755)
+        done = subprocess.run(["sh", "-c", f"umask 022; exec {sys.executable} {SCRIPT} mine"], capture_output=True,
+                              text=True, env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse((self.tmp / "code" / "cos" / "improve").exists())
+        d = self.tmp / "state" / "improve"
+        self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((d / "turns.jsonl").stat().st_mode), 0o600)
+        self.assertEqual(self.run_improve("sample").returncode, 0)
+        self.assertEqual(stat.S_IMODE(next(d.glob("sample-*.jsonl")).stat().st_mode), 0o600)
+
+    def test_a_second_miner_waits_for_none(self):
+        self.sessions(NOW)
+        d = self.tmp / "state" / "improve"
+        d.mkdir(parents=True)
+        with open(d / "mine.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            done = self.run_improve("mine")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("another cos improve mine is running", done.stderr)
+        self.assertEqual(self.claude_calls(), [])
+
+    def test_join_rules(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import improve
+
+        def p(repo, n, title="t", branch="b", body="", at=0):
+            return {"url": f"https://github.com/{repo}/pull/{n}", "repo": repo.lower(), "number": n, "title": title,
+                    "body": body, "branch": branch, "merged_at": at, "rounds": 0}
+        prs = [p("O/a", 1, "CVE-2026-41234: bump"), p("O/a", 2, "CVE-2026-55555: bump"),
+               p("O/a", 3, "COR-42: one"), p("O/b", 4, "COR-42: two"), p("O/a", 8, "UTF-8 fix"),
+               p("O/a", 9, "UTF-8 tidy", body="https://linear.app/o/issue/COR-1"),
+               p("O/a", 5, branch="vanta-2026-11-18"), p("O/a", 6, branch="vanta-2026-12-01"),
+               p("O/b", 7, 'Revert "x"', body="Reverts https://github.com/O/a/pull/5", at=3600)]
+        groups = sorted(sorted(x["number"] for x in g) for g in improve.changes(prs))
+        # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing
+        self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9]])
+        self.assertEqual(improve.broken(prs), {"https://github.com/O/a/pull/5"})
 
     def lesson(self):
         d = self.tmp / "state" / "cos-x"
@@ -213,48 +308,62 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         done = self.run_improve("mine", "--batch", "2")
         self.assertEqual(done.returncode, 0, done.stderr)
         calls = self.claude_calls()
-        # doghouse's 4 turns in two batches, cos's 1, the lesson's 1
-        self.assertEqual(len(calls), 4)
+        # doghouse's 5 turns in three batches, cos's 1, the lesson's 1
+        self.assertEqual(len(calls), 5)
         self.assertEqual(calls[0][calls[0].index("--model") + 1], "claude-sonnet-5-5")
         self.assertEqual(calls[0][calls[0].index("--tools") + 1], "")
         self.assertIn("--no-session-persistence", calls[0])
+        self.assertEqual(calls[0][calls[0].index("--setting-sources") + 1], "project,local")  # no user hooks
         prompts = [x for x in (self.tmp / "claude-stdin").read_text().split("\0") if x]
         self.assertIn('"prev": "Done: the export works."', prompts[0])
         self.assertNotIn("noise", prompts[0])
         lines = (self.tmp / "state" / "improve" / "turns.jsonl").read_text().splitlines()
         rows = {r["id"]: r for r in map(json.loads, lines)}
-        self.assertEqual(sorted(rows), ["u1", "u2", "u3", "u4", "u5"])
+        self.assertEqual(sorted(rows), ["u1", "u2", "u3", "u4", "u5", "u6"])
         self.assertEqual(rows["u1"]["type"], "correction")
         self.assertEqual(rows["u1"]["correction"]["theme"], "Misread intent or requirement")
         self.assertTrue(rows["u2"]["accepted_suggestion"])
         self.assertEqual((rows["u1"]["product"], rows["u3"]["product"]), (True, False))
-        self.assertIn("labeled now 5, cached 0, unlabeled 0", done.stdout)
-        self.assertIn("types: new-task 0, question 4, approval 0, correction 1, other 0", done.stdout)
+        self.assertIn("labeled now 6, cached 0, unlabeled 0", done.stdout)
+        self.assertIn("types: new-task 0, question 5, approval 0, correction 1, other 0", done.stdout)
         self.assertIn("correction themes: Misread intent or requirement 1", done.stdout)
         self.assertIn("ledger lessons 1: labeled now 1", done.stdout)
-        self.assertIn("cost $0.40 of $5.00 cap", done.stdout)
+        self.assertIn("cost $0.50 of $5.00 cap", done.stdout)
         again = self.run_improve("mine", "--batch", "2")
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertIn("labeled now 0, cached 5", again.stdout)
+        self.assertIn("labeled now 0, cached 6", again.stdout)
         self.assertIn("cost $0.00", again.stdout)
-        self.assertEqual(len(self.claude_calls()), 4)
+        self.assertEqual(len(self.claude_calls()), 5)
 
     def test_mine_stops_at_the_budget_cap(self):
         self.sessions(NOW)
         done = self.run_improve("mine", "--batch", "1", "--max-budget-usd", "0.15")
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.returncode, 1, done.stderr)  # it ran over the cap
         calls = self.claude_calls()
         self.assertEqual([c[c.index("--max-budget-usd") + 1] for c in calls], ["0.15", "0.05"])
-        self.assertIn("labeled now 2, cached 0, unlabeled 3 (3 left by the budget cap)", done.stdout)
-        self.assertIn("cost $0.20 of $0.15 cap", done.stdout)
+        self.assertIn("labeled now 2, cached 0, unlabeled 4 (4 left by the budget cap)", done.stdout)
+        self.assertIn("cost $0.20 of $0.15 cap; over the cap", done.stdout)
 
     def test_mine_leaves_a_failed_batch_unlabeled(self):
         self.sessions(NOW)
         (self.tmp / "claude-garbage").touch()
         done = self.run_improve("mine")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("unlabeled", done.stderr)
-        self.assertIn("labeled now 0, cached 0, unlabeled 5", done.stdout)
+        self.assertIn("reported no cost", done.stderr)
+        self.assertEqual(len(self.claude_calls()), 1)  # an unknown cost stops the run
+        self.assertIn("labeled now 0, cached 0, unlabeled 6", done.stdout)
+        self.assertIn("1 call of unknown cost", done.stdout)
+
+    def test_mine_caches_only_complete_labels(self):
+        self.sessions(NOW)
+        self.lesson()
+        (self.tmp / "claude-thin").touch()
+        done = self.run_improve("mine")
+        self.assertEqual(done.returncode, 1)
+        rows = [json.loads(x) for x in (self.tmp / "state" / "improve" / "turns.jsonl").read_text().splitlines()]
+        self.assertNotIn("u1", [r["id"] for r in rows])  # a correction with no fields stays unlabeled
+        self.assertEqual(len(rows), 5)
+        self.assertFalse((self.tmp / "state" / "improve" / "lessons.jsonl").exists())  # a lesson as a question
 
     def test_sample_and_score(self):
         state = self.tmp / "state" / "improve"
@@ -284,7 +393,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         half = self.run_improve("score", str(path))
         self.assertIn("labeled 50 of 100", half.stdout)
         self.assertIn("recall None weighted", half.stdout)
-        self.assertIn("every row labeled) incomplete", half.stdout)
+        self.assertIn("provisional (labeled flagged 50/50, unflagged 0/50)", half.stdout)
         for r in flagged + rest:
             r["label"] = None
         flagged[0]["label"], rest[0]["label"] = "correction", "question"
@@ -292,7 +401,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         two = self.run_improve("score", str(path))  # perfect on 2 rows is no pass
         self.assertIn("precision 1.0", two.stdout)
         self.assertIn("recall 1.0", two.stdout)
-        self.assertIn("every row labeled) incomplete", two.stdout)
+        self.assertIn("provisional (labeled flagged 1/50, unflagged 1/50)", two.stdout)
         for i, r in enumerate(flagged):
             r["label"] = "correction" if i < 40 else "other"
         for i, r in enumerate(rest):
@@ -304,7 +413,16 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertIn("precision 0.8 (40/50", done.stdout)
         self.assertIn("recall 0.706 weighted (raw 40/45", done.stdout)
         self.assertIn("labeled 100 of 100", done.stdout)
-        self.assertIn("every row labeled) fail", done.stdout)
+        self.assertIn("per stratum) fail", done.stdout)
+        # 50/50 flagged right of 399, 1/50 unflagged missed of 5000: recall 399/499 = 0.7996 is under 0.8
+        for i, r in enumerate(flagged):
+            r["label"], r["stratum_size"] = "correction", 399
+        for i, r in enumerate(rest):
+            r["label"], r["stratum_size"] = "correction" if i < 1 else "question", 5000
+        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        edge = self.run_improve("score", str(path))
+        self.assertIn("recall 0.8 weighted", edge.stdout)
+        self.assertIn("per stratum) fail", edge.stdout)
 
     def test_bad_config_and_gh_reply(self):
         (self.tmp / "config" / "cos").mkdir(parents=True)

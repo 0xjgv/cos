@@ -196,11 +196,11 @@ def transcripts(since, homes=None):
     return list(found.values())
 
 
-def read(paths):
+def read(paths, text=False):
     """Each call by message id ({conv, cwd, branch, at, wake, usage}); the prompts that end a wake window, each
-    (cwd, branch, at, origin kind, {uuid, conv, text, suggestion, prev}) with prev the agent's last reply before it,
-    and the WAKE receipts, each (cwd, branch, at, PR number), each once by its record's uuid, since a forked
-    transcript copies its parent's; and how many transcripts raised on read. A main-chain call is in a wake window by
+    (cwd, branch, at, origin kind, and with `text` {uuid, conv, text, suggestion, prev}, prev the agent's last reply
+    before it, else None), and the WAKE receipts, each (cwd, branch, at, PR number), each once by its record's uuid,
+    since a forked transcript copies its parent's; and how many transcripts raised on read. A main-chain call is in a wake window by
     file order, a subagent's by its time, since its records sit in a file of their own."""
     calls, prompts, receipts, unreadable, uuids = {}, [], [], 0, set()
     for path in paths:
@@ -235,13 +235,13 @@ def read(paths):
                         if new:
                             prompts.append((cwd, branch, at, p[1], {
                                 "uuid": uuid, "conv": conv, "text": p[0], "prev": reply,
-                                "suggestion": r.get("promptSource") == "suggestion_accepted"}))
+                                "suggestion": r.get("promptSource") == "suggestion_accepted"} if text else None))
                         if waking:
                             windows.append((start, at))
                         waking = False
                     wake = waking
                 m = r.get("message")
-                if not subagent and r.get("type") == "assistant" and r.get("isSidechain") is not True \
+                if text and not subagent and r.get("type") == "assistant" and r.get("isSidechain") is not True \
                         and isinstance(m, dict) and isinstance(m.get("content"), list):
                     said = [b["text"] for b in m["content"] if isinstance(b, dict) and b.get("type") == "text"
                             and isinstance(b.get("text"), str)]

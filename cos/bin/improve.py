@@ -9,40 +9,51 @@ usage: cos improve metrics [--weeks <n>]
 A typed turn is a human prompt as cos cost counts it (cost.read: origin kind human, not a tool result, a WAKE packet,
 a cos notice or a task notification), its text not empty once <system-reminder> and <reason-message> blocks are cut;
 peer prompts are not. One accepted from Claude Code's suggestion (promptSource suggestion_accepted) is a typed turn
-too, counted apart as well. Transcripts come from cos cost's homes plus ~/.claude.
+too, counted apart as well. Transcripts come from cos cost's homes plus ~/.claude and ~/.claude-work; a transcript
+that cannot be read is reported and exits 1, the rest still counted.
 
-A turn or call is product when its repository (the nearest ancestor of its cwd, before /.worktrees/, holding .git,
-else that path) is named in the product list and it ran off the default branch: a branch other than main, master,
-HEAD or none, or a cwd under /.worktrees/ (Claude Code keeps the branch a session started on). The list is
-${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {"product": ["<owner>/<repo>", ...]}, default Corgea/doghouse and
-Corgea/test-doghouse; a local repository matches by its directory name.
+A turn or call is product when its checkout's origin is a GitHub repo in the product list and it ran off that
+origin's default branch (origin/HEAD, else main or master), a worktree's own branch counting as cos cost reads it.
+The list is ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {"product": ["<owner>/<repo>", ...]}, default
+Corgea/doghouse and Corgea/test-doghouse. Turns typed to a chief on a default branch are overhead, even when they
+drive product work.
 
 metrics writes <state root>/improve/metrics/<ISO week>.json for each of the last n complete ISO weeks (UTC, default
-4): how much of the week the transcripts cover (full, partial or none, from the first API call read), product turns,
-overhead turns, accepted suggestions, merged product changes and PRs, product turns per change for the week and the
-4 weeks to it (none unless the transcripts cover all 4), and the guardrails: product PRs reverted or hot-fixed within
-14 days of merging, reviews requesting changes per merged product PR, and token units (cos cost's weights) on product
-and overhead calls.
+4): how much of the week the transcripts cover (full, partial or none, from the earliest record in any transcript),
+product turns, overhead turns, accepted suggestions, merged product changes and PRs, product turns per change for the
+week and the 4 weeks to it (none unless the transcripts cover all 4), and the guardrails: product PRs reverted or
+hot-fixed within 14 days of merging, change-request rounds per merged product PR (the distinct commits a review
+requested changes on), and token units (cos cost's weights) on product and overhead calls.
 A change is one merged task: merged product PRs join when one's body links another in a different repository (a
-test-doghouse PR naming its doghouse PR) or their titles or branches share a ticket key (COR-123); it lands in the
-week its last PR merged. The PRs come from one paginated GitHub search per product repository, as its owner's gh
-user (cos-gh).
+test-doghouse PR naming its doghouse PR; a revert links nothing) or they share a ticket key (a Linear issue link, or
+a key leading the title or branch whose prefix a Linear link uses); it lands in the week its last PR merged. A link
+that only names a dependency joins too, and a hot-fix is a PR with hotfix in its title or branch naming the PR:
+known limits. The PRs come from one paginated GitHub search per product repository, as its owner's gh user (cos-gh).
 
 mine labels each typed turn of the last n days (default 14) not yet in <state root>/improve/turns.jsonl, and each
-`ledger say "lesson: ..."` not yet in lessons.jsonl, with one `claude -p` per batch on Sonnet: a type (new-task,
-question, approval, correction, other), and for a correction or lesson what the agent did, what was wanted, the rule
-broken (file:line from the global and repository CLAUDE.md and AGENTS.md shown to it, else none), a theme and a
-draft replay case. It stops before a batch once the run spent --max-budget-usd (default 5), passing what is left to
-each call, and prints the counts by type and theme over the window and the run's cost.
+`ledger say "lesson: ..."` not yet in lessons.jsonl, with one `claude -p` per batch on Sonnet (no tools, MCP servers,
+user settings or hooks, or saved session): a type (new-task, question, approval, correction, other), and for a
+correction or lesson what the agent did, what was wanted, the rule broken (file:line from the global and repository
+CLAUDE.md and AGENTS.md shown to it, else none), a theme and a draft replay case. Only a complete label is kept; the
+rest are tried again next run. It stops before a batch once less than a cent of --max-budget-usd (default 5) is
+left, passing what is left to each call, and after a call whose cost claude did not report; a run over the cap or
+with such a call exits 1. One run at a time: a second exits 1. It prints the counts by type and theme over the window
+and the run's cost.
 
 sample writes <state root>/improve/sample-<date>.jsonl: 50 turns the miner labeled correction and 50 it did not
-(fewer when there are fewer), each with its stratum's size, and an empty `label` for you to set to a type. score reads
-one and prints precision and recall on corrections, recall weighted by stratum size, since the sample oversamples
-corrections; the gate passes only once every sampled row has a label.
+(fewer when there are fewer), each with its stratum's size, and an empty `label` for you to set to a type; it never
+writes over an existing sample. score reads one and prints precision and recall on corrections, recall weighted by
+stratum size, since the sample oversamples corrections; the gate is provisional until 50 rows of each stratum and
+every sampled row carry a label, and compares the unrounded estimates with 0.8.
 
-Everything it writes stays under <state root>/improve/, since turns quote customer code. Runs under the system
-python3 (3.9); stdlib only.
+Everything it writes stays under <state root>/improve/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos; never
+beside a LEDGER_DIR), the directory 0700 and the files that quote turns 0600, since turns quote customer code. Runs
+under the system python3 (3.9); stdlib only.
 """
+import fcntl
+import functools
+import glob
+import itertools
 import json
 import os
 import random
@@ -70,21 +81,38 @@ THEMES = ("Misread intent or requirement", "UI defects Juan found himself", "Wro
 MODEL = "claude-sonnet-5-5"
 INJECTED = re.compile(r"<(system-reminder|reason-message)\b[^>]*>.*?</\1>", re.S)
 LINEAR = re.compile(r"linear\.app/[\w.-]+/issue/([A-Za-z]{2,6}-\d+)")
-TITLE_KEY = re.compile(r"^\[?([A-Z]{2,6}-\d{3,})\b")
-BRANCH_KEY = re.compile(r"^(?:[\w.-]+/)?([A-Za-z]{2,6}-\d{3,})(?:-|$)")
+DATED = r"(?!-\d{1,2}-\d{1,2}(?:\D|$))"  # not a date's year: vanta-2026-11-18
+TITLE_KEY = re.compile(r"^\[?([A-Z]{2,6}-\d+)" + DATED + r"\b")
+BRANCH_KEY = re.compile(r"^(?:[\w.-]+/)?([A-Za-z]{2,6}-\d+)" + DATED + r"(?:-|$)")
 LINK = re.compile(r"(?:github\.com/|\b)([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)")
-REVERTS = re.compile(r"\bReverts? ([\w.-]+/[\w.-]+)?#(\d+)")
+REVERTS = re.compile(r"\bReverts?\s+(?:https://github\.com/([\w.-]+/[\w.-]+)/pull/|([\w.-]+/[\w.-]+)?#)(\d+)")
 HOTFIX = re.compile(r"hot-?fix", re.I)
 WEEK_S, AFTER = 7 * 86400, 14 * 86400
 MIN_USD = 0.01  # a call passed less than this would stop before labeling anything
+SAMPLE = 50  # labels per stratum the Phase 0 gate needs
 TEXT_MAX, PREV_MAX, RULE_LINES = 3000, 1500, 300
 SEARCH = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){
 pageInfo{hasNextPage endCursor} nodes{... on PullRequest{url number title body headRefName mergedAt
-repository{nameWithOwner} reviews(states:CHANGES_REQUESTED){totalCount}}}}}"""
+repository{nameWithOwner} reviews(states:CHANGES_REQUESTED,first:100){nodes{commit{oid}}}}}}}"""
 
 
 def state():
-    return os.path.join(claim.state_root(), "improve")
+    """<state root>/improve, never beside a LEDGER_DIR, since a ledger may sit in a repository."""
+    root = os.environ.get("COS_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cos")
+    return os.path.join(root, "improve")
+
+
+def private(path=None):
+    """The improve directory (0700), or a file in it (0600), made or tightened: turns quote customer code."""
+    d = state()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    if path is None:
+        return d
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    os.chmod(path, 0o600)
+    return path
 
 
 def product_repos():
@@ -101,30 +129,61 @@ def product_repos():
     return listed
 
 
+@functools.lru_cache(maxsize=None)
+def origin(root):
+    return claim.github_repo(root, "origin"), tuple(claim.defaults(root, "origin"))
+
+
 def repo_name(cwd):
     base = cwd.split("/.worktrees/")[0]
     return os.path.basename(cost.checkout(base) or base)
 
 
-def is_product(cwd, branch, names):
-    return repo_name(cwd).lower() in names and (branch not in ("", "HEAD", "main", "master") or "/.worktrees/" in cwd)
+@functools.lru_cache(maxsize=None)
+def is_product(cwd, branch, product):
+    """Whether a record in cwd on branch is product work: its checkout's origin is in `product` (lowercase
+    owner/repo) and it ran off that origin's default branch, by cos cost's rule for a worktree's own branch."""
+    root = cost.checkout(cwd)
+    repo, default = origin(root) if root else ("", ())
+    if repo not in product:
+        return False
+    return branch not in ("", "HEAD", *default) or bool(cost.moved(cwd, root, list(default)))
 
 
 def homes():
-    return sorted(set(actions.homes()) | {os.path.expanduser("~/.claude")})
+    return sorted(set(actions.homes()) | {os.path.expanduser("~/.claude"), os.path.expanduser("~/.claude-work")})
+
+
+def history_start():
+    """When this machine's transcripts begin: the earliest first timestamp of any session transcript, read or not."""
+    first = None
+    for home in homes():
+        for f in glob.glob(os.path.join(glob.escape(home), "projects", "*", "*.jsonl")):
+            try:
+                with open(f, "rb") as fh:
+                    for line in itertools.islice(fh, 50):
+                        try:
+                            at = prstate.epoch(json.loads(line).get("timestamp"))
+                        except (ValueError, AttributeError):
+                            continue
+                        if at:
+                            first = at if first is None else min(first, at)
+                            break
+            except OSError:
+                continue
+    return first
 
 
 def read(since):
     """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
-    then, and the time of the earliest call read at all, where the transcripts begin)."""
-    calls, prompts, _, _ = cost.read(cost.transcripts(since, homes()))
+    then, and how many transcripts could not be read)."""
+    calls, prompts, _, unreadable = cost.read(cost.transcripts(since, homes()), text=True)
     turns = []
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
         if kind == "human" and text and isinstance(t["uuid"], str) and at is not None and at >= since:
             turns.append(dict(t, at=at, cwd=cwd, branch=branch, text=text))
-    times = [c["at"] for c in calls.values() if c["at"] is not None]
-    return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since], min(times, default=None)
+    return turns, [c for c in calls.values() if c["at"] is not None and c["at"] >= since], unreadable
 
 
 def week_of(at):
@@ -141,7 +200,7 @@ def week_starts(n, now):
 
 def merged_prs(repos, since):
     """Every PR merged in repos since `since`: {url, repo, number, title, body, branch, merged_at,
-    changes_requested}."""
+    rounds (the distinct commits a review requested changes on)}."""
     day = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d")
     out = []
     for full in repos:
@@ -162,7 +221,7 @@ def merged_prs(repos, since):
                                 "branch": n.get("headRefName") or "",
                                 "merged_at": datetime.strptime(n["mergedAt"], "%Y-%m-%dT%H:%M:%SZ")
                                 .replace(tzinfo=timezone.utc).timestamp(),
-                                "changes_requested": n["reviews"]["totalCount"]})
+                                "rounds": len({(r.get("commit") or {}).get("oid") for r in n["reviews"]["nodes"]})})
             if not page["pageInfo"]["hasNextPage"]:
                 break
             after = page["pageInfo"]["endCursor"]
@@ -175,14 +234,21 @@ def links(pr):
     return found | {(pr["repo"], int(n)) for n in re.findall(r"(?<![\w/])#(\d+)", pr["body"])}
 
 
-def tickets_of(pr):
-    """The ticket keys a PR names: a Linear issue link in its body, a key leading its title or its branch's name."""
-    found = LINEAR.findall(pr["body"]) + TITLE_KEY.findall(pr["title"]) + BRANCH_KEY.findall(pr["branch"])
-    return {k.upper() for k in found}
+def tickets_of(pr, teams):
+    """The ticket keys a PR names: a Linear issue link in its body, or a key leading its title or its branch's name
+    whose prefix is one of `teams` (the prefixes Linear links use), so UTF-8 or CVE-2026 is no ticket."""
+    found = TITLE_KEY.findall(pr["title"]) + BRANCH_KEY.findall(pr["branch"])
+    return {k.upper() for k in LINEAR.findall(pr["body"])} | \
+        {k.upper() for k in found if k.split("-")[0].upper() in teams}
+
+
+def reverting(pr):
+    return pr["title"].lower().startswith("revert")
 
 
 def changes(prs):
-    """The merged changes: groups of PRs joined by a cross-repository body link or a shared ticket key."""
+    """The merged changes: groups of PRs joined by a cross-repository body link (a revert links nothing) or a shared
+    ticket key."""
     parent = {p["url"]: p["url"] for p in prs}
 
     def find(u):
@@ -191,12 +257,13 @@ def changes(prs):
             u = parent[u]
         return u
     by_num = {(p["repo"], p["number"]): p["url"] for p in prs}
+    teams = {k.split("-")[0].upper() for p in prs for k in LINEAR.findall(p["body"])}
     tickets = {}
     for p in prs:
-        for r, n in links(p):
+        for r, n in () if reverting(p) else links(p):
             if r != p["repo"] and (r, n) in by_num:
                 parent[find(p["url"])] = find(by_num[(r, n)])
-        for key in tickets_of(p):
+        for key in tickets_of(p, teams):
             parent[find(p["url"])] = find(tickets.setdefault(key, p["url"]))
     groups = {}
     for p in prs:
@@ -210,7 +277,7 @@ def broken(prs):
     by_num = {(p["repo"], p["number"]): p for p in prs}
     hit = set()
     for p in prs:
-        named = {((r or p["repo"]).lower(), int(n)) for r, n in REVERTS.findall(p["body"])}
+        named = {((u or r or p["repo"]).lower(), int(n)) for u, r, n in REVERTS.findall(p["body"])}
         if HOTFIX.search(p["title"] + " " + p["branch"]):
             named |= links(p)
         for key in named:
@@ -229,8 +296,9 @@ def metrics(args):
     now = time.time()
     starts = week_starts(n + 3, now)
     repos = product_repos()
-    names = {r.split("/")[1].lower() for r in repos}
-    turns, calls, first = read(starts[0])
+    product = frozenset(r.lower() for r in repos)
+    turns, calls, unreadable = read(starts[0])
+    first = history_start()
     prs = merged_prs(repos, starts[0])
     weeks = {}
     for s in starts:
@@ -240,13 +308,13 @@ def metrics(args):
     for t in turns:
         w = weeks.get(week_of(t["at"]))
         if w:
-            side = "product" if is_product(t["cwd"], t["branch"], names) else "overhead"
+            side = "product" if is_product(t["cwd"], t["branch"], product) else "overhead"
             w[f"{side}_turns"] += 1
             w["accepted_suggestions"][side] += t["suggestion"]
     for c in calls:
         w = weeks.get(week_of(c["at"]))
         if w:
-            cost.add(w["units"]["product" if is_product(c["cwd"], c["branch"], names) else "overhead"], c["usage"])
+            cost.add(w["units"]["product" if is_product(c["cwd"], c["branch"], product) else "overhead"], c["usage"])
     for group in changes(prs):
         w = weeks.get(week_of(max(p["merged_at"] for p in group)))
         if w:
@@ -260,7 +328,7 @@ def metrics(args):
         end = w["start"] + WEEK_S
         w["transcripts"] = "none" if first is None or first >= end else "partial" if first > w["start"] else "full"
     keys = list(weeks)
-    out = os.path.join(state(), "metrics")
+    out = os.path.join(private(), "metrics")
     os.makedirs(out, exist_ok=True)
     for i in range(3, len(keys)):
         k, w = keys[i], weeks[keys[i]]
@@ -269,7 +337,7 @@ def metrics(args):
         end, covered = w["start"] + WEEK_S, w["transcripts"]
         whole = all(x["transcripts"] == "full" for x in span)
         doc = {"week": k, "from": day(w["start"]), "to": day(end), "product_repos": repos,
-               "transcripts": covered,
+               "transcripts": covered, "unreadable_transcripts": unreadable,
                "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
                "accepted_suggestions": w["accepted_suggestions"],
                "merged_product_changes": w["changes"], "merged_product_prs": len(w["prs"]),
@@ -280,11 +348,15 @@ def metrics(args):
                "guardrails": {
                    "reverted_or_hotfixed": {"prs": sum(p["url"] in reverted for p in w["prs"]),
                                             "window_complete": end + AFTER <= now},
-                   "changes_requested_per_pr": ratio(sum(p["changes_requested"] for p in w["prs"]), len(w["prs"])),
+                   "change_request_rounds_per_pr": ratio(sum(p["rounds"] for p in w["prs"]), len(w["prs"])),
                    "units": {s: w["units"][s]["units"] for s in ("product", "overhead")}},
                "skipped_guardrails": [],
                "notes": ["turns and calls from this machine's transcripts only",
-                         "a change joins PRs by a cross-repository body link or a shared ticket key"]}
+                         "a change joins PRs by a cross-repository body link or a shared ticket key; a link that "
+                         "only names a dependency joins too",
+                         "a hot-fix is a PR with hotfix in its title or branch that names the PR",
+                         "turns typed to a chief on a default branch count as overhead, even when they drive "
+                         "product work"]}
         with open(os.path.join(out, f"{k}.json"), "w") as fh:
             json.dump(doc, fh, indent=2)
         print(f"{k} (transcripts {covered}): product turns {doc['product_turns']} overhead {doc['overhead_turns']} "
@@ -293,7 +365,9 @@ def metrics(args):
               f"{doc['merged_product_changes']} ({doc['merged_product_prs']} PRs), per change "
               f"{doc['product_turns_per_change']}, rolling 4w {doc['rolling_4w']['product_turns_per_change']}")
     print(f"wrote {out}")
-    return 0
+    if unreadable:
+        print(f"cos improve: incomplete: {unreadable} transcripts could not be read", file=sys.stderr)
+    return 1 if unreadable else 0
 
 
 def day(at):
@@ -305,14 +379,20 @@ def cached(path):
 
 
 def lessons(since):
-    """Each `ledger say "lesson: ..."` since `since`: {id, at, cwd, branch, text, prev}."""
+    """Each `ledger say "lesson: ..."` since `since`: {id, at, cwd, branch, text, prev, task}, cwd and branch its
+    task's worktree and branch when the ledger records them."""
     out = []
     for d in effects.ledgers()[1]:
+        fields = {}
         for e in actions.lines(os.path.join(d, "events.jsonl")):
-            text, at = e.get("text"), prstate.epoch(e.get("at"))
+            text, at, task = e.get("text"), prstate.epoch(e.get("at")), e.get("task")
+            if e.get("kind") == "set" and isinstance(e.get("fields"), dict):
+                fields.setdefault(task, {}).update(e["fields"])
             if e.get("kind") == "say" and isinstance(text, str) and text.startswith("lesson:") and at and at >= since:
-                out.append({"id": f"{os.path.basename(d)}:{e.get('seq')}", "at": at, "cwd": "", "branch": "",
-                            "text": text, "prev": "", "task": e.get("task")})
+                f = fields.get(task, {})
+                out.append({"id": f"{os.path.basename(d)}:{e.get('seq')}", "at": at, "text": text, "prev": "",
+                            "cwd": cost.worktree(f.get("worktree")), "branch": str(f.get("branch") or ""),
+                            "task": task})
     return out
 
 
@@ -362,33 +442,48 @@ Answer with only a JSON array, one object per item: {{"id", "type", and for a co
 
 
 def ask(text, budget):
-    """(the parsed JSON array, the cost in USD) of one claude -p on MODEL with no tools, in a scratch directory."""
+    """(the parsed JSON array or None, the cost in USD or None when claude reported none, how it ended) of one
+    claude -p on MODEL with no tools, MCP servers, hooks or saved session, in a scratch directory."""
     env = {k: v for k, v in os.environ.items() if k not in identities.SESSION_ENV}
     with tempfile.TemporaryDirectory() as tmp:
         try:  # the prompt rides stdin, since one argv string has a size limit
             done = subprocess.run(["claude", "-p", "--output-format", "json", "--model", MODEL, "--tools", "",
                                    "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
-                                   "--max-budget-usd", f"{budget:.2f}"],
+                                   "--setting-sources", "project,local", "--max-budget-usd", f"{budget:.2f}"],
                                   input=text, cwd=tmp, env=env, capture_output=True, text=True, timeout=900)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            return None, 0.0, type(exc).__name__
+            return None, None, type(exc).__name__
     try:
         result = json.loads(done.stdout)
     except ValueError:
         result = {}
-    spent = float(result.get("total_cost_usd") or 0)
-    body = result.get("result") if isinstance(result.get("result"), str) else ""
+    paid = result.get("total_cost_usd") if isinstance(result, dict) else None
+    spent = float(paid) if isinstance(paid, (int, float)) and not isinstance(paid, bool) else None
+    body = result.get("result") if isinstance(result, dict) and isinstance(result.get("result"), str) else ""
     body = body[body.find("["):body.rfind("]") + 1]
     try:
         labels = json.loads(body) if body else None
     except ValueError:
         labels = None
-    return (labels if isinstance(labels, list) else None), spent, done.returncode
+    return (labels if isinstance(labels, list) else None), spent, f"exit {done.returncode}"
+
+
+def valid(x, lesson):
+    """Whether one answer is a complete label: a type (a lesson's is correction), and for a correction every field,
+    its rule none or file:line."""
+    if not isinstance(x, dict) or x.get("type") not in TYPES or lesson and x["type"] != "correction":
+        return False
+    if x["type"] != "correction":
+        return True
+    fields = [x.get(k) for k in ("did", "wanted", "rule", "theme", "replay")]
+    return all(isinstance(v, str) and v.strip() for v in fields) and \
+        (x["rule"] == "none" or re.fullmatch(r"\S+:\d+(?:-\d+)?", x["rule"].strip()) is not None)
 
 
 def label(items, path, cap, size, lesson, spent):
-    """Label each item not in path in batches (one repository's per call), appending a row per labeled item; returns
-    (labeled, failed batches, spent, left unlabeled)."""
+    """Label each item in batches (one repository's per call), appending a row per completely labeled item; returns
+    (labeled, failed batches, spent, left unlabeled by the budget, calls of unknown cost). It stops before a batch
+    once less than MIN_USD of the cap is left, and after a call whose cost claude did not report."""
     groups = {}
     for x in sorted(items, key=lambda x: x["at"]):
         groups.setdefault(cost.checkout(x["cwd"]) if x["cwd"] else "", []).append(x)
@@ -396,31 +491,34 @@ def label(items, path, cap, size, lesson, spent):
     labeled, failed = 0, 0
     for n, batch in enumerate(batches):
         if cap - spent < MIN_USD:
-            return labeled, failed, spent, sum(len(b) for b in batches[n:])
-        got, paid, code = ask(prompt(batch, rules(batch[0]["cwd"]), lesson), cap - spent)
-        spent += paid
+            return labeled, failed, spent, sum(len(b) for b in batches[n:]), 0
+        got, paid, how = ask(prompt(batch, rules(batch[0]["cwd"]), lesson), cap - spent)
+        spent += paid or 0
         by = {x.get("id"): x for x in got or [] if isinstance(x, dict)}
         rows = []
         for i, item in enumerate(batch):
             x = by.get(f"t{i}")
-            if not x or x.get("type") not in TYPES:
+            if not valid(x, lesson):
                 continue
-            corr = {k: str(x.get(k) or "") for k in ("did", "wanted", "rule", "theme", "replay")} \
+            corr = {k: x[k].strip() for k in ("did", "wanted", "rule", "theme", "replay")} \
                 if x["type"] == "correction" else None
-            rows.append({"id": item["uuid"] if not lesson else item["id"], "at": day_time(item["at"]),
-                         "conv": item.get("conv"), "task": item.get("task"), "repo": repo_name(item["cwd"])
-                         if item["cwd"] else "", "branch": item["branch"], "product": item.get("product"),
-                         "accepted_suggestion": item.get("suggestion", False), "type": x["type"],
-                         "correction": corr, "text": item["text"], "prev": item["prev"][-PREV_MAX:],
-                         "model": MODEL, "labeled_at": day_time(time.time())})
+            rows.append({"id": item["id"] if lesson else item["uuid"], "at": day_time(item["at"]),
+                         "conv": item.get("conv"), "task": item.get("task"),
+                         "repo": repo_name(item["cwd"]) if item["cwd"] else "", "branch": item["branch"],
+                         "product": item.get("product"), "accepted_suggestion": item.get("suggestion", False),
+                         "type": x["type"], "correction": corr, "text": item["text"],
+                         "prev": item["prev"][-PREV_MAX:], "model": MODEL, "labeled_at": day_time(time.time())})
         if len(rows) < len(batch):
             failed += 1
             print(f"cos improve: batch {n + 1}: {len(batch) - len(rows)} of {len(batch)} items unlabeled "
-                  f"(claude exit {code})", file=sys.stderr)
+                  f"(claude {how})", file=sys.stderr)
         if rows:
-            actions.append(path, rows)
+            actions.append(private(path), rows)
             labeled += len(rows)
-    return labeled, failed, spent, 0
+        if paid is None:
+            print(f"cos improve: batch {n + 1}: claude reported no cost (claude {how}); stopping", file=sys.stderr)
+            return labeled, failed, spent, sum(len(b) for b in batches[n + 1:]), 1
+    return labeled, failed, spent, 0, 0
 
 
 def day_time(at):
@@ -440,32 +538,47 @@ def mine(args):
     cap, size = float(got["--max-budget-usd"]), int(got["--batch"])
     if size < 1:
         raise ValueError(size)
-    os.makedirs(state(), exist_ok=True)
-    names = {r.split("/")[1].lower() for r in product_repos()}
-    turns, _, _ = read(since)
+    with open(private(os.path.join(state(), "mine.lock")), "a") as lock:
+        try:  # two runs would pay to label the same turns
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("cos improve: another cos improve mine is running", file=sys.stderr)
+            return 1
+        return mined(since, cap, size)
+
+
+def mined(since, cap, size):
+    product = frozenset(r.lower() for r in product_repos())
+    turns, _, unreadable = read(since)
     for t in turns:
-        t["product"] = is_product(t["cwd"], t["branch"], names)
+        t["product"] = is_product(t["cwd"], t["branch"], product)
     tpath, lpath = os.path.join(state(), "turns.jsonl"), os.path.join(state(), "lessons.jsonl")
     have, had = cached(tpath), cached(lpath)
     found = lessons(since)
     new_t = [t for t in turns if t["uuid"] not in have]
     new_l = [x for x in found if x["id"] not in had]
-    lt, ft, spent, left_t = label(new_t, tpath, cap, size, False, 0.0)
-    ll, fl, spent, left_l = label(new_l, lpath, cap, size, True, spent)
+    lt, ft, spent, left_t, unknown = label(new_t, tpath, cap, size, False, 0.0)
+    ll, fl, left_l, unknown_l = 0, 0, len(new_l), 0
+    if not unknown:
+        ll, fl, spent, left_l, unknown_l = label(new_l, lpath, cap, size, True, spent)
+    unknown += unknown_l
     have, had = cached(tpath), cached(lpath)
     window = [have[t["uuid"]] for t in turns if t["uuid"] in have]
     by_type, by_theme = counts(window)
-    sugg = sum(1 for r in window if r.get("accepted_suggestion"))
-    print(f"typed turns {len(turns)} (accepted suggestions {sugg}, product {sum(t['product'] for t in turns)}): "
-          f"labeled now {lt}, cached {len(turns) - len(new_t)}, unlabeled {len(turns) - len(window)}"
-          f"{f' ({left_t} left by the budget cap)' if left_t else ''}")
+    print(f"typed turns {len(turns)} (accepted suggestions {sum(t['suggestion'] for t in turns)}, product "
+          f"{sum(t['product'] for t in turns)}): labeled now {lt}, cached {len(turns) - len(new_t)}, unlabeled "
+          f"{len(turns) - len(window)}{f' ({left_t} left by the budget cap)' if left_t else ''}")
     print(f"types: {by_type}")
     print(f"correction themes: {by_theme}")
     lw = [had[x["id"]] for x in found if x["id"] in had]
     print(f"ledger lessons {len(found)}: labeled now {ll}, unlabeled {len(found) - len(lw)}"
           f"{f' ({left_l} left by the budget cap)' if left_l else ''}; themes: {counts(lw)[1]}")
-    print(f"cost ${spent:.2f} of ${cap:.2f} cap")
-    return 1 if ft or fl else 0
+    over = spent > cap
+    print(f"cost ${spent:.2f} of ${cap:.2f} cap{f' and {unknown} call of unknown cost' if unknown else ''}"
+          f"{'; over the cap' if over else ''}")
+    if unreadable:
+        print(f"cos improve: incomplete: {unreadable} transcripts could not be read", file=sys.stderr)
+    return 1 if ft or fl or unknown or over or unreadable else 0
 
 
 def sample(args):
@@ -475,14 +588,16 @@ def sample(args):
     rest = [r for r in rows if r["type"] != "correction"]
     out = []
     for stratum, pool in (("flagged", flagged), ("unflagged", rest)):
-        for r in rng.sample(pool, min(50, len(pool))):
+        for r in rng.sample(pool, min(SAMPLE, len(pool))):
             out.append({"id": r["id"], "at": r["at"], "repo": r["repo"], "prev": r["prev"], "text": r["text"],
                         "miner_type": r["type"], "stratum": stratum, "stratum_size": len(pool), "label": None})
-    path = os.path.join(state(), f"sample-{day(time.time())}.jsonl")
-    if os.path.exists(path):  # it may hold your labels
+    path = os.path.join(private(), f"sample-{day(time.time())}.jsonl")
+    try:  # never over a file that may hold your labels
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
         print(f"cos improve: {path} exists; label and score it, or move it away", file=sys.stderr)
         return 1
-    with open(path, "x") as fh:
+    with os.fdopen(fd, "w") as fh:
         fh.writelines(json.dumps(r) + "\n" for r in out)
     print(f"wrote {path}: {sum(r['stratum'] == 'flagged' for r in out)} flagged of {len(flagged)}, "
           f"{sum(r['stratum'] == 'unflagged' for r in out)} unflagged of {len(rest)}; "
@@ -494,7 +609,7 @@ def score(args):
     if len(args) != 1:
         return usage()
     sampled = [r for r in actions.lines(args[0]) if r.get("stratum") in ("flagged", "unflagged")]
-    rows = [r for r in sampled if r.get("label") in TYPES]
+    rows = list({r.get("id"): r for r in sampled if r.get("label") in TYPES}.values())
     if not rows:
         print(f"cos improve: {args[0]}: no labeled rows", file=sys.stderr)
         return 1
@@ -506,15 +621,22 @@ def score(args):
         sizes[r["stratum"]]["size"] = r["stratum_size"]
         sizes[r["stratum"]]["hit"] += r["label"] == "correction"
     f, u = sizes["flagged"], sizes["unflagged"]
-    precision = ratio(f["hit"], f["n"], 3)
+    precision = f["hit"] / f["n"] if f["n"] else None
     tp = f["hit"] * f["size"] / f["n"] if f["n"] else 0
     fn = u["hit"] * u["size"] / u["n"] if u["n"] else 0
-    recall = ratio(tp, tp + fn, 3) if f["n"] and u["n"] else None  # no unflagged label, no evidence of misses
-    gate = "incomplete" if len(rows) < len(sampled) else \
-        "pass" if precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8 else "fail"
-    print(f"labeled {len(rows)} of {len(sampled)}: precision {precision} ({f['hit']}/{f['n']} flagged are corrections), recall "
-          f"{recall} weighted (raw {f['hit']}/{f['hit'] + u['hit']}; {u['hit']}/{u['n']} unflagged are "
-          f"corrections, of {u['size']}); gate (both >= 0.8, every row labeled) {gate}")
+    recall = tp / (tp + fn) if f["n"] and u["n"] and tp + fn else None  # no unflagged label, no evidence of misses
+    if f["n"] < SAMPLE or u["n"] < SAMPLE or len(rows) < len(sampled):
+        gate = f"provisional (labeled flagged {f['n']}/{SAMPLE}, unflagged {u['n']}/{SAMPLE})"
+    else:
+        gate = "pass" if precision is not None and recall is not None and precision >= 0.8 and recall >= 0.8 \
+            else "fail"
+
+    def shown(x):
+        return None if x is None else round(x, 3)
+    print(f"labeled {len(rows)} of {len(sampled)}: precision {shown(precision)} ({f['hit']}/{f['n']} flagged are "
+          f"corrections), recall {shown(recall)} weighted (raw {f['hit']}/{f['hit'] + u['hit']}; "
+          f"{u['hit']}/{u['n']} unflagged are corrections, of {u['size']}); gate (both >= 0.8 on "
+          f"{SAMPLE} labels per stratum) {gate}")
     return 0
 
 
