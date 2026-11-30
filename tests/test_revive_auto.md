@@ -12,6 +12,11 @@ an untracked session is never resumed;
 a lead whose branch has a PR on GitHub, or cannot be read, is not resumed, and a check that holds it back uses no try, nor stops or pops up after the third;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;
+a lead whose task and rex-agents record name different conversations, or whose recorded one is malformed, is skipped and the ledger's next lead still resumes;
+a task dropped during a pass is not resumed (a fresh read when the resume is due);
+a pending pop-up is not sent once the branch has a PR;
+`running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;
+`resume_lead` rechecks the PR after its worktree refresh;
 `tracked()` on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex;
 `branch_has_pr` (stub `gh` and a real repo) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
 `popup` notifies this machine's person and reports a failed send.

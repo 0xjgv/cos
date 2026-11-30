@@ -315,6 +315,16 @@ class Deliver(unittest.TestCase):
             self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), t)
             self.assertTrue(reply["why"].startswith(why), reply["why"])
 
+    def test_an_unreadable_ledger_does_not_hide_an_open_lead_found_in_another(self):
+        self.record()
+        for name in ("L0", "L1"):
+            (self.state / name).mkdir()
+            (self.state / name / "events.jsonl").write_text("")
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER}}
+        self.world({"boards": {"L1": {"tasks": [task]}}})
+        reply, calls, _ = self.deliver()
+        self.assertEqual(reply["result"], "resumed")
+
     def test_a_repeated_id_acts_once_and_replays_its_reply(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
         first, calls, _ = self.deliver()

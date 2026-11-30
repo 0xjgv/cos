@@ -104,17 +104,21 @@ def lead_of(conv):
     """(ledger, task) of the task conv leads, an open one first: by its lead_conversation, else, for a task that
     records none, by its rex-agents record; None when no task's does; effects.READ_FAILED when a ledger's board
     cannot be read."""
-    found = []
+    found, unread = [], False
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
-            return effects.READ_FAILED
+            unread = True
+            continue
         for t in board["tasks"]:
             f = t.get("fields") or {}
             if conv == (f.get("lead_conversation")
                         or identities.worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")):
                 found.append((ledger, t))
-    return min(found, key=lambda lt: lt[1].get("state") in ("done", "dropped"), default=None)
+    found.sort(key=lambda lt: lt[1].get("state") in ("done", "dropped"))
+    if found and found[0][1].get("state") not in ("done", "dropped"):
+        return found[0]
+    return effects.READ_FAILED if unread else (found[0] if found else None)
 
 
 def transcript_home(native):

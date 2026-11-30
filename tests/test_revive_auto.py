@@ -240,6 +240,36 @@ class Auto(unittest.TestCase):
             self.tick(1)
         self.assertEqual(self.popups, [])
 
+    def test_a_lead_whose_records_disagree_or_whose_conversation_is_malformed_is_skipped_alone(self):
+        b = lead_task(id="b", lead="b", fields={"lead_conversation": "claude-code:b"})
+        for bad in ("not-a-conversation", "claude-code:other"):
+            self.reopened = []
+            self.board = {"tasks": [lead_task(fields={"lead_conversation": bad}), b]}
+            with mock.patch.object(revive, "worker_conversation",
+                                   lambda owner, name: LEAD if name == "a" else None):
+                self.tick(10)
+                self.tick(3)
+            self.assertEqual(self.reopened, ["b"], bad)
+
+    def test_a_task_dropped_during_a_pass_is_not_resumed(self):
+        boards = [{"tasks": [lead_task()]}, {"tasks": [lead_task(state="dropped")]}]
+        with mock.patch.object(effects, "read_board", lambda env=None: boards[0] if len(boards) > 1 else boards[0]):
+            self.tick()
+        with mock.patch.object(effects, "read_board", side_effect=[boards[0], boards[1]]):
+            self.tick(3)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_pending_pop_up_is_not_sent_once_the_branch_has_a_pr(self):
+        self.popup_ok = False
+        self.tick()
+        for _ in range(30):
+            self.tick(1)
+        sent = len(self.popups)
+        self.branch_pr = True
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(len(self.popups), sent)
+
     def test_a_failed_pop_up_keeps_the_stop_and_is_sent_again(self):
         self.popup_ok = False
         self.tick()
@@ -336,6 +366,22 @@ class Externals(unittest.TestCase):
         self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid,headRepository,headRepositoryOwner",
                       (self.tmp / "gh.log").read_text())
         self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
+
+    def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
+        native = LEAD.split(":")[1]
+        for line, want in ((f"claude --resume {native}", True), (f"tail -f /h/.claude/projects/-w/{native}.jsonl", False)):
+            with mock.patch.object(effects, "run", lambda *a, **k: (True, f"zsh\n{line}\n", "")):
+                self.assertEqual(effects.running(native), want, line)
+        with mock.patch.object(effects, "run", lambda *a, **k: (False, "", "ps: denied")):
+            self.assertIsNone(effects.running(native))
+
+    def test_resume_lead_rechecks_the_pr_after_the_refresh(self):
+        t = lead_task(fields={"pr": PR})
+        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                mock.patch.object(effects, "pr_state", lambda url, timeout=30: "MERGED"), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")), \
+                redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            self.assertFalse(effects.resume_lead("/s/cos-x", t, "text"))
 
     def test_popup_notifies_this_machines_person_and_reports_a_failed_send(self):
         with mock.patch.object(effects, "REASON", str(self.bin / "reason-network")), \

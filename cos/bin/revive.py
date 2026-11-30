@@ -92,8 +92,21 @@ def reopen(ledger, t, pane, text, say):
 
 
 def lead_conv(t):
+    """The conversation the task's lead runs, or None when its task's record and its rex-agents record disagree or the
+    task's is malformed: a resume by name would reopen the record's, which is not the one checked."""
     f = t.get("fields") or {}
-    return f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+    recorded = f.get("lead_conversation")
+    worker = worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+    if recorded and (not OWNER.fullmatch(recorded) or worker and worker != recorded):
+        return None
+    return recorded or worker
+
+
+def still_due(ledger, t):
+    """Whether the task is still active with no PR, on a fresh read of its ledger: a pass reads each board once."""
+    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+    now_t = next((x for x in (board or {}).get("tasks", []) if x.get("id") == t.get("id")), None)
+    return bool(now_t) and now_t.get("state") == "active" and not (now_t.get("fields") or {}).get("pr")
 
 
 def revive_ledger(ledger, live, dry):
@@ -124,6 +137,9 @@ def revive_ledger(ledger, live, dry):
                 say(f"closed PR: run cos close {task}")
                 continue
         conv = lead_conv(t)
+        if not conv and (f.get("lead_conversation") or ""):
+            say("skipped: its task records another conversation than its rex-agents record holds")
+            continue
         if conv and end_mark(conv).exists():
             say("exited cleanly: not reopened")
             continue
@@ -235,7 +251,7 @@ def gate(recs, save, conv, ledger, first_s, act, stuck, say, ready=lambda: True)
             return
         r["stopped"] = t0
         save()
-    if not r.get("popped") and popup(stuck):
+    if not r.get("popped") and ready() and popup(stuck):
         r["popped"] = t0
         save()  # shortcut: a death between the send and this write repeats the pop-up once
         say(f"popped up: still down after {CAP} resume attempts in an hour; cos stops resuming it")
@@ -286,7 +302,7 @@ def auto_ledger(ledger, live, recs, save):
                  f"hour, so cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
         # A PR its task does not record yet wakes it, and an unread one waits.
         gate(recs, save, conv, ledger, GRACE_S, lambda r, t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say),
-             stuck, say, ready=lambda t=t: effects.branch_has_pr(t) is False)
+             stuck, say, ready=lambda t=t: still_due(ledger, t) and effects.branch_has_pr(t) is False)
     t0 = now()
     # A lead not looked at this pass (its pane unread, its task now with a PR) keeps its stop and its tries in the
     # hour: only seen live or a hand-run cos revive lifts them.

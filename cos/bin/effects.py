@@ -67,7 +67,7 @@ def running(native):
     """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
     --session-id); None when ps cannot be read."""
     ok, out, _ = run("ps", "-axo", "args=", timeout=10)
-    return any(native in line for line in out.splitlines()) if ok else None
+    return any(native in line.split() for line in out.splitlines()) if ok else None  # a whole argument, not a path
 
 
 def request_reviewers(pr, number, who, timeout=None):
@@ -242,8 +242,13 @@ def lead_panes(t, workers):
 
 
 def resume_lead(ledger, t, text, timeout=None):
-    """Refreshes the lead's include files, then reopens its conversation beside its parent as the task's owner."""
+    """Refreshes the lead's include files, then reopens its conversation beside its parent as the task's owner, unless
+    its PR is no longer open by then."""
     refresh_includes(t)
+    pr = t["fields"].get("pr")
+    if pr and pr_state(pr) != "OPEN":
+        print(f"cos: {t['id']}: its PR {pr} is not open now, so it is not resumed", file=sys.stderr)
+        return False
     owner, beside = t["fields"]["owner"], t["fields"].get("parent_pane")
     resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
     try:
