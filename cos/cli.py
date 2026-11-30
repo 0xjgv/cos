@@ -949,6 +949,11 @@ def doctor(args):
             domain = _launchd_domain(label)
             line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
                  f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
+            daemon, boot = LAUNCH_DAEMONS / f"{label}.plist", profile_config.state_root() / "boot"
+            staged = _plist(boot / f"{label}.plist")
+            if domain == "system" and staged and _unset_dropped(_plist(daemon)) != _unset_dropped(staged):
+                line(f"launchd {label}: {daemon} differs from the job `cos install-launchd` staged in {boot}; "
+                     "as an admin, run the commands `cos install-launchd` prints", problem=True)
         for label in RETIRED_LABELS:
             domain = _launchd_domain(label)
             if domain == "gui":
