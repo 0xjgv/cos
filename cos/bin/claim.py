@@ -31,6 +31,7 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*['\"]?([\w.-]+)['\"]?")
 
 
 def state_root():
@@ -76,12 +77,25 @@ def git_push(words, here):
     return here, (args[0] if args else None), args[1:]
 
 
+def unheredoc(command):
+    """command with each heredoc's body dropped and each backslash-newline joined, as bash reads it."""
+    lines, ends = [], []
+    for line in command.replace("\\\n", "").split("\n"):
+        if ends:
+            if line.lstrip("\t") == ends[0]:
+                ends.pop(0)
+            continue
+        lines.append(line)
+        ends = [m[1] for m in HEREDOC.finditer(line)]
+    return "\n".join(lines)
+
+
 def pushes(command, cwd):
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
+    lex = shlex.shlex(unheredoc(command), posix=True, punctuation_chars=";&|()<>\n")
+    lex.whitespace, lex.whitespace_split = " \t\r", True
     here, found, words = cwd, [], []
     for token in [*lex, ";"]:
-        if not re.fullmatch(r"[;&|()<>]+", token):
+        if not re.fullmatch(r"[;&|()<>\n]+", token):
             words.append(token)
             continue
         if token[0] in "<>" and words and words[-1].isdigit():
