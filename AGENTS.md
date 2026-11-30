@@ -29,6 +29,7 @@ Moved from `~/.utils` at 5cda6bf.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
   since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
+  So is `python3.13 tests/live_profile.py`, one real session that `cos profile poteto` launches (`tests/live_profile.md`).
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude make install`: a trial install that leaves PATH alone.
   Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links `~/.claude/skills/teammates`.
 
