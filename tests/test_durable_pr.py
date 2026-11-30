@@ -113,7 +113,8 @@ class Wakes:
             rows = [json.loads(line) for line in (self.h.stubs / "deliver.jsonl").read_text().splitlines()]
         except OSError:
             return []
-        return [r for r in rows if re.search(re.escape(URL.format(n)) + r"(?!\d)", r["request"]["packet"])]
+        url = re.escape(URL.format(n)) + r"(?!\d)"
+        return [r for r in rows if re.search(url, r["request"].get("packet") or r["request"].get("close") or "")]
 
     def gh_posts(self, n):
         try:

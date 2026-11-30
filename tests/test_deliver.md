@@ -27,6 +27,22 @@ a crash while acting `unknown` at once;
 a failed resolve one stderr line, the host going on;
 a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
 a bad request `failed` with nothing done;
+a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
+a watcher, a todo task, a done or dropped one whose worktree is gone, or another PR closing nothing, `delivered`;
+a done or dropped task whose worktree is still there `failed`, one `ledger ask - ... --to driver` naming how to reopen and close it;
+an unreadable ledger skipped when a later one holds the task;
+a Codex lead found by its rex-agents record closed like a Claude one;
+the verified lead task found past an earlier ledger's same-named one;
+a delivered or failed close given again for the same end without acting, a later end acting afresh;
+a rex-agents worker of another ledger,
+task or conversation (a relaunch),
+or a live one whose record cannot be read,
+or a lead that missed its end notice (`notice` missed or absent, or gone and live again in Reason, its Rex pane or its worker's current pane),
+not closed and one item to the driver,
+a still-gone one closed and an unreadable Reason `unknown`;
+a gone session not resumed replying `gone: true`;
+a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>:<end>`, `unknown` when that item cannot be written, and its retry, the worktree clean by then, writing only the item;
+an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>` and `--stop-gate block|off` recorded with this machine's Reason person (`stop_gate` null until set),

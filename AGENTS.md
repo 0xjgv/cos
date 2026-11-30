@@ -45,7 +45,8 @@ Moved from `~/.utils` at 5cda6bf.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand); the chief runs `cos evidence` and `cos close` by hand.
+  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand), and `PR.report`, which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
+  the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Leads, sessions and the chief never poll; keep it that way.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
@@ -58,7 +59,7 @@ Moved from `~/.utils` at 5cda6bf.
   `cos start` records it as the task's `sha`.
 - Only `ingress.subscribers()` reads a stored subscriber entry (`cos durable status` reads them raw only to count what each rule changes); a new field needs a default in `DEFAULTS` or a rule in `UPGRADES`, and `tests/test_shapes.py` fails without one.
 - A handler's sequence of `ctx` operations may change in a release, because the orchestrator's `cos install-launchd --refresh` drains Restate before it restarts `cos serve` (a LaunchDaemon whose file changed restarts through the admin's commands, which do not drain);
-  a handler that a delayed send targets (`PR.timeout`, `PR.prune`, `Branch.prune`, `Poller.tick`) keeps its name and accepts its old argument for 7 days.
+  a handler that a delayed send targets (`PR.timeout`, `PR.prune`, `Branch.prune`, `Poller.tick`, `Owner.reap`) keeps its name and accepts its old argument for 7 days.
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
   A change that cannot, as #134's reply channel could not, says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it (#132).
