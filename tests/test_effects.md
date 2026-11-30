@@ -11,10 +11,16 @@ else the branch's: none for a branch never pushed,
 a merged one when its tracking ref was pruned,
 or below a newer local commit,
 an open PR from its repository or an ended one at a commit the worktree holds,
-never an older one at another commit or a fork's;
+never an older one at another commit,
+one whose head is already on the default branch,
+or a fork's;
 unknown for an unreadable worktree or a failed `gh`;
 none for a repository with no GitHub origin or a task with no worktree or branch;
 `lead_conversation` refuses a malformed or disputed one;
 `refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an ended PR, named before a clean exit with its `ledger set` line when unrecorded, a clean exit unless `clean=False`);
-`resume_lead` asks before its refresh, touching nothing for an ended PR, then reads the task again and asks again, Reason included (an unread PR `unknown`; a closed one, another conversation, one come back elsewhere or a task dropped meanwhile `failed`), and resumes otherwise;
+`resume_lead` asks before its refresh,
+touching nothing for an ended PR,
+then reads the task again and asks again,
+Reason included (an unread PR `unknown`; a closed one, another conversation, one come back elsewhere or a task dropped meanwhile, or a PR merged during the refresh `failed`),
+and resumes otherwise;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.

@@ -382,6 +382,23 @@ class Guards(unittest.TestCase):
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "after")
         self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"))
 
+    def test_lead_pr_skips_an_older_pr_whose_head_is_already_on_main(self):
+        old = self.pushed
+        self.git("update-ref", "refs/remotes/origin/main", old)
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "new work")
+        self.prs({"url": PR, "state": "MERGED", "headRefOid": old})
+        self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
+
+    def test_resume_lead_rechecks_the_pr_after_its_refresh(self):
+        (self.tmp / "state").write_text("OPEN")
+
+        def merge(t):
+            (self.tmp / "state").write_text("MERGED")
+        with mock.patch.object(effects, "refresh_includes", merge), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):
+            self.board = {"tasks": [self.task(pr=PR)]}
+            self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "failed")
+
     def test_run_as_a_script_it_prints_the_refusal_for_cos_start(self):
         """resume asks refusal() for a lead with a rex-agents record; pr only its PR part."""
         mark = effects.end_mark(LEAD)
