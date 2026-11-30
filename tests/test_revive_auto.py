@@ -18,6 +18,7 @@ import effects  # noqa: E402
 import revive  # noqa: E402
 
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
+OTHER = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
 MIN = 60
@@ -47,6 +48,7 @@ class Auto(unittest.TestCase):
         self.chief_at = "gone"
         self.address = None
         self.untracked, self.branch_pr, self.popup_ok, self.opened = set(), False, True, None
+        self.running, self.known = set(), {CHIEF, OTHER}
         self.reopened, self.chiefs, self.popups = [], [], []
         patches = [
             mock.patch.object(effects, "live_workers", lambda env=None: []),
@@ -63,6 +65,8 @@ class Auto(unittest.TestCase):
                 self.chief_at(conv, pane) if callable(self.chief_at) else self.chief_at, None)),
             mock.patch.object(revive, "tracked", lambda conv: conv not in self.untracked),
             mock.patch.object(effects, "branch_has_pr", lambda t, timeout=30: self.branch_pr),
+            mock.patch.object(effects, "running", lambda native: any(native in c for c in self.running)),
+            mock.patch.object(revive, "registered", lambda ledger: self.known),
         ]
         for p in patches:
             p.start()
@@ -244,22 +248,24 @@ class Auto(unittest.TestCase):
     def test_a_chief_is_the_owner_of_a_task_never_a_lead(self):
         sub = lead_task(id="b", lead="b", fields={"owner": LEAD, "lead_conversation": "claude-code:b"})
         want = {CHIEF: ("block:chief", [{"task": "b"}])}
-        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}]), want)
+        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}], {CHIEF}), want)
+        self.assertEqual(revive.chiefs({"tasks": [lead_task(), sub]}, [{"task": "b"}], set()), {},
+                         "an owner cos chief did not start is no chief")
         # A lead known only by its rex-agents record is a lead too.
         old = lead_task(fields={"lead_conversation": ""})
         with mock.patch.object(revive, "worker_conversation", lambda owner, name: LEAD if name == "a" else None):
-            self.assertEqual(revive.chiefs({"tasks": [old, sub]}, [{"task": "b"}]), want)
+            self.assertEqual(revive.chiefs({"tasks": [old, sub]}, [{"task": "b"}], {CHIEF}), want)
 
     def test_each_item_goes_to_its_own_chief_and_a_taskless_one_to_its_senders(self):
-        other = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
+        other = OTHER
         b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b",
                                                 "parent_pane": "block:other"})
         items = [{"task": "a", "n": 1}, {"task": None, "from": "b", "n": 2}, {"task": None, "from": "heartbeat", "n": 3}]
-        self.assertEqual(revive.chiefs({"tasks": [lead_task(), b]}, items),
+        self.assertEqual(revive.chiefs({"tasks": [lead_task(), b]}, items, {CHIEF, OTHER}),
                          {CHIEF: ("block:chief", [items[0]]), other: ("block:other", [items[1]])})
 
     def test_a_live_chief_does_not_hold_back_another_dead_one(self):
-        other = "claude-code:0e0e0e0e-2222-4333-8444-555555555555"
+        other = OTHER
         b = lead_task(id="b", lead="b", fields={"owner": other, "lead_conversation": "claude-code:b", "pr": PR})
         self.board = {"tasks": [lead_task(fields={"pr": PR}), b]}
         self.items = [self.item(20, n=1), dict(self.item(20, n=2), task="b")]
@@ -292,6 +298,45 @@ class Auto(unittest.TestCase):
             for _ in range(10):
                 self.tick(1)
         self.assertEqual(self.reopened, [])
+
+    def test_an_unregistered_owner_is_never_resumed_as_chief(self):
+        self.known = set()
+        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
+        self.items = [self.item(20)]
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(self.chiefs, [])
+
+    def test_a_session_whose_process_runs_is_live_however_rex_and_reason_read(self):
+        self.running = {LEAD, CHIEF}
+        self.board = {"tasks": [lead_task()]}
+        self.items = [self.item(20)]
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((self.reopened, self.chiefs), ([], []))
+
+    def test_a_stopped_chief_started_by_hand_while_nothing_waits_starts_over(self):
+        self.board = {"tasks": [lead_task(fields={"pr": PR})]}
+        self.items = [self.item(20)]
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.chiefs), len(self.popups)), (3, 1))
+        self.items, self.running = [], {CHIEF}
+        self.tick(1)
+        self.running, self.items = set(), [self.item(20, n=15)]
+        self.tick(1)
+        self.assertEqual(len(self.chiefs), 4)
+
+    def test_a_lead_whose_branch_pr_appears_uses_no_try(self):
+        self.branch_pr = True
+        self.tick()
+        for _ in range(10):
+            self.tick(1)
+        self.branch_pr = False
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
     def test_a_failed_pop_up_keeps_the_stop_and_is_sent_again(self):
         self.popup_ok = False
@@ -353,13 +398,70 @@ class Tracked(unittest.TestCase):
         with mock.patch.dict(os.environ, {"COS_STATE": str(tmp)}), \
                 mock.patch.object(deliver, "transcript_home", lambda n: str(tmp / "home")):
             os.environ.pop("LEDGER_DIR", None)
+            (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+                {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
+            with mock.patch.object(effects, "live_workers", lambda env=None: []):
+                self.assertEqual(revive.main(["--auto"]), 0)
             self.assertFalse(revive.tracked(LEAD), "ended before --auto first ran")
             self.assertTrue((tmp / ".sessions" / "revive-since").exists())
             transcript.touch()
-            self.assertTrue(revive.tracked(LEAD))
+            self.assertTrue(revive.tracked(LEAD), "written after the first pass, then died")
+            (tmp / "home" / "settings.json").write_text("{}")
+            self.assertFalse(revive.tracked(LEAD), "a config with no SessionEnd hook records no clean exit")
+            (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+                {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
             self.assertFalse(revive.tracked(f"codex:{native}"))
             transcript.unlink()
             self.assertFalse(revive.tracked(LEAD))
+
+
+
+class Externals(unittest.TestCase):
+    """branch_has_pr and popup against stub gh, git and reason-network."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for name, body in (("gh", 'echo "$*" >>"$BOX/gh.log"; [ "$1 $2" = "auth token" ] && exit 1; '
+                                  '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1'),
+                           ("reason-network", 'echo "$*" >>"$BOX/reason.log"; case $1 in '
+                                              'who) cat "$BOX/who.json" ;; '
+                                              'send) [ ! -e "$BOX/send-fails" ] ;; esac')):
+            (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.bin / name).chmod(0o755)
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}", "BOX": str(self.tmp)})
+        (self.tmp / "who.json").write_text(json.dumps({"person": "me", "sessions": []}))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_branch_has_pr_counts_an_open_pr_or_one_at_the_worktree_head(self):
+        import subprocess
+        wt = self.tmp / "wt"
+        run = lambda *a: subprocess.run(["git", "-C", str(wt), *a], check=True, capture_output=True, text=True).stdout
+        subprocess.run(["git", "init", "-q", str(wt)], check=True)
+        run("remote", "add", "origin", "https://github.com/o/r.git")
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+        head = run("rev-parse", "HEAD").strip()
+        t = lead_task(fields={"worktree": str(wt), "branch": "feat-a"})
+        for prs, want in (([], False), ([{"state": "MERGED", "headRefOid": "0" * 40}], False),
+                          ([{"state": "OPEN", "headRefOid": "0" * 40}], True),
+                          ([{"state": "CLOSED", "headRefOid": head}], True), (None, None)):
+            path = self.tmp / "prs.json"
+            path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
+            self.assertEqual(effects.branch_has_pr(t), want, prs)
+        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid",
+                      (self.tmp / "gh.log").read_text())
+        self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
+
+    def test_popup_notifies_this_machines_person_and_reports_a_failed_send(self):
+        with mock.patch.object(effects, "REASON", str(self.bin / "reason-network")), \
+                mock.patch.object(revive.machine, "notify_to", lambda: None):
+            self.assertTrue(revive.popup("cos: stuck"))
+            (self.tmp / "send-fails").touch()
+            self.assertFalse(revive.popup("cos: stuck"))
+        self.assertIn("send --notify me cos: stuck", (self.tmp / "reason.log").read_text())
 
 
 if __name__ == "__main__":

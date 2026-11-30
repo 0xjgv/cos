@@ -101,8 +101,9 @@ def has_record(native):
 
 
 def lead_of(conv):
-    """(ledger, task) of the task conv leads, by its lead_conversation or its rex-agents record, an open one first;
-    None when no task's does; effects.READ_FAILED when a ledger's board cannot be read."""
+    """(ledger, task) of the task conv leads, an open one first: by its lead_conversation, else, for a task that
+    records none, by its rex-agents record; None when no task's does; effects.READ_FAILED when a ledger's board
+    cannot be read."""
     found = []
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
@@ -110,8 +111,8 @@ def lead_of(conv):
             return effects.READ_FAILED
         for t in board["tasks"]:
             f = t.get("fields") or {}
-            if conv in (f.get("lead_conversation"),
-                        identities.worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")):
+            if conv == (f.get("lead_conversation")
+                        or identities.worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")):
                 found.append((ledger, t))
     return min(found, key=lambda lt: lt[1].get("state") in ("done", "dropped"), default=None)
 

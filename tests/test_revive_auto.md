@@ -14,8 +14,13 @@ the chief is a task's owner, never a lead's conversation, one known only by its 
 each item goes to its own chief, a taskless one to its sender's task's owner, and one with neither to none;
 a live chief does not hold back another dead one, whose packet names only its items;
 a reopened chief is looked for in the pane cos opened, so it is not reopened again;
-an untracked session (`tracked()`, patched here and tested on its own: a Claude transcript written since `revive-since`, never Codex) is never resumed;
-a lead whose branch has a PR on GitHub, or cannot be read, is not resumed;
+an untracked session (`tracked()`, patched here and tested on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex) is never resumed;
+a lead whose branch has a PR on GitHub, or cannot be read, is not resumed, and a check that holds it back uses no try;
+an owner `cos chief` did not register is never resumed as a chief;
+a session whose process runs is live whatever Rex and Reason read;
+a stopped chief started by hand while nothing waits starts over;
+`branch_has_pr` (stub `gh` and a real repo) counts an open PR or one at the worktree's head, not an older merged one, and is unknown with no worktree or a failed read;
+`popup` notifies this machine's person and reports a failed send;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;
 a transcript whose last record is over the first read window still gives its cwd;

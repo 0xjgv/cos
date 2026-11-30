@@ -8,6 +8,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import unquote
 
 import deliver
 import effects
@@ -187,25 +188,40 @@ def popup(text):
     return isinstance(to, str) and bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
 
 
-def tracked(conv):
-    """Whether cos tracks conv's exits: a Claude Code session whose transcript was written since --auto first ran.
-    One that ended before then may have exited cleanly with no record of it, and a Codex session records none."""
-    kind, native = OWNER.fullmatch(conv).groups()
-    since = Path(state_root()) / ".sessions" / "revive-since"
-    if not since.exists():
-        since.parent.mkdir(parents=True, exist_ok=True)
-        since.touch()
-    home = deliver.transcript_home(native) if kind == "claude-code" else None
-    path = home and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
+def since():
+    """The file whose time is when --auto first ran here, made then."""
+    path = Path(state_root()) / ".sessions" / "revive-since"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    return path
+
+
+def hooked(home):
+    """Whether the Claude config home runs cos claim-hook on SessionEnd, which records a clean exit."""
     try:
-        return bool(path) and path.stat().st_mtime >= since.stat().st_mtime
+        hooks = json.loads((Path(home) / "settings.json").read_text()).get("hooks", {}).get("SessionEnd") or []
+        return any("cos claim-hook" in str(h.get("command")) for m in hooks for h in m.get("hooks") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def tracked(conv):
+    """Whether cos tracks conv's exits: a Claude Code session whose config runs the SessionEnd hook and whose
+    transcript was written since --auto first ran. One that ended before then may have exited cleanly with no record
+    of it, and a Codex session records none."""
+    kind, native = OWNER.fullmatch(conv).groups()
+    home = deliver.transcript_home(native) if kind == "claude-code" else None
+    path = home and hooked(home) and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
+    try:
+        return bool(path) and path.stat().st_mtime >= since().stat().st_mtime
     except OSError:
         return False
 
 
-def gate(recs, save, conv, ledger, first_s, act, stuck, say):
-    """Resumes the dead session conv through act when its backoff allows; at the cap it stops resuming it and pops up
-    stuck, again each pass until the pop-up goes."""
+def gate(recs, save, conv, ledger, first_s, act, stuck, say, ready=lambda: True):
+    """Resumes the dead session conv through act when its backoff allows and ready() holds then; at the cap it stops
+    resuming it and pops up stuck, again each pass until the pop-up goes."""
     t0 = now()
     r = recs.setdefault(conv, {"ledger": ledger, "dead": None, "tries": []})
     r["dead"] = r.get("dead") or t0
@@ -214,13 +230,17 @@ def gate(recs, save, conv, ledger, first_s, act, stuck, say):
         if t0 - r["dead"] < first_s or tries and t0 - tries[-1] < RETRY_S[len(tries) - 1]:
             return
         if len(tries) < CAP:
+            if not ready():
+                return
             tries.append(t0)
             save()  # the try is kept even if this process dies during it
             act(r)
             return
         r["stopped"] = t0
+        save()
     if not r.get("popped") and popup(stuck):
         r["popped"] = t0
+        save()  # shortcut: a death between the send and this write repeats the pop-up once
         say(f"popped up: still down after {CAP} resume attempts in an hour; cos stops resuming it")
 
 
@@ -237,10 +257,22 @@ def inbox(env):
     return effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env, timeout=20)
 
 
-def chiefs(board, waiting):
+def registered(ledger):
+    """The conversations `cos chief` started or resumed on ledger (chief.register)."""
+    found = set()
+    for mark in (Path(state_root()) / ".sessions" / "chiefs").glob("*"):
+        try:
+            if os.path.realpath(mark.read_text().strip()) == os.path.realpath(ledger):
+                found.add(unquote(mark.name))
+        except OSError:
+            continue
+    return found
+
+
+def chiefs(board, waiting, known):
     """{chief conversation: (its pane, its items)}: each item goes to the owner of its task (a taskless one, of its
-    sender's), up through each task a lead owns to the session that owns no lead's task; an item with neither
-    waits for its chief by hand."""
+    sender's), up through each task a lead owns to the session that owns no lead's task, when known holds it as a
+    chief; any other item waits for its chief by hand."""
     tasks = {t.get("id"): t for t in board["tasks"]}
     led = {c: t for t in board["tasks"] for c in [lead_conv(t)] if c}
     out = {}
@@ -255,7 +287,8 @@ def chiefs(board, waiting):
             if owner in led:
                 t = led[owner]
                 continue
-            out.setdefault(owner, (f.get("parent_pane") or None, []))[1].append(i)
+            if owner in known:
+                out.setdefault(owner, (f.get("parent_pane") or None, []))[1].append(i)
             break
     return out
 
@@ -323,34 +356,39 @@ def auto_ledger(ledger, live, recs, save):
         address = None if what == "live" else effects.conversation_address(conv)
         if address is effects.READ_FAILED:
             continue
-        if what == "live" or address:  # live here, or elsewhere
+        if what == "live" or address or effects.running(OWNER.fullmatch(conv)[2]) is not False:  # here or elsewhere
             alive(recs, conv)
             continue
-        if not (recs.get(conv) or {}).get("stopped"):
-            if not tracked(conv):
-                continue
-            has = effects.branch_has_pr(t)
-            if has is not False:  # a PR its task does not record yet wakes it; an unread one waits
-                continue
+        if not (recs.get(conv) or {}).get("stopped") and not tracked(conv):
+            continue
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         stuck = (f"cos: {label}/{t.get('id')}, a lead with no PR, is still down after {CAP} resume attempts in an "
                  f"hour, so cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
+        # A PR its task does not record yet wakes it, and an unread one waits.
         gate(recs, save, conv, ledger, GRACE_S, lambda r, t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say),
-             stuck, say)
+             stuck, say, ready=lambda t=t: effects.branch_has_pr(t) is False)
     t0, items = now(), inbox(env)
     if items is None:  # an unread inbox keeps every record: a chief's may hold its backoff or its stop
         seen.update(recs)
     waiting = [i for i in items or [] if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
                and t0 - (prstate.epoch(i.get("at")) or t0) > ACK_S]
-    for conv, (pane, mine) in chiefs(board, waiting).items():
+    known = registered(ledger)
+    groups = chiefs(board, waiting, known)
+    owners = {(t.get("fields") or {}).get("owner") for t in board["tasks"] if t.get("state") not in ("done", "dropped")}
+    # Every registered chief that owns an open task or has a record is looked at, so one started by hand is seen.
+    for conv in sorted(c for c in known if c in groups or c in owners or c in recs):
+        pane, mine = groups.get(conv, (None, []))
         if end_mark(conv).exists():
             continue
         seen.add(conv)
+        if effects.running(OWNER.fullmatch(conv)[2]) is not False:
+            alive(recs, conv)
+            continue
         at, _ = deliver.where(conv, (recs.get(conv) or {}).get("pane") or pane)
         if at in ("live", "elsewhere"):
             alive(recs, conv)
             continue
-        if at != "gone" or not (recs.get(conv) or {}).get("stopped") and not tracked(conv):
+        if not mine or at != "gone" or not (recs.get(conv) or {}).get("stopped") and not tracked(conv):
             continue
         say = lambda msg, c=conv: print(f"{label}/chief {c}: {msg}")
         listed = "; ".join(f"#{i.get('n')} on {i.get('task') or '-'}: {' '.join(str(i.get('text')).split())[:120]}"
@@ -379,6 +417,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     if argv == ["--auto"]:
+        since()
         live = effects.live_workers()
         if live is None:
             print("cos revive --auto: rex-agents status --all failed", file=sys.stderr)

@@ -246,7 +246,9 @@ if (( recover )); then
   profile=$(field profile) harness=$(field harness)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
   if [[ -n $pr ]]; then
-    pr_now=$(cd "$wt" 2>/dev/null; "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>/dev/null)
+    pr_now=$(cd "$wt" 2>/dev/null; "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>/dev/null) || pr_now=
+    [[ $pr_now == OPEN ]] || [[ $pr_now == MERGED || $pr_now == CLOSED ]] || (( dry )) ||
+      die "task $lead's PR $pr cannot be read, so it is not reopened: a lead whose PR merged or closed never is"
     [[ $pr_now != MERGED && $pr_now != CLOSED ]] ||
       die "task $lead's PR $pr is $(tr '[:upper:]' '[:lower:]' <<<"$pr_now"): run cos close $lead"
   fi

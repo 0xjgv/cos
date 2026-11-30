@@ -112,6 +112,18 @@ sys.stdin.readline()
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
         self.assertEqual(actor, "driver")
         self.assertEqual((role, profile), ("chief", None))
+        mark = self.root / "state/cos/.sessions/chiefs/claude-code:a%20b"
+        self.assertEqual(mark.read_text(), ledger, "a resumed chief is registered on its ledger")
+
+    def test_a_new_chief_runs_a_session_id_it_registers(self):
+        result = self.cli("chief", "--report")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads(result.stdout.splitlines()[-1])[0]
+        native = args[args.index("--session-id") + 1]
+        mark = self.root / ".sessions" / "chiefs" / f"claude-code:{native}"
+        self.assertEqual(mark.read_text(), str((self.root / "ledger").resolve()))
+        result = self.cli("chief", "--report", "--continue")
+        self.assertNotIn("--session-id", json.loads(result.stdout.splitlines()[-1])[0])
 
     def test_a_second_session_on_the_ledger_is_not_refused(self):
         first = self.start("chief", "--hold")

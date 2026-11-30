@@ -44,17 +44,27 @@ def pr_state(url, timeout=30):
 
 
 def branch_has_pr(t, timeout=30):
-    """Whether GitHub has a PR, in any state, from the lead's branch: a lead can open one before its task records it.
-    None when it cannot be read."""
+    """Whether the lead's branch has its PR on GitHub, one its task does not record yet: an open one, or one at the
+    worktree's head (an older PR from a reused branch is not its). None when it cannot be read."""
     import claim
     f = t.get("fields") or {}
-    repo = claim.github_repo(f["worktree"], "origin") if f.get("worktree") and f.get("branch") else ""
-    if not repo:
+    wt, branch = f.get("worktree") or "", f.get("branch") or ""
+    repo = claim.github_repo(wt, "origin") if wt and branch else ""
+    ok, head, _ = git(wt, "rev-parse", "HEAD") if repo else (False, "", "")
+    prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
+                    str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
+                    "-R", repo, "--head", branch, "--state", "all", "--json", "state,headRefOid",
+                    timeout=timeout) if ok else None
+    if prs is None:
         return None
-    ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
-                     "-R", repo, "--head", f["branch"], "--state", "all", "--json", "number", "-q", "length",
-                     timeout=timeout)
-    return out.strip() != "0" if ok and out.strip().isdigit() else None
+    return any(p.get("state") == "OPEN" or p.get("headRefOid") == head.strip() for p in prs)
+
+
+def running(native):
+    """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
+    --session-id); None when ps cannot be read."""
+    ok, out, _ = run("ps", "-axo", "args=", timeout=10)
+    return any(native in line for line in out.splitlines()) if ok else None
 
 
 def request_reviewers(pr, number, who, timeout=None):

@@ -609,17 +609,26 @@ A gone lead stays gone until there is work for it (see Revive on demand), or the
 A lead with an open PR comes back on its PR's next WAKE (`deliver`'s resume).
 `cos serve` runs `cos revive --auto` each minute on every machine,
 over the ledgers there: it resumes an `active` lead with no `pr`,
-and no PR from its branch on GitHub either (one it opened before recording it),
+and no PR from its branch on GitHub either (an open one, or one at its worktree's head, which it opened before recording it; read when a resume is due),
 that died uncleanly once it has been seen dead for 3 minutes,
 placed as `cos revive` places it,
 and each chief that died uncleanly while a `ledger ask … --to driver` item for it waits unanswered over `COS_ACK_MIN` (15),
 as `cos chief --resume <id>` on its ledger in a new tab of the Rex session `cos-sessions` (looked for there afterwards),
 with a prompt naming its waiting items.
-An item's chief is the owner of its task (a taskless item's, of its sender's task), followed up through each task a lead owns to a session that owns no lead's task; an item with no chief that way waits for one by hand.
-A session that died uncleanly is one whose pane is gone or a bare shell, with no live Reason session elsewhere and no clean end recorded (`cos claim-hook`'s `SessionEnd` with any reason but `other`, which a hangup gives, cleared by its next `SessionStart`).
-Only a Claude Code session whose transcript was written since `--auto` first ran on the machine (`.sessions/revive-since`) is resumed: one that ended before then may have exited cleanly with no record, and a Codex session records no clean end.
+An item's chief is the owner of its task (a taskless item's, of its sender's task),
+followed up through each task a lead owns to a session that owns no lead's task,
+and only a session `cos chief` started or resumed on that ledger (`cos chief` runs it with `--session-id` and records it in `.sessions/chiefs/`),
+so a session that only delegated is never reopened as a chief;
+any other item waits for its chief by hand.
+Each such chief is looked at every pass, so one started by hand lifts its stop.
+A session that died uncleanly is one whose pane is gone or a bare shell, with no live Reason session elsewhere, no process on the machine running its id, and no clean end recorded (`cos claim-hook`'s `SessionEnd` with any reason but `other`, which a hangup gives, cleared by its next `SessionStart`).
+Only a Claude Code session whose config runs `cos claim-hook` on `SessionEnd` and whose transcript was written since `--auto` first ran on the machine (`.sessions/revive-since`) is resumed: one that ended before then,
+or under a config with no hook,
+may have exited cleanly with no record,
+and a Codex session records no clean end,
+so a Codex lead stays down until `cos revive`.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that session and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
-Each try is written down before its resume runs, so a crash in a pass repeats none.
+Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.

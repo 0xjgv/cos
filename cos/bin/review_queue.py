@@ -78,6 +78,7 @@ import effects
 import ingress
 import prstate
 from effects import read_json, run
+from claim import end_mark
 from identities import owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
@@ -107,13 +108,16 @@ def reach(ledger, t, text, key, live):
         named, mine = effects.lead_panes(t, live)
         if len(mine) <= 1 and not (named and not mine):
             where = "live" if mine else "gone"
-    if where == "live":
-        conv = worker_conversation(owner, t.get("lead") or t["id"])
+    conv = (t.get("fields") or {}).get("lead_conversation") or worker_conversation(owner, t.get("lead") or t["id"])
+    if where in ("live", "gone"):
+        # A gone pane's session may run elsewhere: it gets the text there, never a second copy.
         to = effects.conversation_address(conv) if conv else None
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
+        where = "unread" if to is effects.READ_FAILED else where
     pr = (t.get("fields") or {}).get("pr")
-    if where == "gone" and (not pr or effects.pr_state(pr) == "OPEN") and effects.resume_lead(ledger, t, text):
+    if where == "gone" and not (conv and end_mark(conv).exists()) and (not pr or effects.pr_state(pr) == "OPEN") \
+            and effects.resume_lead(ledger, t, text):
         return True, "reopened with it"
     n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
     return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"

@@ -352,6 +352,32 @@ class Queue(unittest.TestCase):
         self.assertIn("g was not reached", out)
         self.assertEqual(self.read("resumed"), "")
 
+    def g_record(self):
+        """g's conversation, as the directory records it."""
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines())
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n + 1, "v": 3, "at": iso(0), "actor": "directory", "kind": "set", "task": "g",
+                                "fields": {"lead_conversation": "claude-code:conv-g"}}) + "\n")
+
+    def test_reject_never_reopens_a_gone_lead_that_exited_cleanly(self):
+        self.g_record()
+        mark = self.tmp / "state/.sessions/ended/claude-code:conv-g"
+        mark.parent.mkdir(parents=True)
+        mark.write_text("prompt_input_exit")
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached", out)
+        self.assertEqual(self.read("resumed"), "")
+
+    def test_reject_sends_to_a_gone_panes_session_running_elsewhere(self):
+        self.g_record()
+        (self.tmp / "who-conv-g").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/g@far", "since": 1}]}))
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
+        self.assertIn("told g: sent to its session", out)
+        self.assertEqual(self.read("resumed"), "")
+        self.assertTrue(self.read("sent").startswith("me/g@far cos decide"), self.read("sent"))
+
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
         self.assertIn("recorded #20", out)

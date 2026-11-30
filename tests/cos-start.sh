@@ -754,6 +754,7 @@ cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
+refuses "recover unread PR" "cos-start: task r's PR https://github.com/o/r/pull/7 cannot be read, so it is not reopened: a lead whose PR merged or closed never is" --recover r
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"
