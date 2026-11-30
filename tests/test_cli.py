@@ -1259,6 +1259,21 @@ class LaunchdTests(unittest.TestCase):
                                                        f"  sudo launchctl bootstrap system {daemon}"])
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
 
+    def test_a_shell_lacking_a_variable_keeps_the_installed_daemons_value(self):
+        (self.root / "gui").unlink()
+        self.role(LAPTOP)
+        shell = {k: v for k, v in self.env.items() if k != "SSH_AUTH_SOCK"}
+        self.assertEqual(self.install(env=dict(shell, SSH_AUTH_SOCK="/agent.sock")).returncode, 0)
+        self.daemons.mkdir(parents=True, exist_ok=True)
+        (self.daemons / "com.0xjgv.cos.plist").write_bytes((self.boot / "com.0xjgv.cos.plist").read_bytes())
+        self.loaded("cos")
+        got = self.install(env=shell)
+        self.assertEqual((got.returncode, got.stdout), (0, f"Unchanged {self.daemons}/com.0xjgv.cos.plist (cos serve "
+                                                           "--host-only: the host and doctor)\n"), got.stderr)
+        staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
+        self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
+        self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
+
 
 class StaleProcessTests(unittest.TestCase):
     def test_stops_this_installs_retired_commands_and_heartbeat_loops(self):
