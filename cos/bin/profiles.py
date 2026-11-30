@@ -28,6 +28,10 @@ class Error(Exception):
     pass
 
 
+class ModeError(Error):
+    """An unknown permission_mode: profiles.py resolve exits 3, so cos start --recover can refuse it alone."""
+
+
 def user_config():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cos"
 
@@ -216,7 +220,7 @@ def resolve(name="", harness=None, worktree=None):
         if "codex_plugin" in meta:
             raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
         if out["permission_mode"] and out["permission_mode"] not in PERMISSION_MODES:
-            raise Error(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
+            raise ModeError(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
                         f"use one of {', '.join(PERMISSION_MODES)}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
         out["settings"] = settings(meta, name, path, worktree)
@@ -240,6 +244,9 @@ def main(argv):
             return 2
     try:
         print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"))))
+    except ModeError as e:
+        print(e, file=sys.stderr)
+        return 3
     except (Error, OSError) as e:
         print(e, file=sys.stderr)
         return 1

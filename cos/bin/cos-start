@@ -69,6 +69,16 @@ marker=${marker%%CHIEF*}
 codemode_terms=$pkg/agents/lead-codemode.md
 codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 [[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
+# The task records a mode other than bypassPermissions, or clears one the lead no longer runs, for cos retro.
+permission_arg() {
+  local had
+  had=$(jq -r '.fields.permission // ""' <<<"$shown" 2>/dev/null)
+  if [[ ${permission:-bypassPermissions} != bypassPermissions ]]; then
+    [[ $permission == "$had" ]] || echo "permission=$permission"
+  elif [[ -n $had ]]; then
+    echo permission=
+  fi
+}
 # The profile's terms, harness and Claude Code settings, from profiles.py; with no profile, the default harness.
 set_profile() {
   local out file
@@ -127,6 +137,8 @@ if [[ $workers != "[]" ]]; then
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
+    arg=$(permission_arg)
+    (( dry )) || [[ -z $arg ]] || ledger set "$lead" "$arg" >/dev/null || die "cannot record $arg on task $lead"
     (( dry )) || remember_launch "$task_owner" || exit 1
     exit 0
   fi
@@ -236,20 +248,14 @@ launch_steps() {
   fi
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
   step launch "$(q "${launch[@]}")"
+  # Only after a launch succeeds; a rerun that finds the live worker records it too.
+  local arg
+  arg=$(permission_arg)
+  [[ -z $arg ]] || step permission "ledger set $(q "$lead" "$arg")"
   (( dry )) || remember_launch "$owner" || exit 1
 }
 
-# Once a launch succeeds, the task records a mode other than bypassPermissions, or clears one it no longer runs,
-# for cos retro to split out.
-permission_step() {
-  local had
-  had=$(jq -r '.fields.permission // ""' <<<"$shown" 2>/dev/null)
-  if [[ ${permission:-bypassPermissions} != bypassPermissions ]]; then
-    [[ $permission == "$had" ]] || step permission "ledger set $(q "$lead" "permission=$permission")"
-  elif [[ -n $had ]]; then
-    step permission "ledger set $(q "$lead" permission=)"
-  fi
-}
+
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
@@ -277,8 +283,10 @@ if (( recover )); then
   if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
   elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
   fi
-  # Refuse a bad profile (an unknown permission mode, say) before the refresh changes the worktree.
-  set_profile "$wt"
+  # An unknown permission mode refuses before the refresh changes the worktree; any other profile error waits
+  # for a fresh launch, so a resumable conversation still resumes.
+  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" 2>&1)
+  [[ $? != 3 ]] || die "$out"
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
   task_branch=$(field branch)
@@ -364,7 +372,6 @@ $text
 $eof"
   terms_steps "$new"
   launch_steps "$wt" "$new"
-  permission_step
   step say "ledger say $(q "$lead" "recovered: $new")"
   (( dry )) || echo "cos-start: recovered $lead in $wt from $new"
   exit 0
@@ -389,5 +396,4 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
-permission_step
 (( dry )) || echo "cos-start: started $lead in $wt"

@@ -583,6 +583,10 @@ grep -q 'permission=' "$tmp/log" && fail "auto retry: recorded a mode it never r
 rm "$tmp/launch-down"
 start an --profile autolead >/dev/null || fail "auto retry: rerun exited $?"
 grep -qxF "ledger set an permission=auto" "$tmp/log" || fail "auto retry: rerun recorded no mode: $(cat "$tmp/log")"
+# A rerun that finds the live worker records the mode a failed write after its launch left out.
+rm -f "$tmp/log"
+[[ $(start am --profile autolead) == "cos-start: am already has a live worker" ]] || fail "auto live rerun: wrong output"
+grep -qxF "ledger set am permission=auto" "$tmp/log" || fail "auto live rerun: recorded no mode: $(cat "$tmp/log")"
 printf 'Try yolo.\n' >"$tmp/brief bm.md"
 refuses "unknown permission mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" \
   bm --repo "$repo" --branch feat-bm --title "Lead bm" --brief "$tmp/brief bm.md" --done D --profile badmode
@@ -872,6 +876,13 @@ echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$r
 : >"$tmp/workers"
 refuses "recover, unknown mode" "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" --recover r
 [[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+# A deleted profile still lets --recover reopen a resumable conversation.
+jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, deleted profile: not resumed"
+rm "$tmp/resumable"
 jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.

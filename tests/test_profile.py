@@ -1,6 +1,8 @@
 """Covers cos/bin/profiles.py: the harness grammar, a user profile winning a name clash, and the Claude Code
 settings a profile's skills, plugins and memory turn into, its permission mode, and the files it inlines."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -183,6 +185,8 @@ class ResolveTests(unittest.TestCase):
             profiles.resolve("yolo")
         self.assertEqual(str(caught.exception), "profile yolo: unknown permission_mode 'yolo': use one of "
                          "acceptEdits, auto, bypassPermissions, dontAsk, manual, plan")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(profiles.main(["resolve", "yolo"]), 3)
 
     def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
         meta, terms = profiles.parse(profiles.find("poteto"))
