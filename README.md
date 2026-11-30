@@ -349,9 +349,9 @@ The same function backs `cos pr`.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
-Nothing supervises a lead but `cos revive --auto` (see Revive on demand), off unless `COS_AUTO_REVIVE=1`, which resumes a dead one only when there is work for it.
+Two things supervise a lead: `cos revive --auto` (see Revive on demand), off unless `COS_AUTO_REVIVE=1`, which resumes a dead one only when there is work for it, and Auto-close, which closes it once its PR ends.
 cos does not chase a quiet lead, send its reminders, release its wait, hold its PR from you until `cos evidence` passes or alert the chief.
-The chief runs `cos evidence` by hand, and `cos revive` for what `--auto` leaves; cos closes a lead itself once its PR ends, as Auto-close says.
+The chief runs `cos evidence` by hand, `cos revive` for what `--auto` leaves, and `cos close` for what Auto-close leaves.
 Each session's `Owner` keeps its marks per PR in `prs[<url>]`: the offer in flight, the wake, the CI round, re-requests and ready pop-ups.
 Each of its effects runs in a named journaled step, so a replay does not repeat it; a send whose process dies after delivery and before its journal entry repeats once.
 
