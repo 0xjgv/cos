@@ -189,8 +189,14 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(profiles.main(["resolve", "yolo"]), 3)
         # Checked before any other field, so cos start --recover can refuse it before any change.
         self.profile("yolo-plugin", "permission_mode: yolo\ncodex_plugin: x@y\n")
+        self.profile("yolo-harness", "permission_mode: yolo\nharness: gpt:x\n")
+        for name in ("yolo-plugin", "yolo-harness"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(profiles.main(["resolve", name]), 3, name)
+        (self.config / "cos/profiles/yolo-empty").mkdir(parents=True)
+        (self.config / "cos/profiles/yolo-empty/PROFILE.md").write_text("---\npermission_mode: yolo\n---\n")
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(profiles.main(["resolve", "yolo-plugin"]), 3)
+            self.assertEqual(profiles.main(["resolve", "yolo-empty"]), 3)
 
     def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
         meta, terms = profiles.parse(profiles.find("poteto"))

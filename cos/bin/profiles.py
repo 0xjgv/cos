@@ -61,6 +61,11 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
+    # Before the terms and every other field, so cos start --recover tells this error from the rest.
+    mode = meta.get("permission_mode")
+    if mode and mode not in PERMISSION_MODES:
+        raise ModeError(f"profile {path.parent.name}: unknown permission_mode '{mode}': "
+                        f"use one of {', '.join(PERMISSION_MODES)}")
     for key in ("skills", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
@@ -210,10 +215,6 @@ def resolve(name="", harness=None, worktree=None):
                permission_mode=meta.get("permission_mode", ""))
     if not name:
         return out
-    # Before any other field, so cos start --recover tells this error from the rest.
-    if out["permission_mode"] and out["permission_mode"] not in PERMISSION_MODES:
-        raise ModeError(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
-                        f"use one of {', '.join(PERMISSION_MODES)}")
     if out["kind"] != "claude":
         given = [k for k in CLAUDE_ONLY if k in meta]
         if given:

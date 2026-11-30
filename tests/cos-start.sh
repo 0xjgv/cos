@@ -858,6 +858,15 @@ touch "$tmp/resumable"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
 [[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
 rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+# A task with no owner resumes as the caller, so the caller's record decides.
+jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+my_key=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode, no owner: not resumed"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 # A deleted profile still lets --recover reopen a resumable conversation.
 jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 touch "$tmp/resumable"
