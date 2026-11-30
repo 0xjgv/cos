@@ -1269,8 +1269,8 @@ class LaunchdTests(unittest.TestCase):
         self.loaded("cos")
         got = self.install("--refresh", env=dict(self.env, COS_RESTATE_INGRESS=""))
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host "
-                                     f"and doctor): stopped pid {serving.pid}\n")
+        self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host, "
+                                     f"doctor and revive): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
