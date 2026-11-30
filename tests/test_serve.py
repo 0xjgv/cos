@@ -47,8 +47,14 @@ class ServeTests(unittest.TestCase):
                           '  who) echo \'{"person": "the-human", "sessions": []}\';;\n'
                           '  listen) sleep 30;;\nesac\n')
         reason.chmod(0o755)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE")}
-        self.env.update(REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
+        # revive --auto's worker read: never this machine's rex-agents.
+        (self.dir / "bin").mkdir()
+        (self.dir / "bin" / "rex-agents").write_text(f'#!/bin/sh\necho "$*" >>"{self.dir}/rex-agents.log"\n'
+                                                     'echo \'{"workers": []}\'\n')
+        (self.dir / "bin" / "rex-agents").chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS")}
+        self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
+                        REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
 
     def calls(self):
@@ -71,6 +77,8 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
+        wait_for(lambda: (self.dir / "rex-agents.log").exists())
+        self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
         proc = self.spawn("--host-only")
@@ -99,7 +107,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 3 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < 4 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -112,7 +120,7 @@ sys.exit(serve.main([]))
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
-        self.assertEqual(sorted(log.read_text().splitlines()), ["distill", "doctor --alert", "endpoint 19080"])
+        self.assertEqual(sorted(log.read_text().splitlines()), ["distill", "doctor --alert", "endpoint 19080", "revive --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):

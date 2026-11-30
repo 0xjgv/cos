@@ -82,11 +82,12 @@ class Queue(unittest.TestCase):
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f"\"api graphql\") echo '{merge_method}' ;; "
+                         f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'send) shift; echo "$*" >>{t}/sent ;; esac')
+                                     f'send) [ -e {t}/send-fails ] && exit 1; shift; echo "$*" >>{t}/sent ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
@@ -347,6 +348,47 @@ class Queue(unittest.TestCase):
         # Placed in the playground: a bare resume of a lead launched --with an ended lead would refuse.
         self.assertTrue(self.read("resume-argv").startswith("resume --new-session cos-x-leads --name g "),
                         self.read("resume-argv"))
+
+    def test_reject_never_reopens_a_gone_lead_whose_pr_merged_meanwhile(self):
+        (self.tmp / "pr-merged").touch()
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached", out)
+        self.assertEqual(self.read("resumed"), "")
+
+    def g_record(self):
+        """g's conversation, as the directory records it."""
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines())
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n + 1, "v": 3, "at": iso(0), "actor": "directory", "kind": "set", "task": "g",
+                                "fields": {"lead_conversation": "claude-code:conv-g"}}) + "\n")
+
+    def test_reject_never_reopens_a_gone_lead_that_exited_cleanly(self):
+        self.g_record()
+        mark = self.tmp / "state/.sessions/ended/claude-code:conv-g"
+        mark.parent.mkdir(parents=True)
+        mark.write_text("prompt_input_exit")
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached", out)
+        self.assertEqual(self.read("resumed"), "")
+
+    def test_reject_sends_to_a_gone_panes_session_running_elsewhere(self):
+        self.g_record()
+        (self.tmp / "who-conv-g").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/g@far", "since": 1}]}))
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
+        self.assertIn("told g: sent to its session", out)
+        self.assertEqual(self.read("resumed"), "")
+        self.assertTrue(self.read("sent").startswith("me/g@far cos decide"), self.read("sent"))
+
+    def test_reject_never_reopens_a_gone_panes_session_whose_send_elsewhere_failed(self):
+        self.g_record()
+        (self.tmp / "who-conv-g").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/g@far", "since": 1}]}))
+        (self.tmp / "send-fails").touch()
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
+        self.assertIn("g was not reached", out)
+        self.assertEqual(self.read("resumed"), "")
 
     def test_reject_an_unreachable_lead_leaves_an_item_and_fails(self):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)

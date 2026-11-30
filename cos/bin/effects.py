@@ -36,6 +36,40 @@ def run(*command, env=None, timeout=None):
     return done.returncode == 0, done.stdout, done.stderr
 
 
+def pr_state(url, timeout=30):
+    """The PR's state on GitHub, OPEN, MERGED or CLOSED; None when it cannot be read."""
+    ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), url, "pr", "view", url, "--json", "state",
+                     "-q", ".state", timeout=timeout)
+    return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
+
+
+def branch_has_pr(t, timeout=30):
+    """Whether the lead's branch has its PR on GitHub, one its task does not record yet: an open one, or one at the
+    worktree's head (an older PR from a reused branch is not its). None when it cannot be read."""
+    import claim
+    f = t.get("fields") or {}
+    wt, branch = f.get("worktree") or "", f.get("branch") or ""
+    repo = claim.github_repo(wt, "origin") if wt and branch else ""
+    ok, head, _ = git(wt, "rev-parse", "HEAD") if repo else (False, "", "")
+    prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
+                    str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
+                    "-R", repo, "--head", branch, "--state", "all", "--json",
+                    "state,headRefOid,headRepository,headRepositoryOwner", timeout=timeout) if ok else None
+    if prs is None:
+        return None
+    # A fork's PR from a branch of the same name is not the lead's.
+    ours = [p for p in prs if f"{(p.get('headRepositoryOwner') or {}).get('login')}/"
+            f"{(p.get('headRepository') or {}).get('name')}".lower() == repo]
+    return any(p.get("state") == "OPEN" or p.get("headRefOid") == head.strip() for p in ours)
+
+
+def running(native):
+    """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
+    --session-id); None when ps cannot be read."""
+    ok, out, _ = run("ps", "-axo", "args=", timeout=10)
+    return any(native in line.split() for line in out.splitlines()) if ok else None  # a whole argument, not a path
+
+
 def request_reviewers(pr, number, who, timeout=None):
     m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
@@ -208,8 +242,13 @@ def lead_panes(t, workers):
 
 
 def resume_lead(ledger, t, text, timeout=None):
-    """Refreshes the lead's include files, then reopens its conversation in the playground as the task's owner."""
+    """Refreshes the lead's include files, then reopens its conversation in the playground as the task's owner, unless
+    its PR is no longer open by then."""
     refresh_includes(t)
+    pr = t["fields"].get("pr")
+    if pr and pr_state(pr) != "OPEN":
+        print(f"cos: {t['id']}: its PR {pr} is not open now, so it is not resumed", file=sys.stderr)
+        return False
     owner = t["fields"]["owner"]
     resume = ["rex-agents", "resume", "--name", t.get("lead") or t["id"], "--task", text]
     try:

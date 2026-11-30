@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 try:
     import ingress
@@ -39,6 +40,13 @@ def state_root():
     if os.environ.get("LEDGER_DIR"):
         return os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
+
+
+def end_mark(conv):
+    """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
+    --auto never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
+    which is not clean."""
+    return Path(state_root()) / ".sessions" / "ended" / quote(conv, safe=":")
 
 
 def git(here, *args):
@@ -265,6 +273,16 @@ def main():
         # A stop the gate refused comes back with stop_hook_active: it stands.
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
                   "Stop": not hook.get("stop_hook_active")}[event]
+        if conversation(conv) and event != "Stop":
+            mark = end_mark(conv)
+            try:
+                if event == "SessionEnd" and hook.get("reason") != "other":
+                    mark.parent.mkdir(parents=True, exist_ok=True)
+                    mark.write_text(str(hook.get("reason") or ""))
+                elif mark.exists():
+                    mark.unlink()
+            except OSError as e:
+                log(f"{conv} {event}: {e}")
         if conversation(conv) and wanted:
             try:
                 if event == "Stop":

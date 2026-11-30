@@ -142,7 +142,10 @@ fi
 if [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ]; then
   echo "GraphQL: Could not resolve to a Repository" >&2; exit 1
 fi
-[ "$1 $2" = "pr view" ] && echo OPEN
+if [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-flip" ]; then  # OPEN at the first read, MERGED after
+  [ -e "$STUB/pr-flipped" ] && echo MERGED || { touch "$STUB/pr-flipped"; echo OPEN; }; exit
+fi
+[ "$1 $2" = "pr view" ] && { [ -e "$STUB/pr-merged" ] && echo MERGED || echo OPEN; }
 SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh
@@ -676,6 +679,17 @@ cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation" --recover r
 : >"$tmp/workers"
+touch "$tmp/pr-merged"
+refuses "recover merged" "cos-start: task r's PR https://github.com/o/r/pull/7 is merged: run cos close r" --recover r
+rm "$tmp/pr-merged"
+touch "$tmp/pr-flip"
+rm -f "$tmp/log"; status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: task r's PR https://github.com/o/r/pull/7 is not open now ((MERGED)), so it is not relaunched: run cos close r once it ended" ]] ||
+  fail "recover, PR merged after the first read: exited $status with '$err'"
+! grep -q 'launch' "$tmp/log" && cmp -s "$tmp/r.before" "$tmp/tasks/r.json" ||
+  fail "recover, PR merged after the first read: launched or changed the task: $(cat "$tmp/log")"
+rm "$tmp/pr-flip" "$tmp/pr-flipped"
 
 touch "$tmp/resumable"
 # The resume is placed by the same rule as a launch: a new tab of the playground (none yet), else --with a lead in a
@@ -716,6 +730,7 @@ cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
+refuses "recover unread PR" "cos-start: task r's PR https://github.com/o/r/pull/7 cannot be read, so it is not reopened: a lead whose PR merged or closed never is" --recover r
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
 rm "$tmp/owner-only" "$tmp/owner-login"

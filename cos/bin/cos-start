@@ -244,6 +244,13 @@ if (( recover )); then
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
   profile=$(field profile) harness=$(field harness)
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
+  if [[ -n $pr ]]; then
+    pr_now=$(cd "$wt" 2>/dev/null; "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>/dev/null) || pr_now=
+    [[ $pr_now == OPEN ]] || [[ $pr_now == MERGED || $pr_now == CLOSED ]] || (( dry )) ||
+      die "task $lead's PR $pr cannot be read, so it is not reopened: a lead whose PR merged or closed never is"
+    [[ $pr_now != MERGED && $pr_now != CLOSED ]] ||
+      die "task $lead's PR $pr is $(tr '[:upper:]' '[:lower:]' <<<"$pr_now"): run cos close $lead"
+  fi
   [[ -n $wt && -d $wt ]] || die "task $lead has no worktree: '$wt'"
   [[ -n $cur ]] || die "task $lead has no brief"
   first_brief=$cur
@@ -315,6 +322,9 @@ if (( recover )); then
   else
     pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"
   fi
+  # The PR may have ended since the check above: a relaunch needs it still open.
+  [[ -z $pr || $pr_line == "PR: $pr (OPEN)" ]] || (( dry )) ||
+    die "task $lead's PR $pr is not open now (${pr_line#"PR: $pr "}), so it is not relaunched: run cos close $lead once it ended"
   says=$(jq -r '.history[] | select(.kind == "say") |
     "- #\(.seq) \(.at) \(.actor): \(.text | gsub("\n"; "\n  "))"' <<<"$shown") ||
     die "cannot read the messages on task $lead"

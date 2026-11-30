@@ -1,0 +1,396 @@
+"""`cos revive --auto` (cos/bin/revive.py), which `cos serve` runs each minute: whom it resumes, when, and when it
+stops and pops up the human. Rex, rex-agents, Reason, the ledger and the clock are patched; nothing real runs."""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import claim  # noqa: E402
+import deliver  # noqa: E402
+import effects  # noqa: E402
+import revive  # noqa: E402
+
+CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
+LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
+PR = "https://github.com/o/r/pull/7"
+MIN = 60
+
+
+def lead_task(**kw):
+    t = {"id": "a", "lead": "a", "state": "active", "updated": "2026-11-30T10:00:00Z",
+         "fields": {"owner": CHIEF, "lead_conversation": LEAD, "parent_pane": "block:chief"}}
+    t["fields"].update(kw.pop("fields", {}))
+    return {**t, **kw}
+
+
+class Auto(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.ledger = self.tmp / "cos-x"
+        self.ledger.mkdir()
+        (self.ledger / "events.jsonl").write_text("")
+        env = mock.patch.dict(os.environ, {"COS_STATE": str(self.tmp)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LEDGER_DIR", None)
+        self.t = 1_000_000.0
+        self.board = {"tasks": [lead_task()]}
+        self.address = None
+        self.untracked, self.branch_pr, self.popup_ok = set(), False, True
+        self.running = set()
+        self.reopened, self.popups = [], []
+        patches = [
+            mock.patch.object(effects, "live_workers", lambda env=None: []),
+            mock.patch.object(effects, "read_board", lambda env=None: self.board),
+            mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
+            mock.patch.object(effects, "pr_state", side_effect=AssertionError("--auto reads no PR")),
+            mock.patch.object(revive, "now", lambda: self.t),
+            mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: self.reopened.append(t["id"])),
+            mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), self.popup_ok)[1]),
+            mock.patch.object(revive, "tracked", lambda conv: conv not in self.untracked),
+            mock.patch.object(effects, "branch_has_pr", lambda t, timeout=30: self.branch_pr),
+            mock.patch.object(effects, "running", lambda native: any(native in c for c in self.running)),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tick(self, minutes=0):
+        self.t += minutes * MIN
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(revive.main(["--auto"]), 0)
+        return out.getvalue()
+
+    def end(self, conv):
+        claim.end_mark(conv).parent.mkdir(parents=True, exist_ok=True)
+        claim.end_mark(conv).write_text("prompt_input_exit")
+
+    def test_a_no_pr_lead_that_died_uncleanly_is_resumed_after_the_grace_period(self):
+        self.tick()
+        self.tick(2)
+        self.assertEqual(self.reopened, [])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+
+    def test_a_lead_that_exited_cleanly_is_never_resumed_and_its_next_start_clears_that(self):
+        self.end(LEAD)
+        for _ in range(5):
+            self.tick(5)
+        self.assertEqual(self.reopened, [])
+        claim.end_mark(LEAD).unlink()
+        self.tick()
+        self.tick(3)
+        self.assertEqual(self.reopened, ["a"])
+
+    def test_a_lead_with_a_pr_or_not_active_is_left_to_its_wakes_or_its_chief_by_hand(self):
+        cases = [lead_task(fields={"pr": PR}), lead_task(state="review"), lead_task(state="blocked"),
+                 lead_task(state="done"), lead_task(state="dropped")]
+        for t in cases:
+            self.board = {"tasks": [t]}
+            self.tick()
+            self.tick(20)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_lead_live_elsewhere_or_unread_on_reason_is_not_resumed(self):
+        for address in ("lp/s-1", effects.READ_FAILED):
+            self.address = address
+            self.tick()
+            self.tick(20)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_session_that_dies_on_every_resume_gets_3_in_an_hour_then_one_pop_up(self):
+        self.tick()
+        times = []
+        for _ in range(60):
+            before = len(self.reopened)
+            self.tick(1)
+            if len(self.reopened) > before:
+                times.append(self.t)
+        self.assertEqual(len(self.reopened), 3)
+        self.assertEqual([round((b - a) / MIN) for a, b in zip(times, times[1:])], [1, 5])
+        self.assertEqual(len(self.popups), 1)
+        self.assertIn("cos-x/a", self.popups[0])
+        self.assertEqual(round((self.t - times[-1]) / MIN) >= 15, True)
+        for _ in range(120):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1), "stopped until someone acts")
+        # Someone started it: seen live, then dead again, it starts over.
+        with mock.patch.object(effects, "live_workers", lambda env=None: [{"name": "a", "owner": "x"}]), \
+                mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+            self.tick(1)
+        self.tick(1)
+        self.tick(3)
+        self.assertEqual(len(self.reopened), 4)
+
+    def test_a_hand_run_cos_revive_lifts_the_stop(self):
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        revive.forget(LEAD)
+        self.tick()
+        self.tick(3)
+        self.assertEqual(len(self.reopened), 4)
+
+    def test_a_failed_read_keeps_the_backoff_and_the_stop(self):
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        with mock.patch.object(revive, "look", lambda t, live: ("failed", "its pane cannot be read")):
+            self.tick(1)
+        with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED):
+            self.tick(1)
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+
+    def test_a_ledger_that_fails_keeps_the_tries_another_made(self):
+        other = self.tmp / "cos-y"
+        other.mkdir()
+        (other / "events.jsonl").write_text("")
+        boards = {"cos-x": self.board, "cos-y": {"tasks": [lead_task(id="b", lead="b",
+                                                                     fields={"lead_conversation": "claude-code:b"})]}}
+        look = revive.look
+
+        def boom(t, live):
+            if t["id"] == "b":
+                raise RuntimeError("boom")
+            return look(t, live)
+        with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
+                mock.patch.object(revive, "look", boom):
+            self.tick()
+            self.tick(3)
+            self.assertEqual(self.reopened, ["a"])
+            out = self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"], "the second resume waited its minute: the first was kept")
+        self.assertIn("cos-y: cos revive --auto failed: RuntimeError: boom", out)
+
+    def test_every_death_waits_the_grace_period_even_after_a_resume(self):
+        self.tick()
+        self.tick(3)
+        self.assertEqual(self.reopened, ["a"])
+        with mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+            self.tick(20)
+        for _ in range(3):
+            self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"])
+
+
+    def test_an_untracked_session_is_never_resumed(self):
+        self.untracked = {LEAD}
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_lead_whose_branch_has_a_pr_or_cannot_be_read_is_not_resumed(self):
+        for has in (True, None):
+            self.branch_pr = has
+            for _ in range(10):
+                self.tick(1)
+        self.assertEqual(self.reopened, [])
+
+
+    def test_a_session_whose_process_runs_is_live_however_rex_and_reason_read(self):
+        self.running = {LEAD}
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(self.reopened, [])
+
+
+    def test_a_lead_whose_branch_pr_appears_uses_no_try(self):
+        self.branch_pr = True
+        self.tick()
+        for _ in range(10):
+            self.tick(1)
+        self.branch_pr = False
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
+
+    def test_an_unread_process_table_keeps_the_stop(self):
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        with mock.patch.object(effects, "running", lambda native: None):
+            self.tick(1)
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+
+    def test_a_pr_that_appears_after_the_third_resume_stops_nothing_and_pops_up_nobody(self):
+        self.tick()
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 0))
+        self.branch_pr = True
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual(self.popups, [])
+
+    def test_a_lead_whose_records_disagree_or_whose_conversation_is_malformed_is_skipped_alone(self):
+        b = lead_task(id="b", lead="b", fields={"lead_conversation": "claude-code:b"})
+        for bad in ("not-a-conversation", "claude-code:other"):
+            self.reopened = []
+            self.board = {"tasks": [lead_task(fields={"lead_conversation": bad}), b]}
+            with mock.patch.object(revive, "worker_conversation",
+                                   lambda owner, name: LEAD if name == "a" else None):
+                self.tick(10)
+                self.tick(3)
+            self.assertEqual(self.reopened, ["b"], bad)
+
+    def test_a_task_dropped_during_a_pass_is_not_resumed(self):
+        boards = [{"tasks": [lead_task()]}, {"tasks": [lead_task(state="dropped")]}]
+        with mock.patch.object(effects, "read_board", lambda env=None: boards[0] if len(boards) > 1 else boards[0]):
+            self.tick()
+        with mock.patch.object(effects, "read_board", side_effect=[boards[0], boards[1]]):
+            self.tick(3)
+        self.assertEqual(self.reopened, [])
+
+    def test_a_pending_pop_up_is_not_sent_once_the_branch_has_a_pr(self):
+        self.popup_ok = False
+        self.tick()
+        for _ in range(30):
+            self.tick(1)
+        sent = len(self.popups)
+        self.branch_pr = True
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual(len(self.popups), sent)
+
+    def test_a_failed_pop_up_keeps_the_stop_and_is_sent_again(self):
+        self.popup_ok = False
+        self.tick()
+        for _ in range(120):
+            self.tick(1)
+        self.assertEqual(len(self.reopened), 3, "no resume past the cap while the pop-up fails")
+        self.assertGreater(len(self.popups), 50)
+        self.popup_ok, sent = True, len(self.popups)
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, sent + 1))
+
+    def test_a_try_is_on_disk_before_its_resume_runs(self):
+        seen = []
+        path = self.tmp / ".sessions" / "revives.json"
+        with mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: seen.append(
+                json.loads(path.read_text())[LEAD]["tries"])):
+            self.tick()
+            self.tick(3)
+        self.assertEqual(seen, [[self.t]])
+
+
+
+
+
+class Tracked(unittest.TestCase):
+    def test_only_a_claude_session_written_since_auto_first_ran_is_tracked(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        native = LEAD.split(":")[1]
+        transcript = tmp / "home" / "projects" / "-wt" / f"{native}.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text("{}\n")
+        os.utime(transcript, (1000, 1000))
+        with mock.patch.dict(os.environ, {"COS_STATE": str(tmp)}), \
+                mock.patch.object(deliver, "transcript_home", lambda n: str(tmp / "home")):
+            os.environ.pop("LEDGER_DIR", None)
+            (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+                {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
+            with mock.patch.object(effects, "live_workers", lambda env=None: []):
+                self.assertEqual(revive.main(["--auto"]), 0)
+            self.assertFalse(revive.tracked(LEAD), "ended before --auto first ran")
+            self.assertTrue((tmp / ".sessions" / "revive-since").exists())
+            transcript.touch()
+            self.assertTrue(revive.tracked(LEAD), "written after the first pass, then died")
+            (tmp / "home" / "settings.json").write_text("{}")
+            self.assertFalse(revive.tracked(LEAD), "a config with no SessionEnd hook records no clean exit")
+            (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+                {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
+            self.assertFalse(revive.tracked(f"codex:{native}"))
+            transcript.unlink()
+            self.assertFalse(revive.tracked(LEAD))
+
+
+
+class Externals(unittest.TestCase):
+    """branch_has_pr and popup against stub gh, git and reason-network."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for name, body in (("gh", 'echo "$*" >>"$BOX/gh.log"; [ "$1 $2" = "auth token" ] && exit 1; '
+                                  '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1'),
+                           ("reason-network", 'echo "$*" >>"$BOX/reason.log"; case $1 in '
+                                              'who) cat "$BOX/who.json" ;; '
+                                              'send) [ ! -e "$BOX/send-fails" ] ;; esac')):
+            (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.bin / name).chmod(0o755)
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}", "BOX": str(self.tmp)})
+        (self.tmp / "who.json").write_text(json.dumps({"person": "me", "sessions": []}))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_branch_has_pr_counts_an_open_pr_or_one_at_the_worktree_head(self):
+        import subprocess
+        wt = self.tmp / "wt"
+        run = lambda *a: subprocess.run(["git", "-C", str(wt), *a], check=True, capture_output=True, text=True).stdout
+        subprocess.run(["git", "init", "-q", str(wt)], check=True)
+        run("remote", "add", "origin", "https://github.com/o/r.git")
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+        head = run("rev-parse", "HEAD").strip()
+        t = lead_task(fields={"worktree": str(wt), "branch": "feat-a"})
+        mine = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "O"}}
+        fork = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "someone"}}
+        for prs, want in (([], False), ([dict(mine, state="MERGED", headRefOid="0" * 40)], False),
+                          ([dict(mine, state="OPEN", headRefOid="0" * 40)], True),
+                          ([dict(mine, state="CLOSED", headRefOid=head)], True),
+                          ([dict(fork, state="OPEN", headRefOid="0" * 40)], False), (None, None)):
+            path = self.tmp / "prs.json"
+            path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
+            self.assertEqual(effects.branch_has_pr(t), want, prs)
+        self.assertIn("pr list -R o/r --head feat-a --state all --json state,headRefOid,headRepository,headRepositoryOwner",
+                      (self.tmp / "gh.log").read_text())
+        self.assertIsNone(effects.branch_has_pr(lead_task()), "no worktree or branch: unknown")
+
+    def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
+        native = LEAD.split(":")[1]
+        for line, want in ((f"claude --resume {native}", True), (f"tail -f /h/.claude/projects/-w/{native}.jsonl", False)):
+            with mock.patch.object(effects, "run", lambda *a, **k: (True, f"zsh\n{line}\n", "")):
+                self.assertEqual(effects.running(native), want, line)
+        with mock.patch.object(effects, "run", lambda *a, **k: (False, "", "ps: denied")):
+            self.assertIsNone(effects.running(native))
+
+    def test_resume_lead_rechecks_the_pr_after_the_refresh(self):
+        t = lead_task(fields={"pr": PR})
+        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                mock.patch.object(effects, "pr_state", lambda url, timeout=30: "MERGED"), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")), \
+                redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            self.assertFalse(effects.resume_lead("/s/cos-x", t, "text"))
+
+    def test_popup_notifies_this_machines_person_and_reports_a_failed_send(self):
+        with mock.patch.object(effects, "REASON", str(self.bin / "reason-network")), \
+                mock.patch.object(revive.machine, "notify_to", lambda: None):
+            self.assertTrue(revive.popup("cos: stuck"))
+            (self.tmp / "send-fails").touch()
+            self.assertFalse(revive.popup("cos: stuck"))
+        self.assertIn("send --notify me cos: stuck", (self.tmp / "reason.log").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

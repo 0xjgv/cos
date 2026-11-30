@@ -15,7 +15,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
-rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
+rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, unless
+the task's PR is merged or closed (failed) or cannot be read (unknown);
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
 
 Only the person machine.json names as orchestrator is served. A repeated id acts once: its reply is kept for a
@@ -35,7 +36,7 @@ import identities
 import ingress
 import leadpane
 import machine
-from claim import state_root
+from claim import end_mark, state_root
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -100,18 +101,24 @@ def has_record(native):
 
 
 def lead_of(conv):
-    """(ledger, task) of the open task whose lead's rex-agents record holds conv; None when no task's does;
-    effects.READ_FAILED when a ledger's board cannot be read."""
+    """(ledger, task) of the task conv leads, an open one first: by its lead_conversation, else, for a task that
+    records none, by its rex-agents record; None when no task's does; effects.READ_FAILED when a ledger's board
+    cannot be read."""
+    found, unread = [], False
     for ledger in effects.ledgers()[1]:
         board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
-            return effects.READ_FAILED
+            unread = True
+            continue
         for t in board["tasks"]:
-            owner = (t.get("fields") or {}).get("owner") or ""
-            if t.get("state") in ("active", "review", "blocked") \
-                    and identities.worker_conversation(owner, t.get("lead") or t.get("id") or "") == conv:
-                return ledger, t
-    return None
+            f = t.get("fields") or {}
+            if conv == (f.get("lead_conversation")
+                        or identities.worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")):
+                found.append((ledger, t))
+    found.sort(key=lambda lt: lt[1].get("state") in ("done", "dropped"))
+    if found and found[0][1].get("state") not in ("done", "dropped"):
+        return found[0]
+    return effects.READ_FAILED if unread else (found[0] if found else None)
 
 
 def transcript_home(native):
@@ -137,13 +144,25 @@ def open_tab(conv, cwd, argv):
 def resume(conv, cwd, packet):
     """(result, why) of reopening the gone session conv with packet as its next prompt."""
     kind, native = identities.OWNER.fullmatch(conv).groups()
-    if has_record(native):
-        found = lead_of(conv)
-        if found is effects.READ_FAILED:
-            return "unknown", "a ledger board could not be read, so its rex-agents owner is unknown"
-        if not found:
-            return "failed", "its rex-agents record names no open ledger task, so its owner is unknown here"
+    if end_mark(conv).exists():
+        return "failed", f"{conv} exited cleanly, so cos never resumes it"
+    found, record = lead_of(conv), has_record(native)
+    if found is effects.READ_FAILED:
+        return "unknown", "a ledger board could not be read, so whether it leads a task is unknown"
+    if record and not found:
+        return "failed", "its rex-agents record names no ledger task, so its owner is unknown here"
+    if found:
         ledger, t = found
+        lead, pr = t.get("lead") or t["id"], (t.get("fields") or {}).get("pr")
+        if t.get("state") in ("done", "dropped"):
+            return "failed", f"{lead}'s task is {t['state']}, so it is never resumed"
+        if not record:
+            return "failed", f"{lead} has no rex-agents record here: cos start --recover {t['id']}"
+        state = pr and effects.pr_state(pr)
+        if pr and state is None:
+            return "unknown", f"{lead}'s PR {pr} could not be read, so it is not resumed"
+        if pr and state != "OPEN":
+            return "failed", f"{lead}'s PR {pr} is {state.lower()}: cos close {t['id']}, never resume it"
         if not effects.resume_lead(ledger, t, packet, timeout=RESUME_S):
             return "failed", f"rex-agents resume of {t.get('lead') or t['id']} failed"
         return "resumed", f"rex-agents resume of {t.get('lead') or t['id']} in {Path(ledger).name}"
