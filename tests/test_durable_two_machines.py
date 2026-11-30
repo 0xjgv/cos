@@ -136,8 +136,8 @@ class TwoMachineTests(Wakes, unittest.TestCase):
 
 
 # far's commands for a real `cos close`: this tree's ledger, rex-agents whose live workers are the lines "<name>
-# <owner hash>" of far/stub/panes (cleanup drops its caller's, logged to rex-agents.log), gh reading the PR's state
-# from far/stub/pr-state, and wt-impl removing the branch's worktree with git.
+# <owner hash>" of far/stub/panes (cleanup --name drops the caller's worker of that name, logged to
+# rex-agents.log), gh reading the PR's state from far/stub/pr-state, and wt-impl removing the branch's worktree.
 FAR_CLOSE = {
     "ledger": f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
               f'from cos.ledger.cli import main; sys.exit(main())" "$@"',
@@ -147,7 +147,8 @@ if [ "$1 $2" = "status --all" ]; then
 fi
 echo "$*" >>"$STUB/rex-agents.log"
 me=$(printf 'claude-code:%s' "$CLAUDE_CODE_SESSION_ID" | shasum -a 256 | cut -c 1-16)
-grep -v " $me\\$" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
+[ "$1 $2" = "cleanup --name" ] || exit 2
+grep -vxF "$3 $me" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
 """,
     "gh": '[ "$1 $2" = "pr view" ] && cat "$STUB/pr-state"; [ "$1 $2" != "auth token" ]',
     "wt-impl": """
@@ -175,7 +176,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         bin_dir = cls.far.stubs.parent / "bin"
         for name, body in FAR_CLOSE.items():
             path = bin_dir / name
-            path.write_text(f"#!/bin/sh\nSTUB={str(cls.far.stubs)!r}\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n{body}\n")
+            path.write_text(f"#!/bin/sh\nSTUB={str(cls.far.stubs)!r}\n"
+                            f"export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n{body}\n")
             path.chmod(0o755)
         cls.ledger_dir = Path(cls.far.env["COS_STATE"]) / "far-ledger"
         cls.repo = cls.far.stubs.parent / "repo"
@@ -235,6 +237,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
 
     def test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not(self):
         wt = self.task(801)
+        with (self.far.stubs / "panes").open("a") as f:
+            f.write(f"decoy-801 {hashlib.sha256(CHIEF.encode()).hexdigest()[:16]}\n")
         (self.far.stubs / "pr-state").write_text("MERGED\n")
         self.on_far(801, 1)
         self.on_far(801, 2)
@@ -250,17 +254,16 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual(lead["why"], f"closed t801: {URL.format(801)} MERGED, state=done")
         self.assertEqual((self.show(801)["state"], self.panes(801), wt.exists()), ("done", [], False))
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
+        self.assertEqual(len([p for p in (self.far.stubs / "panes").read_text().splitlines()
+                              if p.startswith("decoy-801 ")]), 1, "the chief's other worker stays")
         watcher = self.closes(801, 2)
         self.assertEqual((watcher["result"], watcher["why"]), (
             "delivered", f"no open task here has {conv(801, 2)} as the lead of {URL.format(801)}; nothing to close"))
         self.assertEqual(self.items(801), [])
         self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
-        # A later trigger, as a chief that already ran cos close leaves it: nothing to close, nothing run.
+        # A second trigger for the same end asks nothing again.
         self.reap_again(801)
-        again = self.closes(801, 1)
-        self.assertNotEqual(again["id"], lead["id"])
-        self.assertEqual(again["why"], f"no open task here has {conv(801, 1)} as the lead of {URL.format(801)}; "
-                                       "nothing to close")
+        self.assertEqual(self.closes(801, 1), lead)
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
 
     def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
@@ -287,8 +290,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", "auto-close:t803"))
         self.assertIn(why, item["text"])
         self.reap_again(803)
-        wait_until(lambda: self.owner(803, 1)["close"]["id"] != got["id"])
-        self.assertEqual(len(self.items(803)), 1, "a repeat refusal asks no second time")
+        self.assertEqual((self.owner(803, 1)["close"], len(self.items(803))), (got, 1),
+                         "a second trigger for the same end reruns no refused close")
 
     def test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human(self):
         bad = Path(self.far.env["COS_STATE"]) / "unreadable"

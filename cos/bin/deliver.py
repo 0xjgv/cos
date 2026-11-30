@@ -16,11 +16,12 @@ Where the session is, read here: Reason resolves a conversation's address only o
 
 A gone session not resumed replies with "gone": true too.
 
-Close request: {"id", "conv", "close": <the ended PR's pr_key>, "heard": <bool>, "reply"}, the same reply. The open
-ledger task whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
-task is here, failed when `cos close` refused, or did not run because the lead never heard its end notice (heard:
-false) or its rex-agents worker is another task's; each puts one item to the task's driver naming why (unknown when
-that item cannot be written, so the orchestrator tries again).
+Close request: {"id", "conv", "close": <the ended PR's pr_key>, "notice": "delivered" | "gone" | "missed", "reply"},
+the same reply. The open lead task (active, review or blocked) whose pr is that PR and whose lead is conv goes through
+`cos close`: delivered when it closed or no such task is here, failed when `cos close` refused, or did not run
+because the lead missed its end notice (notice not delivered, or gone then but live now) or the rex-agents worker
+cos close would stop is not conv on this task; each puts one item to the task's driver naming why (unknown when that
+item cannot be written, so the orchestrator tries again).
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane;
@@ -139,7 +140,7 @@ def lead_task(url, conv):
             continue
         for t in board["tasks"]:
             fields = t.get("fields") or {}
-            if t.get("state") in ("done", "dropped") or pr_key(fields.get("pr")) != url:
+            if t.get("state") not in ("active", "review", "blocked") or pr_key(fields.get("pr")) != url:
                 continue
             lead = identities.worker_conversation(fields.get("owner") or "", t.get("lead") or t.get("id") or "")
             if conv in (fields.get("lead_conversation"), lead):
@@ -150,10 +151,10 @@ def lead_task(url, conv):
 CLOSE = Path(__file__).resolve().parent / "cos-close"
 
 
-def close(url, conv, heard):
+def close(url, conv, notice):
     """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would. Not when the
-    lead never heard its end notice, nor when the rex-agents worker cos close would stop by name belongs to another
-    task: those, like a refusal, go to the task's driver."""
+    lead missed its end notice, nor when the rex-agents worker cos close would stop by name is not conv on this task:
+    those, like a refusal, go to the task's driver."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
         return "unknown", "a ledger board could not be read, so its lead task is unknown"
@@ -162,10 +163,14 @@ def close(url, conv, heard):
     ledger, t = found
     env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
     name = t.get("lead") or t["id"]
-    if not heard:
+    address = effects.conversation_address(conv) if notice == "gone" else None
+    if address is effects.READ_FAILED:
+        return "unknown", f"Reason could not be read, so whether {conv} came back is unknown"
+    if notice not in ("delivered", "gone") or address:
         why = f"{conv} did not get the end notice of {url}; run cos close {t['id']} once it has answered"
-    elif identities.worker_record(t["fields"].get("owner") or "", name) and not identities.task_worker(ledger, t)[0]:
-        why = f"the rex-agents worker {name} is another ledger's, task's or worktree's, and cos close would stop it"
+    elif identities.worker_record(t["fields"].get("owner") or "", name) \
+            and identities.task_worker(ledger, t)[0] != conv:
+        why = f"the rex-agents worker {name} is not {conv} on this task, and cos close would stop it"
     else:
         ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
         if ok:
@@ -228,7 +233,7 @@ def resume(conv, cwd, packet):
 def act(r):
     """(result, why) of delivering the request r, and {"gone": true} for a gone session it does not resume."""
     if "close" in r:
-        return close(r["close"], r["conv"], r.get("heard") is not False)
+        return close(r["close"], r["conv"], r.get("notice"))
     conv, pane = r["conv"], r.get("pane")
     at, address = where(conv, pane)
     if at == "unknown":

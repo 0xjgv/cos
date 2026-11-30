@@ -284,12 +284,13 @@ class Deliver(unittest.TestCase):
             "world = json.loads((box / 'world.json').read_text())\n"
             "with (box / 'calls.jsonl').open('a') as f:\n"
             "    f.write(json.dumps({'cmd': 'cos-close', 'argv': sys.argv[1:], 'conv': None,\n"
-            "                        'ledger': os.environ.get('LEDGER_DIR'), 'as': os.environ.get('LEDGER_AS')}) + '\\n')\n"
+            "                        'ledger': os.environ.get('LEDGER_DIR'),\n"
+            "                        'as': os.environ.get('LEDGER_AS')}) + '\\n')\n"
             "print(f'closed {sys.argv[1]}: done')\n"
             "print(world.get('close_err', ''), file=sys.stderr)\n"
             "sys.exit(world.get('close_rc', 0))\n")
         stub.chmod(0o755)
-        body = json.dumps({"id": id, "conv": conv, "close": close, "reply": "sign_1a/b", **more})
+        body = json.dumps({"id": id, "conv": conv, "close": close, "notice": "delivered", "reply": "sign_1a/b", **more})
         with mock.patch.object(deliver, "CLOSE", stub):
             reply, calls, err = self.deliver(raw=body)
         return reply, [c for c in calls if c["cmd"] == "cos-close" or c["argv"][:1] == ["ask"]], err
@@ -328,37 +329,51 @@ class Deliver(unittest.TestCase):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}
         boards = self.ledgers(L1=[lead], L2=[])
-        for i, env in enumerate(([f"LEDGER_DIR={self.state / 'L2'}", "LEDGER_AS=a"],
-                                 [f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=b"])):
+        here = [f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=a"]
+        # Another ledger's or task's worker by that name, or this task's relaunched lead, another conversation.
+        for i, (env, native) in enumerate((([f"LEDGER_DIR={self.state / 'L2'}", "LEDGER_AS=a"], NATIVE),
+                                           ([f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=b"], NATIVE),
+                                           (here, "22222222-2222-4333-8444-555555555555"))):
             shutil.rmtree(self.tmp / "xdg", ignore_errors=True)
-            self.record(env=env)
+            self.record(env=env, id=native)
             self.world({"boards": boards})
             reply, calls, _ = self.close(id=f"c-{i}")
             self.assertEqual(reply["result"], "failed", env)
-            self.assertIn("the rex-agents worker lead-a is another ledger's, task's or worktree's", reply["why"])
+            self.assertIn(f"the rex-agents worker lead-a is not {CONV} on this task", reply["why"])
             self.assertEqual([c["cmd"] for c in calls], ["ledger"], "no cos close, one ask")
 
-    def test_a_lead_that_never_heard_its_end_notice_goes_to_the_driver_unclosed(self):
+    def test_a_lead_that_missed_its_end_notice_goes_to_the_driver_unclosed(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
-        self.world({"boards": self.ledgers(L1=[lead])})
-        reply, calls, _ = self.close(heard=False)
-        self.assertEqual(reply, {"id": "c-1", "result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
-                                 "run cos close a once it has answered"})
-        self.assertEqual([c["cmd"] for c in calls], ["ledger"])
+        boards = self.ledgers(L1=[lead])
+        missed = {"id": "c-1", "result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
+                  "run cos close a once it has answered"}
+        # Missed, no notice at all (a request from before notice was kept), or gone then and live again now.
+        for i, (notice, live) in enumerate((("missed", []), (None, []), ("gone", [NATIVE]))):
+            self.world({"boards": boards, "live": live})
+            reply, calls, _ = self.close(id=f"c-{i}", notice=notice)
+            self.assertEqual(reply, dict(missed, id=f"c-{i}"), notice)
+            self.assertEqual([c["cmd"] for c in calls], ["ledger"], notice)
+        self.world({"boards": boards})
+        reply, calls, _ = self.close(id="c-3", notice="gone")
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close"]), "still gone")
+        self.world({"boards": boards, "who_fails": True})
+        reply, calls, _ = self.close(id="c-4", notice="gone")
+        self.assertEqual((reply["result"], calls), ("unknown", []))
 
     def test_a_session_that_leads_no_open_task_on_the_pr_closes_nothing(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         cases = {"a watcher": dict(lead, fields=dict(lead["fields"], lead_conversation=OWNER)),
                  "a closed task": dict(lead, state="done"), "a dropped task": dict(lead, state="dropped"),
+                 "a task not started": dict(lead, state="todo"),
                  "another PR": dict(lead, fields=dict(lead["fields"], pr=PR.replace("/7", "/8")))}
         boards = self.ledgers(L1=[])
         for i, (case, task) in enumerate(cases.items()):
             self.world({"boards": dict(boards, L1={"tasks": [task]})})
             reply, calls, _ = self.close(id=f"c-{i}")
-            self.assertEqual(reply, {"id": f"c-{i}", "result": "delivered",
-                                     "why": f"no open task here has {CONV} as the lead of {PR}; nothing to close"}, case)
+            why = f"no open task here has {CONV} as the lead of {PR}; nothing to close"
+            self.assertEqual(reply, {"id": f"c-{i}", "result": "delivered", "why": why}, case)
             self.assertEqual(calls, [], case)
 
     def test_a_refused_close_leaves_the_task_and_asks_its_driver_once_by_key(self):

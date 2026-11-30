@@ -8,7 +8,7 @@ from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.ingress import subscribers
 from ..bin.prstate import pr_key
-from .objects import (RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, held, iso, keep,
+from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, held, iso, keep,
                       my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
@@ -72,7 +72,8 @@ async def session_read(ctx, arg):
                 "Carry on with what waited on it, if anything.")
         _, reply = await to_session(ctx, arg, text, resume=False)
         told: EndReport = {"owner": me, "end": end, "ok": reply["result"] != "unknown",
-                           "heard": reply["result"] == "delivered" or reply.get("gone") is True}
+                           "notice": "delivered" if reply["result"] == "delivered" else
+                           "gone" if reply.get("gone") is True else "missed"}
         ctx.object_send(pr_report, key=url, arg=told,
                         idempotency_key=f"report:{url}:end:{me}:{cycle}:{end}")
         return
@@ -174,26 +175,29 @@ REAPS = 3
 
 @owner.handler()
 async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, told, heard, try}:
+    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, told, notice, try}:
     while the PR still reads merged or closed and still counts this session told at told, the cos-actions session of
     the machine its subscriber entry names now closes the ledger task it leads on the PR (cos close), if any. The
     reply is kept as close. An unknown reply reaps again, up to REAPS in all; the last one, an entry that names no
     machine, or a host too old to know a close request pops up the human. A refusal is the host's to report: it asks
-    the task's driver."""
+    the task's driver. A close already answered delivered or failed for that told is not asked again."""
     session_key(ctx.key(), "reap")
     url, told, tried = (arg.get(k) for k in ("pr", "told", "try")) if isinstance(arg, dict) else (None,) * 3
     if not isinstance(url, str) or pr_key(url) != url or not isinstance(told, str) \
-            or not isinstance(arg.get("heard", True), bool) or not isinstance(tried or 1, int):
-        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, heard, try}}")
+            or arg.get("notice", "missed") not in NOTICES or not isinstance(tried or 1, int):
+        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, notice, try}}")
     me, tried, state = ctx.key(), tried or 1, await ctx.object_call(pr_get, key=url, arg=None)
-    if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or (state.get("told") or {}).get(me) != told:
+    prs = await ctx.get("prs", type_hint=dict) or {}
+    done = (prs.get(url) or {}).get("close") or {}
+    if (state.get("last") or {}).get("state") not in ("MERGED", "CLOSED") or (state.get("told") or {}).get(me) != told \
+            or done.get("told") == told and done.get("result") in ("delivered", "failed"):
         return
     person = next((s["person"] for s in subscribers(state) if s["owner"] == me), "")
-    request = {"id": ctx.request().id, "conv": me, "close": url, "heard": arg.get("heard", True)}
+    request = {"id": ctx.request().id, "conv": me, "close": url, "notice": arg.get("notice", "missed")}
     reply = await deliver(ctx, person, request) if person else \
         {"id": request["id"], "result": "failed", "why": "its subscriber entry names no machine"}
-    prs = await ctx.get("prs", type_hint=dict) or {}
-    ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=dict(reply, to=person, at=int(await ctx.time())))})
+    ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=dict(reply, to=person, told=told,
+                                                                     at=int(await ctx.time())))})
     if reply["result"] == "unknown" and tried < REAPS:
         ctx.object_send(reap, key=me, arg={**arg, "try": tried + 1}, send_delay=ack_delay(),
                         idempotency_key=f"reap:{url}:{me}:{told}:{tried + 1}")
