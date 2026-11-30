@@ -136,6 +136,8 @@ else:
         self.stub("rex", """
 if "program_status" in sys.argv:
     print('{"records": []}')
+elif "ls" in sys.argv:
+    print('{"sessions": []}')
 else:
     (root / "effects").write_text(repr(sys.argv))
     sys.exit(99)
