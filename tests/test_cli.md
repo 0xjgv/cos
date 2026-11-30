@@ -67,6 +67,7 @@ a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
 and the admin's commands printed in order (bootout and rm of each loaded retired daemon, then bootout of a loaded changed one, install and bootstrap);
 a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
+a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
 this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
 `cos watch` against a stub ingress (`PR.get`,
 then `PR.subscribe` with the session's conversation,

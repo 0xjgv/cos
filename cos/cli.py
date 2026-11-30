@@ -1139,9 +1139,11 @@ def install_launchd(args):
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "COS_RESTATE_INGRESS", "SSH_AUTH_SOCK")}
-    if refresh:
-        for label in (*RETIRED_LABELS, COS_LABEL):
-            env.update((mine.get(label) or {}).get("EnvironmentVariables", {}))
+    # --refresh keeps the installed job's values; a plain install takes this shell's, but not its blanks: a shell
+    # with no ssh agent must not stage a daemon that drops the one it has.
+    for label in (*RETIRED_LABELS, COS_LABEL):
+        saved = (mine.get(label) or {}).get("EnvironmentVariables", {})
+        env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
     try:
         state = Path((_plist(folder / f"{RESTATE_LABEL}.plist") or {})["EnvironmentVariables"]["RESTATE_BASE_DIR"]).parent
     except (KeyError, TypeError):
