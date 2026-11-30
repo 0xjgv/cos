@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>] [--harness <spec>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -47,6 +47,10 @@ if (( recover )); then
   [[ -z $repo$branch$title$brief$done_text$mode$profile$harness ]] || die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
+  # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default is the plain lead.
+  # --recover keeps the task's recorded profile, so it never reads the variable.
+  [[ -n $profile ]] || profile=${COS_DEFAULT_PROFILE-}
+  [[ $profile != default ]] || profile=""
 fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
