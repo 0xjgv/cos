@@ -838,9 +838,9 @@ jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.
 rm -f "$tmp/log"
 recover >/dev/null || fail "auto recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
-# An unknown mode refuses --recover of a lost conversation before wt-impl refreshes the worktree,
-# and lets a resumable one resume with the flags rex-agents recorded.
-jq '.fields.profile = "badmode"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+# An unknown mode refuses --recover of a lost conversation (no rex-agents record with a conversation) before
+# wt-impl refreshes the worktree; one whose record holds a conversation is refreshed and resumes with its flags.
+jq '.fields.profile = "badmode" | .fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 printf '.env\n' >"$repo/.worktreeinclude"
 echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
 : >"$tmp/workers"
@@ -850,10 +850,14 @@ err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode: exited 0"
   fail "recover, unknown mode: stderr $err"
 [[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
 grep -q -e '^wt-impl' -e '^ledger' "$tmp/log" && fail "recover, unknown mode: changed state: $(cat "$tmp/log")"
+old_key=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
+mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key"
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 touch "$tmp/resumable"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
-rm "$tmp/resumable"
+[[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 # A deleted profile still lets --recover reopen a resumable conversation.
 jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 touch "$tmp/resumable"

@@ -210,6 +210,10 @@ def resolve(name="", harness=None, worktree=None):
                permission_mode=meta.get("permission_mode", ""))
     if not name:
         return out
+    # Before any other field, so cos start --recover tells this error from the rest.
+    if out["permission_mode"] and out["permission_mode"] not in PERMISSION_MODES:
+        raise ModeError(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
+                        f"use one of {', '.join(PERMISSION_MODES)}")
     if out["kind"] != "claude":
         given = [k for k in CLAUDE_ONLY if k in meta]
         if given:
@@ -219,9 +223,6 @@ def resolve(name="", harness=None, worktree=None):
     else:
         if "codex_plugin" in meta:
             raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
-        if out["permission_mode"] and out["permission_mode"] not in PERMISSION_MODES:
-            raise ModeError(f"profile {name}: unknown permission_mode '{out['permission_mode']}': "
-                        f"use one of {', '.join(PERMISSION_MODES)}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
         out["settings"] = settings(meta, name, path, worktree)
     out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])

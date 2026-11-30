@@ -38,7 +38,7 @@ a profile's `permission_mode` as the launch's `--permission-mode` (`--dry-run` t
 `bypassPermissions` with no such field,
 and an unknown mode refused before any change,
 `--recover`'s worktree refresh included,
-while `--recover` still resumes a conversation rex-agents can reopen,
+while `--recover` still refreshes and resumes a conversation the worker's record holds,
 with an unknown mode or a deleted profile,
 `COS_DEFAULT_PROFILE` (a start with no `--profile` the same as `--profile <it>`,
 field,

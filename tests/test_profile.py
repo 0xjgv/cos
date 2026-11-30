@@ -187,6 +187,10 @@ class ResolveTests(unittest.TestCase):
                          "acceptEdits, auto, bypassPermissions, dontAsk, manual, plan")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(profiles.main(["resolve", "yolo"]), 3)
+        # Checked before any other field, so cos start --recover can refuse it before any change.
+        self.profile("yolo-plugin", "permission_mode: yolo\ncodex_plugin: x@y\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(profiles.main(["resolve", "yolo-plugin"]), 3)
 
     def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
         meta, terms = profiles.parse(profiles.find("poteto"))

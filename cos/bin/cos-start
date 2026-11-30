@@ -267,15 +267,16 @@ if (( recover )); then
   if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
   elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
   fi
-  # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile.
-  # An unknown permission mode skips the refresh, so a lost conversation is refused before any change.
-  mode_error=""
+  # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
+  # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation.
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" 2>&1) ||
-    { (( $? != 3 )) || mode_error=$out; }
+    { (( $? != 3 )) || [[ -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from identities import worker_conversation; print(worker_conversation(sys.argv[2], sys.argv[3]) or "")' "$pkg/bin" "$prev" "$lead") ]] ||
+      die "$out"; }
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
   task_branch=$(field branch)
-  if [[ -n $task_branch && -z $mode_error ]] && wt_common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  if [[ -n $task_branch ]] && wt_common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     refresh="cd $(q "$(dirname "$wt_common")") && wt-impl $(q "$task_branch")"
     echo "$refresh"
     (( dry )) || (eval "$refresh") >/dev/null 2>"$errf" ||
@@ -294,7 +295,6 @@ if (( recover )); then
     [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
       fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
   fi
-  [[ -z $mode_error ]] || die "$mode_error"
   set_profile "$wt"
   set_sysprompt
   check_terms_file "$new"

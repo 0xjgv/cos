@@ -66,8 +66,8 @@ jq -c 'if .kind == "set" and .fields.mode then .fields.profile = "poteto" | .fie
   mv "$COS_STATE/cos-y/e" "$COS_STATE/cos-y/events.jsonl"
 [[ $("$root/bin/retro" --since 2026-11-05T00:00:00Z | jq -r 'select(.task == "cm") | "\(.profile) \(.harness) \(.permission)"') == "poteto claude:sonnet:high auto" ]] ||
   fail "profile record"
-# permission: null for a task no launch recorded a worker on (no lead_conversation, as when its only launch
-# failed) or a Codex lead; bypassPermissions for a Claude lead with none or a cleared one; else the recorded mode.
+# permission: null unless a launch recorded a Claude worker (lead_conversation claude-code:..., absent when the only
+# launch failed); then bypassPermissions with none or a cleared one, else the recorded mode.
 perm() {
   jq -c --argjson f "$1" 'if .kind == "set" and .fields.state == "active" then .fields += $f else . end' "$COS_STATE/cos-y/e0" \
     >"$COS_STATE/cos-y/events.jsonl"
@@ -80,7 +80,9 @@ lead='"worktree": "/w/cm", "lead_conversation": "claude-code:c1"'
 [[ $(perm "{$lead}") == '"bypassPermissions"' ]] || fail "permission: Claude lead default"
 [[ $(perm "{$lead, \"permission\": \"\"}") == '"bypassPermissions"' ]] || fail "permission: cleared"
 [[ $(perm "{$lead, \"permission\": \"auto\"}") == '"auto"' ]] || fail "permission: auto"
-[[ $(perm "{$lead, \"harness\": \"codex:gpt-6.1-sol:medium\"}") == null ]] || fail "permission: codex not null"
+# The worker that ran decides, not the task's harness field.
+[[ $(perm "{$lead, \"harness\": \"codex:gpt-6.1-sol:medium\"}") == '"bypassPermissions"' ]] || fail "permission: Claude worker, stale codex harness"
+[[ $(perm '{"worktree": "/w/cm", "lead_conversation": "codex:c1"}') == null ]] || fail "permission: Codex worker not null"
 rm -r "$COS_STATE/cos-y"
 
 w1='{"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T10:10:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}'
