@@ -73,8 +73,11 @@ class Improve(unittest.TestCase):
         t = self.tmp
         git_repo(t / "code" / "doghouse", "Corgea/doghouse")
         git_repo(t / "code" / "cos", "0xjgv/cos")
-        (t / "code" / "doghouse" / ".worktrees" / "feat-x").mkdir(parents=True)
         self.dog = str(t / "code" / "doghouse")
+        subprocess.run(["git", "-C", self.dog, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+                        "--allow-empty", "-m", "init"], check=True)
+        subprocess.run(["git", "-C", self.dog, "worktree", "add", "-q", ".worktrees/feat-x", "-b", "feat-x"],
+                       check=True)
         self.wt = self.dog + "/.worktrees/feat-x"
         self.cosrepo = str(t / "code" / "cos")
         bin_ = t / "bin"
@@ -103,6 +106,7 @@ items = json.loads(text.split("Items:\\n", 1)[1].rsplit("\\n\\nAnswer", 1)[0])
 out = []
 for x in items:
     if os.path.exists({str(t / 'claude-thin')!r}):
+        out.append({{"id": [x["id"]], "type": "question"}})  # an id that is no string
         out.append({{"id": x["id"], "type": "question" if x["text"].startswith("lesson:") else
                     "correction" if "wrong" in x["text"] else "question"}})
     elif "wrong" in x["text"] or x["text"].startswith("lesson:"):
@@ -205,8 +209,25 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual((w["product_turns"], w["overhead_turns"]), (1, 5))
         self.assertIn("repo:0xjgv/cos ", (self.tmp / "gh-calls").read_text())
 
+    def keep(self, days):
+        for home in ("claude", "home/.claude", "home/.claude-work"):
+            (self.tmp / home).mkdir(parents=True, exist_ok=True)
+            (self.tmp / home / "settings.json").write_text(json.dumps({"cleanupPeriodDays": days}))
+
+    def test_coverage_stops_at_the_retention_period(self):
+        self.sessions(LAST)
+        old = monday(9) + timedelta(days=1)
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        self.keep(10)
+        done = self.run_improve("metrics", "--weeks", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual((w["transcripts"], w["rolling_4w"]["transcripts_full"]), ("full", False))
+        self.assertIsNone(w["rolling_4w"]["product_turns_per_change"])
+
     def test_coverage_counts_transcripts_older_than_the_window(self):
         self.sessions(LAST)
+        self.keep(365)
         old = monday(9) + timedelta(days=1)  # before the 4 weeks a 1-week report reads
         self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
         f = self.tmp / "claude" / "projects" / "-p" / "s0.jsonl"
@@ -245,6 +266,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertIn("1 transcripts could not be read", done.stderr)
         w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
         self.assertEqual(w["unreadable_transcripts"], 1)
+        self.assertEqual(w["transcripts"], "incomplete")
 
     def test_output_ignores_ledger_dir_and_is_private(self):
         self.sessions(NOW)
@@ -259,8 +281,9 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         d = self.tmp / "state" / "improve"
         self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE((d / "turns.jsonl").stat().st_mode), 0o600)
+        self.write_turns(60, 200)
         self.assertEqual(self.run_improve("sample").returncode, 0)
-        self.assertEqual(stat.S_IMODE(next(d.glob("sample-*.jsonl")).stat().st_mode), 0o600)
+        self.assertEqual({stat.S_IMODE(p.stat().st_mode) for p in d.glob("sample-*.jsonl")}, {0o600})
 
     def test_a_second_miner_waits_for_none(self):
         self.sessions(NOW)
@@ -272,6 +295,52 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual(done.returncode, 1)
         self.assertIn("another cos improve mine is running", done.stderr)
         self.assertEqual(self.claude_calls(), [])
+
+    def test_rules_and_citations(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import improve
+        outside = self.tmp / "secret.txt"
+        outside.write_text("SECRET\n")
+        (Path(self.cosrepo) / "AGENTS.md").symlink_to(outside)
+        (Path(self.cosrepo) / "CLAUDE.md").write_text("one\ntwo\n")
+        os.environ["HOME"], home = str(self.tmp / "home"), os.environ["HOME"]
+        os.environ["CLAUDE_CONFIG_DIR"], ccd = str(self.tmp / "claude"), os.environ.get("CLAUDE_CONFIG_DIR")
+        try:
+            text, shown = improve.rules(self.cosrepo)
+        finally:
+            os.environ["HOME"] = home
+            if ccd is None:
+                del os.environ["CLAUDE_CONFIG_DIR"]
+            else:
+                os.environ["CLAUDE_CONFIG_DIR"] = ccd
+        self.assertNotIn("SECRET", text)  # a symlink out of the repository is not read
+        name = next(k for k in shown if k.endswith("cos/CLAUDE.md"))
+        self.assertEqual(shown[name], 2)
+        corr = {"type": "correction", "did": "d", "wanted": "w", "theme": "t", "replay": "r"}
+        for rule, ok in (("none", True), (f"{name}:2", True), (f"{name}:1-2", True), (f"{name}:0", False),
+                         (f"{name}:3", False), ("other.md:1", False), ("", False)):
+            self.assertEqual(improve.valid(dict(corr, rule=rule), False, shown), ok, rule)
+
+    def test_kickoff_and_revive_are_not_turns(self):
+        brief = self.tmp / "brief.md"
+        brief.write_text("# Do the thing\n\nBuild it.\n")
+        d = self.tmp / "state" / "cos-x"
+        d.mkdir(parents=True)
+        (d / "events.jsonl").write_text(json.dumps({"v": 3, "seq": 1, "at": iso(LAST), "kind": "set", "task": "l1",
+                                                    "fields": {"lead_conversation": "claude-code:lead1",
+                                                               "brief": str(brief)}}) + "\n")
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import revive
+        c = self.cosrepo
+        self.transcript("claude", "lead1", [user("k1", "# Do the thing\n\nBuild it.", c, "fix-y", LAST),
+                                            user("v1", revive.TEXT, c, "fix-y", LAST),
+                                            user("h1", "also handle the empty case", c, "fix-y", LAST)])
+        done = self.run_improve("metrics", "--weeks", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        w = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual(w["overhead_turns"], 1)
 
     def test_join_rules(self):
         sys.path.insert(0, str(SCRIPT.parent))
@@ -285,10 +354,15 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
                p("O/a", 3, "COR-42: one"), p("O/b", 4, "COR-42: two"), p("O/a", 8, "UTF-8 fix"),
                p("O/a", 9, "UTF-8 tidy", body="https://linear.app/o/issue/COR-1"),
                p("O/a", 5, branch="vanta-2026-11-18"), p("O/a", 6, branch="vanta-2026-12-01"),
-               p("O/b", 7, 'Revert "x"', body="Reverts https://github.com/O/a/pull/5", at=3600)]
-        groups = sorted(sorted(x["number"] for x in g) for g in improve.changes(prs))
-        # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing
-        self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9]])
+               p("O/b", 7, 'Revert "x"', body="Reverts https://github.com/O/a/pull/5", at=3600),
+               p("O/b", 10, body="needs O/a#20"), p("O/b", 11, body="needs O/a#20"), p("O/a", 20),
+               p("O/b", 12, body="Follows O/a#21"), p("O/a", 21)]
+        got, ambiguous = improve.changes(prs, {"COR"})
+        groups = sorted(sorted(x["number"] for x in g) for g in got)
+        # distinct CVEs and dated branches apart, a short ticket together, a revert joining nothing, a shared
+        # prerequisite joining neither PR that names it, a one-to-one companion joined
+        self.assertEqual(groups, [[1], [2], [3, 4], [5], [6], [7], [8], [9], [10], [11], [12, 21], [20]])
+        self.assertEqual(ambiguous, 2)
         self.assertEqual(improve.broken(prs), {"https://github.com/O/a/pull/5"})
 
     def lesson(self):
@@ -325,6 +399,8 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertTrue(rows["u2"]["accepted_suggestion"])
         self.assertEqual((rows["u1"]["product"], rows["u3"]["product"]), (True, False))
         self.assertIn("labeled now 6, cached 0, unlabeled 0", done.stdout)
+        whole = self.run_improve("mine", "--days", "1")  # nothing new: no call
+        self.assertEqual(len(self.claude_calls()), 5, whole.stdout)
         self.assertIn("types: new-task 0, question 5, approval 0, correction 1, other 0", done.stdout)
         self.assertIn("correction themes: Misread intent or requirement 1", done.stdout)
         self.assertIn("ledger lessons 1: labeled now 1", done.stdout)
@@ -335,14 +411,20 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertIn("cost $0.00", again.stdout)
         self.assertEqual(len(self.claude_calls()), 5)
 
+    def test_mine_batches_a_repository_with_its_worktrees(self):
+        self.sessions(NOW)
+        done = self.run_improve("mine")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.claude_calls()), 2)  # doghouse and its worktree in one call, cos in another
+
     def test_mine_stops_at_the_budget_cap(self):
         self.sessions(NOW)
-        done = self.run_improve("mine", "--batch", "1", "--max-budget-usd", "0.15")
+        done = self.run_improve("mine", "--batch", "1", "--max-budget-usd", "0.156")
         self.assertEqual(done.returncode, 1, done.stderr)  # it ran over the cap
         calls = self.claude_calls()
-        self.assertEqual([c[c.index("--max-budget-usd") + 1] for c in calls], ["0.15", "0.05"])
+        self.assertEqual([c[c.index("--max-budget-usd") + 1] for c in calls], ["0.15", "0.05"])  # rounded down
         self.assertIn("labeled now 2, cached 0, unlabeled 4 (4 left by the budget cap)", done.stdout)
-        self.assertIn("cost $0.20 of $0.15 cap; over the cap", done.stdout)
+        self.assertIn("cost $0.20 of $0.16 cap; over the cap", done.stdout)
 
     def test_mine_leaves_a_failed_batch_unlabeled(self):
         self.sessions(NOW)
@@ -365,39 +447,56 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual(len(rows), 5)
         self.assertFalse((self.tmp / "state" / "improve" / "lessons.jsonl").exists())  # a lesson as a question
 
-    def test_sample_and_score(self):
+    def write_turns(self, corrections, others):
         state = self.tmp / "state" / "improve"
-        state.mkdir(parents=True)
-        rows = [{"id": f"c{i}", "at": "x", "repo": "r", "prev": "", "text": "t", "type": "correction"}
-                for i in range(60)] + [{"id": f"o{i}", "at": "x", "repo": "r", "prev": "", "text": "t",
-                                        "type": "question"} for i in range(200)]
+        state.mkdir(parents=True, exist_ok=True)
+        rows = [{"id": f"c{i}", "at": "x", "repo": "r", "prev": "p", "text": "t", "type": "correction"}
+                for i in range(corrections)] + [{"id": f"o{i}", "at": "x", "repo": "r", "prev": "p", "text": "t",
+                                                 "type": "question"} for i in range(others)]
         (state / "turns.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return state
+
+    def test_sample_needs_50_of_each(self):
+        state = self.write_turns(13, 200)
+        done = self.run_improve("sample")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("13 flagged and 200 unflagged, 50 of each needed", done.stderr)
+        self.assertEqual(list(state.glob("sample-*")), [])
+
+    def test_sample_and_score(self):
+        state = self.write_turns(60, 200)
         done = self.run_improve("sample", "--seed", "1")
         self.assertEqual(done.returncode, 0, done.stderr)
-        path = next(state.glob("sample-*.jsonl"))
+        path = next(p for p in state.glob("sample-*.jsonl") if not p.name.endswith(".key.jsonl"))
+        key = {k["id"]: k for k in map(json.loads, Path(str(path)[:-6] + ".key.jsonl").read_text().splitlines())}
         got = [json.loads(x) for x in path.read_text().splitlines()]
-        flagged = [r for r in got if r["stratum"] == "flagged"]
-        rest = [r for r in got if r["stratum"] == "unflagged"]
-        self.assertEqual((len(flagged), len(rest)), (50, 50))
-        self.assertTrue(all(r["miner_type"] == "correction" and r["stratum_size"] == 60 for r in flagged))
-        self.assertTrue(all(r["miner_type"] != "correction" and r["stratum_size"] == 200 for r in rest))
+        self.assertEqual(set(got[0]), {"id", "prev", "text", "label"})  # blind: no miner answer, no stratum
+        strata = [key[r["id"]]["stratum"] for r in got]
+        self.assertEqual((strata.count("flagged"), strata.count("unflagged")), (50, 50))
+        self.assertNotEqual(strata[:50], ["flagged"] * 50)  # shuffled
+        self.assertTrue(all(k["stratum_size"] == (60 if k["stratum"] == "flagged" else 200) for k in key.values()))
         self.assertTrue(all(r["label"] is None for r in got))
         empty = self.run_improve("score", str(path))
         self.assertEqual(empty.returncode, 1)
         again = self.run_improve("sample")  # never over a file that may hold labels
         self.assertEqual(again.returncode, 1)
         self.assertIn("exists", again.stderr)
+        flagged = [r for r in got if key[r["id"]]["stratum"] == "flagged"]
+        rest = [r for r in got if key[r["id"]]["stratum"] == "unflagged"]
+
+        def save(newline=True):
+            path.write_text("\n".join(json.dumps(r) for r in got) + ("\n" if newline else ""))
         for r in flagged:
             r["label"] = "correction"
-        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        save()
         half = self.run_improve("score", str(path))
         self.assertIn("labeled 50 of 100", half.stdout)
         self.assertIn("recall None weighted", half.stdout)
         self.assertIn("provisional (labeled flagged 50/50, unflagged 0/50)", half.stdout)
-        for r in flagged + rest:
+        for r in got:
             r["label"] = None
         flagged[0]["label"], rest[0]["label"] = "correction", "question"
-        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        save()
         two = self.run_improve("score", str(path))  # perfect on 2 rows is no pass
         self.assertIn("precision 1.0", two.stdout)
         self.assertIn("recall 1.0", two.stdout)
@@ -406,23 +505,30 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
             r["label"] = "correction" if i < 40 else "other"
         for i, r in enumerate(rest):
             r["label"] = "correction" if i < 5 else "question"
-        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+        save(newline=False)  # a hand-saved file may end without a newline
         done = self.run_improve("score", str(path))
         self.assertEqual(done.returncode, 0, done.stderr)
         # precision 40/50; recall weights each stratum by its size: 40*60/50 = 48 found, 5*200/50 = 20 missed
+        self.assertIn("labeled 100 of 100", done.stdout)
         self.assertIn("precision 0.8 (40/50", done.stdout)
         self.assertIn("recall 0.706 weighted (raw 40/45", done.stdout)
-        self.assertIn("labeled 100 of 100", done.stdout)
         self.assertIn("per stratum) fail", done.stdout)
         # 50/50 flagged right of 399, 1/50 unflagged missed of 5000: recall 399/499 = 0.7996 is under 0.8
-        for i, r in enumerate(flagged):
-            r["label"], r["stratum_size"] = "correction", 399
+        for r in flagged:
+            r["label"] = "correction"
+            key[r["id"]]["stratum_size"] = 399
         for i, r in enumerate(rest):
-            r["label"], r["stratum_size"] = "correction" if i < 1 else "question", 5000
-        path.write_text("".join(json.dumps(r) + "\n" for r in flagged + rest))
+            r["label"] = "correction" if i < 1 else "question"
+            key[r["id"]]["stratum_size"] = 5000
+        save()
+        Path(str(path)[:-6] + ".key.jsonl").write_text("".join(json.dumps(k) + "\n" for k in key.values()))
         edge = self.run_improve("score", str(path))
         self.assertIn("recall 0.8 weighted", edge.stdout)
         self.assertIn("per stratum) fail", edge.stdout)
+        path.write_text("not json\n")
+        bad = self.run_improve("score", str(path))
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn(":1: not a JSON object", bad.stderr)
 
     def test_bad_config_and_gh_reply(self):
         (self.tmp / "config" / "cos").mkdir(parents=True)

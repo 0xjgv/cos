@@ -706,10 +706,12 @@ A failed tidy or report is a line in the report, never a failed run.
 `cos improve` measures the attention agents cost you, by hand for now.
 A typed turn is a human prompt as `cos cost` counts it, with `<system-reminder>` and `<reason-message>` blocks cut and an empty one dropped; peer prompts, WAKE packets, cos notices, task notifications and tool results are not turns.
 A suggestion you accepted is a turn, also counted apart.
+A lead's brief and `cos revive`'s notice arrive as human prompts and are not turns.
 A transcript that cannot be read is reported and the command exits 1, the rest still counted.
 A turn or API call is product when its checkout's GitHub origin is in the product list and it ran off that origin's default branch (a worktree's own branch read as `cos cost` reads it); everything else, every repository's default branch and agent tooling included, is overhead.
-The list is `${XDG_CONFIG_HOME:-~/.config}/cos/improve.json`, `{"product": ["<owner>/<repo>", ...]}`, default `Corgea/doghouse` and `Corgea/test-doghouse`.
-`cos improve metrics [--weeks <n>]` writes `metrics/<ISO week>.json` for the last n complete weeks (UTC, default 4): transcript coverage (`full`, `partial` or `none`, from the earliest record in any transcript),
+The list is `${XDG_CONFIG_HOME:-~/.config}/cos/improve.json`, `{"product": ["<owner>/<repo>", ...], "tickets": ["<prefix>", ...]}`, default `Corgea/doghouse` and `Corgea/test-doghouse` and ticket prefix `COR`.
+`cos improve metrics [--weeks <n>]` writes `metrics/<ISO week>.json` for the last n complete weeks (UTC, default 4): transcript coverage (`full`, `partial`, `none`, or `incomplete` when a transcript could not be read;
+from the earliest call or transcript file kept, but no earlier than Claude Code's `cleanupPeriodDays`, default 30),
 product and overhead turns,
 accepted suggestions,
 merged product changes and PRs,
@@ -717,8 +719,10 @@ product turns per change for the week and the 4 weeks to it (null unless transcr
 and the guardrails: product PRs reverted or hot-fixed within 14 days,
 change-request rounds per merged product PR (distinct commits a review requested changes on),
 and token units on product and overhead calls.
-A change is one merged task: PRs join when one's body links another in a different repository (a revert links nothing) or they share a ticket key (a Linear issue link, or a key leading the title or branch whose prefix a Linear link uses); it lands in the week its last PR merged.
-Known limits: a cross-repository link that only names a dependency joins two changes; a hot-fix is a PR with hotfix in its title or branch that names the PR; turns typed to a chief on a default branch count as overhead even when they drive product work.
+A change is one merged task: PRs join when they share a ticket key (a Linear issue link, or a key with a configured prefix leading the title or branch) or by a companion link, one PR's body naming exactly one PR in another repository that no other PR names (a revert links nothing);
+a shared prerequisite joins nothing, and `ambiguous_links` counts such PRs.
+A change lands in the week its last PR merged.
+Known limits: a hot-fix is a PR with hotfix in its title or branch that names the PR; turns typed to a chief on a default branch count as overhead even when they drive product work; a human message whose record also carries a WAKE or cos notice is lost with it.
 `cos improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]` labels each typed turn of the last n days (default 14) not yet in `turns.jsonl`,
 and each ledger lesson not yet in `lessons.jsonl`,
 with one `claude -p` on Sonnet per batch of one repository's turns,
@@ -730,11 +734,18 @@ and for a correction what the agent did,
 what you wanted,
 the rule broken (file:line in the CLAUDE.md and AGENTS.md shown to it, else none),
 a theme and a draft replay case.
-Only complete labels are kept; the rest are tried again next run.
+A repository's rule file counts only when it resolves inside the repository, and a repository's worktrees share its batches.
+Only complete labels are kept, the rule `none` or a file:line within the rules shown; the rest are tried again next run.
 It stops before a batch once less than a cent of the cap (default $5) is left, and after a call whose cost Claude did not report; a run over the cap or with such a call exits 1.
 One run at a time: a second exits 1 before it spends anything.
 It prints counts by type and theme and its cost; a rerun labels only new turns.
-`cos improve sample [--seed <n>]` writes `sample-<date>.jsonl`, 50 turns the miner flagged as corrections and 50 it did not, for you to set each `label`, and never writes over one that exists;
+`cos improve sample [--seed <n>]` writes `sample-<date>.jsonl`,
+50 turns the miner flagged as corrections and 50 it did not,
+shuffled and showing only each turn's id,
+the agent's last reply,
+its text and an empty `label` for you to set,
+with the miner's answers in `sample-<date>.key.jsonl` beside it;
+it refuses with fewer than 50 of either and never writes over a sample that exists;
 `cos improve score <file>` prints precision and recall on corrections, recall weighted by each stratum's size, and the gate: provisional until 50 rows of each stratum and every sampled row carry a label, then pass when both unrounded estimates reach 80%.
 `cos serve` does not run it yet.
 
