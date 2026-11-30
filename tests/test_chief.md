@@ -9,10 +9,11 @@ a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
-anything else (another `--resume`, `--continue`, the picker, `--name -p`, no arguments) is refused while the chief runs;
-`-p` or `--help` first neither checks nor records;
+anything else (another `--resume`, a repeated `--resume` whose last is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
+`--bg` and `--background` are refused;
+`--help` or `-v` first neither checks nor records;
 `--continue` after an exited chief starts unnamed, keeping the old conversation as previous;
 a failed launch restores the record;
 a malformed record does not block;
 `--fork-session` gets its own `--session-id`;
-and the human's override starts a second chief, leaving the live one's record.
+and the human's override starts a second chief that joins the live one's record.

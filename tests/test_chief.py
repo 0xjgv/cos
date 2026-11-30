@@ -41,6 +41,10 @@ if "--report" in sys.argv:
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE")]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
+conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
+sessions = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions"
+sessions.mkdir(parents=True, exist_ok=True)
+(sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"sessionId": conv}}))
 (Path(os.environ["LEDGER_DIR"]) / "ready").touch()
 print("ready", flush=True)
 sys.stdin.readline()
@@ -176,8 +180,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_the_refusal_names_the_conversation_after_clear(self):
         self.record()
-        (self.root / "config" / "sessions").mkdir(parents=True)
-        (self.root / "config" / "sessions" / f"{os.getpid()}.json").write_text('{"sessionId": "cleared"}')
+        self.session_record("cleared")
         result = self.cli("chief", "--report")
         self.assertEqual(result.returncode, 1)
         self.assertIn("conversation cleared", result.stderr)
@@ -203,8 +206,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertNotIn("COS_CHIEF_FORCE", result.stderr)
         self.assertEqual(self.recorded()["procs"][0]["pid"], os.getpid())
 
+    def session_record(self, conv, pid=None):
+        (self.root / "config" / "sessions").mkdir(parents=True, exist_ok=True)
+        (self.root / "config" / "sessions" / f"{pid or os.getpid()}.json").write_text(json.dumps({"sessionId": conv}))
+
     def test_resuming_the_ledgers_chief_is_allowed_and_keeps_a_live_record(self):
         self.record()
+        self.session_record("old-chief")
         args = self.launched(self.cli("chief", "--report", "--resume", "old-chief"))
         self.assertNotIn("--session-id", args)
         self.assertEqual(self.recorded()["pane"], "block:old")
@@ -244,13 +252,14 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()
+        self.session_record("old-chief")
         for args in (["--resume", "other"], ["-r", "other"], ["--resume=other"], ["--continue"], ["--resume"],
-                     ["--name", "-p"], []):
+                     ["--name", "-p"], [], ["-p", "hi"], ["--resume", "old-chief", "--resume", "other"]):
             self.assertEqual(self.cli("chief", "--report", *args).returncode, 1, args)
 
     def test_print_and_help_first_neither_check_nor_record(self):
         self.record()
-        for args in (["-p", "hi"], ["--help"]):
+        for args in (["--help"], ["-v"]):
             self.assertNotIn("--session-id", self.launched(self.cli("chief", *args, "--report")))
         self.assertEqual(self.recorded()["conv"], "old-chief")
 
@@ -276,8 +285,19 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))
         self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
 
-    def test_the_override_starts_a_second_chief_and_keeps_the_record(self):
+    def test_the_override_starts_a_second_chief_that_holds_the_ledger_too(self):
         self.record()
         args = self.launched(self.cli("chief", "--report", env=dict(self.env, COS_CHIEF_FORCE="1")))
         self.assertIn("--session-id", args)
         self.assertEqual(self.recorded()["conv"], "old-chief")
+        self.assertEqual(len(self.recorded()["procs"]), 2)
+
+    def test_a_search_term_resume_does_not_join_without_claudes_record(self):
+        self.record(conv="some words")
+        self.assertEqual(self.cli("chief", "--report", "--resume", "some words").returncode, 1)
+
+    def test_background_launches_are_refused(self):
+        for flag in ("--bg", "--background"):
+            result = self.cli("chief", "--report", flag)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("foreground", result.stderr)

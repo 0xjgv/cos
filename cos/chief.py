@@ -10,21 +10,25 @@ from pathlib import Path
 
 PKG = Path(__file__).parent
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
-NO_SESSION = {"-p", "--print", "-h", "--help", "-v", "--version"}
+NO_SESSION = {"-h", "--help", "-v", "--version"}
+# Flags that make claude return while its session runs on: the pid cos chief records would not be the chief's.
+BACKGROUND = {"--bg", "--background"}
 
 
 def conversation(args):
     """(the conversation claude resumes or starts as, None when claude picks it; args, with --session-id added
     when claude makes a new conversation)."""
     def value(flags):
+        # claude keeps the last of a repeated option.
+        found = None
         for i, a in enumerate(args):
             for f in flags:
                 if a.startswith(f + "="):
-                    return a.split("=", 1)[1]
-                if a == f:
+                    found = a.split("=", 1)[1]
+                elif a == f:
                     nxt = args[i + 1] if i + 1 < len(args) else ""
-                    return "" if not nxt or nxt.startswith("-") else nxt
-        return None
+                    found = "" if not nxt or nxt.startswith("-") else nxt
+        return found
     given = value(["--session-id"])
     if given:
         return given, args
@@ -73,17 +77,17 @@ def alive(rec):
 
 
 def current(rec, procs):
-    """The live chief's conversation: Claude Code's own record of its pid, which /clear changes, else the
-    recorded one."""
-    config = Path(rec.get("config") or Path.home() / ".claude")
+    """(the live chief's conversation, whether Claude Code's own record of its pid named it): that record follows
+    /clear; without it, the recorded conversation, which may be a --resume search term."""
     for p in procs:
+        config = Path(p.get("config") or rec.get("config") or Path.home() / ".claude")
         try:
             mine = json.loads((config / "sessions" / f"{p['pid']}.json").read_text())
             if isinstance(mine.get("sessionId"), str) and mine["sessionId"]:
-                return mine["sessionId"]
+                return mine["sessionId"], True
         except (OSError, ValueError, AttributeError):
             continue
-    return rec.get("conv")
+    return rec.get("conv"), False
 
 
 def reason_address(conv):
@@ -128,8 +132,7 @@ def check(ledger, conv):
     if rec is None:
         return None
     procs = alive(rec)
-    config = rec.get("config")
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config and config != str(Path.home() / ".claude") else ""
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief --resume {shlex.quote(c)}"
     if procs is None:
@@ -143,12 +146,13 @@ def check(ledger, conv):
                  "its conversation was not recorded, `claude --resume` lists it") + ". Starting a new chief.",
               file=sys.stderr)
         return None
-    live = current(rec, procs)
+    live, native = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
         write(ledger, dict(rec, conv=live, procs=procs))
-    if conv and conv == live:
+    if native and conv == live:
         return "join"
-    where = f"launched in Rex session {rec.get('session') or '(none)'}, pane {rec.get('pane') or '(none)'}"
+    first = procs[0] if "pane" in procs[0] else rec
+    where = f"launched in Rex session {first.get('session') or '(none)'}, pane {first.get('pane') or '(none)'}"
     pids = ", ".join(str(p["pid"]) for p in procs)
     return (f"cos chief: {ledger.name} already has a live chief: pid {pids}, conversation {live or '(unknown)'}\n"
             f"  Reason: {reason_address(live) or '(not listed)'}\n  {where}\n"
@@ -176,29 +180,37 @@ def launch(args):
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
+            if BACKGROUND & set(args):
+                print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
+                return 1
             conv, args = conversation(list(args))
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
             verdict = check(ledger, conv)
-            if verdict not in (None, "join", "unrecorded") and os.environ.get("COS_CHIEF_FORCE") != "1":
-                print(verdict, file=sys.stderr)
-                return 1
-            me = {"pid": os.getpid(), "start": started(os.getpid()) or ""}
+            if verdict not in (None, "join", "unrecorded"):
+                if os.environ.get("COS_CHIEF_FORCE") != "1":
+                    print(verdict, file=sys.stderr)
+                    return 1
+                # Forced past a live chief: its record stays and holds this process too, so the ledger stays
+                # held until both exit.
+                verdict = "join" if recorded(ledger) else None
+            config = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+            me = {"pid": os.getpid(), "start": started(os.getpid()) or "", "pane": os.environ.get("REX_BLOCK"),
+                  "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
                 before = target.read_bytes() if target.exists() else b""
                 old = recorded(ledger)
             if verdict == "join":
-                # Another process of the live chief's conversation: the chief lives while either runs.
+                # Another process on the live chief's ledger: the chief lives while either runs.
                 write(ledger, dict(old, procs=[*old["procs"], me]))
             elif verdict is None:
-                # A live chief keeps its record: one forced past it, or started unread, goes unrecorded.
+                # With ps unreadable ("unrecorded") the record stays as it was.
                 write(ledger, {
                     "procs": [me], "conv": conv,
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
-                    "pane": os.environ.get("REX_BLOCK"), "session": os.environ.get("REX_SESSION"),
-                    "cwd": os.getcwd(), "config": os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")})
+                    "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config})
         settings = {"outputStyle": "Concise", "advisorModel": "off"}
         command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),
                    "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
