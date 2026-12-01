@@ -235,8 +235,7 @@ class Render(unittest.TestCase):
         self.assertIn("\n".join(asked), "\n".join(opened))
         self.assertNotIn("in full", "\n".join(opened))
         self.assertTrue(any(line.startswith("TO-DO") and line.endswith("t close") for line in opened), opened)
-        for placeholder in ("no open requests", "(request tracking is not installed yet)",
-                            "ledger read failed: requests not shown"):
+        for placeholder in ("no open requests", "ledger read failed: requests not shown"):
             todo, = [line for line in self.render([self.item(1)], asked=[placeholder]) if line.startswith("TO-DO")]
             self.assertTrue(todo.startswith(f"TO-DO  {placeholder}"), todo)
         # Nothing waiting: t still shows the to-do.
@@ -270,13 +269,8 @@ class Render(unittest.TestCase):
         self.assertIn(f"  +{29 - len(rows)} more", lines)
 
     def test_open_requests_come_from_cos_boards_renderer_given_the_ledgers_board(self):
-        real = side.RENDERER
-        self.addCleanup(setattr, side, "RENDERER", real)
-        side.RENDERER = None
-        self.assertEqual(side.requests({"requests": []}, 80), ["(request tracking is not installed yet)"])
-        side.RENDERER = lambda found, width: [f"  req-1 pending {found['requests'][0]['title'][:width - 18]}"] \
-            if found["requests"] else []
-        self.assertEqual(side.requests({"requests": [{"title": "x" * 99}]}, 30), ["  req-1 pending " + "x" * 12])
+        found = {"requests": [{"id": "req-1", "status": "pending", "owner": ["chief"], "title": "x" * 99}]}
+        self.assertEqual(side.requests(found, 30), ["chief:", "  req-1 pending " + "x" * 13 + "…"])
         self.assertEqual(side.requests({"requests": []}, 80), ["no open requests"])
         self.assertEqual(side.requests(None, 80), ["ledger read failed: requests not shown"])
 
@@ -453,7 +447,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().count("▶ ? Which port?") >= 3)
         press("t")
         self.until(lambda: "t close" in screen())
-        self.assertIn("(request tracking is not installed yet)", screen().split("t close")[-1])
+        self.assertIn("no open requests", screen().split("t close")[-1])
 
 
 if __name__ == "__main__":

@@ -214,6 +214,9 @@ ok_args=(--repo "$repo" --branch feat-a --title T --brief "$tmp/brief a.md" --do
 for bad in bad_name Upper -dash; do
   refuses "bad name $bad" "cos-start: lead name must be 1-64 lowercase letters, digits and hyphens: '$bad'" "$bad" "${ok_args[@]}"
 done
+printf '%s\n' '{"id":"req-7","state":"todo","lead":null,"fields":{"kind":"request","from":"human","text":"T"}}' >"$tmp/tasks/req-7.json"
+refuses "a request" "cos-start: req-7 is a request: start a task for it, then ledger set <task> request=req-7" req-7 "${ok_args[@]}"
+rm "$tmp/tasks/req-7.json"
 touch "$tmp/ledger-down"
 refuses "ledger down" "cos-start: ledger show a failed" a "${ok_args[@]}"
 rm "$tmp/ledger-down"

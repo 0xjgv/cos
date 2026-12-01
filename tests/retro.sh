@@ -45,6 +45,8 @@ cat >"$ledger/events.jsonl" <<'JSONL'
 {"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"new","lead":"open","task":"open","title":"Open"}
 {"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"set","task":"open","fields":{"state":"active"}}
 {"actor":"human","at":"2026-11-10T10:06:00Z","kind":"answer","task":null,"text":"merge"}
+{"actor":"driver","at":"2026-11-10T08:00:00Z","kind":"new","lead":null,"task":"req-17","title":"Ship it","fields":{"kind":"request","from":"human","text":"Ship it"}}
+{"actor":"driver","at":"2026-11-10T09:00:00Z","kind":"set","task":"req-17","fields":{"state":"dropped"}}
 JSONL
 
 out=$("$root/bin/retro" --since 2026-11-05T00:00:00Z)

@@ -28,6 +28,12 @@ except ImportError:
 FRESH_S = 600
 END_S = 0.8
 STOP_S = 1.5
+PROMPT_S = 3
+# Prompts no human typed, told apart by their text since no payload field does: Claude Code's background-task and
+# Reason wakes, compaction and clearing, and the lines cos types into a chief itself (the doorbell's, a resumed agy
+# chief's first), which all start "cos: ".
+MACHINE = ("<task-notification>", "<reason-message", "<command-name>/compact", "<command-name>/clear", "cos: ")
+CONTROL = ("/compact", "/clear")
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -265,10 +271,15 @@ def antigravity(hook):
     Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate."""
     call = hook.get("toolCall") if isinstance(hook.get("toolCall"), dict) else {}
     args = call.get("args") if isinstance(call.get("args"), dict) else {}
-    return {"hook_event_name": hook.get("hookEventName"), "session_id": hook.get("conversationId"),
+    event = hook.get("hookEventName")
+    # agy has no UserPromptSubmit: a turn's first model call, invocation 0, carries the human's input.
+    if event == "PreInvocation" and hook.get("invocationNum") == 0:
+        event = "UserPromptSubmit"
+    return {"hook_event_name": event, "session_id": hook.get("conversationId"),
             "cwd": hook.get("cwd"), "tool_name": call.get("name"), "tool_input": {"command": args.get("CommandLine")},
             "stop_hook_active": bool(hook.get("continuationActive"))
-            or hook.get("terminationReason") not in (None, "NO_TOOL_CALL")}
+            or hook.get("terminationReason") not in (None, "NO_TOOL_CALL"),
+            "prompt": hook.get("lastUserInput"), "turn_id": hook.get("initialNumSteps")}
 
 
 def gated(command):
@@ -329,6 +340,45 @@ def stopped(conv, decision="block"):
         print(json.dumps({"decision": decision, "reason": reason}))
 
 
+def typed(prompt):
+    text = prompt.strip() if isinstance(prompt, str) else ""
+    return bool(text) and not text.startswith(MACHINE) and text.split()[0] not in CONTROL
+
+
+def requested(kind, conv, hook):
+    """A chief's human prompt, filed in its ledger as a request keyed by its turn, so a second run of this hook for
+    the turn files nothing. Only Claude Code is known to read a prompt hook's output: its chief is told the id."""
+    if os.environ.get("COS_ROLE") != "chief" or not os.environ.get("LEDGER_DIR") or not typed(hook.get("prompt")):
+        return
+    turn = hook.get("prompt_id") or hook.get("turn_id")
+    key = ["--key", f"{conv}:{turn}"] if conversation(conv) and turn not in (None, "") else []
+    try:
+        # On stdin: a pasted log can pass the argv limit (Linux's 128 KiB per argument).
+        done = subprocess.run(["ledger", "request", "--json", *key, "--", "-"], input=hook["prompt"],
+                              capture_output=True, text=True,
+                              timeout=max(STARTED + PROMPT_S - time.monotonic(), 0.01))
+    except subprocess.TimeoutExpired:
+        log(f"{conv} UserPromptSubmit: ledger request timed out")
+        return
+    except OSError as e:
+        log(f"{conv} UserPromptSubmit: ledger request: {e}")
+        return
+    if done.returncode != 0:
+        log(f"{conv} UserPromptSubmit: ledger request: {done.stderr.strip()[:300]}")
+        return
+    try:
+        got = json.loads(done.stdout)
+        task = got["task"]
+    except (ValueError, KeyError, TypeError) as e:
+        # The error, not the reply: a reply holds the prompt.
+        log(f"{conv} UserPromptSubmit: ledger request: bad reply: {type(e).__name__}: {e}")
+        return
+    if kind == "claude-code" and not got.get("existing"):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                                                 f"cos: filed {task}; ledger set <task> request={task} "
+                                                 "links the work it starts."}}))
+
+
 def resumed(conv, cwd):
     at = where(cwd)
     for key in subscribed(conv, ("active", "offline"), 5):
@@ -347,6 +397,9 @@ def main(kind=None):
     harness = HARNESSES[kind]
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
+    if event == "UserPromptSubmit":
+        requested(kind, conv, hook)
+        return
     if event == "PreToolUse":
         denied = gated(hook["tool_input"]["command"])
         if kind == "antigravity":

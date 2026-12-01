@@ -9,13 +9,13 @@ one row per item with its kind's icon, short title, age and task, `▶` on the s
 a long list windowed around the selection with a `+N more` row;
 the line counting other ledgers' items;
 the selected item in full below the list (its short title, id, task, PR, status and diff, whole text, options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
-the to-do section folded to one line counting each owner's requests, or its placeholder's line, and opened in place of the detail;
+the to-do section folded to one line counting each owner's requests, or the line it shows when there are none, and opened in place of the detail;
 the key help on the last row;
 never wider or taller than the terminal;
 at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut);
 the problems, the last key's result and the key help winning the rows;
 and below 60 columns the first row in two rows at most, the counts and the selected item's title and options.
-The open requests come from `board.requests_lines` given the ledger's board, with a placeholder while it is not installed, `no open requests` when it returns none and a read failure named.
+The open requests come from `board.requests_lines` given the ledger's board, `no open requests` when it returns none and a read failure named.
 Refreshing it,
 with `review_queue.queue` stubbed: a pass is held by the item's instance (its id, head and time),
 so a ready PR skipped at one head shows again at the next though no refresh missed it,

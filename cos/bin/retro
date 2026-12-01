@@ -49,6 +49,8 @@ tasks() {
     select($end.fields.state == "done" or $end.fields.state == "dropped") |
     select($end.at >= $since) |
     (map(select(.kind == "new")) | first) as $new |
+    # A request (ledger request) is what the human asked for, not a task a lead did.
+    select($new.fields.kind != "request") |
     ($woke[.[0].task | tostring] // []) as $ws |
     [.[] | select(.kind == "say" and (.text // "" | startswith("lesson:"))) | .at as $a
      | {seq, at: $a, text: (.text | ltrimstr("lesson:") | ltrimstr(" ")), wake: ([$ws[].at <= $a] | indices(true) | last)}] as $ls |
