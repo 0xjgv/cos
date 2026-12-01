@@ -204,9 +204,9 @@ def read(paths, text=False):
     file order, a subagent's by its time, since its records sit in a file of their own."""
     calls, prompts, receipts, unreadable, uuids = {}, [], [], 0, set()
     for path in paths:
-        conv, base = "claude-code:" + os.path.basename(path)[:-6], path[:-6]
+        conv = "claude-code:" + os.path.basename(path)[:-6]
         windows, waking, start, ids, reply, reply_id = [], False, None, set(), "", None
-        for f in [path] + sorted(glob.glob(os.path.join(glob.escape(base), "subagents", "*.jsonl"))):
+        for f in actions.session_files(path):
             try:
                 recs = actions.lines(f)
             except OSError:

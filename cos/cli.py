@@ -28,8 +28,9 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
+           "restart-stale": "restart.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py"}
+           "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -94,7 +95,8 @@ HELP = (
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
             "a minute after start and every 15 minutes, `cos revive --auto` each minute with COS_AUTO_REVIVE=1, and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor and, with COS_AUTO_REVIVE=1, `cos revive --auto`",
+            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` with COS_AUTO_REVIVE=1 "
+            "and `cos restart-stale --auto` with COS_AUTO_RESTART=1",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -129,12 +131,13 @@ HELP = (
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec>] [--code-mode] [--dry-run]",
+            "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
             "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
+            "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
         ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
             "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
@@ -232,6 +235,12 @@ HELP = (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
+        ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
+         "rL", ("audit <task | transcript.jsonl> <skill>...",), (
+            "per skill, each signal and its file:line: a Skill call, a read of its SKILL.md, or an Agent call to the "
+            "agent it spawns (comment-sicko for no-comments); else `none`",
+            "a signal shows what the session did, not that it followed the skill",
+            "exits 1 when a named skill has no signal, 2 when the transcript is not on this machine")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
             "safe to run again after a close that failed halfway")),
@@ -243,6 +252,13 @@ HELP = (
             "elsewhere",
             "`--auto`, which `cos serve` runs each minute only with COS_AUTO_REVIVE=1, reopens a no-PR lead that died "
             "uncleanly, with backoff and one pop-up")),
+        ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
+         "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
+            "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "
+            "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
+            "Remote Control is disconnected first and reconnects by itself, under a new link",
+            "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
+            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_RESTART=1, stops after 3 tries per version")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (

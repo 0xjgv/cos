@@ -53,7 +53,7 @@ class ServeTests(unittest.TestCase):
                                                      'echo \'{"workers": []}\'\n')
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
-                                                         "COS_AUTO_REVIVE")}
+                                                         "COS_AUTO_REVIVE", "COS_AUTO_RESTART")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -79,7 +79,8 @@ class ServeTests(unittest.TestCase):
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
         time.sleep(2)
-        self.assertFalse((self.dir / "rex-agents.log").exists(), "cos revive --auto runs only with COS_AUTO_REVIVE=1")
+        self.assertFalse((self.dir / "rex-agents.log").exists(),
+                         "cos revive --auto and cos restart-stale --auto run only with COS_AUTO_REVIVE=1 and COS_AUTO_RESTART=1")
 
     def test_cos_auto_revive_1_runs_cos_revive_auto(self):
         self.env["COS_AUTO_REVIVE"] = "1"
@@ -87,6 +88,15 @@ class ServeTests(unittest.TestCase):
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: (self.dir / "rex-agents.log").exists())
         self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
+        self.assertIsNone(proc.poll())
+
+    def test_cos_auto_restart_1_runs_cos_restart_stale_auto(self):
+        self.env["COS_AUTO_RESTART"] = "1"
+        proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
+                               "sys.exit(serve.main(['--host-only']))")
+        wait_for(lambda: (self.dir / "rex-agents.log").exists())
+        self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
+        self.assertFalse((self.dir / "state/.sessions/revives.json").exists(), "restart-stale alone, not revive")
         self.assertIsNone(proc.poll())
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):

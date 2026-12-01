@@ -1,0 +1,439 @@
+"""`cos restart-stale` (cos/bin/restart.py): which sessions run a stale Claude Code, when one is safe to restart, and
+the keys it types. Rex, the Claude session registry, Reason, the ledgers and the clock are faked; nothing real runs."""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import effects  # noqa: E402
+import restart  # noqa: E402
+
+REAL_REGISTRY = restart.registry
+
+OLD, NEW = "2.1.332", "2.1.333"
+RULE = "─" * 58 + " lead-a ─"
+STATUS_LINES = ["─" * 80, "  Haiku 5.5 (low) cos [feat/x] 5306168  personal", "  -- INSERT -- ⏵⏵ bypass permissions on"]
+
+
+class Claude:
+    """One Claude Code session in a Rex pane, as the experiments saw it: its registry entry, its screen, and what each
+    key does to them."""
+
+    def __init__(self, pid=101, status="idle", idle_s=600, rc=True, version=OLD, sid="5e551011-0000-4000-8000-000000000001"):
+        self.pid, self.status, self.rc, self.version, self.sid = pid, status, rc, version, sid
+        self.idle_since = 1_000_000.0 - idle_s
+        self.composer, self.dialog, self.cursor = "", None, 2
+        self.ghost = ""  # Claude Code's dim suggestion on an empty prompt
+        self.waiting_for = None
+        self.keys = []
+        self.after_type = None  # a test's hook: what happens between typing and Enter
+        self.restarts = 0
+
+    def registry(self):
+        reg = {"pid": self.pid, "sessionId": self.sid, "name": "lead-a",
+               "version": self.version, "status": self.status, "statusUpdatedAt": int(self.idle_since * 1000),
+               "kind": "interactive"}
+        if self.waiting_for:
+            reg["waitingFor"] = self.waiting_for
+        if self.rc:
+            reg["bridgeSessionId"] = "session_01abc"
+        return reg
+
+    def screen(self):
+        if self.dialog == "permission":
+            body = ["Bash command", "  touch /tmp/x", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
+                    "Esc to cancel · Tab to amend", RULE]
+            return "\n".join(["⏺ working"] + body) + "\n"
+        if self.dialog == "rc":
+            items = ["Disconnect this session", "Show QR code   Scan with your phone to open this session", "Continue"]
+            rows = [("  ❯ " if i == self.cursor else "    ") + t for i, t in enumerate(items)]
+            return "\n".join(["▔" * 80, "  Remote Control", "", "  This session is available in the Claude app.", "",
+                              *rows, "", "  ↑/↓ to navigate · Enter to select · Esc to close"]) + "\n"
+        return "\n".join(["⏺ OK", "", "✻ Brewed for 1s · done 10:18 AM", "", RULE, "❯\xa0" + (self.composer or self.ghost),
+                          *STATUS_LINES]) + "\n"
+
+    def vt(self):
+        """The VT capture: colored rules, and the suggestion drawn dim, as Claude Code 2.1.332 draws them."""
+        text = self.screen()
+        if self.dialog is None:
+            grey = lambda line: f"\x1b[0m\x1b[38;2;136;136;136m{line}\x1b[0m"
+            text = text.replace(RULE + "\n", grey(RULE) + "\n").replace("\n" + STATUS_LINES[0], "\n" + grey(STATUS_LINES[0]))
+            if not self.composer and self.ghost:
+                text = text.replace("❯\xa0" + self.ghost, f"❯\xa0\x1b[0m\x1b[2m{self.ghost}\x1b[0m")
+        return text
+
+    def send(self, text):
+        self.keys.append(("send", text))
+        if self.dialog is None and self.status in ("idle", "busy", "shell"):
+            self.composer += text
+            self.ghost = ""
+        if self.after_type:
+            hook, self.after_type = self.after_type, None
+            hook(self)
+
+    def key(self, name):
+        self.keys.append(("key", name))
+        if self.dialog == "rc":
+            if name in ("up", "down"):
+                self.cursor = max(0, min(2, self.cursor + (-1 if name == "up" else 1)))
+            elif name == "enter":
+                self.rc = self.rc and self.cursor != 0
+                self.dialog = None
+            elif name == "escape":
+                self.dialog = None
+            return
+        if self.dialog == "permission":
+            self.dialog, self.status = None, "idle"  # Enter approves, Esc cancels: either answers it
+            return
+        if name == "enter":
+            line, self.composer = self.composer, ""
+            if line == "/remote-control" and self.rc:
+                self.dialog, self.cursor = "rc", 2
+            elif line == "/restart" and self.status == "idle" and not self.rc:
+                self.version, self.restarts, self.rc = NEW, self.restarts + 1, True
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        env = mock.patch.dict(os.environ, {"COS_STATE": str(self.tmp / "state")})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LEDGER_DIR", None)
+        self.t = 1_000_000.0
+        self.c = Claude()
+        self.pane = {"name": "lead-a", "owner": "0123456789abcdef", "session": "session:s", "block": "block:b"}
+        self.told = []
+        patches = [
+            mock.patch.object(restart, "now", lambda: self.t),
+            mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
+            mock.patch.object(restart, "installed", lambda: NEW),
+            mock.patch.object(restart, "registry", lambda pid, config=None: self.c.registry() if pid == self.c.pid else None),
+            mock.patch.object(restart, "screen", lambda pane: self.c.screen()),
+            mock.patch.object(restart, "vt", lambda pane: self.c.vt()),
+            mock.patch.object(restart, "rex_send", lambda pane, text: self.c.send(text)),
+            mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
+            mock.patch.object(restart, "foreground", lambda pane: self.c.pid),
+            mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
+            mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
+            mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
+            mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_main(self, *argv):
+        with redirect_stdout(io.StringIO()) as out:
+            code = restart.main(list(argv))
+        return code, out.getvalue()
+
+
+class Verdict(Base):
+    def s(self, **kw):
+        c = Claude(**kw)
+        return restart.session(c.registry(), self.pane, "worker")
+
+    def test_a_session_on_the_installed_version_is_current(self):
+        self.assertEqual(restart.verdict(self.s(version=NEW), NEW, self.t), "current")
+
+    def test_busy_shell_and_waiting_wait_and_say_why(self):
+        for status, why in (("busy", "mid-turn"), ("shell", "background shell or Monitor"), ("waiting", "waits on a human")):
+            got = restart.verdict(self.s(status=status), NEW, self.t)
+            self.assertTrue(got.startswith("wait") and why in got, (status, got))
+
+    def test_idle_restarts_only_after_the_idle_window(self):
+        self.assertTrue(restart.verdict(self.s(idle_s=restart.IDLE_S - 1), NEW, self.t).startswith("wait"))
+        self.assertEqual(restart.verdict(self.s(idle_s=restart.IDLE_S), NEW, self.t), "restart")
+
+    def test_an_unknown_status_waits(self):
+        self.assertTrue(restart.verdict(self.s(status="dreaming"), NEW, self.t).startswith("wait"))
+
+    def test_a_chief_is_told_never_restarted(self):
+        c = Claude()
+        self.assertEqual(restart.verdict(restart.session(c.registry(), None, "chief"), NEW, self.t), "tell")
+
+    def test_idle_with_no_time_waits(self):
+        reg = Claude().registry()
+        del reg["statusUpdatedAt"]
+        self.assertTrue(restart.verdict(restart.session(reg, self.pane, "worker"), NEW, self.t).startswith("wait"))
+
+    def test_no_installed_version_restarts_nothing(self):
+        self.assertEqual(restart.verdict(self.s(), None, self.t), "current")
+
+
+class Screen(unittest.TestCase):
+    def test_the_prompt_line_is_the_line_between_the_last_two_rules(self):
+        self.assertEqual(restart.prompt_line(Claude().screen()), "")
+        c = Claude()
+        c.composer = "/restart"
+        self.assertEqual(restart.prompt_line(c.screen()), "/restart")
+
+    def test_no_prompt_line_while_a_dialog_is_open(self):
+        c = Claude()
+        c.dialog = "permission"
+        self.assertIsNone(restart.prompt_line(c.screen()))
+        c.dialog = "rc"
+        self.assertIsNone(restart.prompt_line(c.screen()))
+
+
+class Dim(unittest.TestCase):
+    # The prompt region of a real 2.1.332 pane, captured with `rex capture --format=vt` after a turn.
+    REAL = ("\x1b[0m\x1b[38;2;136;136;136m" + "─" * 58 + " cos-stale-scratch-5 ─\x1b[0m\n"
+            "❯\xa0\x1b[0m\x1b[2mrun it again\x1b[0m\n"
+            "\x1b[0m\x1b[38;2;136;136;136m" + "─" * 80 + "\x1b[0m\n"
+            "\x1b[2C\x1b[0m\x1b[38;2;153;153;153m-- INSERT --\x1b[0m\n")
+
+    def test_a_dim_suggestion_is_not_typed_text_and_a_truecolor_rule_is_not_dim(self):
+        self.assertEqual(restart.prompt_line(self.REAL.replace("\x1b[2m", "\x1b[1m")), None)  # raw VT is no screen
+        self.assertEqual(restart.prompt_line(restart.undim(self.REAL)), "")
+        self.assertEqual(restart.prompt_line(restart.undim(self.REAL.replace("\x1b[2m", ""))), "run it again")
+
+    def test_cursor_forward_is_spaces(self):
+        self.assertEqual(restart.undim("a\x1b[3Cb\x1b[0m"), "a   b")
+
+    def test_private_mode_and_osc_sequences_are_not_text(self):
+        self.assertEqual(restart.undim("\x1b[?25l❯ hi\x1b[?25h\x1b]0;title\x07"), "❯ hi")
+
+
+class Homes(Base):
+    def test_a_lead_under_cos_lead_config_is_found(self):
+        leads = self.tmp / "leads-config"
+        (leads / "sessions").mkdir(parents=True)
+        (leads / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
+        with mock.patch.dict(os.environ, {"COS_LEAD_CONFIG": str(leads), "HOME": str(self.tmp / "home")}), \
+                mock.patch.object(restart, "registry", REAL_REGISTRY):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            self.assertEqual(restart.registry(101)["sessionId"], self.c.sid)
+            self.assertIsNone(restart.registry(102))
+
+
+class Typing(Base):
+    def test_a_dim_suggestion_on_the_prompt_is_typed_over(self):
+        self.c.rc, self.c.ghost = False, "run it again"
+        self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+
+    def test_typed_after_one_idle_check_and_entered_after_another(self):
+        self.c.rc = False
+        self.assertEqual(restart.type_command(self.pane, self.c.pid, "/restart")[0], True)
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+
+    def test_a_busy_session_gets_no_key(self):
+        self.c.status = "busy"
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertFalse(ok)
+        self.assertEqual(self.c.keys, [])
+
+    def test_a_dialog_opening_between_the_checks_gets_no_enter_and_no_other_key(self):
+        def dialog(c):
+            c.dialog, c.status, c.waiting_for = "permission", "waiting", "permission prompt"
+        self.c.after_type = dialog
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertFalse(ok)
+        self.assertIn("waiting", why)
+        self.assertEqual(self.c.keys, [("send", "/restart")])
+        self.assertEqual(self.c.dialog, "permission")  # still open, unanswered
+
+    def test_a_turn_starting_between_the_checks_gets_no_enter(self):
+        self.c.after_type = lambda c: setattr(c, "status", "busy")
+        self.assertFalse(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [("send", "/restart")])
+
+    def test_an_unreadable_vt_capture_gets_no_key(self):
+        with mock.patch.object(restart, "vt", lambda pane: ""):
+            ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertEqual((ok, keyed, self.c.keys), (False, False, []))
+
+    def test_a_prompt_holding_other_text_is_not_typed_into(self):
+        self.c.composer = "half a thought"
+        self.assertFalse(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [])
+
+    def test_its_own_text_left_by_an_earlier_stop_is_entered_not_typed_again(self):
+        self.c.rc, self.c.composer = False, "/restart"
+        self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [("key", "enter")])
+
+    def test_vim_normal_mode_gets_no_key(self):
+        screen = self.c.screen().replace("-- INSERT --", "-- NORMAL --")
+        with mock.patch.object(restart, "screen", lambda pane: screen):
+            self.assertFalse(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [])
+
+
+class Restart(Base):
+    def test_remote_control_is_disconnected_then_restart_lands_on_the_installed_version(self):
+        s = restart.session(self.c.registry(), self.pane, "worker")
+        ok, why, keyed = restart.restart(s, NEW)
+        self.assertTrue(ok, why)
+        self.assertEqual((self.c.version, self.c.restarts, self.c.dialog), (NEW, 1, None))
+        self.assertEqual(self.c.keys, [("send", "/remote-control"), ("key", "enter"), ("key", "up"), ("key", "up"),
+                                       ("key", "enter"), ("send", "/restart"), ("key", "enter")])
+
+    def test_an_unexpected_remote_control_dialog_is_closed_with_escape_and_nothing_restarts(self):
+        real = self.c.screen
+
+        def odd():
+            return real().replace("Disconnect this session", "Pause this session")
+        self.c.screen = odd
+        s = restart.session(self.c.registry(), self.pane, "worker")
+        ok, why, keyed = restart.restart(s, NEW)
+        self.assertFalse(ok)
+        self.assertEqual((self.c.version, self.c.dialog, self.c.keys[-1]), (OLD, None, ("key", "escape")))
+        self.assertNotIn(("send", "/restart"), self.c.keys)
+
+    def test_a_remote_control_dialog_that_never_shows_gets_no_escape(self):
+        real = self.c.key
+
+        def key(name):
+            real(name)
+            if self.c.dialog == "rc":  # a turn started instead: no dialog, the session busy
+                self.c.dialog, self.c.status = None, "busy"
+        self.c.key = key
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertFalse(ok)
+        self.assertNotIn(("key", "escape"), self.c.keys)
+        self.assertEqual(self.c.keys, [("send", "/remote-control"), ("key", "enter")])
+
+    def test_a_remote_control_dialog_with_no_cursor_row_is_closed_with_escape(self):
+        real = self.c.screen
+        self.c.screen = lambda: real().replace("  ❯ Continue", "  > Continue")
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertEqual((ok, self.c.dialog, self.c.keys[-1]), (False, None, ("key", "escape")))
+
+    def test_a_registry_on_the_new_version_with_lsof_on_the_old_is_no_success(self):
+        self.c.rc = False
+        with mock.patch.object(restart, "binary", lambda pid: OLD):
+            ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertFalse(ok)
+        self.assertIn(NEW, why)
+
+    def test_a_remote_control_dialog_replaced_during_navigation_gets_no_escape(self):
+        real = self.c.key
+
+        def key(name):
+            real(name)
+            if name == "up" and self.c.cursor == 0:  # a permission prompt takes the screen after the last Up
+                self.c.dialog, self.c.status, self.c.waiting_for = "permission", "waiting", "permission prompt"
+        self.c.key = key
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertFalse(ok)
+        self.assertEqual(self.c.keys[-1], ("key", "up"))
+        self.assertEqual(self.c.dialog, "permission")  # unanswered
+
+    def test_a_restart_that_does_not_show_the_installed_version_fails(self):
+        self.c.rc = False
+        self.c.key = lambda name: self.c.keys.append(("key", name))  # Claude refuses: nothing changes
+        s = restart.session(self.c.registry(), self.pane, "worker")
+        ok, why, keyed = restart.restart(s, NEW)
+        self.assertFalse(ok)
+        self.assertIn(NEW, why)
+
+
+class Pass(Base):
+    def test_auto_restarts_an_idle_stale_worker_once_and_records_the_try_first(self):
+        tried = []
+        real = restart.restart
+
+        def spy(s, to):
+            tried.append(json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text()))
+            return real(s, to)
+        with mock.patch.object(restart, "restart", spy):
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.c.version, NEW)
+        self.assertEqual(len(tried[0]["claude-code:5e551011-0000-4000-8000-000000000001"]["tries"]), 1)
+        self.assertIn("lead-a: restarted 2.1.332 -> 2.1.333", out)
+        code, out = self.run_main("--auto")
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_a_busy_worker_waits_and_restarts_once_idle_long_enough(self):
+        self.c.status = "shell"
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: waits", out)
+        self.assertEqual(self.c.keys, [])
+        self.c.status, self.c.idle_since = "idle", self.t
+        self.run_main("--auto")
+        self.assertEqual(self.c.keys, [])
+        self.t += restart.IDLE_S
+        self.run_main("--auto")
+        self.assertEqual(self.c.version, NEW)
+
+    def test_a_failing_restart_is_tried_at_most_cap_times_per_version(self):
+        self.c.rc = False
+        self.c.key = lambda name: self.c.keys.append(("key", name))
+        for _ in range(10):
+            self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual(self.c.keys.count(("key", "enter")), restart.CAP)
+
+    def test_a_pass_that_types_nothing_uses_no_try(self):
+        self.c.composer = "half a thought"
+        for _ in range(restart.CAP + 2):
+            _, out = self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertIn("its prompt holds other text", out)
+        self.assertEqual(self.c.keys, [])
+        recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
+        self.assertEqual(recs["claude-code:5e551011-0000-4000-8000-000000000001"]["tries"], [])
+
+    def test_a_session_now_current_leaves_the_record_on_the_next_pass(self):
+        self.run_main("--auto")
+        self.assertEqual(self.c.version, NEW)
+        self.run_main("--auto")
+        recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
+        self.assertEqual(recs, {})
+
+    def test_dry_run_types_nothing_and_writes_no_record(self):
+        _, out = self.run_main("--dry-run")
+        self.assertIn("lead-a: would restart 2.1.332 -> 2.1.333", out)
+        self.assertEqual(self.c.keys, [])
+        self.assertFalse((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").exists())
+
+    def test_name_limits_the_pass_to_one_worker(self):
+        _, out = self.run_main("--name", "someone-else")
+        self.assertEqual(self.c.keys, [])
+        self.assertNotIn("lead-a", out)
+
+    def test_bad_usage_is_refused_and_types_nothing(self):
+        for argv in (["--name"], ["--name", "--dry-run"], ["--auto", "--dry-run"], ["--bogus"]):
+            with mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(self.run_main(*argv)[0], 2, argv)
+        self.assertEqual(self.c.keys, [])
+
+    def test_a_pane_not_running_claude_is_skipped(self):
+        with mock.patch.object(restart, "foreground", lambda pane: None):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.c.keys, [])
+
+    def test_a_chief_running_a_stale_version_is_told_once_per_version(self):
+        ledger = self.tmp / "state" / "cos-x"
+        ledger.mkdir(parents=True)
+        (ledger / "events.jsonl").write_text("")
+        chief = Claude(pid=202, sid="c41ef000-0000-4000-8000-000000000002")
+        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 202, "start": "s"}], "conv": "ch1",
+                                                       "pane": None, "session": None, "cwd": "/", "config": None}))
+        regs = {101: self.c, 202: chief}
+        with mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])), \
+                mock.patch.object(effects, "live_workers", lambda env=None: []), \
+                mock.patch.object(restart, "alive", lambda pid, start: pid in regs), \
+                mock.patch.object(restart, "registry", lambda pid, config=None: regs[pid].registry() if pid in regs else None):
+            self.run_main("--auto")
+            self.run_main("--auto")
+        self.assertEqual(len(self.told), 1)
+        self.assertEqual(self.told[0][0], "claude-code:c41ef000-0000-4000-8000-000000000002")  # its registry's, not chief.json's
+        self.assertIn("2.1.332", self.told[0][1])
+        self.assertEqual(chief.keys, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
