@@ -434,7 +434,8 @@ Wakes, Reason mail, `/compact`, `/clear` and the lines cos types (they start `co
 Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`); a Codex or agy chief takes the newest pending request on `cos board`.
 The chief files each promise itself, `ledger request --promise`, as the Requests section of `cos/agents/cos.md` says.
 
-A request's children are the tasks linked to it (`ledger set <task> request=<req>`, refused unless `<req>` is a request) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
+A request's children are the tasks linked to it (`ledger set <task> request=<req>`, refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
+No task waits for a request (`wait_for=<req>` is refused): `cos board` reads a wait from the tasks it lists, and a request is none of them.
 Its status and owner are derived from them, never written:
 
 | Status | When | Owner |

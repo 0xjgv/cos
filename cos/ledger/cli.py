@@ -152,10 +152,15 @@ def cmd_set(store, a):
             need(model.is_request(s.tasks[req]), "bad_request", f"{req} is no request; ledger request files one.")
             need(req != a.task, "bad_request", f"{a.task} cannot be its own request.")
             need(not model.is_request(t), "bad_request", f"{a.task} is a request; a request links to no other.")
+            closed = s.tasks[req]["state"]
+            need(closed not in model.ENDED, "bad_request",
+                 f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
             need(dep in s.tasks, "bad_wait_for", f"Unknown task: {dep}. wait_for names an existing task.")
+            need(not model.is_request(s.tasks[dep]), "bad_wait_for",
+                 f"{dep} is a request; wait_for names a task the board shows.")
             need(s.tasks[dep]["state"] != "dropped", "bad_wait_for", f"{dep} is dropped; it will never finish.")
         return {"kind": "set", "task": a.task, "fields": fields}
     e = write(store, a.actor, build)

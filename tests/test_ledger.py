@@ -522,6 +522,18 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("show", "x")["fields"], {"request": "req-2"})
         self.run_l("set", "req-2", "state=done")
         self.assertEqual(self.json("show", "req-2")["state"], "done")
+        # A closed request takes no child (it would stay closed, the child unseen), and no task waits for a request:
+        # cos board reads a wait from the tasks it lists.
+        self.run_l("new", "y", "Y")
+        self.run_l("set", "req-3", "state=dropped")
+        for pair, want in (("request=req-2", "req-2 is done; reopen it with `ledger set req-2 state=active` first."),
+                           ("request=req-3", "req-3 is dropped; reopen it with `ledger set req-3 state=active` first."),
+                           ("wait_for=req-3", "req-3 is a request")):
+            r = self.run_l("set", "y", pair, "--json", ok=False)
+            self.assertEqual((r.returncode, json.loads(r.stderr)["message"][:len(want)]), (1, want), pair)
+        self.run_l("set", "req-3", "state=active")
+        self.run_l("set", "y", "request=req-3")
+        self.assertEqual(self.requests()["req-3"]["children"], ["y"])
 
     def test_request_status_derives_from_its_children(self):
         def view(rid):
