@@ -49,5 +49,6 @@ run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
 denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, a commit message that names it included),
 and lets `cat`,
-`git log --` and `echo` of the deploy names and a `grep` of `mergePullRequest` run;
+`git log --` and `echo` of the deploy names a `grep` of `mergePullRequest`,
+and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.

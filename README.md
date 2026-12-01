@@ -207,6 +207,12 @@ Codex does not support a hook's `ask` (it runs the command), and agy under `--da
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
 The guard refuses `gh pr merge` anywhere in a command, a quoted `bash -c` or a commit message that names it included: it is the only merge gate, so it errs on the safe side (commit such a message with `git commit -F <file>`).
+Merges need the human,
+and the guard never blocks the human's path: it is a hook inside agent sessions,
+so `gh pr merge`,
+the GitHub page,
+`cos decide` and `cos queue --next` run from the human's own shell pass through no hook,
+and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`review_queue.py`'s `AGENT_MARKERS`) while the guard lets their command line run.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex opens a folder it does not trust on its "Trust this folder?"
