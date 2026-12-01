@@ -137,10 +137,12 @@ def listing(mine, sel, width, cap):
     a row counting the rest."""
     shown = len(mine) if len(mine) <= cap else cap - 1
     start = max(0, min(sel - shown // 2, len(mine) - shown))
-    rows = []
-    for n, i in enumerate(mine[start:start + shown], start):
+    window, rows = mine[start:start + shown], []
+    where = lambda i: "⏸ held" if i.get("held") else i["task"] or "-"
+    age_w, where_w = (max((len(f(i)) for i in window), default=0) for f in (lambda i: i["age"], where))
+    for n, i in enumerate(window, start):
         head = f"{'▶' if n == sel else ' '} {ICON[i['kind']]} "
-        tail = f"  {i['age']}  " + ("⏸ held" if i.get("held") else i["task"] or "-")
+        tail = f"  {i['age']:>{age_w}}  {where(i):<{where_w}}"
         room = max(10, width - len(head) - len(tail))
         rows.append(head + cut(title(i["ask"]), room).ljust(room) + tail)
     return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown else [])
@@ -152,7 +154,10 @@ def detail(i, width):
     st = i.get("status")
     meta = [i["id"], f"task {i['task'] or '-'}", f"PR {i['pr'] or '-'}"]
     meta += ([f"{st['status']}: {st['detail']}"] if st else []) + ([review_queue.stat(i["diff"])] if i["diff"] else [])
-    lines = [cut(title(i["ask"]), width)] + wrap(" · ".join(meta), width) + wrap(i.get("text") or i["ask"], width)
+    head, text = title(i["ask"]), i.get("text") or i["ask"]
+    # The text goes on from its title, so it does not show the title twice.
+    rest = text[len(head):].lstrip() if text.startswith(head) else text
+    lines = [cut(head, width)] + wrap(" · ".join(meta), width) + (wrap(rest, width) if rest else [])
     for n, o in enumerate((i.get("options") or [])[:9], 1):
         first = " 1 ★ " if n == 1 else f" {n} "
         lines += wrap(o + " (recommended)" * (n == 1), width, first, " " * len(first))

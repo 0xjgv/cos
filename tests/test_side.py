@@ -163,10 +163,10 @@ class Render(unittest.TestCase):
         self.assertTrue(lines[2].startswith("▶ ? question 1") and lines[2].endswith("5m  -"), lines[2])
         self.assertTrue(lines[3].startswith("  ⇡ merge #184 Harness fixes") and lines[3].endswith("5m  g"), lines[3])
         self.assertEqual(lines[4], "─" * 100)
-        self.assertEqual(lines[5:11], ["question 1", "cos-x:ask:#1 · task - · PR -", "question 1", "in full",
+        self.assertEqual(lines[5:10], ["question 1", "cos-x:ask:#1 · task - · PR -", "in full",
                                        " 1 ★ yes: do it (recommended)", " 2 no"])
-        self.assertEqual(lines[11], "─" * 100)
-        self.assertTrue(lines[12].startswith("TO-DO  no open requests") and lines[12].endswith("t open"), lines[12])
+        self.assertEqual(lines[10], "─" * 100)
+        self.assertTrue(lines[11].startswith("TO-DO  no open requests") and lines[11].endswith("t open"), lines[11])
         self.assertEqual(lines[-1], HELP)
         self.assertTrue(all(len(line) <= 100 for line in lines))
         lines = self.render([self.item(1), ready], sel=1, size=(140, 40))
@@ -177,7 +177,7 @@ class Render(unittest.TestCase):
         lines = self.render([self.item(1), self.item(2, options=[])], sel=1)
         self.assertEqual([line[:14] for line in lines if line[2:4] == "? "], ["  ? question 1", "▶ ? question 2"])
         text = "\n".join(lines)
-        self.assertIn("question 2\nin full", text)
+        self.assertIn("question 2\ncos-x:ask:#2 · task - · PR -\nin full", text)
         self.assertNotIn("question 1\nin full", text)
         self.assertNotIn("yes: do it", text)
 
@@ -230,7 +230,7 @@ class Render(unittest.TestCase):
         todo, = [line for line in folded if line.startswith("TO-DO")]
         self.assertTrue(todo.startswith("TO-DO  human 1 · chief 2") and todo.endswith("t open"), todo)
         self.assertNotIn("req-1", "\n".join(folded))
-        self.assertIn("question 1\nin full", "\n".join(folded))
+        self.assertIn("question 1\ncos-x:ask:#1 · task - · PR -\nin full", "\n".join(folded))
         opened = self.render([self.item(1)], asked=asked, todo=True)
         self.assertIn("\n".join(asked), "\n".join(opened))
         self.assertNotIn("in full", "\n".join(opened))
