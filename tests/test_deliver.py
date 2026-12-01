@@ -689,7 +689,7 @@ class Deliver(unittest.TestCase):
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
-                "stop_gate": None, "auto_revive": None, "auto_restart": None}
+                "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -709,17 +709,24 @@ class Deliver(unittest.TestCase):
         self.assertEqual(written(), want)
         self.assertEqual((run("--write", "--auto-restart", "off").returncode, written()),
                          (0, dict(want, auto_restart="off")))
+        want["auto_restart"] = "off"
+        self.assertEqual((run("--write", "--auto-watchdog", "off").returncode, written()),
+                         (0, dict(want, auto_watchdog="off")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, auto_watchdog="off")), "a later write keeps it")
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
                      ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
                      ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
-                     ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"]):
+                     ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"],
+                     ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"]):
             self.assertEqual(run(*args).returncode, 2, args)
-        self.assertEqual(written(), dict(want, auto_restart="off"), "a refused write changes nothing")
+        self.assertEqual(written(), dict(want, auto_watchdog="off"), "a refused write changes nothing")
         self.world({})
         self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
-                         (0, dict(want, auto_restart="on")), "with Reason down a write keeps the recorded identity")
+                         (0, dict(want, auto_restart="on", auto_watchdog="off")),
+                         "with Reason down a write keeps the recorded identity")
 
 
 if __name__ == "__main__":

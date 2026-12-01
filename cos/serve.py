@@ -66,8 +66,8 @@ def machine():
 
 
 def supervised(key, env=os.environ):
-    """Whether `cos serve` with env runs auto_revive or auto_restart, and why: COS_AUTO_REVIVE or COS_AUTO_RESTART at
-    1 or 0, else machine.json's on or off, else on."""
+    """Whether `cos serve` with env runs auto_revive, auto_restart or auto_watchdog, and why: COS_AUTO_<KEY> at 1 or 0,
+    else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -133,9 +133,11 @@ def main(args):
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started
-    # using) or `--auto-restart off` (restart-stale types into agent panes).
+    # using), `--auto-restart off` (restart-stale types into agent panes) or `--auto-watchdog off` (it messages leads,
+    # chiefs and the human).
     keep("revive", lambda: supervise("auto_revive", "revive", "--auto"))
     keep("restart", lambda: supervise("auto_restart", "restart-stale", "--auto"))
+    keep("watchdog", lambda: supervise("auto_watchdog", "watchdog", "--auto"))
     if args:
         threading.Event().wait()
     keep("distill", distill)

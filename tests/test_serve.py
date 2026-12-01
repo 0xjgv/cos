@@ -1,8 +1,8 @@
 """Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and, after its first wait,
 `cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
 refused while one runs, the orchestrator also running the endpoint on port 19080
-and distill, revive and restart-stale each minute unless machine.json or the env switches one off, and distill's
-weekend schedule on a fixed clock."""
+and distill, revive, restart-stale and the watchdog each minute unless machine.json or the env switches one off, and
+distill's weekend schedule on a fixed clock."""
 
 import contextlib
 import datetime
@@ -61,6 +61,22 @@ class SupervisedTests(unittest.TestCase):
                     os.environ["COS_AUTO_REVIVE"] = env
                 (state / "machine.json").write_text(json.dumps({"reason": "air", "auto_revive": value}))
                 self.assertEqual(serve.supervised("auto_revive"), want)
+
+    def test_the_watchdog_reads_cos_auto_watchdog_and_machine_json_auto_watchdog(self):
+        state = Path(tempfile.mkdtemp(prefix="cos supervised "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        for env, value, want in ((None, None, (True, "default")),
+                                 (None, "off", (False, "machine.json auto_watchdog")),
+                                 ("0", "on", (False, "COS_AUTO_WATCHDOG=0")),
+                                 ("1", "off", (True, "COS_AUTO_WATCHDOG=1"))):
+            with self.subTest(env=env, value=value), mock.patch.dict(os.environ, {"COS_STATE": str(state)}):
+                for key in ("LEDGER_DIR", "COS_AUTO_WATCHDOG"):
+                    os.environ.pop(key, None)
+                if env is not None:
+                    os.environ["COS_AUTO_WATCHDOG"] = env
+                (state / "machine.json").write_text(json.dumps({"reason": "air", "auto_watchdog": value,
+                                                                "auto_revive": "on"}))
+                self.assertEqual(serve.supervised("auto_watchdog"), want)
 
 
 class Stop(Exception):
@@ -145,7 +161,7 @@ class ServeTests(unittest.TestCase):
                                                      'echo \'{"workers": []}\'\n')
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
-                                                         "COS_AUTO_REVIVE", "COS_AUTO_RESTART")}
+                                                         "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -218,7 +234,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 4 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < 5 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -232,7 +248,8 @@ sys.exit(serve.main([]))
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
-        self.assertEqual(sorted(log.read_text().splitlines()), ["distill", "doctor --alert", "endpoint 19080", "revive --auto"])
+        self.assertEqual(sorted(log.read_text().splitlines()),
+                         ["distill", "doctor --alert", "endpoint 19080", "revive --auto", "watchdog --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
@@ -284,6 +301,15 @@ sys.exit(serve.main(["--host-only"]))
         restarts = count("restart-stale")
         wait_for(lambda: count("revive") >= stopped + 6)
         self.assertEqual(count("restart-stale"), restarts, "off in machine.json stops restart-stale too")
+
+    def test_the_watchdog_runs_each_tick_and_machine_json_off_stops_it_at_its_next_tick(self):
+        count = self.ticks()
+        wait_for(lambda: count("watchdog") >= 2)
+        (self.dir / "state/machine.json").write_text(json.dumps({"reason": "air", "auto_watchdog": "off"}))
+        time.sleep(0.5)
+        stopped, revives = count("watchdog"), count("revive")
+        wait_for(lambda: count("revive") >= revives + 3)
+        self.assertEqual(count("watchdog"), stopped, "off in machine.json stops the watchdog with no restart")
 
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):

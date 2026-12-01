@@ -57,7 +57,8 @@ an unreadable board with no task found `unknown`, and a close that is null or no
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>`,
 `--stop-gate block|off`,
-`--auto-revive on|off` and `--auto-restart on|off` recorded with this machine's Reason person (each null until set),
+`--auto-revive on|off`,
+`--auto-restart on|off` and `--auto-watchdog on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`) refused with nothing changed;
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`; `--auto-watchdog` with no value or `0`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity.

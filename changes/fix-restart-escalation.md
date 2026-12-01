@@ -9,7 +9,8 @@ but first puts the packet in the ledger inbox of the open task the session leads
 The deliver request and reply do not change.
 `ledger remind` is gone: nothing sent a reminder once the `Ledger` tick went, and `board --json` no longer has a task's `reminders`; a log with old `remind` events still loads.
 `cos serve` stamps `<state root>/.sweeps/<name>` when each of its doctor,
-revive and restart-stale loops starts and after each pass,
+revive,
+restart-stale and watchdog loops starts and after each pass,
 with its deadline and the uptime on a clock that stops in sleep,
 and `cos doctor` (and `--alert`) reports the loops late past their deadlines as one problem,
 `cos serve` hung or down.
