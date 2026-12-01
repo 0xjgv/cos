@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import doorbell  # noqa: E402
 import restart  # noqa: E402
 
+REAL_VIM = doorbell.vim
+
 RULE = "─" * 80
 
 
@@ -84,7 +86,7 @@ class Base(unittest.TestCase):
             mock.patch.object(doorbell, "me", lambda conv: self.a.who() if conv == "antigravity:g-1" else None),
             mock.patch.object(doorbell, "vim", lambda: self.a.vim),
             mock.patch.object(doorbell, "now", lambda: self.t),
-            mock.patch.object(doorbell, "rejoin", lambda conv: None),
+            mock.patch.object(doorbell, "rejoin", lambda conv: ""),
         ]
         for p in patches:
             p.start()
@@ -181,21 +183,37 @@ class Loop(Base):
             self.run_loop(int(doorbell.AGAIN_S / doorbell.STEP_S) + 2)
         self.assertEqual(ring.call_count, 2)
 
-    def test_the_chief_rejoins_its_prs_once_and_a_missed_wake_comes_as_mail(self):
+    def test_the_chief_rejoins_its_prs_once_reason_lists_it_and_keeps_a_missed_wake_until_sent(self):
         mock.patch.stopall()
         self.setUp_without_rejoin()
-        calls, sent = [], []
+        calls, sent, listed = [], [], iter([None, None])
 
         def resumed(conv, cwd):
             calls.append(conv)
             print("cos: a WAKE for https://github.com/o/r/pull/1 came while this session was closed:\nWAKE ci-failed")
-        with mock.patch.object(doorbell.claim, "resumed", resumed), \
-                mock.patch.object(doorbell.effects, "conversation_address", lambda conv, timeout=60: "me/chief"), \
-                mock.patch.object(doorbell.effects, "run", lambda *a, **k: (sent.append(a), (True, "", ""))[1]):
-            self.run_loop(4)
+
+        def run(*a, **k):
+            sent.append(a)
+            return (len(sent) > 1, "", "")  # the first send fails
+        with mock.patch.object(doorbell, "me", lambda conv: next(listed, self.a.who())), \
+                mock.patch.object(doorbell.claim, "resumed", resumed), \
+                mock.patch.object(doorbell.effects, "run", run):
+            self.run_loop(6)
         self.assertEqual(calls, ["antigravity:g-1"])
-        self.assertEqual([a[1:3] for a in sent], [("send", "me/chief")])
-        self.assertIn("WAKE ci-failed", sent[0][3])
+        self.assertEqual([a[1:3] for a in sent], [("send", "me/chief-antigravity")] * 2)
+        self.assertIn("WAKE ci-failed", sent[1][3])
+
+    def test_the_editor_mode_the_launch_names_beats_the_global_file(self):
+        home = self.tmp / "home"
+        (home / ".gemini/antigravity-cli").mkdir(parents=True)
+        (home / ".gemini/antigravity-cli/settings.json").write_text('{"editorMode": "vim"}')
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            os.environ.pop("COS_AGY_EDITOR", None)
+            self.assertTrue(REAL_VIM())
+            with mock.patch.dict(os.environ, {"COS_AGY_EDITOR": "default"}):
+                self.assertFalse(REAL_VIM())
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "nohome"), "COS_AGY_EDITOR": "vim"}):
+            self.assertTrue(REAL_VIM())
 
     def test_no_mail_or_no_conversation_yet_rings_nothing(self):
         self.a.unread = 0

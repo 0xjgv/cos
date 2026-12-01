@@ -162,18 +162,24 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
         self.stub_agy()
         log = self.root / "ledger" / "agy" / "doorbell.log"
-        self.script("cos", f"#!/bin/sh\necho \"cos from PATH: $*\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
+        self.script("cos", f"#!/bin/sh\necho \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
         self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {os.path.realpath(self.root / 'ledger')} {pid} block:first", log.read_text())
+        self.assertIn("editor=\n", log.read_text())
         found = lambda: subprocess.run(["pgrep", "-f", f"doorbell.py {self.root / 'ledger'}"], capture_output=True).stdout
         self.wait_for(lambda: not found())
         log.unlink()
         self.launched(self.cli("chief", "--harness", "agy", "--report"))
         time.sleep(0.5)
         self.assertFalse(log.exists())
+        # The editor mode a per-session --settings names reaches the doorbell, since it types vim keys by it.
+        self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"editorMode": "vim"}',
+                               env=dict(self.env, REX_BLOCK="block:first")))
+        self.wait_for(lambda: log.is_file() and "editor=vim" in log.read_text())
+        self.wait_for(lambda: not found())
 
     def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
         self.stub_agy()

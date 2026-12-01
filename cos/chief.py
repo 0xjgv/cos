@@ -278,6 +278,20 @@ def agy_settings(args):
     return ["--settings", json.dumps(AGY_SETTINGS), *args]
 
 
+def editor_mode(args):
+    """The editorMode agy's last --settings names (an inline object or a file), or None."""
+    opts = args[:args.index("--")] if "--" in args else args
+    given = [opts[i + 1] for i, a in enumerate(opts[:-1]) if a == "--settings"] + \
+        [a[len("--settings="):] for a in opts if a.startswith("--settings=")]
+    for value in reversed(given):
+        try:
+            mine = json.loads(value if value.lstrip().startswith("{") else Path(value).read_text())
+        except (OSError, ValueError):
+            continue
+        return mine.get("editorMode") if isinstance(mine, dict) else None
+    return None
+
+
 def doorbell(ledger, env):
     """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
     for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
@@ -369,7 +383,8 @@ def launch(args):
             command = ["agy", *folder, "--model", AGY_MODEL, "--dangerously-skip-permissions", *agy_settings(args),
                        *first]
             if os.environ.get("REX_BLOCK") and session:
-                doorbell(ledger, env)
+                mode = editor_mode(command)
+                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
             os.execvpe(command[0], command, env)
         settings = {"outputStyle": "Concise", "advisorModel": "off"}
         command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),
