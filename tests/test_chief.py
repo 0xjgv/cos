@@ -2,7 +2,6 @@ import http.server
 import json
 import os
 import shlex
-import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -163,18 +162,20 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
         self.stub_agy()
         log = self.root / "ledger" / "agy" / "doorbell.log"
-        # The stub notes its pid, which the doorbell keeps through each exec, so the test can wait for its end; a
-        # doorbell left running is killed before the temp dir goes, as it writes Python's bytecode cache into its HOME.
-        pids = self.root / "doorbell.pids"
-        found = lambda: [int(p) for p in (pids.read_text().split() if pids.exists() else []) if self.running(int(p))]
-        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in found()])
+        # The stub notes its pid, which the doorbell keeps through each exec, so the test can wait for its end: a pid
+        # whose command still names this ledger. One left running is killed before the temp dir goes, since it
+        # writes Python's bytecode cache into the temporary HOME.
+        pids, ledger = self.root / "doorbell.pids", os.path.realpath(self.root / "ledger")
+        command = lambda p: subprocess.run(["ps", "-ww", "-o", "command=", "-p", p], capture_output=True, text=True).stdout
+        found = lambda: [int(p) for p in (pids.read_text().split() if pids.exists() else []) if ledger in command(p)]
+        self.addCleanup(lambda: [subprocess.run(["kill", "-KILL", str(p)]) for p in found()])
         self.script("cos", f"#!/bin/sh\necho $$ >>{shlex.quote(str(pids))}\n"
                            f"echo \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
         self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
-        self.assertIn(f"cos from PATH: doorbell {os.path.realpath(self.root / 'ledger')} {pid} block:first", log.read_text())
+        self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
         log.unlink()
@@ -222,15 +223,6 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         if proc.poll() is None:
             proc.kill()
         proc.communicate(timeout=5)
-
-    def running(self, pid):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:  # the pid is another user's now
-            return True
-        return True
 
     def wait_for(self, check):
         deadline = time.monotonic() + 6
