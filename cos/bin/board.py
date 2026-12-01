@@ -102,8 +102,9 @@ def show(ledger, objects, live, one_line):
         print("cos board: ledger read failed", file=sys.stderr)
         return 1
     status = show_tasks(board, env, objects, live, one_line) if live or objects is not None else 1
-    # Cut to a terminal's width only: the chief reads cos board through a pipe, and a cut title loses the ask.
-    asked = requests_lines(board, shutil.get_terminal_size().columns - 2 if sys.stdout.isatty() else sys.maxsize)
+    # Cut to the human's terminal only: a cut title loses the ask, and a chief may run on a terminal (agy does).
+    human = sys.stdout.isatty() and os.environ.get("COS_ROLE") != "chief"
+    asked = requests_lines(board, shutil.get_terminal_size().columns - 2 if human else sys.maxsize)
     if asked:
         print("\n".join(["requests:"] + ["  " + line for line in asked]))
     return status

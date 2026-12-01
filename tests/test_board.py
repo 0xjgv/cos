@@ -272,9 +272,11 @@ class Board(unittest.TestCase):
         section = ["requests:", "  a:", f"    {fix} working Fix the login page",
                    "  chief:", f"    {docs} pending Write the docs for the login fix once it merges"]
         env = {"LEDGER_DIR": str(self.ledger), "COLUMNS": "50"}
-        # Only a terminal cuts a title to its width: the chief reads cos board through a pipe.
+        # Only the human's terminal cuts a title to its width.
         self.assertEqual(self.on_a_terminal("board", env=env).splitlines()[-5:],
                          section[:-1] + [f"    {docs} pending Write the docs for the login f…"])
+        # A chief's own run on a terminal (agy runs commands on one) keeps the whole title.
+        self.assertEqual(self.on_a_terminal("board", env=dict(env, COS_ROLE="chief")).splitlines()[-5:], section)
         got = self.cos("board", env=env)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         lines = got.stdout.splitlines()
