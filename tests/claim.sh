@@ -394,7 +394,7 @@ chief 1
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, another chief's record" "$(agy SessionStart g-1 /w)" ""
 [[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart named a chief it does not descend from"
 chief $$
-LEDGER_DIR=$tmp/agy-ledger session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
+LEDGER_DIR=$tmp/agy-ledger COS_ROLE=lead session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
 [[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart outside a chief named the conversation"
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, the chief" "$(agy SessionStart g-1 /w)" ""
 jq -e '.conv == "g-1" and .previous == "old" and .procs[0].pid > 1' "$tmp/agy-ledger/chief.json" >/dev/null ||

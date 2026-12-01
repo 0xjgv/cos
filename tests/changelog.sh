@@ -14,6 +14,7 @@ echo "\$*" >"$tmp/make-ran"
 exit 1
 SH
 chmod +x "$tmp/bin/make"
+unset BUMP
 export PATH="$tmp/bin:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 cp "$src/scripts/changelog.sh" "$src/scripts/release.sh" "$tmp/repo/scripts/"
 cd "$tmp/repo"
@@ -38,6 +39,10 @@ sh scripts/release.sh 2>"$tmp/err" || status=$?
 [[ $(cat "$tmp/err") == "release: changes/ holds entries CHANGELOG.md lacks; run sh scripts/changelog.sh 1.2.3 and commit it first" ]] \
     || fail "release with fragments: stderr '$(cat "$tmp/err")'"
 [[ ! -e "$tmp/make-ran" ]] || fail "release with fragments ran make"
+for bump in minor:1.3.0 major:2.0.0; do
+    BUMP=${bump%:*} sh scripts/release.sh 2>"$tmp/err" && fail "release BUMP=${bump%:*}: exited 0"
+    grep -qF "changelog.sh ${bump#*:} and" "$tmp/err" || fail "release BUMP=${bump%:*}: stderr '$(cat "$tmp/err")'"
+done
 
 status=0
 sh scripts/changelog.sh v1.2.3 2>/dev/null || status=$?
