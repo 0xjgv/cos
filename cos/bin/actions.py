@@ -338,21 +338,30 @@ def transcript(conv):
     return max(found, key=os.path.getmtime) if found else None
 
 
-def lines(path):
+def session_files(path):
+    return [path] + sorted(glob.glob(os.path.join(glob.escape(os.path.splitext(path)[0]), "subagents", "*.jsonl")))
+
+
+def numbered(path):
+    """A torn line, as the tail of a transcript still being written, is skipped."""
     try:
         with open(path, "rb") as fh:
             data = fh.read()
     except FileNotFoundError:
         return []
     out = []
-    for line in data.split(b"\n")[:-1]:
+    for n, line in enumerate(data.split(b"\n")[:-1], 1):
         try:
             r = json.loads(line)
         except ValueError:
             continue
         if isinstance(r, dict):
-            out.append(r)
+            out.append((n, r))
     return out
+
+
+def lines(path):
+    return [r for _, r in numbered(path)]
 
 
 def closes(events):
