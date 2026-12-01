@@ -345,7 +345,7 @@ def main(kind=None):
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
     if event == "PreToolUse":
-        denied = gated((hook.get("tool_input") or {}).get("command"))
+        denied = gated(hook["tool_input"]["command"])
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
             print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
@@ -382,7 +382,7 @@ def main(kind=None):
         return
     if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
         return
-    command, cwd = (hook.get("tool_input") or {}).get("command"), hook.get("cwd")
+    command, cwd = hook["tool_input"]["command"], hook["cwd"]
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
         return
     if not conversation(conv):
