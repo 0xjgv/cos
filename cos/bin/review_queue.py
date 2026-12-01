@@ -142,7 +142,7 @@ def send(ledger, t, text, live):
 
 def chief_conversations(ledger):
     """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
-    another harness's from chief.json, which its SessionStart hook writes."""
+    another harness's from chief.json, which its SessionStart hook writes at the human's first prompt: none before."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
