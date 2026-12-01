@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec>] [--requires <skills>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -21,12 +21,12 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
-repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness=""
+repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness="" requires=""
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
     --code-mode) mode=codemode; shift; continue ;;
-    --repo|--branch|--title|--brief|--done|--profile|--harness) (( $# >= 2 )) || die "$usage" ;;
+    --repo|--branch|--title|--brief|--done|--profile|--harness|--requires) (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
   case $1 in
@@ -37,6 +37,10 @@ while (( $# )); do
     --done) done_text=$2 ;;
     --profile) profile=$2 ;;
     --harness) harness=$2 ;;
+    --requires)
+      [[ $2 =~ ^[a-z0-9][a-z0-9:-]*(,[a-z0-9][a-z0-9:-]*)*$ ]] ||
+        die "--requires takes skill names joined by commas, each [a-z0-9][a-z0-9:-]*, with no spaces: '$2'"
+      requires=$2 ;;
   esac
   shift 2
 done
@@ -44,7 +48,7 @@ done
 [[ -n $lead ]] || die "$usage"
 [[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
 if (( recover )); then
-  [[ -z $repo$branch$title$brief$done_text$mode$profile$harness ]] || die "$usage"
+  [[ -z $repo$branch$title$brief$done_text$mode$profile$harness$requires ]] || die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
   # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default is the plain lead.
@@ -387,7 +391,7 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${owner:+"owner=$owner"} "parent=$parent")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${requires:+"requires=$requires"} ${owner:+"owner=$owner"} "parent=$parent")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
