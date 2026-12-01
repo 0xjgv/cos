@@ -40,4 +40,5 @@ saying so,
 and records `harness: agy` there,
 a second Claude chief is refused,
 and once the Claude chief exits each harness keeps its ledger;
-in a repo an agy chief recorded first, a Claude chief takes `cos-<repo dir>.claude`.
+in a repo an agy chief recorded first, a Claude chief takes `cos-<repo dir>.claude`;
+and a ledger holding only a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record, counts as a Claude chief's, so an agy chief takes `cos-<repo dir>.agy`.

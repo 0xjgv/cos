@@ -180,7 +180,8 @@ the chief's terms forbid merging either way.
 
 Two chiefs can run for one repo at once, each on its own ledger.
 With no `LEDGER_DIR`, `cos chief --harness <h>` takes `cos-<repo dir>` unless a chief on another harness recorded it first, live or exited; then it takes `cos-<repo dir>.<h>` (a repo's ledger name never holds a `.`, so it is no other repo's).
-So a Claude chief and an agy or Codex chief split the work, and a second chief on the same harness is refused, as before.
+A ledger whose chief this build cannot read (a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record) counts as a Claude chief's.
+So a Claude chief and an agy chief (a Codex one too, once `cos chief --harness codex` lands with #180) split the work, and a second chief on the same harness is refused, as before.
 The ledger split is what makes this safe,
 not the harness: everything a chief owns lives in its ledger (its `driver` inbox, `chief.json`, board, held starts, auto-close refusals and the human's answers to its `-` asks),
 and what is not per ledger goes by conversation (Owner objects, revive, a close's task lookup).

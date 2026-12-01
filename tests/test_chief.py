@@ -242,6 +242,14 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual(chief("myrepo")[1], state.resolve() / "cos-myrepo")
         self.assertEqual(chief("other", "--harness", "agy")[1], state.resolve() / "cos-other")
         self.assertEqual(chief("other")[1], state.resolve() / "cos-other.claude")
+        # A ledger this build cannot read the chief of (cos 0.9's chief.json or chief.lock, or tasks alone) is a
+        # Claude chief's, since only Claude chiefs ran before the harness was recorded.
+        for name, f, text in (("old-json", "chief.json", '{"pid": 1, "start": "then"}'), ("old-lock", "chief.lock", ""),
+                              ("old-tasks", "events.jsonl", "")):
+            subprocess.run(["git", "init", "-q", self.root / name], check=True)
+            (state / f"cos-{name}").mkdir(parents=True)
+            (state / f"cos-{name}" / f).write_text(text)
+            self.assertEqual(chief(name, "--harness", "agy")[1], state.resolve() / f"cos-{name}.agy", name)
 
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "codex"], ["--harness"]):

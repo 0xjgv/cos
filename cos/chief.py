@@ -162,10 +162,13 @@ def legacy(ledger):
 def home(name, harness):
     """The ledger a chief on harness takes in a repo whose ledger is <state>/<name>: that one, unless a chief on
     another harness recorded it first; then <name>.<harness>, its own. A ledger is one chief's: its inbox, record
-    and board are that chief's alone. A repo's ledger name holds no '.', so <name>.<harness> is no repo's."""
+    and board are that chief's alone. A repo's ledger name holds no '.', so <name>.<harness> is no repo's. A ledger
+    with no record this build reads (none yet, a cos 0.9 chief.json or chief.lock) is a Claude chief's: only a
+    Claude chief ran before cos recorded the harness."""
     ledger = (state_root() / name).resolve()
     rec = recorded(ledger)
-    first = (rec.get("harness") or "claude") if rec else "claude" if legacy(ledger) else harness
+    used = any((ledger / f).exists() for f in ("events.jsonl", "chief.json", "chief.lock"))
+    first = (rec.get("harness") or "claude") if rec else "claude" if used else harness
     if first == harness:
         return ledger
     print(f"cos chief: {ledger.name} is the {first} chief's ledger; this {harness} chief keeps its own, "
