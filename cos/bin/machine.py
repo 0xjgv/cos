@@ -7,8 +7,7 @@ else off>, "auto_revive" and "auto_restart": <off: `cos serve` stops running `co
 `cos restart-stale --auto`; else on>}, kept in <state root>/machine.json so the hooks and the host name their machine
 with no network call.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]
-                            [--auto-revive on|off] [--auto-restart on|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off]]
 """
 import json
 import os
