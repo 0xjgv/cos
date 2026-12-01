@@ -20,9 +20,10 @@ SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPO
 # name `cos chief --harness` takes and chief.json records. preset_id: cos names a new chief's conversation at launch;
 # without it the chief's SessionStart hook records it. stop: the decision a Stop hook answers to refuse a stop.
 # unclean_end: the SessionEnd reasons that are no clean exit (a closed Claude Code pane gives other; Codex gives
-# other on /quit too). README's Harnesses has the rest of the contract; tests/test_harness_contract.py runs over this.
+# other on /quit, and no reason tells that from a hangup, so a Codex exit is never marked clean). README's Harnesses has the rest of the contract; tests/test_harness_contract.py runs over this.
 HARNESSES = {
-    "codex": {"env": "CODEX_THREAD_ID", "cli": "codex", "preset_id": False, "stop": "block", "unclean_end": ()},
+    "codex": {"env": "CODEX_THREAD_ID", "cli": "codex", "preset_id": False, "stop": "block",
+              "unclean_end": ("other",)},
     "claude-code": {"env": "CLAUDE_CODE_SESSION_ID", "cli": "claude", "preset_id": True, "stop": "block",
                     "unclean_end": ("other",)},
     "antigravity": {"env": "ANTIGRAVITY_CONVERSATION_ID", "cli": "agy", "preset_id": False, "stop": "continue",

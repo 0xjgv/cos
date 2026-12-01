@@ -83,7 +83,7 @@ class Contract(unittest.TestCase):
 
     # Launch
 
-    def launch(self, kind):
+    def launch(self, kind, extra=()):
         """cos chief --harness <cli> run against a stub of that CLI, from a shell that carries another session's
         identity: (the stub's argv, its env, the ledger)."""
         cli = identities.HARNESSES[kind]["cli"]
@@ -94,7 +94,7 @@ class Contract(unittest.TestCase):
         env = dict(self.env, LEDGER_DIR=str(ledger), CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer",
                    CODEX_THREAD_ID="outer", ANTIGRAVITY_CONVERSATION_ID="outer", REASON_NETWORK_AGENT="x",
                    REASON_NETWORK_SESSION="outer")
-        done = subprocess.run([*CLI, "chief", "--harness", cli], cwd=self.root, env=env, capture_output=True,
+        done = subprocess.run([*CLI, "chief", "--harness", cli, *extra], cwd=self.root, env=env, capture_output=True,
                               text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         argv, got = json.loads(report.read_text())
@@ -188,6 +188,20 @@ class Contract(unittest.TestCase):
                     config = self.codex_config(argv)
                     self.assertEqual({k: json.loads(config[f"shell_environment_policy.set.{k}"]) for k in ROLE}, want)
 
+    def test_a_codex_chief_keeps_the_callers_model_and_flags_and_resumes_as_codex_does(self):
+        # codex refuses an option given twice, and resumes with a subcommand, a bare one opening its picker.
+        for extra, head, model in ((["-m", "gpt-x"], [], ["-m", "gpt-x"]),
+                                   (["--resume", "t-1"], ["resume", "t-1"], ["-m", "gpt-6.2-astra"]),
+                                   (["--resume"], ["resume"], ["-m", "gpt-6.2-astra"])):
+            with self.subTest(extra):
+                argv, _, _ = self.launch("codex", extra)
+                self.assertEqual(argv[:len(head)], head)
+                self.assertEqual([a for i, a in enumerate(argv) if a in ("-m", "--resume")
+                                  or i and argv[i - 1] == "-m"], model)
+                self.assertEqual(argv.count("--dangerously-bypass-approvals-and-sandbox"), 1)
+        argv, _, _ = self.launch("codex", ["--dangerously-bypass-approvals-and-sandbox"])
+        self.assertEqual(argv.count("--dangerously-bypass-approvals-and-sandbox"), 1)
+
     def test_a_chief_is_recorded_with_its_harness(self):
         for kind in self.kinds():
             with self.subTest(kind):
@@ -277,12 +291,15 @@ class Contract(unittest.TestCase):
 
     def test_session_end_marks_a_clean_exit_by_its_harness_rule(self):
         ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
+        # Claude Code's /exit is clean; Codex's /quit gives reason other, which a hangup may give too, so a Codex
+        # exit is never marked and its lead stays resumable. agy has no SessionEnd.
+        clean = {"claude-code": True, "codex": False}
         for kind in self.kinds():
             if not (FIXTURES / kind / "SessionEnd.json").exists():
-                continue  # agy has no SessionEnd: cos revive never resumes an agy session.
+                continue
             with self.subTest(kind):
                 self.hook(kind, self.payload(kind, "SessionEnd", "e-1", self.root))
-                self.assertTrue((ended / f"{kind}:e-1").exists(), f"the captured /quit of {kind} is a clean exit")
+                self.assertEqual((ended / f"{kind}:e-1").exists(), clean[kind])
         hangup = dict(self.payload("claude-code", "SessionEnd", "e-2", self.root), reason="other")
         self.hook("claude-code", hangup)
         self.assertFalse((ended / "claude-code:e-2").exists(), "a closed Claude Code pane ends with reason other")

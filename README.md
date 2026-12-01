@@ -189,7 +189,7 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | cos's hooks on a chief | `PreToolUse` in `--settings`; the rest from the user's settings (Who gets a WAKE) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
-| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd` (Codex gives `other` on `/quit`) | none |
+| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | none: Codex gives `other` on `/quit`, which a hangup may give too | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
 Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
@@ -203,6 +203,8 @@ A Claude Code chief therefore no longer holds a merge for your approval in its p
 Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
 `cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings`, beside the hooks of the user's own settings, and a Codex lead every hook through `rex-agents launch --config` when `rex-agents launch --help` lists it;
 without it a Codex lead runs `cos watch <PR url>` once its PR opens, as its preface says, and only its terms keep it from merging.
+A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
+The guard reads a command in run position (after `;`, `&&`, `|`, `(` or variable assignments): a commit message or a grep that only names `gh pr merge` runs.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex trusts a project, and so runs its hooks and config, only once the human said so; a launch cannot grant that per session.

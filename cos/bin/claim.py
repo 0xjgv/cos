@@ -42,9 +42,11 @@ STARTS = r"(?:^|[;&|(]\s*)"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
 RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
-HUMAN_GATED = (re.compile(r"\bgh\s+pr\s+merge\b"),
-               re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
-               re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
+# gh in run position, after any variable assignments: text that only names `gh pr merge` (a commit message, a grep) runs.
+GH = STARTS + r"(?:\w+=\S*\s+)*(?:command\s+)?(?:\S*/)?gh\s+"
+HUMAN_GATED = (re.compile(GH + r"pr\s+merge\b", re.M),
+               re.compile(GH + r"api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE | re.M),
+               re.compile(GH + r"api\b.*\bmergePullRequest\b", re.M),
                re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))

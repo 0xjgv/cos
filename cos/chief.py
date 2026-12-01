@@ -181,7 +181,7 @@ def check(ledger, conv):
     if rec is None:
         return None
     procs = alive(rec)
-    harness = rec.get("harness") or "claude"
+    harness = rec.get("harness") if rec.get("harness") in KINDS else "claude"
     home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and harness == "claude" else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: (f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief "
@@ -332,19 +332,25 @@ def codex_command(args, conv, prompt, env):
               **{f"hooks.{e}": hook for e in CODEX_HOOKS},
               **{f"shell_environment_policy.set.{k}": toml(v) for k, v in sorted(env.items())
                  if k.startswith(CODEX_SHELL_ENV)}}
-    # conv is the last --resume's value (conversation()); every --resume goes, since codex takes none.
+    # conv is the last --resume's value (conversation()); every --resume goes, since codex takes none, and a bare one
+    # opens codex's picker, as claude's does.
     end = args.index("--") if "--" in args else len(args)
-    rest, value = [], False
+    rest, value, resume = [], False, False
     for i, a in enumerate(args):
         if value or i < end and a.startswith("--resume="):
             value = False
         elif i < end and a == "--resume":
-            value = i + 1 < end and not args[i + 1].startswith("-")
+            value, resume = i + 1 < end and not args[i + 1].startswith("-"), True
         else:
             rest.append(a)
-    return ["codex", *(["resume", conv] if conv else []), "-m", CODEX_MODEL,
+    # codex refuses an option given twice: the caller's -m or bypass flag stands alone.
+    given = lambda *flags: any(a in flags or a.startswith(tuple(f"{f}=" for f in flags if f.startswith("--")))
+                               for a in rest[:rest.index("--") if "--" in rest else len(rest)])
+    return ["codex", *(["resume", *([conv] if conv else [])] if resume else []),
+            *([] if given("-m", "--model") else ["-m", CODEX_MODEL]),
             *(a for k, v in config.items() for a in ("-c", f"{k}={v}")),
-            "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", *rest]
+            *(f for f in ("--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust")
+              if not given(f)), *rest]
 
 
 def launch(args):
