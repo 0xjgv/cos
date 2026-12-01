@@ -1,6 +1,7 @@
 The chief is the only router of questions: a lead sends every question to it, one that comes up while the human steers it in its pane included, and the chief answers what it can and files only the rest with `ledger ask <lead> --to human --option …`, its pick first.
 Its prompt lists what is the human's (merges, anything destructive or that leaves our systems, visual or UX approval, user-facing copy, product or preference calls, access it lacks) and forbids holding a question only in chat.
 `cos decide` now tells the asker every approve or reject of an ask, a ready PR or a stalled PR in one line (the item, the verdict, the option's text, the reason): the task's lead, or the ledger's chief for a task-less ask.
+A ready or stalled PR's reject now reaches its lead in that same one-line form, naming its queue item, with what to do after it.
 The same `ledger decide` write (its new `--tell NAME --text TEXT`) files that line as an inbox item for the asker, keyed `decision:<id>#<seq>`, which `cos decide` closes once the line reaches the asker's live session or a gone lead's resume.
 An answer that can no longer help (the lead's task ended, its PR merged or closed) closes its item undelivered and says so; a reject of a PR that merged meanwhile no longer exits 1.
 An asker it cannot reach keeps the item, `cos board` shows it, and `cos decide` exits 1.

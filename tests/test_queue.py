@@ -410,9 +410,10 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:ready:r", "reject", "--reason", "split the migration")
         self.assertIn("told r: sent to its session", out)
         self.assertEqual(self.decision()["reason"], "split the migration")
-        sent = self.read("sent")
-        self.assertTrue(sent.startswith("me/r@m cos decide: the human rejected your PR https://github.com/o/r/pull/1 "
-                                        "@ 1111111: split the migration"), sent)
+        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 "
+                                        "@ 1111111): reject, reason: split the migration; treat it as a review that requested "
+                                        'changes: fix what it names, record the correction (ledger say "$LEDGER_AS" '
+                                        '"lesson: ..."), push once, then end your turn'])
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
         self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
@@ -424,7 +425,8 @@ class Queue(unittest.TestCase):
         self.g_record()
         out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
         self.assertIn("told g: reopened with it", out)
-        self.assertIn("g me cos decide: the human rejected your PR https://github.com/o/r/pull/2 @ 2222222: wrong base",
+        self.assertIn("g me cos decide: the human decided cos-x:ready:g (your PR https://github.com/o/r/pull/2 @ 2222222): "
+                      "reject, reason: wrong base; treat it as a review",
                       self.read("resumed"))
         self.assertEqual(self.read("sent"), "")
         # Placed in the playground: a bare resume of a lead launched --with an ended lead would refuse.

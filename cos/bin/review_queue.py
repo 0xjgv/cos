@@ -105,9 +105,8 @@ VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
                  ("CODEX_THREAD_ID", "a Codex session"))
-REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
-            "Treat it as a review that requested changes: fix what it names, record the correction "
-            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
+REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
+            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 
 
 def lead_pane(t, live, reads, env=None):
@@ -510,12 +509,12 @@ def answer(item, verdict, reason, merged):
         return None, None
     option, note = picked(item, verdict, reason)
     short = verdict + (f', option "{option}"' if option else "") + (f", reason: {note}" if note else "")
-    if kind != "ask" and verdict == "reject":
-        return REJECTED.format(pr=item["pr"], sha=item["sha"][:7], reason=reason), short
     subject = f'your question "{item["ask"]}"' if kind == "ask" else f"your PR {item['pr']} @ {item['sha'][:7]}"
-    done = f", merged it ({merged})" if merged else ", the human merges it on GitHub" if kind == "stalled" else ""
+    done = f", merged it ({merged})" if merged else ", the human merges it on GitHub" \
+        if kind == "stalled" and verdict == "approve" else ""
     return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
-            + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")), short
+            + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
+            + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
 
 
 def act(item, qid, verdict, reason, live):
