@@ -475,6 +475,17 @@ ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
 cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
 
+grep -q 'requires=' "$tmp/log" && fail "a start with no --requires set requires: $(cat "$tmp/log")"
+for bad in "a, b" A "" "a,,b"; do
+  refuses "requires '$bad'" "cos-start: --requires takes skill names joined by commas, each [a-z0-9][a-z0-9:-]*, with no spaces: '$bad'" \
+    s "${ok_args[@]}" --requires "$bad"
+done
+printf 'Run the skills.\n' >"$tmp/brief s.md"
+rm -f "$tmp/log"
+start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
+grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+  fail "requires: no requires field: $(cat "$tmp/log")"
+
 profile_heading='## Profile: poteto'
 needs_plugin="cos-start: profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
 printf 'Settle the design.\n' >"$tmp/brief p.md"
@@ -834,6 +845,7 @@ recover >/dev/null || fail "second recover: exited $?"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
 jq '.fields.mode = "codemode"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
+refuses "recover --requires" "cos-start: $usage" --recover r --requires no-comments
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
