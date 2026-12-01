@@ -32,14 +32,13 @@ def named(value, name):
     return isinstance(value, str) and (value == name or value.endswith(":" + name))
 
 
-def kind(use, name):
-    """The signal a tool_use block gives for `name`, or None."""
+def kind(use, name, path):
+    """The signal a tool_use block gives for `name`, whose SKILL.md `path` matches, or None."""
     tool, inp = use.get("name"), use.get("input")
     if not isinstance(inp, dict):
         return None
     if tool == "Skill" and named(inp.get("skill"), name):
         return "skill"
-    path = re.compile(r"(?:^|[\s/\"'=])skills/" + re.escape(name) + r"/SKILL\.md(?![\w.-])")
     if tool == "Read" and isinstance(inp.get("file_path"), str) and path.search(inp["file_path"]) \
             or tool == "Bash" and isinstance(inp.get("command"), str) and path.search(inp["command"]):
         return "read"
@@ -51,6 +50,7 @@ def kind(use, name):
 def audit(path, skills):
     """{skill: [(signal, file, line)]} over the session's files, each tool call once by its id."""
     seen, found = set(), {s: [] for s in skills}
+    paths = {s: re.compile(r"(?:^|[\s/\"'=])skills/" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
     for f in actions.session(path):
         for n, r in actions.numbered(f):
             m = r.get("message")
@@ -61,7 +61,7 @@ def audit(path, skills):
                     continue
                 seen.add(b.get("id"))
                 for s in skills:
-                    k = kind(b, s)
+                    k = kind(b, s, paths[s])
                     if k:
                         found[s].append((k, f, n))
     return found
