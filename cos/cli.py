@@ -865,15 +865,11 @@ def _session_problems(procs):
 
 
 def _machine():
-    sys.path.append(str(PKG / "bin"))
-    import machine
-    return machine.read() or {}
+    return serve_loop.machine().read() or {}
 
 
 def _notify_to():
-    sys.path.append(str(PKG / "bin"))
-    import machine
-    return machine.notify_to()
+    return serve_loop.machine().notify_to()
 
 
 def _role():
@@ -1098,8 +1094,11 @@ def doctor(args):
                 line(f"restate admin {ingress.admin_url()}: up")
             for text in found.values():
                 line(text, problem=True)
+    # cos serve's environment is its installed job's, not this shell's.
+    job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
+    serve_env = (job or {}).get("EnvironmentVariables") or {}
     for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale")):
-        on, why = serve_loop.supervised(key)
+        on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)

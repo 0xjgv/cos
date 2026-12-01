@@ -115,6 +115,7 @@ class ServeTests(unittest.TestCase):
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: (self.dir / "rex-agents.log").exists())
         self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
+        time.sleep(2)  # revive's own read comes before it writes revives.json
         self.assertFalse((self.dir / "state/.sessions/revives.json").exists(), "restart-stale alone, not revive")
         self.assertIsNone(proc.poll())
 

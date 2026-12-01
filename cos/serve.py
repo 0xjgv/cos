@@ -31,17 +31,22 @@ def doctor():
         time.sleep(DOCTOR_S)
 
 
-def supervised(key):
-    """Whether `cos serve` runs auto_revive or auto_restart, and why: COS_AUTO_REVIVE or COS_AUTO_RESTART at 1 or 0,
-    else machine.json's on or off, else on."""
-    name = "COS_" + key.upper()
-    if os.environ.get(name) in ("0", "1"):
-        return os.environ[name] == "1", f"{name}={os.environ[name]}"
+def machine():
+    """cos/bin/machine.py, which imports its siblings from that directory."""
     bin_dir = str(Path(__file__).parent / "bin")
     if bin_dir not in sys.path:
         sys.path.append(bin_dir)
     import machine
-    value = (machine.read() or {}).get(key)
+    return machine
+
+
+def supervised(key, env=os.environ):
+    """Whether `cos serve` with env runs auto_revive or auto_restart, and why: COS_AUTO_REVIVE or COS_AUTO_RESTART at
+    1 or 0, else machine.json's on or off, else on."""
+    name = "COS_" + key.upper()
+    if env.get(name) in ("0", "1"):
+        return env[name] == "1", f"{name}={env[name]}"
+    value = (machine().read() or {}).get(key)
     return value != "off", f"machine.json {key}" if value else "default"
 
 

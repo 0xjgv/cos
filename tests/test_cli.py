@@ -643,7 +643,13 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
         (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off"}')
-        self.env["COS_AUTO_RESTART"] = "0"
+        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
+        agents = self.home / "Library/LaunchAgents"
+        agents.mkdir(parents=True)
+        (agents / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(
+            {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"],
+             "EnvironmentVariables": {"PATH": "/bin", "COS_AUTO_RESTART": "0"}}))
+        self.env["COS_AUTO_REVIVE"] = "1"
         got = self.doctor()
         self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)

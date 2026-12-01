@@ -664,9 +664,12 @@ class Deliver(unittest.TestCase):
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
                      ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
                      ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
-                     ["--write", "--auto-restart", "OFF"], ["--write", "--stop-gate", "on"], ["--write", "--auto_revive", "on"]):
+                     ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), dict(want, auto_restart="off"), "a refused write changes nothing")
+        self.world({})
+        self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
+                         (0, dict(want, auto_restart="on")), "with Reason down a write keeps the recorded identity")
 
 
 if __name__ == "__main__":

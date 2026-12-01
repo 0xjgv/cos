@@ -49,4 +49,5 @@ and `cos machine --write --orchestrator <person>`,
 `--stop-gate block|off`,
 `--auto-revive on|off` and `--auto-restart on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`) refused with nothing changed.
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`) refused with nothing changed;
+and a write while Reason names no machine keeping the recorded identity.

@@ -88,7 +88,8 @@ def main(args):
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
-    m = (probe() if args else read() or probe())
+    # A write with Reason down keeps the recorded identity, so a switch still lands.
+    m = (probe() or read() if args else read() or probe())
     if m is None:
         print("cos machine: reason-network who --json names no machine", file=sys.stderr)
         return 1
