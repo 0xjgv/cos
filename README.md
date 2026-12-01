@@ -723,6 +723,7 @@ else one line per problem.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
 Their brief names the starting revision, review scope and verified test runner.
+For new work whose shape is open, the chief sharpens the brief first: what a top practitioner would add, the raw material to start from, the methods, the outside check that shows the result right, evidence before a `QUESTION:` checkpoint before code, and the user's request quoted under `User's words`.
 Existing-PR maintenance reviews the assigned changes; a new feature reviews the full diff.
 Detailed logs stay in evidence files, and messages carry decisions and changes.
 
