@@ -162,14 +162,21 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
         self.stub_agy()
         log = self.root / "ledger" / "agy" / "doorbell.log"
-        self.script("cos", f"#!/bin/sh\necho \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
+        # The stub notes its pid, which the doorbell keeps through each exec, so the test can wait for its end: a pid
+        # whose command still names this ledger. One left running is killed before the temp dir goes, since it
+        # writes Python's bytecode cache into the temporary HOME.
+        pids, ledger = self.root / "doorbell.pids", os.path.realpath(self.root / "ledger")
+        command = lambda p: subprocess.run(["ps", "-ww", "-o", "command=", "-p", p], capture_output=True, text=True).stdout
+        found = lambda: [int(p) for p in (pids.read_text().split() if pids.exists() else []) if ledger in command(p)]
+        self.addCleanup(lambda: [subprocess.run(["kill", "-KILL", str(p)]) for p in found()])
+        self.script("cos", f"#!/bin/sh\necho $$ >>{shlex.quote(str(pids))}\n"
+                           f"echo \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
         self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
-        self.assertIn(f"cos from PATH: doorbell {os.path.realpath(self.root / 'ledger')} {pid} block:first", log.read_text())
+        self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
         self.assertIn("editor=\n", log.read_text())
-        found = lambda: subprocess.run(["pgrep", "-f", f"doorbell.py {self.root / 'ledger'}"], capture_output=True).stdout
         self.wait_for(lambda: not found())
         log.unlink()
         self.launched(self.cli("chief", "--harness", "agy", "--report"))
