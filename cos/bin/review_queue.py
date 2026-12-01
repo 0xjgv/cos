@@ -45,7 +45,7 @@ verdict, reason, the PR head sha, time), then acts:
                    head: either leaves the queue until the PR's head moves
   prompt           records only and prints the pane; it never answers a prompt
   note             records only, on any kind
-Telling the asker: an ask's asker is its task's lead, or for a task-less ask (-) the ledger's chief.
+Telling the asker: an ask's asker is its task's lead, or for a task-less ask (-) or one on a request the ledger's chief.
 The same ledger decide write files the message as an inbox item for the asker, keyed
 decision:<id>#<seq>; cos decide then sends it to the asker's live session over Reason, else reopens
 a gone lead with it, and closes the item once it arrives. An answer that can no longer help (the
@@ -213,10 +213,13 @@ def redeliver():
             lines += [f"{Path(ledger).name}: ledger read failed: its undelivered answers wait"] if waiting else []
             continue
         tasks = {t.get("id"): t for t in found["tasks"]}
+        requests = {r.get("id") for r in found.get("requests") or []}
         live = effects.live_workers() if live is None else live
         for i in waiting:
-            t = tasks.get(i["task"]) if i.get("task") else {}
-            who = i["to"] if i.get("task") else "the chief"
+            # A request's answer, like a task-less one's, is the chief's.
+            chiefs = not i.get("task") or i["task"] in requests
+            t = {} if chiefs else tasks.get(i["task"])
+            who = "the chief" if chiefs else i["to"]
             if t is None:
                 lines.append(f"{Path(ledger).name}: #{i['n']} for {who}: its task {i['task']} is not on the board")
                 continue
@@ -287,8 +290,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             continue
         if i.get("to") == "human":
             options = [prstate.one_line(o) for o in i.get("options") or [] if isinstance(o, str)]
+            # An ask on a request (no board task, so the chief's) still names it.
             add("ask", f"#{i.get('n')}", tasks.get(i.get("task")), i.get("at"), i.get("text"), n=i.get("n"),
-                options=[o for o in options if o], text=full(i.get("text")))
+                options=[o for o in options if o], text=full(i.get("text")), task=i.get("task"))
     return items
 
 
@@ -548,7 +552,7 @@ def act(item, qid, verdict, reason, live):
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
-    args += ["--tell", item["lead"] if item["task"] else "driver", f"--text={text}"] if text else []
+    args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
     ok, out, err = run(*args)
     try:
         got = json.loads(out) if ok else {}
@@ -569,7 +573,7 @@ def act(item, qid, verdict, reason, live):
         lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
                      f"rex block focus -s {item['session']} -b {item['block']}")
     if text:
-        who = item["lead"] if item["task"] else "the chief"
+        who = item["lead"] if t else "the chief"
         state, how = deliver(item["dir"], told, t, text, live)
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
