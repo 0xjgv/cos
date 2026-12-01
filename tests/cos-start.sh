@@ -109,6 +109,8 @@ fi
 echo "rex-agents $*" >>"$STUB/argv"
 while [ "$1" = --session ] || [ "$1" = --block ]; do shift 2; done
 echo "rex-agents $*" >>"$STUB/log"
+# $STUB/launch.jsonl gets each launch's argv as JSON: echo in sh turns a backslash in an argument into an escape.
+[ "$1" = launch ] && jq -nc '$ARGS.positional' --args -- "$@" >>"$STUB/launch.jsonl"
 if [ "$1" = resume ]; then
   echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
   n=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
@@ -664,9 +666,25 @@ grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fai
 cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "codex harness: terms not the Codex preface and lead.md: $(head -c 300 "$tmp/brief v.terms.md")"
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
-codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
-want=$(for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do printf -- '--config hooks.%s=%s ' "$e" "$codex_hook"; done)
-grep -qF -- "${want% }" "$tmp/log" || fail "codex hooks: $(cat "$tmp/log")"
+# Codex runs a hook with zsh -c, which reads ~/.zshenv first: the hook names the lead's PATH, so a startup file (here
+# bash's BASH_ENV) that puts another cos first does not pick it.
+hooks=$(python3 - "$tmp/launch.jsonl" <<'PY'
+import json, re, sys
+argv = json.loads(open(sys.argv[1]).readlines()[-1])
+pairs = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--config", "--env")]
+hooks = {k[len("hooks."):]: json.loads(re.fullmatch(r'\[\{matcher="\*",hooks=\[\{type="command",command=("(?:[^"\\]|\\.)*"),'
+                                                     r'timeout=10\}\]\}\]', v).group(1))
+         for k, v in (p.split("=", 1) for p in pairs) if k.startswith("hooks.")}
+print(json.dumps({"hooks": hooks, "path": next(p[len("PATH="):] for p in pairs if p.startswith("PATH="))}))
+PY
+)
+[[ $(jq -c '.hooks | keys' <<<"$hooks") == '["PostToolUse","PreToolUse","SessionEnd","SessionStart","Stop"]' ]] &&
+  [[ $(jq -r '[.hooks[]] | unique | length' <<<"$hooks") == 1 ]] || fail "codex hooks: $hooks"
+cmd=$(jq -r .hooks.Stop <<<"$hooks")
+[[ $cmd == "PATH="*" cos claim-hook --harness codex || true" ]] || fail "codex hook: $cmd"
+echo "export PATH=$tmp/decoy:\$PATH" >"$tmp/startup"
+got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}; printf %s \"\$PATH\"")
+[[ $got == "$(jq -r .path <<<"$hooks")" ]] || fail "codex hook: PATH '$got', want the lead's: $hooks"
 touch "$tmp/no-config"
 printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
 refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \

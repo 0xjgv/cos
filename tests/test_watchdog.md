@@ -1,0 +1,28 @@
+`tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger`,
+stub `rex`,
+`rex-agents` and `reason-network`,
+a Claude Code registry and transcripts in a temp config,
+a Codex chief in `chief.json` naming the test's own process,
+and the clock patched,
+so nothing real runs.
+Each class at its threshold and nothing below it: a Claude Code lead idle 4 minutes (counted from its last transcript write too) is nudged;
+one waiting on a permission prompt 150 s goes to its chief, the prompt in the text;
+one reading busy or shell with no status change, transcript or subagent write for 30 minutes goes to its chief with that evidence in the text;
+a transcript or subagent write under 30 minutes keeps a busy lead out.
+One incident per task and conversation: a second tick sends nothing again, and a new lead conversation gets its own nudge.
+The 15-minute timer starts on confirmed delivery: delivered 14 minutes ago sends nothing, 15 goes to the next rung, and a delivered pop-up is the last word;
+a `queued:` send is not delivery and the chief gets it in the same tick;
+no Reason address for the lead or its chief sends the pop-up at once;
+a failed pop-up is sent again the next tick, and only once it goes;
+a lead whose Reason address cannot be read, or whose send fails, tells no one else and is tried again the next tick, its 15 minutes counted from the delivery;
+a chief whose address cannot be read keeps the chief rung, with no pop-up, and so does a chief with one conversation unknown and another queued, until one is delivered.
+Cleared on progress: after a nudge wakes the lead, its next idle spell goes to its chief, not the lead; a lead that keeps writing after its chief was told gets no pop-up.
+Scope: an open ask from the lead suppresses it and another lead's does not;
+so does an open item on its task or to it (its question the chief passed on, a decision not yet delivered, an ask to it), and another task's does not;
+a task with a `pr`, a `wait_for`, or not `active` is out;
+so is a lead that exited cleanly or has no pane;
+out of scope clears the incident, a task that ended drops its record, and a ledger that is gone drops its records;
+an unreadable pane keeps its incident and decides nothing, and so does another session in the lead's pane (a `/clear`, a fresh `claude`);
+a lead whose registry cannot be parsed is skipped with one line naming it, its record as it was, and the next lead in its ledger is still nudged.
+A Codex lead is read from its Rex pane: idle nudges it, blocked and a stale working pane go to its chief, and a child record's update is progress; a pane in error 150 s goes to its chief with the pane's message.
+`cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and writes and sends nothing; bad usage is refused.

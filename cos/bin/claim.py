@@ -268,16 +268,21 @@ def ended(conv):
 
 def antigravity(hook):
     """An Antigravity hook payload (camelCase, the conversation in conversationId) in the shape main reads.
-    Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate."""
+    Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate.
+    agy 1.5.21 sends the stop after a continued one with continuationActive false; its executionNum, the stops a
+    hook continued this turn (0 again at the next turn), says so. Its cwd is where its commands run: its first
+    workspace folder in path order."""
     call = hook.get("toolCall") if isinstance(hook.get("toolCall"), dict) else {}
     args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    continued = hook.get("executionNum")
+    continued = isinstance(continued, int) and not isinstance(continued, bool) and continued > 0
     event = hook.get("hookEventName")
     # agy has no UserPromptSubmit: a turn's first model call, invocation 0, carries the human's input.
     if event == "PreInvocation" and hook.get("invocationNum") == 0:
         event = "UserPromptSubmit"
     return {"hook_event_name": event, "session_id": hook.get("conversationId"),
             "cwd": hook.get("cwd"), "tool_name": call.get("name"), "tool_input": {"command": args.get("CommandLine")},
-            "stop_hook_active": bool(hook.get("continuationActive"))
+            "stop_hook_active": bool(hook.get("continuationActive")) or continued
             or hook.get("terminationReason") not in (None, "NO_TOOL_CALL"),
             "prompt": hook.get("lastUserInput"), "turn_id": hook.get("initialNumSteps")}
 
