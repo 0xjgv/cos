@@ -450,7 +450,7 @@ The chief writes only intake and close: `ledger set <req> state=done` for a prom
 You reopen one with `ledger set <req> state=active`.
 `ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed) and `children`;
 `ledger stats` leaves them out, and `cos start`, `cos directory` and `cos retro` never take one for a lead's task.
-`cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each, cut to the terminal's width.
+`cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each, cut to the terminal's width on a terminal and whole through a pipe, as the chief reads it.
 It reads them from the ledger alone, so they print even when Restate or Rex does not answer.
 
 ## Leads

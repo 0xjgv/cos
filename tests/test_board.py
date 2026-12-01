@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import pty
 import re
 import subprocess
 import sys
@@ -131,6 +132,26 @@ class Board(unittest.TestCase):
         return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                               env=dict(self.env, **(env or {})))
 
+    def on_a_terminal(self, *args, env=None):
+        """What cos prints with its stdout on a pseudo-terminal."""
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
+        main, sub = pty.openpty()
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=sub, stderr=subprocess.DEVNULL,
+                             env=dict(self.env, **(env or {})))
+        os.close(sub)
+        out = b""
+        while True:
+            try:
+                chunk = os.read(main, 65536)
+            except OSError:  # Linux: EIO once the child has closed its end
+                break
+            if not chunk:
+                break
+            out += chunk
+        p.wait(timeout=30)
+        os.close(main)
+        return out.decode().replace("\r\n", "\n")
+
     def calls(self):
         f = self.tmp / "calls"
         return f.read_text() if f.exists() else ""
@@ -249,8 +270,11 @@ class Board(unittest.TestCase):
         docs = self.run_ledger("request", "--promise", "--", "Write the docs for the login fix once it merges")["task"]
         self.run_ledger("set", self.run_ledger("request", "--", "Done already")["task"], "state=done")
         section = ["requests:", "  a:", f"    {fix} working Fix the login page",
-                   "  chief:", f"    {docs} pending Write the docs for the login f…"]
+                   "  chief:", f"    {docs} pending Write the docs for the login fix once it merges"]
         env = {"LEDGER_DIR": str(self.ledger), "COLUMNS": "50"}
+        # Only a terminal cuts a title to its width: the chief reads cos board through a pipe.
+        self.assertEqual(self.on_a_terminal("board", env=env).splitlines()[-5:],
+                         section[:-1] + [f"    {docs} pending Write the docs for the login f…"])
         got = self.cos("board", env=env)
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         lines = got.stdout.splitlines()
