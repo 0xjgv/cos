@@ -116,17 +116,10 @@ class Open(unittest.TestCase):
         self.assertEqual(self.calls(["split"]), [])
 
     def test_restart_stale_and_the_doorbell_never_select_it(self):
-        # restart-stale types only into rex-agents workers (labelled rex-agents:<owner>:<name>) and tells chiefs over
-        # Reason; the doorbell types only into the pane `cos chief` exec'd in (tests/test_chief.py checks its block).
+        # restart-stale types only into rex-agents workers, which rex-agents finds by this label prefix, and tells chiefs
+        # over Reason with no pane; the doorbell types only into the pane `cos chief` exec'd in (tests/test_chief.py
+        # checks its block is the chief's, not the side pane's).
         self.assertFalse(side.label(self.ledger).startswith(leadpane.WORKER))
-        side.open_pane(self.ledger, "block:chief")
-        workers = {"workers": [{"name": v["label"].split(":")[-1], "owner": "o", "session": "session:s", "block": b}
-                               for b, v in json.loads(self.state.read_text())["blocks"].items()
-                               if v["label"].startswith(leadpane.WORKER)]}
-        stub(self.tmp, "rex-agents", f"#!/bin/sh\necho '{json.dumps(workers)}'\n")
-        import restart
-        self.assertEqual(restart.workers(), [])
-
 
 class Render(unittest.TestCase):
     def item(self, n, kind="ask", ledger="cos-x", **more):

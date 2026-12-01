@@ -3,7 +3,7 @@ Opening it, against a fake Rex (one session, one tab, its panes in a JSON file):
 a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
-its label is no rex-agents worker's, so `cos restart-stale` finds no worker in a tab that holds it (the doorbell's block is checked in `tests/test_chief.py`).
+its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
 Drawing it,
 as a function of the items and the terminal's size: the top item in full as `cos queue --next` shows it,
 the rest one line each,
