@@ -430,6 +430,8 @@ a key a request already has returns that request (`existing: true`) and writes n
 
 cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn> -- -` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
 It passes the prompt on stdin, since a pasted log can pass the argv limit.
+The ledger keeps each prompt verbatim in its `events.jsonl`, so a secret you paste into a chief stays there.
+agy's `PreInvocation` takes no matcher, so an agy chief starts the hook on every model call (about 80 ms each), though only a turn's first files a request.
 Wakes, Reason mail, `/compact`, `/clear` and the lines cos types (they start `cos: `) file nothing, nor does any session but a chief with `LEDGER_DIR`.
 Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`); a Codex or agy chief takes the newest pending request on `cos board`.
 The chief files each promise itself, `ledger request --promise`, as the Requests section of `cos/agents/cos.md` says.

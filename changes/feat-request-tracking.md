@@ -1,7 +1,7 @@
 Every prompt you type to a chief and every promise the chief makes you is now a ledger request, `req-<seq>`, with an owner and a status derived from its children, on Claude Code, Codex and agy.
 `cos claim-hook` files each prompt you type to a chief (`UserPromptSubmit` on Claude Code and Codex, `PreInvocation` with invocation 0 on agy), keyed by its turn so a rerun files nothing, and skips wakes, Reason mail, `/compact`, `/clear` and the lines cos types; `cos chief` installs those hooks.
-`ledger request [--promise] [--key K] -- <text>` files one by hand.
+`ledger request [--promise] [--key K] -- <text>` files one by hand, and `-` as the text reads it from stdin, as the hook passes a prompt.
 `ledger set <task> request=<req>` and `ledger ask <req> "<question>" --to human` link its children, and its status (waiting, working, pending, done) follows them: the chief writes only intake and close, and you reopen one with `ledger set <req> state=active`.
-`cos board` ends with the open requests grouped by owner, read from the ledger alone, so they print even when Restate or Rex does not answer, before its one line and exit 1; `board.requests_lines` renders them for `cos side` too.
+`cos board` ends with the open requests grouped by owner, read from the ledger alone, so they print even when Restate or Rex does not answer, before its one line and exit 1.
 `ledger board --json` lists requests under `requests`, each `owner` a list, apart from `tasks`; `ledger stats`, `cos start`, `cos directory` and `cos retro` leave them out.
 The chief's terms (`cos/agents/cos.md`) gain a Requests section, and a start that `COS_QUEUE_MAX` holds becomes a promise holding its rerun line, or a note on the ask it answers, instead of an inbox item for the driver.
