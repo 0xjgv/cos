@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -u
+
+die() { echo "cos-check: $*" >&2; exit 1; }
+[[ $# -le 1 ]] || die "usage: cos check [<task>]"
+id=${1:-${LEDGER_AS-}}
+[[ -n $id ]] || die "usage: cos check [<task>]"
+t=$(ledger show --json "$id" 2>/dev/null) && jq -e --arg t "$id" '.id == $t' <<<"$t" >/dev/null 2>&1 ||
+  die "$id: no task"
+field() { jq -r "$1 // \"\"" <<<"$t"; }
+check=$(field .fields.check) wt=$(field .fields.worktree)
+[[ -n $check ]] || die "$id: no check field: cos start --check \"<cmd>\", or ledger set $id check=<cmd>"
+[[ -n $wt ]] || die "$id: no worktree field"
+sha=$(git -C "$wt" rev-parse --verify -q HEAD 2>/dev/null) || die "$id: $wt is not a git worktree with a commit"
+# The log lives in .cos/, so it never makes the worktree dirty, excluded or not.
+dirty() { [[ -n $(git -C "$wt" status --porcelain -- . ':(exclude).cos') ]]; }
+! dirty || die "$id: $wt has uncommitted changes: commit first"
+
+dir="$wt/.cos/check"
+log="$dir/$sha.log"
+mkdir -p "$dir" || die "$id: cannot create $dir"
+# A killed run leaves only this temp file, which the EXIT trap removes, never a log at the SHA.
+tmp=$(mktemp "$dir/.$sha.XXXXXX") || die "$id: cannot write in $dir"
+trap 'rm -f "$tmp"' EXIT
+printf '# sha: %s\n# tree: %s\n# command: %s\n# host: %s\n# started: %s\n' "$sha" \
+  "$(git -C "$wt" rev-parse 'HEAD^{tree}')" "$check" "$(uname -srm)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmp"
+start=$SECONDS
+(cd "$wt" && bash -o pipefail -c "$check") >>"$tmp" 2>&1 </dev/null
+status=$?
+wall=$((SECONDS - start))
+[[ ! -s $tmp || -z $(tail -c 1 "$tmp") ]] || echo >>"$tmp"
+now=$(git -C "$wt" rev-parse --verify -q HEAD)
+why=
+if [[ $now != "$sha" ]]; then
+  why="the check moved HEAD from ${sha:0:7} to ${now:0:7}"
+elif dirty; then
+  why="the check left $wt dirty, so ${sha:0:7} is not what it checked"
+fi
+if [[ -n $why ]]; then
+  echo "# failed: $why" >>"$tmp"
+  echo "cos-check: $id: $why" >&2
+  (( status != 0 )) || status=1
+fi
+echo "# exit: $status wall_seconds: $wall" >>"$tmp"
+mv "$tmp" "$log" || die "$id: cannot write $log"
+echo "exit $status at ${sha:0:7} in ${wall}s: $log"
+exit "$status"

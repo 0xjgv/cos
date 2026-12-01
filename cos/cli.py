@@ -26,7 +26,7 @@ from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
-SCRIPTS = {"close": "cos-close", "start": "cos-start",
+SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
@@ -253,6 +253,12 @@ HELP = (
             "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
+        ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
+            "runs the task's `check` field (`cos start --check`) from its worktree, by default $LEDGER_AS's; "
+            "refuses a dirty worktree: commit first",
+            "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
+            "seconds; `cos evidence` needs a passing one at the PR head",
+            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "it fails when the lead's transcript shows no fresh-context Agent call after the evidence SHA was "
