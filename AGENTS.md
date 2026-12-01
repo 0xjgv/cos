@@ -34,6 +34,7 @@ Moved from `~/.utils` at 5cda6bf.
   so no test sees a chief's role or a release's bump,
   and `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
   so no test reaches this machine's restate-server.
+  It is cos's `check` (`cos start --check "make test"`).
 - CI (`.github/workflows/test.yml`) runs `make test` on every pull request and every push to main; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
