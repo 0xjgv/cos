@@ -1,5 +1,6 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
 a ready PR held by its after field alone, an alert an earlier build asked the driver and the chief's items left out;
+a ready PR marked held while its task's `held` field is its head, and not after a new head;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
 a `cos watch` PR's `watch:ready:<o/r#n>` item from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
@@ -30,7 +31,17 @@ a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<s
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and each agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written;
-`cos queue --next` showing one item in full with the asker's pick, a reason typed on a skipped item left with it, Enter taking it, `a`, `r` with its asked reason, `s` and `q`, then the next item, a rerun starting at the first open item, a ready PR merged only after `y`, and refusing inside an agent;
+`cos queue --next` showing one item in full with the recommended option,
+a reason typed on a skipped item left with it,
+Enter taking it,
+`a`,
+`r` with its asked reason,
+`s` and `q`,
+then the next item,
+a rerun starting at the first open item,
+a ready PR merged only after `y`,
+a held one's approve refused before its `y`,
+and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, and recording a good one, its option's answer sent to the lead.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

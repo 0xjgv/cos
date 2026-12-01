@@ -190,6 +190,16 @@ class Queue(unittest.TestCase):
         self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
+    def test_a_ready_pr_is_held_while_its_task_holds_its_head(self):
+        # The chief sent r's PR back at its head: held until the lead pushes again.
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
+        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+        self.assertEqual((ready["cos-x:ready:r"]["held"], ready["cos-x:ready:g"]["held"]), (True, False))
+        self.prs["r"]["sha"] = "9" * 40
+        self.sync()
+        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+        self.assertFalse(ready["cos-x:ready:r"]["held"])
+
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h holds PR 4 until r merges; g's PR 2 is listed once, as the ledger's item.
         self.watch(watched(4), watched(2), watched(7))
@@ -556,18 +566,18 @@ class Queue(unittest.TestCase):
 
     def test_next_shows_one_item_applies_a_keystroke_and_advances(self):
         self.chief()
-        # p: skipped. #13: Enter has no pick to take, then a approves. #15: Enter takes the asker's pick.
+        # p: skipped. #13: Enter has no pick to take, then a approves. #15: Enter takes the recommended option.
         # g: r asks its reason, which goes to g's inbox (no known conversation), and the loop goes on. Then q.
         got = self.cos("queue", "--next", input="/stale\ns\na\nrwrong base\nq")  # a reason typed on p stays with p
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
         out = got.stdout
         self.assertIn("1 of 6  cos-x:prompt:p", out)
         self.assertIn("2 of 6  cos-x:ask:#13  ask  3h  task -  PR -\nWhich port?\n8080 is taken\n", out)
-        self.assertIn("  1. squash: one commit  (the asker's pick: Enter)\n  2. merge\n", out)
+        self.assertIn("  1. squash: one commit  (recommended: Enter)\n  2. merge\n", out)
         self.assertIn("told the chief: sent to its session", out)
         self.assertIn("told r: sent to its session", out)
         self.assertIn("reason: ", out)
-        self.assertIn("Enter takes the asker's pick; this item has none", out)
+        self.assertIn("Enter takes the recommended option; this item has none", out)
         self.assertIn("g was not reached (left as inbox item", out)
         self.assertIn("2 of 3  cos-x:ready:r", out)
         decisions = [(e["item"], e["verdict"], e["reason"]) for e in self.log() if e["kind"] == "decision"]
@@ -584,6 +594,17 @@ class Queue(unittest.TestCase):
         self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], [])
         got = self.cos("queue", "--next", input="sssay")
         self.assertIn("merged https://github.com/o/r/pull/2 at 2222222 (squash)", got.stdout)
+
+    def test_next_refuses_to_merge_a_held_ready_pr(self):
+        self.append(kind="set", task="g", fields={"held": "2" * 40})
+        got = self.cos("queue", "--next", input="sssaq")
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        header, = [line for line in got.stdout.splitlines() if line.startswith("4 of 6  cos-x:ready:g")]
+        self.assertTrue(header.endswith("  held"), header)
+        self.assertIn("held: #2 waits for its lead's next push; nothing recorded", got.stdout)
+        self.assertNotIn("[y/N]", got.stdout)
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def test_next_refuses_inside_an_agent(self):
         self.env = dict(self.env, CLAUDECODE="1")

@@ -4,14 +4,17 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-Drawing it,
-as a function of the items and the terminal's size: the top item in full as `cos queue --next` shows it,
-the rest one line each,
-the line counting other ledgers' items,
-the open requests,
-never wider or taller than the terminal,
-the problems and the last key's result winning the rows,
-and below 60 columns the counts and the top item only.
+Drawing it, as a function of the items, the selected one, the to-do section's state and the terminal's size: a first row naming the selected item's recommended action and its key (an ask with and without options, a ready PR, a held one, a prompt, a stalled PR, none);
+one row per item with its kind's icon, short title, age and task, `▶` on the selected one and `⏸ held` in place of a held PR's task;
+a long list windowed around the selection with a `+N more` row;
+the line counting other ledgers' items;
+the selected item in full below the list (its short title, id, task, PR, status and diff, whole text, options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
+the to-do section folded to one line counting each owner's requests, or its placeholder's line, and opened in place of the detail;
+the key help on the last row;
+never wider or taller than the terminal;
+at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut);
+the problems, the last key's result and the key help winning the rows;
+and below 60 columns the first row in two rows at most, the counts and the selected item's title and options.
 The open requests come from `board.requests_lines` given the ledger's board, with a placeholder while it is not installed, `no open requests` when it returns none and a read failure named.
 Refreshing it,
 with `review_queue.queue` stubbed: a pass is held by the item's instance (its id, head and time),
@@ -27,5 +30,6 @@ and Restate at a closed port: it refuses with exit 3 and records nothing when `L
 `CODEX_THREAD_ID`,
 `ANTIGRAVITY_CONVERSATION_ID` or `COS_ROLE` is set;
 an ask filed on its ledger, and one on another ledger beside it (as the count line), shows within a quarter of the minute between Restate reads, with `COS_STATE` pointing elsewhere;
-a key pressed as an item reaches the top is not applied, and says so;
-`r`, then a reason typed at its prompt, rejects the top ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows the queue empty and stays open, and `q` closes it with exit 0.
+a key pressed as a refresh brings an item to the selection is not applied, and says so;
+`r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
+`j` and the arrow keys move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, and `t` opens the to-do section.
