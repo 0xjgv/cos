@@ -660,8 +660,8 @@ A chief is never resumed by `--auto`: a dead chief stays down until you start it
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.
 A session is a rex-agents worker pane running Claude Code (leads, role workers, the agents a lead launches) or a ledger's chief from `<ledger>/chief.json`; a pane the human started, with no rex-agents label, is never touched.
-Its version and state come from Claude Code's own registry, `<config>/sessions/<pid>.json`, for the pid in the pane's foreground (`rex block call ... process`), compared with the version `~/.local/bin/claude` links to.
-A worker is restarted only when that registry says `idle` and has said so for 2 minutes; `busy` (mid-turn), `shell` (a background shell or Monitor runs) and `waiting` (a question or permission prompt open) wait, and each pass says why.
+Its version and state come from Claude Code's own registry, `<config>/sessions/<pid>.json` under `CLAUDE_CONFIG_DIR`, `COS_LEAD_CONFIG` or `~/.claude`, for the pid in the pane's foreground (`rex block call ... process`), compared with the version `~/.local/bin/claude` links to.
+A worker is restarted only when that registry says `idle` and has said so for 2 minutes (an entry with no time waits); `busy` (mid-turn), `shell` (a background shell or Monitor runs) and `waiting` (a question or permission prompt open) wait, and each pass says why.
 Rex's pane state is not used: it reads `working` for as long as a background shell runs after the turn ended.
 The restart is Claude Code's `/restart`, typed into the session's prompt: the same pid and pane, `--resume` of the same conversation on the installed binary, with its model, effort, permission mode, settings, appended system prompt and disallowed tools.
 It fires no `SessionEnd`, so cos records no clean exit, `PR.session` never sees the session go offline, and `cos revive` sees it live throughout.
@@ -669,10 +669,11 @@ Keys typed into an open dialog answer it (Enter approves a permission prompt, Es
 anything else gets no further key, and the next pass enters the text it left.
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
 `/restart` refuses while Remote Control is connected, so a connected session first gets `/remote-control` and its dialog's "Disconnect this session"; Remote Control reconnects by itself once the session is back, under a new session link, so a claude.ai or phone view of the old link goes stale.
-A dialog that does not offer that choice is closed with Esc, its own dialog, and the session is left as it was.
-A chief is never restarted: once per installed version it gets one Reason line saying what it runs and how to restart itself.
+Esc goes only to that dialog, on screen: one that does not offer that choice is closed with it and the session is left as it was, and when no dialog shows (a turn started instead) no key follows.
+A chief is never restarted: once per installed version it gets one Reason line, to the conversation its registry names, saying what it runs and how to restart itself.
 A chief from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found and not told.
-Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand.
+Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
+A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record goes once it is current or gone.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
 Known gap: a restart keeps the appended system prompt the session launched with, so it does not pick up new lead terms, a new profile or a new plugin version they name;

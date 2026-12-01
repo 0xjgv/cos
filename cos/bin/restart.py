@@ -44,14 +44,22 @@ def installed():
     return target.name if target.parent.name == "versions" and target.is_file() else None
 
 
+def homes():
+    """The Claude Code config dirs cos runs sessions under: its own, the leads' (COS_LEAD_CONFIG) and the default."""
+    found = [os.environ.get("CLAUDE_CONFIG_DIR"), os.environ.get("COS_LEAD_CONFIG"), str(Path.home() / ".claude")]
+    return [h for i, h in enumerate(found) if h and h not in found[:i]]
+
+
 def registry(pid, config=None):
-    """Claude Code's registry entry for its process pid under the config dir, or None."""
-    home = Path(config or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    try:
-        reg = json.loads((home / "sessions" / f"{pid}.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return reg if isinstance(reg, dict) and reg.get("pid") == pid and isinstance(reg.get("sessionId"), str) else None
+    """Claude Code's registry entry for its process pid, under config or the first of homes() that has one, or None."""
+    for home in [config] if config else homes():
+        try:
+            reg = json.loads((Path(home) / "sessions" / f"{pid}.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(reg, dict) and reg.get("pid") == pid and isinstance(reg.get("sessionId"), str):
+            return reg
+    return None
 
 
 def rex(pane, *args):
@@ -84,12 +92,13 @@ def undim(text):
     """VT capture to plain text without its dim runs (SGR 2): Claude Code draws its placeholder and its suggested
     next prompt dim on the prompt line, where a plain capture cannot tell them from typed text."""
     out, dim, at = [], False, 0
-    for m in re.finditer(r"\x1b\[([0-9;]*)([A-Za-z])", text):
+    for m in re.finditer(r"\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)|\x1b\[([0-?]*)[ -/]*([@-~])", text):
         if not dim:
             out.append(text[at:m.start()])
         at = m.end()
-        if m.group(2) == "m":
-            codes = (m.group(1) or "0").split(";")
+        params, final = m.group(2) or "", m.group(3)
+        if final == "m":
+            codes = (params or "0").split(";")
             i = 0
             while i < len(codes):
                 if codes[i] in ("38", "48", "58"):  # a color: 5;n or 2;r;g;b follows, no attribute
@@ -97,8 +106,10 @@ def undim(text):
                     continue
                 dim = True if codes[i] == "2" else False if codes[i] in ("", "0", "22") else dim
                 i += 1
-        elif m.group(2) == "C" and not dim:
-            out.append(" " * int(m.group(1) or 1))
+        elif final == "C" and not dim and params.isdigit():
+            out.append(" " * int(params))
+        elif final == "C" and not dim and not params:
+            out.append(" ")
     if not dim:
         out.append(text[at:])
     return "".join(out)
@@ -123,10 +134,10 @@ def tell(conv, text):
                                                                        timeout=60)[0]
 
 
-def session(reg, pane, kind, conv=None):
-    return {"pid": reg["pid"], "conv": conv or f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
+def session(reg, pane, kind):
+    return {"pid": reg["pid"], "conv": f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
             "version": reg.get("version"), "status": reg.get("status"), "waiting": reg.get("waitingFor"),
-            "since": (reg.get("statusUpdatedAt") or 0) / 1000, "rc": bool(reg.get("bridgeSessionId")), "pane": pane,
+            "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "rc": bool(reg.get("bridgeSessionId")), "pane": pane,
             "kind": kind}
 
 
@@ -140,6 +151,8 @@ def verdict(s, to, t):
         return f"wait: {BUSY[s['status']]}" + (f" ({s['waiting']})" if s["waiting"] else "")
     if s["status"] != "idle":
         return f"wait: status {s['status']!r} is not idle"
+    if not s["since"]:
+        return "wait: its registry says idle but not since when"
     if t - s["since"] < IDLE_S:
         return f"wait: idle {int(t - s['since'])} s of {IDLE_S}"
     return "restart"
@@ -174,26 +187,30 @@ def ready(pane, pid):
 
 
 def type_command(pane, pid, text):
-    """(typed, why): types text into an idle session's prompt and presses Enter only when the session is idle again
+    """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
     and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
-    in between (Enter approves a permission prompt, Esc cancels the tool call and the turn)."""
+    in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
+    went to the pane."""
     why = ready(pane, pid)
     if why:
-        return False, why
+        return False, why, False
     line = prompt(pane)
+    if line is None:
+        return False, "no prompt shows", False
     if line not in ("", text):
-        return False, f"its prompt holds other text: {line[:60]!r}"
-    if line == "":
+        return False, f"its prompt holds other text: {line[:60]!r}", False
+    keyed = line == ""
+    if keyed:
         rex_send(pane, text)
         sleep(STEP_S)
     why = ready(pane, pid)
     if why:
-        return False, f"after typing {text}, {why}"
+        return False, f"after typing {text}, {why}", keyed
     line = prompt(pane)
     if line != text:
-        return False, f"after typing {text}, its prompt reads {line!r}"
+        return False, f"after typing {text}, its prompt reads {line!r}", keyed
     rex_key(pane, "enter")
-    return True, ""
+    return True, "", True
 
 
 def until(check, seconds):
@@ -206,27 +223,30 @@ def until(check, seconds):
 
 
 def disconnect(s):
-    """(ok, why): Remote Control off through its /remote-control dialog. The dialog is ours, so Esc is safe there."""
+    """(ok, why, keyed): Remote Control off through its /remote-control dialog. Esc goes only to that dialog, shown on
+    screen: anywhere else it would cancel a turn."""
     pane, pid = s["pane"], s["pid"]
-    ok, why = type_command(pane, pid, "/remote-control")
+    ok, why, keyed = type_command(pane, pid, "/remote-control")
     if not ok:
-        return False, why
+        return False, why, keyed
     rows = until(lambda: menu(screen(pane)), ANSWER_S)
-    if not rows or not any(DISCONNECT in r for r in rows):
+    if not rows:
+        return False, "the Remote Control dialog did not show", True
+    at = next((i for i, r in enumerate(rows) if r.lstrip().startswith(PROMPT)), None)
+    want = next((i for i, r in enumerate(rows) if DISCONNECT in r), None)
+    if at is None or want is None:
         rex_key(pane, "escape")
-        return False, "the Remote Control dialog did not offer " + DISCONNECT
-    at = next(i for i, r in enumerate(rows) if r.lstrip().startswith(PROMPT))
-    want = next(i for i, r in enumerate(rows) if DISCONNECT in r)
+        return False, f"the Remote Control dialog did not offer {DISCONNECT} with a cursor", True
     for _ in range(abs(want - at)):
         rex_key(pane, "up" if want < at else "down")
     rows = menu(screen(pane)) or []
     if not any(DISCONNECT in r and r.lstrip().startswith(PROMPT) for r in rows):
         rex_key(pane, "escape")
-        return False, "the cursor did not reach " + DISCONNECT
+        return False, "the cursor did not reach " + DISCONNECT, True
     rex_key(pane, "enter")
     if not until(lambda: not ((registry(pid) or {}).get("bridgeSessionId")), ANSWER_S):
-        return False, "Remote Control is still connected"
-    return True, ""
+        return False, "Remote Control is still connected", True
+    return True, "", True
 
 
 def menu(text):
@@ -241,18 +261,19 @@ def menu(text):
 
 
 def restart(s, to):
-    """(ok, why): Remote Control off if on, then /restart; ok once the same process reports version to."""
+    """(ok, why, keyed): Remote Control off if on, then /restart; ok once the same process reports version to."""
+    rc_keyed = False
     if s["rc"]:
-        ok, why = disconnect(s)
+        ok, why, rc_keyed = disconnect(s)
         if not ok:
-            return False, f"Remote Control: {why}"
-    ok, why = type_command(s["pane"], s["pid"], "/restart")
+            return False, f"Remote Control: {why}", rc_keyed
+    ok, why, keyed = type_command(s["pane"], s["pid"], "/restart")
     if not ok:
-        return False, why
+        return False, why, keyed or rc_keyed
     if until(lambda: (registry(s["pid"]) or {}).get("version") == to, RESTART_S):
-        return True, ""
+        return True, "", True
     line = next((l.strip() for l in screen(s["pane"]).splitlines() if "restart" in l.lower() and "⎿" in l), "")
-    return False, f"still not on {to} after {RESTART_S} s" + (f": {line}" if line else "")
+    return False, f"still not on {to} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
 def alive(pid, start):
@@ -270,12 +291,12 @@ def chiefs():
             rec = json.loads((Path(ledger) / "chief.json").read_text())
         except (OSError, ValueError):
             continue
-        conv = rec.get("conv") if isinstance(rec, dict) else None
-        for proc in (rec.get("procs") or []) if isinstance(conv, str) and conv else []:
+        for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
             if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
+                # Its registry names the conversation it runs now; chief.json's can predate a /clear.
                 reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
-                if reg:  # chief.json holds the bare Claude Code id
-                    found.append(session(reg, None, "chief", conv=f"claude-code:{conv}"))
+                if reg:
+                    found.append(session(reg, None, "chief"))
     return found
 
 
@@ -303,7 +324,8 @@ def nullrecords():
 def main(argv):
     auto, dry = argv == ["--auto"], "--dry-run" in argv
     name = argv[argv.index("--name") + 1] if "--name" in argv and argv.index("--name") + 1 < len(argv) else None
-    if not auto and ([a for a in argv if a not in ("--dry-run", "--name", name)] or "--name" in argv and not name):
+    if not auto and ([a for a in argv if a not in ("--dry-run", "--name", name)]
+                     or "--name" in argv and not (name and not name.startswith("-"))):
         print(USAGE, file=sys.stderr)
         return 2
     to = installed()
@@ -344,11 +366,16 @@ def main(argv):
                 continue
             r["tries"].append(now())
             save()  # the try is on disk before any key is typed
-            ok, why = restart(s, to)
+            ok, why, keyed = restart(s, to)
             print(label + (f"restarted {s['version']} -> {to}" if ok else f"not restarted: {why}"))
             failed += not ok
             if ok:
                 r["done"] = now()
+            elif not keyed:  # no key reached the pane: a race, not a try
+                r["tries"].pop()
+        if not name:  # a session current or gone needs no record
+            for conv in set(recs) - {s["conv"] for s in found if verdict(s, to, now()) != "current"}:
+                del recs[conv]
     return 1 if failed and not auto else 0
 
 
