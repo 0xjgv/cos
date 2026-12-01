@@ -151,9 +151,9 @@ class Queue(unittest.TestCase):
         self.watching = [r for group in rows for r in group]
         self.sync()
 
-    def cos(self, *args):
+    def cos(self, *args, input=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
-        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env)
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env, input=input)
 
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
@@ -226,6 +226,7 @@ class Queue(unittest.TestCase):
         ask = {"seq": 1, "v": 3, "at": iso(60), "actor": "driver", "kind": "ask", "task": None, "to": "human",
                "text": "Ship it?", "options": []}
         (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
+        self.chief(self.tmp / "state/watch")
         self.assertIn("answered inbox item #1: approve", self.decide("watch:ask:#1", "approve"))
         self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
 
@@ -277,17 +278,55 @@ class Queue(unittest.TestCase):
         return r.stdout + r.stderr
 
     def decision(self):
-        e = self.log()[-1] if self.log()[-1]["kind"] == "decision" else self.log()[-2]
+        e = next(e for e in reversed(self.log()) if e["kind"] == "decision")
         return {k: e.get(k) for k in ("actor", "by", "task", "item", "item_kind", "verdict", "reason", "sha", "n")}
 
-    def test_decide_on_an_ask_answers_it(self):
+    def append(self, **e):
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines()) + 1
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n, "v": 3, "at": iso(0), "actor": "driver", **e}) + "\n")
+        return n
+
+    def chief(self, ledger=None, conv="conv-chief", address="me/chief@m"):
+        """A live chief on the ledger: this test's own process, whose Claude Code registry names conv (chief.json's
+        conv predates a /clear), at address on Reason."""
+        pid, config = os.getpid(), self.tmp / "claude"
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        (config / "sessions").mkdir(parents=True, exist_ok=True)
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
+            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
+        (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def sends(self):
+        return [line for line in self.read("sent").splitlines() if line]
+
+    def item(self, n):
+        return json.loads(subprocess.run(["ledger", "show", f"#{n}", "--json"], capture_output=True, text=True,
+                                         env=dict(self.env, LEDGER_DIR=str(self.ledger))).stdout)
+
+    def test_decide_on_an_ask_answers_it_and_tells_its_lead(self):
         out = self.decide("cos-x:ask:#15", "reject", "--reason", "merge, keep history")
         self.assertIn("answered inbox item #15: reject: merge, keep history", out)
+        self.assertIn("told r: sent to its session", out)
         self.assertEqual(self.decision(), {"actor": "human", "by": "human", "task": "r", "item": "cos-x:ask:#15", "item_kind": "ask",
                                            "verdict": "reject", "reason": "merge, keep history", "sha": "", "n": 15})
-        self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "reject: merge, keep history"})
-        self.decide("cos-x:ask:#13", "approve")
-        self.assertEqual((self.log()[-1]["item"], self.log()[-1]["text"]), (13, "approve"))
+        self.assertEqual(self.item(15)["answer"], "reject: merge, keep history")
+        self.assertEqual(self.sends(), ['me/r@m cos decide: the human decided cos-x:ask:#15 (your question "Squash or merge?"): '
+                                        'reject, reason: merge, keep history'])
+        # The delivery's own item, filed in the decide write, is closed once the lead has it.
+        told = self.item(22)
+        self.assertEqual((told["to"], told["key"], told["status"], told["answer"]),
+                         ("r", "decision:cos-x:ask:#15#20", "answered", "delivered: sent to its session"))
+        self.chief()
+        out = self.decide("cos-x:ask:#13", "approve")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertEqual(self.item(13)["answer"], "approve")
+        self.assertEqual(self.sends()[1], 'me/chief@m cos decide: the human decided cos-x:ask:#13 '
+                                          '(your question "Which port? 8080 is taken"): approve')
         before = len(self.log())
         self.assertIn("is not in the queue", self.decide("cos-x:ask:#15", "approve", code=1))
         self.assertEqual(len(self.log()), before)
@@ -298,8 +337,9 @@ class Queue(unittest.TestCase):
         merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
         self.assertEqual(self.decision()["sha"], "1" * 40)
-        self.assertEqual(self.log()[-1]["kind"], "decision")
-        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+        self.assertIn("told r: sent to its session", out)
+        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
+                                        "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash)"])
         ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
         self.assertNotIn("cos-x:ready:r", ids)
         self.assertNotIn("cos-x:alert:#16", ids)
@@ -316,13 +356,54 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(self.log()), before)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
 
-    def test_approve_a_stalled_pr_only_prints_it(self):
-        out = self.decide("cos-x:stalled:s", "approve")
+    def test_approve_a_stalled_pr_prints_it_and_tells_its_lead(self):
+        # s has a pane but no known conversation: its answer waits as an inbox item, and you are told to tell it.
+        out = self.decide("cos-x:stalled:s", "approve", "--reason", "ship it", code=1)
         self.assertIn("merge it on GitHub: https://github.com/o/r/pull/3", out)
+        self.assertIn("s was not reached (left as inbox item #21, which it reads only when told); tell it yourself: "
+                      "approve, reason: ship it", out)
         self.assertNotIn("pr merge", self.read("gh.log"))
+        item = self.item(21)
+        self.assertEqual((item["to"], item["status"], item["text"]),
+                         ("s", "open", "cos decide: the human decided cos-x:stalled:s (your PR https://github.com/o/r/pull/3"
+                                       " @ 3333333): approve, the human merges it on GitHub, reason: ship it"))
+
+    def test_an_option_answer_reaches_a_gone_lead_in_its_resume_text(self):
+        self.g_record()
+        n = self.append(kind="ask", task="g", to="human", text="Which base?", options=["main: the default", "dev"])
+        out = self.decide(f"cos-x:ask:#{n}", "approve", "--reason", "main: keep it simple")
+        self.assertIn("told g: reopened with it", out)
+        self.assertIn(f'g me cos decide: the human decided cos-x:ask:#{n} (your question "Which base?"): '
+                      'approve, option "main: the default", reason: keep it simple', self.read("resumed"))
+        self.assertEqual(self.sends(), [])
+
+    def test_an_answer_for_a_dash_ask_with_no_live_chief_waits_for_the_driver(self):
+        out = self.decide("cos-x:ask:#13", "reject", "--reason", "use 9090", code=1)
+        self.assertIn("the chief was not reached (left as inbox item #22", out)
+        item = self.item(22)
+        self.assertEqual((item["task"], item["to"], item["status"]), (None, "driver", "open"))
+        self.assertEqual(self.sends(), [])
+
+    def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
+        # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
+        old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],
+                          key="decision:cos-x:ready:s#3")
+        # What cos decide's record step writes, with the process killed before it sends.
+        r = subprocess.run(["ledger", "decide", "r", "approve", "--id", "cos-x:ask:#15", "--kind", "ask", "--answer", "15",
+                            "--as", "human", "--tell", "r", "--text", "cos decide: the human decided cos-x:ask:#15: approve"],
+                           capture_output=True, text=True, env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.sends(), [])
+        out = self.decide("cos-x:ready:g", "note", "--reason", "later")
+        self.assertIn("delivered #23 to r: sent to its session", out)
+        self.decide("cos-x:ready:g", "note", "--reason", "again")
+        got = self.cos("queue", "--next", input="q")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ask:#15: approve"])
+        self.assertEqual((self.item(23)["status"], self.item(old)["status"]), ("answered", "open"))
 
     def test_a_reason_may_start_with_a_dash(self):
-        self.decide("cos-x:ask:#13", "reject", "--reason", "--force is wrong here")
+        self.decide("cos-x:ask:#15", "reject", "--reason", "--force is wrong here")
         self.assertEqual(self.decision()["reason"], "--force is wrong here")
 
     def test_reject_reaches_a_live_lead(self):
@@ -353,9 +434,10 @@ class Queue(unittest.TestCase):
     def test_reject_never_reopens_a_gone_lead_whose_pr_merged_meanwhile(self):
         self.g_record()  # a known conversation, so only the PR holds it back
         (self.tmp / "pr-merged").touch()
-        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base", code=1)
-        self.assertIn("g was not reached", out)
+        out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
+        self.assertIn("did not tell g: its PR https://github.com/o/r/pull/2 is merged", out)
         self.assertEqual(self.read("resumed"), "")
+        self.assertEqual(self.log()[-1]["text"], "not delivered: its PR https://github.com/o/r/pull/2 is merged")
 
     def g_record(self):
         """g's conversation, as the directory records it."""
@@ -408,7 +490,7 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:stalled:s", "reject", "--reason", "ping the reviewer", code=1)
         self.assertIn("recorded #20", out)
         self.assertIn("s was not reached (left as inbox item #21, which it reads only when told); "
-                      "tell it yourself: ping the reviewer", out)
+                      "tell it yourself: reject, reason: ping the reviewer", out)
         item = self.log()[-1]
         self.assertEqual((item["kind"], item["to"], item["task"]), ("ask", "s", "s"))
         self.assertIn("ping the reviewer", item["text"])
@@ -421,7 +503,7 @@ class Queue(unittest.TestCase):
         self.decide("cos-x:ready:r", "note", "--reason", "nice tests")
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
         self.decide("cos-x:ask:#13", "note", "--reason", "ask me sooner")
-        self.assertEqual([e["kind"] for e in self.log()[-3:]], ["decision"] * 3)
+        self.assertEqual([e["kind"] for e in self.log()[-4:]], ["decision"] * 4)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_unknown_ids_and_missing_reasons_write_nothing(self):
@@ -446,6 +528,44 @@ class Queue(unittest.TestCase):
         self.env = clean
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_next_shows_one_item_applies_a_keystroke_and_advances(self):
+        self.chief()
+        # p: skipped. #13: Enter has no pick to take, then a approves. #15: Enter takes the asker's pick.
+        # g: r asks its reason, which goes to g's inbox (no known conversation), and the loop goes on. Then q.
+        got = self.cos("queue", "--next", input="/stale\ns\na\nrwrong base\nq")  # a reason typed on p stays with p
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        out = got.stdout
+        self.assertIn("1 of 6  cos-x:prompt:p", out)
+        self.assertIn("2 of 6  cos-x:ask:#13  ask  3h  task -  PR -\nWhich port?\n8080 is taken\n", out)
+        self.assertIn("  1. squash: one commit  (the asker's pick: Enter)\n  2. merge\n", out)
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertIn("told r: sent to its session", out)
+        self.assertIn("reason: ", out)
+        self.assertIn("Enter takes the asker's pick; this item has none", out)
+        self.assertIn("g was not reached (left as inbox item", out)
+        self.assertIn("2 of 3  cos-x:ready:r", out)
+        decisions = [(e["item"], e["verdict"], e["reason"]) for e in self.log() if e["kind"] == "decision"]
+        self.assertEqual(decisions, [("cos-x:ask:#13", "approve", ""), ("cos-x:ask:#15", "approve", "squash"),
+                                     ("cos-x:ready:g", "reject", "wrong base")])
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        # Rerun: it starts at the first open item again, from the ledger alone.
+        again = self.cos("queue", "--next", input="q")
+        self.assertIn("1 of 3  cos-x:prompt:p", again.stdout)
+
+    def test_next_merges_a_ready_pr_only_after_a_confirm(self):
+        got = self.cos("queue", "--next", input="sssany")
+        self.assertIn("merge https://github.com/o/r/pull/2? [y/N] ", got.stdout)
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], [])
+        got = self.cos("queue", "--next", input="sssay")
+        self.assertIn("merged https://github.com/o/r/pull/2 at 2222222 (squash)", got.stdout)
+
+    def test_next_refuses_inside_an_agent(self):
+        self.env = dict(self.env, CLAUDECODE="1")
+        got = self.cos("queue", "--next", input="a")
+        self.assertEqual(got.returncode, 3)
+        self.assertIn("only the human decides, and CLAUDECODE is set", got.stderr)
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def serve(self):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
@@ -479,6 +599,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(self.log()), before)
 
     def test_serve_refuses_writes_without_token_or_local_origin(self):
+        self.chief()
         call, host, port, token, good = self.serve()
 
         self.assertEqual(call("GET", "/", {"Host": host})[0], 403)
@@ -510,7 +631,9 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decision()["item"], "cos-x:ask:#13")
         option = json.dumps({"id": "cos-x:ask:#15", "verdict": "approve", "reason": "squash", "sha": ""})  # what an option button sends
         self.assertEqual(call("POST", "/decide", good, option)[0], 200)
-        self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "answer", "item": 15, "text": "approve: squash"})
+        self.assertEqual(self.item(15)["answer"], "approve: squash")
+        self.assertEqual([line.split(" ", 1)[0] for line in self.sends()], ["me/chief@m", "me/r@m"])
+        self.assertIn('approve, option "squash: one commit"', self.sends()[1])
         status, reply = call("POST", "/decide", good, body)
         self.assertEqual(status, 409)
         self.assertIn("not in the queue", json.loads(reply)["message"])

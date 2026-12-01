@@ -79,8 +79,9 @@ def show(ledger, objects, live, one_line):
         return 1
     rows = effects.open_rows(board)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
+    human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:
-        print("no open tasks" + pending)
+        print("no open tasks" + pending + "".join(["\nneeds the human:"] * bool(human) + ["\n  " + h for h in human]))
         return 0
     # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])
@@ -104,8 +105,27 @@ def show(ledger, objects, live, one_line):
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}")
     up, activity = from_rex(rows, workers, env)
-    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity))
+    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))
     return 0
+
+
+def waiting(env):
+    """The board's lines for the open asks for the human and the answers not yet delivered to their askers."""
+    inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
+    if inbox is None:
+        return ["ledger inbox read failed: asks for the human not shown"]
+    items = sorted((i for i in inbox if isinstance(i, dict) and i.get("status") == "open"), key=lambda i: i.get("n") or 0)
+    asks = [i for i in items if i.get("to") == "human"]
+    told = [i for i in items if i.get("from") == "human" and str(i.get("key") or "").startswith("decision:")]
+    lines = []
+    for found, what, tail in ((asks, "ask{} for the human", ""), (told, "answer{} not delivered", " to retry")):
+        if found:
+            first = found[0]
+            age = prstate.ago(time.time() - (prstate.epoch(first.get("at") or "") or time.time()))
+            to = f", to {first.get('to')}" if found is told else ""
+            lines.append(f"{len(found)} {what.format('' if len(found) == 1 else 's')}, oldest {age}{to}: "
+                         f"{prstate.one_line(first.get('text'))}; run: cos queue --next{tail}")
+    return lines
 
 
 def main(argv):

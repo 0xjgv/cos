@@ -186,6 +186,8 @@ def cmd_decide(store, a):
     agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
     need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
+    need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
+         "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
     with store.lock():
         s, events, torn = load(store)
@@ -201,10 +203,19 @@ def cmd_decide(store, a):
         e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
+        written = [e]
         if a.answer is not None:
-            store.append(events + [e], 0, {"v": 3, "actor": a.actor, "kind": "answer", "item": a.answer,
-                                           "task": item["task"], "text": a.verdict + (f": {a.reason}" if a.reason else "")})
-    return e, f"#{e['seq']} {a.verdict} {a.id}" + (f", #{a.answer} answered" if a.answer is not None else "")
+            written.append(store.append(events + written, 0, {
+                "v": 3, "actor": a.actor, "kind": "answer", "item": a.answer, "task": item["task"],
+                "text": a.verdict + (f": {a.reason}" if a.reason else "")}))
+        if a.tell is not None:
+            # The asker's copy, open until cos delivers it: a crash after this write retries, never loses it.
+            key = f"decision:{a.id}#{e['seq']}"[:128]
+            told = store.append(events + written, 0, {"v": 3, "actor": a.actor, "kind": "ask", "task": task,
+                                                      "to": a.tell, "text": a.text, "options": [], "key": key})
+            e = dict(e, tell=told["seq"])
+    return e, f"#{e['seq']} {a.verdict} {a.id}" + (f", #{a.answer} answered" if a.answer is not None else "") \
+        + (f", #{e['tell']} for {a.tell}" if a.tell is not None else "")
 
 
 def cmd_inbox(store, a):
@@ -409,7 +420,9 @@ def parser():
         A("task", help="the item's task, or - for none"), A("verdict", choices=VERDICTS),
         A("--id", required=True, help="the queue item's id, <ledger>:<kind>:<task or #n>"),
         A("--kind", required=True, choices=ITEM_KINDS), A("--reason"), A("--sha", help="the PR head it was made on"),
-        A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"))
+        A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
+        A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
+        A("--text", help="the message --tell's item holds"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

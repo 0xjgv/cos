@@ -149,6 +149,7 @@ class Board(unittest.TestCase):
             "restate: oldest PR read 2m ago",
             "inbox: human 1",
             "needs the human:",
+            "  1 ask for the human, oldest 10m: Which port?; run: cos queue --next",
             f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=idle "
             "next: human merges",
             "  c - active no PR worker=waiting_input next: human answers prompt: Allow edit of x.py?",
@@ -168,6 +169,23 @@ class Board(unittest.TestCase):
         self.assertTrue(self.admin.seen[0].startswith("SELECT "))
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
+
+    def test_an_undelivered_answer_and_a_dash_ask_show_with_no_open_task(self):
+        self.restate()
+        self.make("cos-y", [("z", {"state": "done"})], asks=[
+            {"task": None, "to": "human", "text": "Older?"}, {"task": None, "to": "human", "text": "Newer?"},
+            {"task": None, "to": "driver", "actor": "heartbeat", "text": "an older build's", "key": "decision:cos-y:ready:z#2"},
+            {"actor": "human", "task": "z", "to": "z", "text": "cos decide: the human decided cos-y:ask:#9: approve",
+             "key": "decision:cos-y:ask:#9#10"}])
+        got = self.cos("board", "--all")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stdout.split("== cos-y")[1].splitlines()[1:], [
+            "no open tasks",
+            "inbox: driver 1, human 2, z 1",
+            "needs the human:",
+            "  2 asks for the human, oldest 10m: Older?; run: cos queue --next",
+            "  1 answer not delivered, oldest 10m, to z: cos decide: the human decided cos-y:ask:#9: approve; "
+            "run: cos queue --next to retry"])
 
     def test_all_prints_a_section_per_ledger_from_one_query(self):
         self.restate()
