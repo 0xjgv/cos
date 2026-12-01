@@ -45,6 +45,8 @@ a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ..
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,
-`--notify <person>` and `--stop-gate block|off` recorded with this machine's Reason person (`stop_gate` null until set),
+`--notify <person>`,
+`--stop-gate block|off`,
+`--auto-revive on|off` and `--auto-restart on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`) refused with nothing changed.
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`) refused with nothing changed.

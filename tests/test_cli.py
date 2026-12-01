@@ -636,6 +636,19 @@ class DoctorTests(unittest.TestCase):
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on Stop, so cos does not see them from "
             "sessions there; README's hooks block lists them"])
 
+    def test_doctor_prints_whether_cos_serve_revives_and_restarts_and_why(self):
+        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART"):
+            self.env.pop(key, None)
+        got = self.doctor()
+        self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
+        self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off"}')
+        self.env["COS_AUTO_RESTART"] = "0"
+        got = self.doctor()
+        self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
+        self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
+        self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
+
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
                            "ghe.example": [{"login": "alice", "state": "success"}]}}
