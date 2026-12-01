@@ -12,6 +12,7 @@ a user profile that fails to resolve a problem, a packaged one an `unavailable h
 a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;
+whether `cos serve` runs `cos revive --auto` and `cos restart-stale --auto` and why (on by default, off from `machine.json`'s `auto_revive`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored), never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
 a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
