@@ -561,6 +561,15 @@ start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited
 grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
 
+grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
+refuses "empty --check" "cos-start: --check takes the command CI runs, such as 'make test': it is empty" \
+  k "${ok_args[@]}" --check ""
+printf 'Prove it locally.\n' >"$tmp/brief k.md"
+rm -f "$tmp/log"
+start k --check "make test" >/dev/null || fail "check: exited $?"
+grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+  fail "check: no check field: $(cat "$tmp/log")"
+
 profile_heading='## Profile: poteto'
 needs_plugin="cos-start: profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
 printf 'Settle the design.\n' >"$tmp/brief p.md"
@@ -934,6 +943,7 @@ grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "s
 jq '.fields.mode = "codemode"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 refuses "recover --requires" "cos-start: $usage" --recover r --requires no-comments
+refuses "recover --check" "cos-start: $usage" --recover r --check "make test"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
