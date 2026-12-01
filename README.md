@@ -191,7 +191,7 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
-| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | none: Codex gives `other` on `/quit`, which a hangup may give too | none |
+| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
 Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.

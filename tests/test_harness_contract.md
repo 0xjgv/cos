@@ -11,5 +11,6 @@ Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;
 `SessionStart` under the chief's process writes the conversation into `chief.json` for Codex and agy and leaves a Claude Code chief's record alone;
-the captured `SessionEnd` of Claude Code (`/exit`) marks a clean exit, and neither Codex's (`/quit`, reason `other`) nor a Claude Code `SessionEnd` with reason `other` does.
+the captured `SessionEnd` of Claude Code (`/exit`) and of Codex (`/quit`, reason `other`, which Codex sends only on a deliberate exit) marks a clean exit, and a Claude Code `SessionEnd` with reason `other` does not.
 Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface.
+Each event run twice at once, as a Claude chief whose own settings carry cos's hooks beside its `--settings` runs them: a push subscribes once, both guards deny, a `SessionEnd` leaves one mark.

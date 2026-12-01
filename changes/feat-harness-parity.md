@@ -11,3 +11,4 @@ A Codex chief trusts its repo and cwd for its session only (`-c projects=…`), 
 `cos claim-hook --harness <kind>` reads that harness's payload; a bare `cos claim-hook` reads Claude Code's or agy's as before.
 The guard now reads only a command in run position, so a commit message or a grep that names `gh pr merge` runs.
 `cos cost`, `cos improve` and `cos audit` still read only Claude Code transcripts.
+A Codex session's `SessionEnd`, which Codex fires only on `/quit` and Ctrl-C, marks a clean exit, so `cos revive --auto` resumes a Codex lead only after a hangup.
