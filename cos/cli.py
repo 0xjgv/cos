@@ -941,6 +941,73 @@ def _launchd_domain(label):
     return None
 
 
+CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
+
+
+def _launch_lines():
+    """(text, problem) per line on what a lead launch needs: its profiles, rex-agents and the claim hooks."""
+    out, resolved = [], []
+    default = os.environ.get("COS_DEFAULT_PROFILE", "")  # as cos start reads it: `default` is the plain lead
+    default = "" if default == "default" else default
+    user = {entry["name"]: entry["user"] for entry in profile_config.listing()}
+    skills = profile_config.config_dir() / "skills"
+    for name in sorted(user.keys() | {default} - {""}):
+        try:
+            spec = profile_config.resolve(name)
+        except (profile_config.Error, OSError, ValueError) as e:
+            text = str(e) if str(e).startswith(f"profile {name}") else f"profile {name}: {e}"
+            if name == default:
+                out.append((f"{text}; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses", True))
+            else:
+                out.append((text if user[name] else f"{text} (unavailable here)", user[name]))
+            continue
+        resolved.append(name)
+        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+        if missing:
+            out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+    if resolved:
+        out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
+
+    if not shutil.which("rex-agents"):
+        out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
+    else:
+        launch = _output("rex-agents", "launch", "--help") or ""
+        lacks = {"--settings": "a lead keeps its own memory, skills and plugins, not its profile's",
+                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
+                                                "with inline files refuses to start"}
+        gaps = [flag for flag in lacks if flag not in launch]
+        out += [(f"rex-agents launch lacks {flag}: {lacks[flag]}; update rex-agents", True) for flag in gaps]
+        if not gaps:
+            out.append((f"rex-agents launch: {', '.join(lacks)}", False))
+
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    lead = os.environ.get("COS_LEAD_CONFIG")
+    for config in [home] + ([Path(lead)] if lead and Path(lead) != home else []):
+        if not config.is_dir():
+            continue
+        settings = config / "settings.json"
+        try:
+            hooks = json.loads(settings.read_text()).get("hooks") or {}
+        except (OSError, ValueError, AttributeError):
+            hooks = {}
+        # shortcut: a match anywhere in the event's entries counts; parse the hook entries if a near miss shows up.
+        missing = [event for event in CLAIM_HOOK_EVENTS
+                   if not isinstance(hooks, dict) or "cos claim-hook" not in json.dumps(hooks.get(event))]
+        if not missing:
+            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS)}", False))
+            continue
+        if missing == ["Stop"] and _machine().get("stop_gate") != "block":
+            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS[:3])}; none on Stop, so the stop gate "
+                        "and `cos cost`'s stop rows miss sessions there", False))
+            continue
+        then = "a push from a session there subscribes it to nothing" if "PostToolUse" in missing else \
+            "cos does not see them from sessions there"
+        out.append((f"claim hooks {settings}: no `cos claim-hook` on {', '.join(missing)}, so {then}; README's hooks "
+                    "block lists them", True))
+    return out
+
+
 def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
@@ -977,9 +1044,18 @@ def doctor(args):
         if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
 
-    gh = _output("gh", "auth", "status") or ""
-    accounts = re.findall(r"account (\S+)", gh)
-    line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
+    # shortcut: a gh too old for --json falls back to the text, which exits 1, and so reads as no accounts, when
+    # any login failed; drop the fallback once every machine's gh has --json.
+    try:
+        hosts = json.loads(_output("gh", "auth", "status", "--json", "hosts"))["hosts"]
+        logins = {a["login"]: a.get("state") for found in hosts.values() for a in found}
+    except (TypeError, ValueError, KeyError, AttributeError):
+        logins = dict.fromkeys(re.findall(r"account (\S+)", _output("gh", "auth", "status") or ""), "success")
+    line(f"gh accounts: {', '.join(logins)}" if logins else "gh accounts: none logged in", problem=not logins)
+    for account, state in logins.items():
+        if state != "success":
+            line(f"gh account {account}: gh reports its login as {state}; `gh auth status` says why, and "
+                 "`gh auth login` renews a dead token", problem=True)
     if shutil.which("launchctl"):
         for label, _ in JOBS["orchestrator" if orchestrator else "other"]:
             domain = _launchd_domain(label)
@@ -1024,6 +1100,8 @@ def doctor(args):
         line(f"claude code {claude}: on Reason Network" if on else
              f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
              "run `reason-network setup` from this shell", problem=not on)
+    for text, problem in _launch_lines():
+        line(text, problem)
     for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
         line(text, problem=True)
 
