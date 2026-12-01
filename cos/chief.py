@@ -9,10 +9,20 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from .bin.identities import REASON_ENV, SESSION_ENV
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
 
 PKG = Path(__file__).parent
-HARNESSES = ("claude", "agy")
+# `cos chief --harness <cli>`: the harness's kind, by its command.
+KINDS = {h["cli"]: kind for kind, h in HARNESSES.items()}
+# Each chief runs at its harness's highest effort with low verbosity, set per session: claude's --effort and the
+# Concise output style, Codex's model_reasoning_effort and model_verbosity, agy's model and its verbosity setting.
+CODEX_MODEL = "gpt-6.2-astra"
+CODEX_CONFIG = {"model_reasoning_effort": "xhigh", "model_verbosity": "low"}
+# The events cos's hook reads; a Claude chief gets all but PreToolUse from the user's own settings (README's hooks).
+CODEX_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+# The variables a Codex chief's tool shells get beside the core ones, which the user's shell_environment_policy may
+# keep to: the ledger, the role, the Rex pane and cos's own settings.
+CODEX_SHELL_ENV = ("LEDGER_", "COS_", "REX_")
 AGY_MODEL = "gemini-4-neon-xhigh"
 AGY_AGENT = "cos-chief"
 # What agx gets from the user's global agy settings.json beside its model, set per session so the chief does not
@@ -32,12 +42,6 @@ subagent: false
 tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]
 ---
 
-You run on Antigravity CLI (agy). Where these terms name a Reason Network tool (list_team, send_message, ask_user,
-message_status), call it with call_mcp_tool on the reason-network server (`{AGY_AGENT}_reason-network` when this
-chief's plugin supplies it). Your conversation is antigravity:$ANTIGRAVITY_CONVERSATION_ID: use it where the terms
-say claude-code:$CLAUDE_CODE_SESSION_ID. Reason hands you mail only when you take a turn: a line `cos: you have
-mail.` typed into your prompt is cos's doorbell; read the mail it brings and act on it.
-
 """
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
 NO_SESSION = {"-h", "--help", "-v", "--version"}
@@ -47,8 +51,8 @@ BACKGROUND = {"--bg", "--background"}
 
 def conversation(args, harness="claude"):
     """(the conversation claude resumes or starts as, None when claude picks it; args, with --session-id added
-    when claude makes a new conversation). agy takes no conversation id for a new one: its SessionStart hook
-    records it (cos claim-hook)."""
+    when claude makes a new conversation). agy and Codex take no conversation id for a new one: its SessionStart
+    hook records it (cos claim-hook)."""
     # claude reads no option after `--`.
     opts = args[:args.index("--")] if "--" in args else args
 
@@ -65,6 +69,8 @@ def conversation(args, harness="claude"):
         return found
     if harness == "agy":
         return value(["--conversation", "--resume", "-r"]) or None, args
+    if harness == "codex":
+        return value(["--resume"]) or None, args
     given = value(["--session-id"])
     if given:
         return given, args
@@ -115,7 +121,7 @@ def alive(rec):
 def current(rec, procs):
     """(the live chief's conversation, whether Claude Code's own record of its pid named it): that record follows
     /clear; without it, the recorded conversation, which may be a --resume search term."""
-    for p in procs if rec.get("harness") != "agy" else ():
+    for p in procs if rec.get("harness", "claude") == "claude" else ():
         config = Path(p.get("config") or rec.get("config") or Path.home() / ".claude")
         try:
             mine = json.loads((config / "sessions" / f"{p['pid']}.json").read_text())
@@ -131,7 +137,7 @@ def reason_address(conv, harness):
         return None
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    address = effects.conversation_address(f"{'antigravity' if harness == 'agy' else 'claude-code'}:{conv}", timeout=5)
+    address = effects.conversation_address(f"{KINDS.get(harness or 'claude', 'claude-code')}:{conv}", timeout=5)
     return None if address is effects.READ_FAILED else address
 
 
@@ -175,11 +181,14 @@ def check(ledger, conv):
     if rec is None:
         return None
     procs = alive(rec)
-    agy = rec.get("harness") == "agy"
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and not agy else ""
+    harness = rec.get("harness") or "claude"
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and harness == "claude" else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: (f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief "
-                        f"{'--harness agy ' if agy else ''}--resume {shlex.quote(c)}")
+                        f"{'' if harness == 'claude' else f'--harness {harness} '}--resume {shlex.quote(c)}")
+    # The harness's own command that reopens a conversation, and the one that lists them.
+    plain = {"claude": (f"{home}claude --resume", "claude --resume"), "codex": ("codex resume", "codex resume"),
+             "agy": ("agy --conversation", "agy conversations list")}[harness]
     if procs is None:
         print(f"cos chief: warning: cannot read whether {ledger.name}'s chief runs; starting anyway, unrecorded",
               file=sys.stderr)
@@ -188,7 +197,7 @@ def check(ledger, conv):
         old = [c for c in (rec.get("conv"), rec.get("previous")) if c]
         print(f"cos chief: {ledger.name}'s last chief has exited; "
               + ("; ".join(f"`{reopen(c)}`" for c in old) + " reopens it" if old else
-                 f"its conversation was not recorded, `{'agy conversations list' if agy else 'claude --resume'}` lists it")
+                 f"its conversation was not recorded, `{plain[1]}` lists it")
               + ". Starting a new chief.",
               file=sys.stderr)
         return None
@@ -203,8 +212,7 @@ def check(ledger, conv):
     return (f"cos chief: {ledger.name} already has a live chief: pid {pids}, conversation {live or '(unknown)'}\n"
             f"  Reason: {reason_address(live, rec.get('harness')) or '(not listed)'}\n  {where}\n"
             + (f"  reopen it elsewhere once it exits: {reopen(live)}\n"
-               + (f"  (plain agy: {cd} && agy --conversation {shlex.quote(live)})" if agy else
-                  f"  (plain claude: {cd} && {home}claude --resume {shlex.quote(live)})") if live else ""))
+               f"  (plain {harness}: {cd} && {plain[0]} {shlex.quote(live)})" if live else ""))
 
 
 def reason_for_agy():
@@ -245,7 +253,7 @@ def agy_folder(ledger, terms):
     (root / "agents" / f"{AGY_AGENT}.md").write_text(AGY_FRONTMATTER + terms + "\n")
     servers, reason_hooks = reason_for_agy()
     # `|| true`: agy blocks every shell command when a PreToolUse hook fails, and runs it on empty output.
-    hook = {"command": "cos claim-hook || true"}
+    hook = {"command": "cos claim-hook --harness antigravity || true"}
     on_shell = [{"matcher": "run_command", "hooks": [hook]}]
     hooks = {"cos": {"SessionStart": [hook], "PreToolUse": on_shell, "PostToolUse": on_shell, "Stop": [hook]},
              **reason_hooks}
@@ -312,13 +320,40 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
+def codex_command(args, conv, prompt, env):
+    """codex for a chief, all per session: the terms as developer instructions, cos's hook on each event it reads
+    (trusted without a prompt, as a hooks.json Codex reviewed would be), the role and ledger in its tool shells, and
+    `--resume <id>` as `codex resume <id>`. Codex runs project config only in a project it trusts: README's
+    Harnesses says what the human sees in one it does not."""
+    toml = json.dumps
+    command = toml("cos claim-hook --harness codex || true")
+    hook = f'[{{matcher="*",hooks=[{{type="command",command={command},timeout=10}}]}}]'
+    config = {**{k: toml(v) for k, v in CODEX_CONFIG.items()}, "developer_instructions": toml(prompt),
+              **{f"hooks.{e}": hook for e in CODEX_HOOKS},
+              **{f"shell_environment_policy.set.{k}": toml(v) for k, v in sorted(env.items())
+                 if k.startswith(CODEX_SHELL_ENV)}}
+    # conv is the last --resume's value (conversation()); every --resume goes, since codex takes none.
+    end = args.index("--") if "--" in args else len(args)
+    rest, value = [], False
+    for i, a in enumerate(args):
+        if value or i < end and a.startswith("--resume="):
+            value = False
+        elif i < end and a == "--resume":
+            value = i + 1 < end and not args[i + 1].startswith("-")
+        else:
+            rest.append(a)
+    return ["codex", *(["resume", conv] if conv else []), "-m", CODEX_MODEL,
+            *(a for k, v in config.items() for a in ("-c", f"{k}={v}")),
+            "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", *rest]
+
+
 def launch(args):
     harness = "claude"
     if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
         harness, args = (args[1] if len(args) > 1 else "", args[2:]) if args[0] == "--harness" else \
             (args[0].split("=", 1)[1], args[1:])
-        if harness not in HARNESSES:
-            print("cos chief: --harness takes claude or agy", file=sys.stderr)
+        if harness not in KINDS:
+            print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
     try:
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
@@ -335,7 +370,9 @@ def launch(args):
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
         env.pop("COS_CHIEF_FORCE", None)
-        prompt = (PKG / "agents" / "cos.md").read_text().rstrip("\n")
+        # The terms hold on every harness; the harness's preface, first, says how it does what they name.
+        prompt = "\n\n".join((PKG / "agents" / p).read_text().rstrip("\n")
+                             for p in (f"harness/{KINDS[harness]}.md", "cos.md"))
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
@@ -355,7 +392,8 @@ def launch(args):
                 # Forced past a live chief: its record stays and holds this process too, so the ledger stays
                 # held until both exit.
                 verdict = "join" if recorded(ledger) else None
-            config = None if harness == "agy" else os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+            config = None if harness != "claude" else \
+                os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
             me = {"pid": os.getpid(), "start": started(os.getpid()) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
@@ -370,12 +408,15 @@ def launch(args):
                     "procs": [me], "conv": conv,
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    **({"harness": harness} if harness == "agy" else {})})
+                    **({"harness": harness} if harness != "claude" else {})})
+        # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
+        env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
+        env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
+        session = args[:1] not in ([a] for a in NO_SESSION)
+        if harness == "codex":
+            command = codex_command(args, conv, prompt, env) if session else ["codex", *args]
+            os.execvpe(command[0], command, env)
         if harness == "agy":
-            # agy hands its tool shells what it inherited: another harness's id there would name the wrong caller.
-            env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
-            env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
-            session = args[:1] not in ([a] for a in NO_SESSION)
             folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []
             opts = args[:args.index("--")] if "--" in args else args
             first = ["-i", AGY_RESUMED] if conv and session and not any(
@@ -386,9 +427,13 @@ def launch(args):
                 mode = editor_mode(command)
                 doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
             os.execvpe(command[0], command, env)
-        settings = {"outputStyle": "Concise", "advisorModel": "off"}
-        command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),
-                   "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
+        # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
+        # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
+        guard = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        settings = {"outputStyle": "Concise", "advisorModel": "off",
+                    "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
+        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
+                   json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

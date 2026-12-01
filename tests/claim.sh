@@ -214,11 +214,11 @@ jq -n --arg u https://github.com/o/r/pull/ '
 serve "$log"
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 session() {
-  local label=$1 payload=$2 want=$3 out
+  local label=$1 payload=$2 want=$3 out; shift 3
   rm -f "$tmp/took"
   out=$(printf '%s' "$payload" | python3 -c 'import subprocess, sys, time
 t = time.monotonic(); rc = subprocess.run(sys.argv[2:]).returncode
-open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" 2>&1) ||
+open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" "$@" 2>&1) ||
     fail "$label: hook exited $?"
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
@@ -372,7 +372,11 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
-session "claude PreToolUse stays silent" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' ""
+session "claude guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' \
+  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}'
+session "claude guard lets gh pr view run" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr view 7"}}' ""
+session "codex guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "x-1", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 7"}}' \
+  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}' --harness codex
 [[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
 session "agy Stop with a reason" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"

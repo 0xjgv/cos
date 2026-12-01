@@ -171,7 +171,7 @@ class Contract(unittest.TestCase):
                 argv, _, ledger = self.launch(kind)
                 hooks = self.hooks(kind, argv, ledger)
                 self.assertEqual(set(hooks), CHIEF_EVENTS[kind])
-                command = f"cos claim-hook --harness {kind}" + (" || true" if kind == "antigravity" else "")
+                command = f"cos claim-hook --harness {kind} || true"
                 self.assertEqual({e: c for e, c in hooks.items()}, {e: [command] for e in CHIEF_EVENTS[kind]})
                 if kind == "codex":
                     self.assertIn("--dangerously-bypass-hook-trust", argv)

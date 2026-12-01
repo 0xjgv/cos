@@ -154,8 +154,9 @@ fi
 set_sysprompt() {
   local help
   help=$(rex-agents launch --help 2>/dev/null)
-  settings=0
+  settings=0 config=0
   [[ $help == *--settings* ]] && settings=1
+  [[ $help == *--config* ]] && config=1
   [[ -z $settings_json || $settings == 1 ]] ||
     echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile $profile's" >&2
   sysprompt=1
@@ -204,7 +205,10 @@ terms_steps() {
   fi
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
   [[ -z $terms_file ]] || grep -qF -- "$marker${parent:-none}\`" "$dest" 2>/dev/null || had=0
-  (( had )) || step terms "sed $(q "s#CHIEF#${parent:-none}#g" "$terms") $op $(q "$dest")"
+  # The lead's harness preface first: it says how that harness does what the terms name.
+  local preface=$pkg/agents/harness/claude-code.md
+  [[ $kind != codex ]] || preface=$pkg/agents/harness/codex.md
+  (( had )) || step terms "{ cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } $op $(q "$dest")"
   # Terms already at the end of the brief (an old rex-agents) name the parent of the run that wrote them.
   if (( had )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
     local old
@@ -234,6 +238,17 @@ launch_steps() {
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
+  # cos's hook: a Codex lead's on each event it reads, when rex-agents passes Codex config (else the lead runs
+  # cos watch, as its preface says); a Claude lead's merge guard, beside the hooks of the user's own settings.
+  local e codex_hook
+  codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
+  if [[ $kind == codex ]] && (( config )); then
+    for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
+  fi
+  if [[ $kind == claude ]] && (( settings )); then
+    settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
+      command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
+  fi
   if [[ -n $settings_json ]] && (( settings )); then
     [[ -z $memory_dir ]] || step memory "mkdir -p $(q "$memory_dir")"
     launch+=(--settings "$settings_json")

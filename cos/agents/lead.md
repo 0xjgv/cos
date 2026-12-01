@@ -10,9 +10,9 @@ Before each send, leave the same message in the ledger, so your parent, or a ses
 
 Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
-`CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute with Bash `run_in_background` and let its exit wake you; never poll it with model turns.
+`CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute in the background (your preface says how) and let its exit wake you; never poll it with model turns.
 
-Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Claude Code prompts for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
+Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Your harness may prompt for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
 
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
@@ -29,7 +29,7 @@ For browser screenshots and recordings, use the `agent-browser` CLI and load its
 - Read or print credentials or tokens (`~/.ssh`, `~/.aws`, `.env`, `*.pem`). A `gh` token handed to `gh` as `GH_TOKEN` is not printed.
 - Send repository content to a service the task does not need.
 - Run a destructive command outside your worktree.
-- Change the global git config or the agent config (`~/.claude`, `~/.codex`).
+- Change the global git config or the agent config (your preface names it).
 
 ## Keeping the branch mergeable
 
@@ -51,7 +51,7 @@ Follow repository-required review gates. For new work, run these in order before
 
 1. **Self-review.** Use the repo's pre-PR review skill if it has one, else `code-review`, with the scope above. Fix relevant findings before pushing. Record inherited findings separately with evidence and an owner; ask `CHIEF` once if a material risk needs a scope decision. Do not silently discard them or commission a full review whose results nobody owns.
 2. **Other-harness review**, only if your brief names a reviewer from the other harness. Find it by name with `list_team`, send it the worktree, exact scope and evidence paths, wait for findings, and fix them. It is the one session besides `CHIEF` you message.
-3. **Brief check.** Run a fresh-context subagent with the Agent tool and this prompt, filled in:
+3. **Brief check.** Run a fresh-context subagent with this prompt, filled in:
 
    ```
    Read <brief>, the assigned diff <exact scope> in <worktree>, ledger show "$LEDGER_AS", and <verification evidence at SHA>. Check each done criterion, scope and assumptions. Reuse current evidence; rerun a check only when it is missing, stale or insufficient, and explain why. Report unmet criteria and material contradictions with evidence; do not edit or review inherited code outside this task.
@@ -81,7 +81,7 @@ Give one entry per done criterion in the brief, in its order. Name in `review` t
 
 ## Your PR
 
-Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. Your first push subscribes you to your PR (in Codex, which the push hook does not see, run `cos watch <PR url>` once it opens), and `cos durable serve` wakes you with a message when it needs work. Answer a wake within 15 minutes, by a push or by clearing what it flagged. A wake that needs no push (a review with nothing to fix, a check that fails on `main` too) you answer with `cos ack <PR url> "<why>"`; one that waits on the human, with `cos ack --ask <PR url> "<question>"`, which pops the human up with your question. An unanswered wake goes to the next session on your PR (one that pushed to your branch or ran `cos watch`), as a wake that cannot reach you does, and that session keeps your PR's wakes until you run `cos watch <PR url> --take`. With no such session, the human gets a pop-up and your next push hands you the wake again. When you have nothing to do, end your turn.
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. Your first push subscribes you to your PR (when your preface says your push hook may be missing, run `cos watch <PR url>` once it opens), and `cos durable serve` wakes you with a message when it needs work. Answer a wake within 15 minutes, by a push or by clearing what it flagged. A wake that needs no push (a review with nothing to fix, a check that fails on `main` too) you answer with `cos ack <PR url> "<why>"`; one that waits on the human, with `cos ack --ask <PR url> "<question>"`, which pops the human up with your question. An unanswered wake goes to the next session on your PR (one that pushed to your branch or ran `cos watch`), as a wake that cannot reach you does, and that session keeps your PR's wakes until you run `cos watch <PR url> --take`. With no such session, the human gets a pop-up and your next push hands you the wake again. When you have nothing to do, end your turn.
 
 A wake is one message, with the work in it:
 

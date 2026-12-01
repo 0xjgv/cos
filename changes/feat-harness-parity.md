@@ -1,0 +1,11 @@
+One contract for every harness: `cos chief --harness codex` runs the chief on Codex (`gpt-6.2-astra` at xhigh effort and low verbosity, the terms as developer instructions, cos's hooks on every event, all per session),
+beside Claude Code and agy,
+and `identities.HARNESSES` holds one record per harness that `tests/test_harness_contract.py` runs the contract over.
+Every chief runs at its harness's highest effort with low verbosity, set per session: a Claude Code chief now passes `--effort xhigh`.
+`cos/agents/cos.md` and `lead.md` name capabilities, not one harness's tools; each session gets them after its preface, `cos/agents/harness/<kind>.md`, a lead's terms file included.
+The merge guard moves into cos: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and production deploys on every harness with "the human merges: cos queue", so a Claude Code chief no longer holds a merge for your approval in its pane;
+approve it in `cos queue` or merge on GitHub.
+`cos start` gives a Claude Code lead that guard in its `--settings`, and a Codex lead cos's hooks through `rex-agents launch --config` when rex-agents has it (rex-agents#13).
+A Codex chief must run in a repo Codex trusts; elsewhere Codex first asks whether to trust the folder, and Yes writes the trust into `~/.codex/config.toml`.
+`cos claim-hook --harness <kind>` reads that harness's payload; a bare `cos claim-hook` reads Claude Code's or agy's as before.
+`cos cost`, `cos improve` and `cos audit` still read only Claude Code transcripts.

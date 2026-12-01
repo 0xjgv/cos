@@ -105,7 +105,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertIn("antigravity:$ANTIGRAVITY_CONVERSATION_ID", agent)
         cos_hooks = hooks["cos"]
         self.assertEqual({e: [h["command"] for g in cos_hooks[e] for h in g.get("hooks", [g])] for e in cos_hooks},
-                         {e: ["cos claim-hook || true"] for e in ("SessionStart", "PreToolUse", "PostToolUse", "Stop")})
+                         {e: ["cos claim-hook --harness antigravity || true"]
+                          for e in ("SessionStart", "PreToolUse", "PostToolUse", "Stop")})
         self.assertEqual([g["matcher"] for e in ("PreToolUse", "PostToolUse") for g in cos_hooks[e]],
                          ["run_command", "run_command"])
         rec = self.recorded()
@@ -202,10 +203,10 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertIn("`agy conversations list` lists it", result.stderr)
 
     def test_an_unknown_harness_is_refused(self):
-        for args in (["--harness", "codex"], ["--harness"]):
+        for args in (["--harness", "gemini"], ["--harness"]):
             result = self.cli("chief", *args)
             self.assertEqual(result.returncode, 2, args)
-            self.assertIn("--harness takes claude or agy", result.stderr)
+            self.assertIn("--harness takes claude, codex or agy", result.stderr)
 
     def script(self, name, source):
         path = self.bin / name
@@ -271,7 +272,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, ledger, actor, role, profile = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(args[:7], ["--model", "opus", "--name", "cos-myrepo", "--report", "--resume", "a b"])
+        self.assertEqual(args[:9], ["--model", "opus", "--effort", "xhigh", "--name", "cos-myrepo", "--report",
+                                 "--resume", "a b"])
         self.assertIn("# Chief of staff", args[args.index("--append-system-prompt") + 1])
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
         self.assertEqual(actor, "driver")
@@ -310,7 +312,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        self.assertNotIn("hooks", json.loads(args[args.index("--settings") + 1]))
+        # Only cos's merge guard: the chief's other hooks come from the user's settings.
+        self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "cos claim-hook --harness claude-code || true"}]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),

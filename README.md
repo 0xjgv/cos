@@ -94,7 +94,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 
 | Command | What it does |
 |---|---|
-| `cos chief [--harness agy] [<claude args>]` | Launches an interactive chief of staff session: Claude (or agy, [below](#an-agy-chief)) with `cos/agents/cos.md`, `LEDGER_DIR` (`~/.local/state/cos/cos-<repo dir>` when unset), `LEDGER_AS=driver` and `COS_ROLE=chief`. One chief per ledger: it records the chief's processes (pid and start time), conversation, Rex pane and directory in `<ledger>/chief.json`, and refuses a second while that process runs, printing its conversation (as Claude Code's own session record has it, after any `/clear`), Reason address, Rex session and pane and the resume lines. A chief that exited does not block (it prints `cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief. `cos help chief` names the human's override |
+| `cos chief [--harness claude\|codex\|agy] [<harness args>]` | Launches an interactive chief of staff session: Claude Code, Codex or agy ([Harnesses](#harnesses)) with `cos/agents/cos.md`, `LEDGER_DIR` (`~/.local/state/cos/cos-<repo dir>` when unset), `LEDGER_AS=driver` and `COS_ROLE=chief`. One chief per ledger: it records the chief's processes (pid and start time), conversation, Rex pane and directory in `<ledger>/chief.json`, and refuses a second while that process runs, printing its conversation (as Claude Code's own session record has it, after any `/clear`), Reason address, Rex session and pane and the resume lines. A chief that exited does not block (it prints `cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief. `cos help chief` names the human's override |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
 | `cos ack [--ask] <PR url> <reason>` | From the session a WAKE reached, when the wake needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you): answers it (`PR.ack`, keyed `ack:<url>:<conv>:<id>`). The ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the same state does not wake it again, while a new one does. `--ask` also pops you up once with the reason as its question and the session's resume line. The reason is every word after the URL. Exits 1 when this session holds no delivered wake on the PR or restate-server fails, and outside an agent session, where it sends nothing (see Answering without a push) |
@@ -151,8 +151,8 @@ Closing a whole Rex session closes the worker panes it contains.
 `cos chief --harness agy` runs the chief on Antigravity CLI instead of Claude Code; it is experimental, and leads stay on Claude Code or Codex.
 It is what `agx` runs, `agy --dangerously-skip-permissions`, started with the chief's terms: `agy --add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions --settings '{"verbosity": "low"}' [<agy args>]`, never through `agx` or `ses`.
 `agx` gets its xhigh effort and low verbosity from the user's `~/.gemini/antigravity-cli/settings.json`; the chief sets both per session (the model names the effort), and merges `verbosity` into a `--settings` object the caller passes, whose own keys win.
-Each launch rewrites `<ledger>/agy/.agents`: the `cos-chief` agent, whose body is `cos/agents/cos.md` after a short agy preface, and the `cos-chief` plugin, so nothing under `~/.gemini` changes.
-The plugin runs `cos claim-hook` on `SessionStart` (the chief's conversation into `chief.json`, since agy takes no `--session-id`),
+Each launch rewrites `<ledger>/agy/.agents`: the `cos-chief` agent, whose body is `cos/agents/cos.md` after its preface, `cos/agents/harness/antigravity.md`, and the `cos-chief` plugin, so nothing under `~/.gemini` changes.
+The plugin runs `cos claim-hook --harness antigravity` on `SessionStart` (the chief's conversation into `chief.json`, since agy takes no `--session-id`),
 on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue", since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
 and on `Stop` (the WAKE gate).
 Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
@@ -173,6 +173,42 @@ agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chi
 a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`;
 the guard fails open: when `cos claim-hook` cannot run at all, agy runs the command, since a guard that failed closed would block every shell command;
 the chief's terms forbid merging either way.
+
+### Harnesses
+
+A chief runs on Claude Code (the default), Codex or agy, and a lead on Claude Code or Codex, under one contract: the same terms, the same hooks and the same guard.
+`cos/bin/identities.py`'s `HARNESSES` holds one record per harness (its conversation variable, its command, whether cos names a new conversation at launch, its Stop reply and its clean-exit rule),
+and `tests/test_harness_contract.py` runs the contract over it against stub CLIs and the hook payloads each harness really sent (`tests/fixtures/hooks/<kind>/`).
+
+| | Claude Code | Codex | agy |
+|---|---|---|---|
+| `cos chief --harness` | `claude` (the default) | `codex` | `agy` |
+| Terms | `--append-system-prompt` | `-c developer_instructions=…` | the `cos-chief` agent |
+| Model, effort, verbosity | `opus`, `--effort xhigh`, the `Concise` output style | `gpt-6.2-astra`, `model_reasoning_effort="xhigh"`, `model_verbosity="low"` | `gemini-4-neon-xhigh`, `verbosity: low` |
+| Permission prompts | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
+| cos's hooks on a chief | `PreToolUse` in `--settings`; the rest from the user's settings (Who gets a WAKE) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
+| The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
+| Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
+| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd` (Codex gives `other` on `/quit`) | none |
+| Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
+
+Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
+Each harness gets `cos/agents/cos.md` (a lead `cos/agents/lead.md`) after its preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
+A launch drops every conversation id it inherited, so the session's own is the one its tool shells see; a Codex chief's tool shells also get `LEDGER_*`, `COS_*` and `REX_*` through `shell_environment_policy.set`, since a `shell_environment_policy.inherit = "core"` would drop them.
+Every hook cos passes runs `cos claim-hook --harness <kind> || true`; a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
+The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
+
+The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue", in that harness's reply shape.
+A Claude Code chief therefore no longer holds a merge for your approval in its pane: approve it in `cos queue` or merge on GitHub.
+Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
+`cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings`, beside the hooks of the user's own settings, and a Codex lead every hook through `rex-agents launch --config` when `rex-agents launch --help` lists it;
+without it a Codex lead runs `cos watch <PR url>` once its PR opens, as its preface says, and only its terms keep it from merging.
+
+`cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
+Codex trusts a project, and so runs its hooks and config, only once the human said so; a launch cannot grant that per session.
+Run a Codex chief in a repo Codex already trusts (a linked worktree of a trusted repo counts).
+In another, Codex first asks whether to trust the folder, and Yes writes the trust into `~/.codex/config.toml`.
+Known gap: `cos cost`, `cos improve` and `cos audit` read only Claude Code transcripts, so a Codex or agy session's tokens and actions are missing from them until a follow-up adds those parsers.
 
 ### Ownership directory
 
@@ -601,7 +637,7 @@ The hooks go in `~/.claude/settings.json` (Claude Code skips the `PostToolUse` o
 
 It reads the hook's `hook_event_name`, `session_id`, `source`, `stop_hook_active`, `cwd` and `tool_input.command`, never stores the command, prints nothing but a resumed session's missed packets and, in block mode, a `Stop` decision, and exits 0 on every error;
 when restate-server fails it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error) to `<state root>/.sessions/hook.log`.
-A Codex session subscribes with `cos watch`.
+A Codex session cos did not launch, which runs none of these hooks, subscribes with `cos watch`.
 
 The session hooks keep a session's PRs in step with it.
 When a session ends,

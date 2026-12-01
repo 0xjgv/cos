@@ -14,11 +14,21 @@ SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPO
                "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
                "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR",
                "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
-# Each harness: the variable that carries its conversation id in the session's shell, in the order a caller is
-# found (a Codex or Claude Code session started from an Antigravity shell inherits its id). Its kind is the
-# conversation's prefix, the agent name Reason and rex-agents use.
-HARNESSES = {"codex": "CODEX_THREAD_ID", "claude-code": "CLAUDE_CODE_SESSION_ID",
-             "antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
+# Each harness cos runs a chief or a lead on, keyed by its kind (the conversation's prefix, the agent name Reason and
+# rex-agents use), in the order a caller is found (a Codex or Claude Code session started from an Antigravity shell
+# inherits its id). env: the variable that carries its conversation id in the session's shell. cli: its command, the
+# name `cos chief --harness` takes and chief.json records. preset_id: cos names a new chief's conversation at launch;
+# without it the chief's SessionStart hook records it. stop: the decision a Stop hook answers to refuse a stop.
+# unclean_end: the SessionEnd reasons that are no clean exit (a closed Claude Code pane gives other; Codex gives
+# other on /quit too). README's Harnesses has the rest of the contract; tests/test_harness_contract.py runs over this.
+HARNESSES = {
+    "codex": {"env": "CODEX_THREAD_ID", "cli": "codex", "preset_id": False, "stop": "block", "unclean_end": ()},
+    "claude-code": {"env": "CLAUDE_CODE_SESSION_ID", "cli": "claude", "preset_id": True, "stop": "block",
+                    "unclean_end": ("other",)},
+    "antigravity": {"env": "ANTIGRAVITY_CONVERSATION_ID", "cli": "agy", "preset_id": False, "stop": "continue",
+                    "unclean_end": ()},
+}
+ID_ENV = tuple(h["env"] for h in HARNESSES.values())
 OWNER = re.compile(rf"({'|'.join(HARNESSES)}):([^\s:]+)")
 # Set to act as some conversation: Reason finds an Antigravity session's is_me only through them.
 REASON_ENV = ("REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
@@ -27,7 +37,7 @@ REASON_ENV = ("REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 def current(env=None):
     """The calling conversation, <kind>:<id>, or ''."""
     env = os.environ if env is None else env
-    return next((f"{kind}:{env[var]}" for kind, var in HARNESSES.items() if env.get(var)), "")
+    return next((f"{kind}:{env[h['env']]}" for kind, h in HARNESSES.items() if env.get(h["env"])), "")
 
 
 def conversation(value):
@@ -42,8 +52,8 @@ def as_conversation(owner, base=None):
     # shortcut: pass the native id until rex-agents has --owner.
     kind, conv = OWNER.fullmatch(owner).groups()
     env = {k: v for k, v in (os.environ if base is None else base).items()
-           if k not in (*HARNESSES.values(), *REASON_ENV, "CLAUDECODE")}
-    env[HARNESSES[kind]] = conv
+           if k not in (*ID_ENV, *REASON_ENV, "CLAUDECODE")}
+    env[HARNESSES[kind]["env"]] = conv
     if kind == "antigravity":
         env.update(zip(REASON_ENV, (kind, conv)))
     return env
@@ -52,7 +62,7 @@ def as_conversation(owner, base=None):
 def env_args(owner):
     """The arguments env(1) takes to run a command as owner, for the Bash scripts."""
     env = as_conversation(owner, {})
-    return [a for k in (*HARNESSES.values(), *REASON_ENV, "CLAUDECODE") if k not in env for a in ("-u", k)] + \
+    return [a for k in (*ID_ENV, *REASON_ENV, "CLAUDECODE") if k not in env for a in ("-u", k)] + \
         [f"{k}={v}" for k, v in env.items()]
 
 

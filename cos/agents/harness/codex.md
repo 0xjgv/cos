@@ -1,0 +1,3 @@
+## Your harness: Codex
+
+The terms below hold on every harness cos runs; this says how Codex does what they name. Your conversation is `codex:$CODEX_THREAD_ID`. Your agent config is `~/.codex`. A command you run holds your turn, and the mail that reaches you between tool calls, until it returns: to run one in the background, start it in its own Rex pane (`rex new <label> --json -- <command>`) and read its output once you next have a turn. A fresh-context subagent is your subagent tool when you have one, else `codex exec` with the prompt in a file. The rex-agents skill is `~/.claude/skills/rex-agents/SKILL.md`. As a lead, run `cos watch <PR url>` once your PR opens: rex-agents passes a Codex worker cos's push hook only when it has `launch --config`.
