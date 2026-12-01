@@ -1,0 +1,13 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "PreToolUse",
+ "model": "gpt-6.2-sol",
+ "permission_mode": "bypassPermissions",
+ "session_id": "CONV",
+ "tool_input": {
+  "command": "COMMAND"
+ },
+ "tool_name": "Bash",
+ "tool_use_id": "exec-f07dfab5-0c75-4279-937a-805698df0384",
+ "turn_id": "01a23145-b401-76f0-90dd-1b1b6468e41d"
+}

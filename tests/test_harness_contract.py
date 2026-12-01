@@ -1,0 +1,302 @@
+"""The harness contract: what a chief and a lead must get on each harness cos supports, run over identities.HARNESSES
+against stub CLIs and the hook payloads each harness really sent (tests/fixtures/hooks/<kind>/)."""
+import http.server
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "cos" / "bin"))
+import identities  # noqa: E402
+
+CLI = [sys.executable, "-m", "cos.cli"]
+FIXTURES = ROOT / "tests" / "fixtures" / "hooks"
+IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
+            "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
+ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
+# The events whose hooks cos itself passes to a chief, per harness. A Claude chief gets push, resume, end and
+# stop from the user's Claude Code settings (README's hooks block, which cos doctor checks); agy has no SessionEnd.
+CHIEF_EVENTS = {"claude-code": {"PreToolUse"},
+                "codex": {"SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
+                "antigravity": {"SessionStart", "PreToolUse", "PostToolUse", "Stop"}}
+# Words that name one harness's tool, path or variable: cos.md and lead.md leave them to the per-harness preface.
+HARNESS_WORDS = re.compile(r"\bClaude\b|\bCodex\b|\bAntigravity\b|\bagy\b|~/\.(?:claude|codex|gemini)\b"
+                           r"|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID|ANTIGRAVITY_CONVERSATION_ID"
+                           r"|run_in_background|\bAgent tool\b|call_mcp_tool|\brun_command\b|\bBash\b")
+GATED = "gh pr merge 7 --squash"
+
+
+class Ingress(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        self.server.log.append({"path": self.path, "body": json.loads(body or b"null")})
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(self.server.replies.get(self.path, {"status": "Accepted"})).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class Contract(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos harness ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+        self.server.log, self.server.replies = [], {}
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        state = self.root / "state"
+        state.mkdir()
+        (state / "machine.json").write_text(json.dumps({"person": "m-person"}))
+        self.env = {k: v for k, v in os.environ.items() if k not in (*IDENTITY, *ROLE, "COS_CHIEF_FORCE")}
+        self.env.update(PATH=f"{self.bin}:{os.environ['PATH']}", PYTHONPATH=str(ROOT), HOME=str(self.home),
+                        COS_RESTATE_INGRESS=url, COS_RESTATE_ADMIN=url, COS_STATE=str(state), REX_BLOCK="",
+                        REASON_NETWORK=str(self.bin / "reason-network"), GIT_CONFIG_GLOBAL="/dev/null",
+                        GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        self.env.pop("CLAUDE_CONFIG_DIR", None)
+        self.env.pop("CODEX_HOME", None)
+        self.script("reason-network", "#!/bin/sh\nexit 0\n")
+
+    def script(self, name, text):
+        path = self.bin / name
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def kinds(self):
+        return list(identities.HARNESSES)
+
+    # Launch
+
+    def launch(self, kind):
+        """cos chief --harness <cli> run against a stub of that CLI, from a shell that carries another session's
+        identity: (the stub's argv, its env, the ledger)."""
+        cli = identities.HARNESSES[kind]["cli"]
+        report = self.root / f"{cli}.json"
+        self.script(cli, f"#!{sys.executable}\nimport json, os, sys\n"
+                         f"open({str(report)!r}, 'w').write(json.dumps([sys.argv[1:], dict(os.environ)]))\n")
+        ledger = self.root / f"ledger-{cli}"
+        env = dict(self.env, LEDGER_DIR=str(ledger), CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer",
+                   CODEX_THREAD_ID="outer", ANTIGRAVITY_CONVERSATION_ID="outer", REASON_NETWORK_AGENT="x",
+                   REASON_NETWORK_SESSION="outer")
+        done = subprocess.run([*CLI, "chief", "--harness", cli], cwd=self.root, env=env, capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        argv, got = json.loads(report.read_text())
+        return argv, got, ledger.resolve()
+
+    def value(self, argv, flag):
+        return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == flag]
+
+    def codex_config(self, argv):
+        return dict(a.split("=", 1) for a in self.value(argv, "-c"))
+
+    def terms(self, kind, argv, ledger):
+        if kind == "claude-code":
+            return "\n".join(self.value(argv, "--append-system-prompt"))
+        if kind == "codex":
+            return json.loads(self.codex_config(argv)["developer_instructions"])
+        return (ledger / "agy" / ".agents" / "agents" / "cos-chief.md").read_text()
+
+    def hooks(self, kind, argv, ledger):
+        """{event: [the commands cos passed for it]}."""
+        if kind == "claude-code":
+            given = json.loads(self.value(argv, "--settings")[-1]).get("hooks") or {}
+        elif kind == "codex":
+            given = {k[len("hooks."):]: self.toml_hooks(v) for k, v in self.codex_config(argv).items()
+                     if k.startswith("hooks.")}
+        else:
+            plugin = ledger / "agy" / ".agents" / "plugins" / "cos-chief" / "hooks.json"
+            given = json.loads(plugin.read_text())["cos"]
+        return {e: [h["command"] for g in groups for h in g.get("hooks", [g])] for e, groups in given.items()}
+
+    def toml_hooks(self, value):
+        # The inline TOML cos writes: [{matcher="*",hooks=[{type="command",command="...",timeout=10}]}].
+        return [{"hooks": [{"command": json.loads(c)} for c in re.findall(r'command=("(?:[^"\\]|\\.)*")', value)]}]
+
+    def test_a_chief_gets_its_terms_and_preface_in_its_harness_form(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                argv, _, ledger = self.launch(kind)
+                terms = self.terms(kind, argv, ledger)
+                self.assertIn("# Chief of staff", terms)
+                preface = (ROOT / "cos" / "agents" / "harness" / f"{kind}.md").read_text().strip()
+                self.assertIn(preface, terms)
+                self.assertLess(terms.index(preface), terms.index("# Chief of staff"))
+
+    def test_a_chief_runs_at_the_highest_effort_and_low_verbosity_set_per_session(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                argv, _, ledger = self.launch(kind)
+                if kind == "claude-code":
+                    self.assertEqual(self.value(argv, "--effort"), ["xhigh"])
+                    self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["outputStyle"], "Concise")
+                elif kind == "codex":
+                    config = self.codex_config(argv)
+                    self.assertEqual((config["model_reasoning_effort"], config["model_verbosity"]),
+                                     ('"xhigh"', '"low"'))
+                    self.assertEqual(self.value(argv, "-m"), ["gpt-6.2-astra"])
+                else:
+                    self.assertEqual(self.value(argv, "--model"), ["gemini-4-neon-xhigh"])
+                    self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["verbosity"], "low")
+                self.assertEqual(sorted(p.name for p in self.home.iterdir()), [],
+                                 "a launch writes nothing under HOME (.claude, .codex, .gemini)")
+
+    def test_a_chief_skips_permission_prompts(self):
+        flag = {"claude-code": "--dangerously-skip-permissions", "codex": "--dangerously-bypass-approvals-and-sandbox",
+                "antigravity": "--dangerously-skip-permissions"}
+        for kind in self.kinds():
+            with self.subTest(kind):
+                argv, _, _ = self.launch(kind)
+                self.assertIn(flag[kind], argv)
+
+    def test_a_chief_runs_cos_claim_hook_for_its_harness_on_every_event_cos_passes(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                argv, _, ledger = self.launch(kind)
+                hooks = self.hooks(kind, argv, ledger)
+                self.assertEqual(set(hooks), CHIEF_EVENTS[kind])
+                command = f"cos claim-hook --harness {kind}" + (" || true" if kind == "antigravity" else "")
+                self.assertEqual({e: c for e, c in hooks.items()}, {e: [command] for e in CHIEF_EVENTS[kind]})
+                if kind == "codex":
+                    self.assertIn("--dangerously-bypass-hook-trust", argv)
+
+    def test_a_chief_drops_the_identity_it_inherited_and_its_tool_shells_see_the_ledger(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                argv, env, ledger = self.launch(kind)
+                self.assertEqual({k: env.get(k) for k in IDENTITY}, dict.fromkeys(IDENTITY))
+                want = {"LEDGER_DIR": str(ledger), "LEDGER_AS": "driver", "COS_ROLE": "chief"}
+                self.assertEqual({k: env.get(k) for k in ROLE}, want)
+                if kind == "codex":
+                    # Codex hands its tool shells only the core variables under inherit = "core".
+                    config = self.codex_config(argv)
+                    self.assertEqual({k: json.loads(config[f"shell_environment_policy.set.{k}"]) for k in ROLE}, want)
+
+    def test_a_chief_is_recorded_with_its_harness(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                _, _, ledger = self.launch(kind)
+                rec = json.loads((ledger / "chief.json").read_text())
+                cli = identities.HARNESSES[kind]["cli"]
+                self.assertEqual(rec.get("harness", "claude"), cli)
+                # A harness that takes a conversation id at launch is recorded with it; the others by SessionStart.
+                self.assertEqual(bool(rec["conv"]), identities.HARNESSES[kind]["preset_id"])
+
+    # Hooks
+
+    def payload(self, kind, event, conv, cwd, command=""):
+        text = (FIXTURES / kind / f"{event}.json").read_text()
+        p = json.loads(text.replace('"CONV"', json.dumps(conv)).replace('"CWD"', json.dumps(str(cwd)))
+                       .replace('"COMMAND"', json.dumps(command)))
+        return p
+
+    def hook(self, kind, payload, env=None):
+        done = subprocess.run([*CLI, "claim-hook", "--harness", kind], input=json.dumps(payload), cwd=self.root,
+                              env=dict(self.env, **(env or {})), capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout) if done.stdout.strip() else None
+
+    def denied(self, kind, reply):
+        if kind == "antigravity":
+            return reply == {"decision": "deny", "reason": "the human merges: cos queue"}
+        return reply == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                "permissionDecisionReason": "the human merges: cos queue"}}
+
+    def test_every_harness_denies_a_merge_in_its_own_reply_shape(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                self.assertTrue(self.denied(kind, self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root,
+                                                                                GATED))))
+                other = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "git status"))
+                self.assertFalse(self.denied(kind, other))
+                self.assertIn(other, ({"decision": "allow"} if kind == "antigravity" else None,))
+
+    def test_every_harness_refuses_a_stop_that_owes_a_wake_in_its_own_reply_shape(self):
+        shape = {"claude-code": "block", "codex": "block", "antigravity": "continue"}
+        for kind in self.kinds():
+            with self.subTest(kind):
+                conv = f"{kind}:s-1"
+                self.server.replies[f"/restate/call/Owner/{quote(conv, safe='')}/stop"] = {
+                    "owed": [{"pr": "https://github.com/o/r/pull/1", "key": "k1", "flags": ["ci-failed"]}],
+                    "reason": "answer the WAKE"}
+                reply = self.hook(kind, self.payload(kind, "Stop", "s-1", self.root))
+                self.assertEqual(reply, {"decision": shape[kind], "reason": "answer the WAKE"})
+
+    def test_a_push_subscribes_the_conversation_of_its_harness(self):
+        remote = self.root / "remotes" / "github.com" / "O" / "R.git"
+        remote.parent.mkdir(parents=True)
+        wt = self.root / "wt"
+        for args in (["init", "-q", "--bare", str(remote)], ["init", "-q", "-b", "main", str(wt)],
+                     ["-C", str(wt), "commit", "-q", "--allow-empty", "-m", "init"],
+                     ["-C", str(wt), "remote", "add", "origin", str(remote)]):
+            subprocess.run(["git", *args], check=True, env=self.env)
+        for n, kind in enumerate(self.kinds()):
+            with self.subTest(kind):
+                branch = f"feat-{n}"
+                subprocess.run(["git", "-C", str(wt), "checkout", "-q", "-b", branch], check=True, env=self.env)
+                subprocess.run(["git", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", branch], check=True,
+                               env=self.env)
+                subprocess.run(["git", "-C", str(wt), "push", "-q", "-u", "origin", branch], check=True,
+                               env=self.env, capture_output=True)
+                self.server.log.clear()
+                self.hook(kind, self.payload(kind, "PostToolUse", "p-1", wt, f"git push -u origin {branch}"))
+                subs = [r for r in self.server.log if r["path"].startswith("/restate/send/Branch/")]
+                self.assertEqual([s["body"]["sub"]["conv"] for s in subs], [f"{kind}:p-1"])
+                self.assertIn(quote(f"o/r {branch}", safe=""), subs[0]["path"])
+
+    def test_session_start_records_a_chief_whose_harness_takes_no_conversation_id_at_launch(self):
+        for kind in self.kinds():
+            with self.subTest(kind):
+                ledger = self.root / f"hook-ledger-{kind}"
+                ledger.mkdir()
+                cli = identities.HARNESSES[kind]["cli"]
+                # The hook runs under this test's process, so its pid stands for the chief's.
+                (ledger / "chief.json").write_text(json.dumps({
+                    "procs": [{"pid": os.getpid(), "start": "x"}], "conv": None, "previous": None, "pane": None,
+                    "session": None, "cwd": None, "config": None, "harness": cli}))
+                self.hook(kind, self.payload(kind, "SessionStart", "c-9", self.root),
+                          {"LEDGER_DIR": str(ledger), "COS_ROLE": "chief", "LEDGER_AS": "driver"})
+                rec = json.loads((ledger / "chief.json").read_text())
+                self.assertEqual(rec["conv"], None if identities.HARNESSES[kind]["preset_id"] else "c-9")
+
+    def test_session_end_marks_a_clean_exit_by_its_harness_rule(self):
+        ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
+        for kind in self.kinds():
+            if not (FIXTURES / kind / "SessionEnd.json").exists():
+                continue  # agy has no SessionEnd: cos revive never resumes an agy session.
+            with self.subTest(kind):
+                self.hook(kind, self.payload(kind, "SessionEnd", "e-1", self.root))
+                self.assertTrue((ended / f"{kind}:e-1").exists(), f"the captured /quit of {kind} is a clean exit")
+        hangup = dict(self.payload("claude-code", "SessionEnd", "e-2", self.root), reason="other")
+        self.hook("claude-code", hangup)
+        self.assertFalse((ended / "claude-code:e-2").exists(), "a closed Claude Code pane ends with reason other")
+
+    # Prompts
+
+    def test_the_terms_name_no_harness_tool_and_each_harness_has_its_preface(self):
+        for name in ("cos.md", "lead.md"):
+            text = (ROOT / "cos" / "agents" / name).read_text()
+            found = [(n, m.group()) for n, line in enumerate(text.splitlines(), 1) for m in HARNESS_WORDS.finditer(line)]
+            self.assertEqual(found, [], f"{name} names a harness outside its preface")
+        for kind in self.kinds():
+            self.assertTrue((ROOT / "cos" / "agents" / "harness" / f"{kind}.md").read_text().strip(), kind)
+
+
+if __name__ == "__main__":
+    unittest.main()

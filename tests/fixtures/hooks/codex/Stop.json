@@ -1,0 +1,9 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "Stop",
+ "model": "gpt-6.2-sol",
+ "permission_mode": "bypassPermissions",
+ "session_id": "CONV",
+ "stop_hook_active": false,
+ "turn_id": "01a23145-b401-76f0-90dd-1b1b6468e41d"
+}

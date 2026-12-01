@@ -1,0 +1,11 @@
+{
+ "continuationActive": false,
+ "conversationId": "CONV",
+ "cwd": "CWD",
+ "error": "",
+ "executionNum": 0,
+ "fullyIdle": true,
+ "hookEventName": "Stop",
+ "modelName": "gemini-4-neon-low",
+ "terminationReason": "NO_TOOL_CALL"
+}

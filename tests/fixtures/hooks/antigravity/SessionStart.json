@@ -1,0 +1,6 @@
+{
+ "conversationId": "CONV",
+ "cwd": "CWD",
+ "hookEventName": "SessionStart",
+ "modelName": "gemini-4-neon-low"
+}
