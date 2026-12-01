@@ -1,9 +1,11 @@
 """Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and, after its first wait,
 `cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
 refused while one runs, the orchestrator also running the endpoint on port 19080
-and distill, and distill's weekend schedule on a fixed clock."""
+and distill, revive and restart-stale each minute unless machine.json or the env switches one off, and distill's
+weekend schedule on a fixed clock."""
 
 import datetime
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,10 +13,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import serve  # noqa: E402
+import reaper  # noqa: E402
 
 
 def wait_for(check, timeout=30):
@@ -35,6 +39,26 @@ class ScheduleTests(unittest.TestCase):
                                (at(sun, 12), sun.isoformat(), False), (at(sun + datetime.timedelta(days=1), 10), "", False),
                                (at(sat - datetime.timedelta(days=1), 18), "", False)):
             self.assertEqual(serve.distill_due(now, last), due, (now, last))
+
+
+class SupervisedTests(unittest.TestCase):
+    def test_the_env_overrides_machine_json_which_overrides_the_default_on(self):
+        state = Path(tempfile.mkdtemp(prefix="cos supervised "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        for env, value, want in ((None, None, (True, "default")),
+                                 (None, "off", (False, "machine.json auto_revive")),
+                                 (None, "on", (True, "machine.json auto_revive")),
+                                 ("0", None, (False, "COS_AUTO_REVIVE=0")),
+                                 ("0", "on", (False, "COS_AUTO_REVIVE=0")),
+                                 ("1", "off", (True, "COS_AUTO_REVIVE=1")),
+                                 ("", "off", (False, "machine.json auto_revive"))):
+            with self.subTest(env=env, value=value), mock.patch.dict(os.environ, {"COS_STATE": str(state)}):
+                for key in ("LEDGER_DIR", "COS_AUTO_REVIVE"):
+                    os.environ.pop(key, None)
+                if env is not None:
+                    os.environ["COS_AUTO_REVIVE"] = env
+                (state / "machine.json").write_text(json.dumps({"reason": "air", "auto_revive": value}))
+                self.assertEqual(serve.supervised("auto_revive"), want)
 
 
 class ServeTests(unittest.TestCase):
@@ -64,8 +88,11 @@ class ServeTests(unittest.TestCase):
 
     def spawn(self, *args, code=None):
         code = code or f"import sys; from cos import serve; sys.exit(serve.main({list(args)!r}))"
+        group = reaper.start()
+        self.addCleanup(reaper.stop, group)
         proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+                                stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL,
+                                process_group=group.pid)
         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
         return proc
 
@@ -78,24 +105,21 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
-        time.sleep(2)
-        self.assertFalse((self.dir / "rex-agents.log").exists(),
-                         "cos revive --auto and cos restart-stale --auto run only with COS_AUTO_REVIVE=1 and COS_AUTO_RESTART=1")
 
-    def test_cos_auto_revive_1_runs_cos_revive_auto(self):
-        self.env["COS_AUTO_REVIVE"] = "1"
+    def test_by_default_cos_revive_auto_runs(self):
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: (self.dir / "rex-agents.log").exists())
         self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
         self.assertIsNone(proc.poll())
 
-    def test_cos_auto_restart_1_runs_cos_restart_stale_auto(self):
-        self.env["COS_AUTO_RESTART"] = "1"
+    def test_cos_auto_revive_0_leaves_cos_restart_stale_auto_alone(self):
+        self.env["COS_AUTO_REVIVE"] = "0"
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: (self.dir / "rex-agents.log").exists())
         self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
+        time.sleep(2)  # revive's own read comes before it writes revives.json
         self.assertFalse((self.dir / "state/.sessions/revives.json").exists(), "restart-stale alone, not revive")
         self.assertIsNone(proc.poll())
 
@@ -136,7 +160,7 @@ serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last: last
 teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
-        self.env["COS_AUTO_REVIVE"] = "1"
+        self.env["COS_AUTO_RESTART"] = "0"
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
@@ -159,6 +183,39 @@ sys.exit(serve.main([]))
         third = self.spawn("--host-only")
         wait_for(listening)
         self.assertIsNone(third.poll())
+
+    def ticks(self):
+        """A --host-only serve whose cos commands log to ran.log, ticking each 0.2 s; its log's lines so far."""
+        log = self.dir / "ran.log"
+        self.spawn(code=f"""import sys, threading
+from pathlib import Path
+from cos import serve, teammate
+def run(*args):
+    with Path({str(log)!r}).open("a") as f:
+        f.write(" ".join(args) + "\\n")
+    return 0
+serve.cos, serve.DOCTOR_FIRST_S, serve.REVIVE_S = run, 0, 0.2
+teammate.host = lambda: threading.Event().wait()
+sys.exit(serve.main(["--host-only"]))
+""")
+        return lambda part: log.read_text().count(part + " --auto\n") if log.exists() else 0
+
+    def test_revive_and_restart_run_by_default_and_machine_json_off_stops_one_at_its_next_tick(self):
+        count = self.ticks()
+        wait_for(lambda: count("revive") >= 2 and count("restart-stale") >= 2)
+        machine = self.dir / "state/machine.json"
+        machine.write_text(json.dumps({"reason": "air", "auto_revive": "off"}))
+        time.sleep(0.5)
+        stopped = count("revive")
+        restarts = count("restart-stale")
+        wait_for(lambda: count("restart-stale") >= restarts + 3)
+        self.assertEqual(count("revive"), stopped, "off in machine.json stops revive with no restart")
+        machine.write_text(json.dumps({"reason": "air", "auto_revive": "on", "auto_restart": "off"}))
+        wait_for(lambda: count("revive") >= stopped + 3)
+        time.sleep(0.5)
+        restarts = count("restart-stale")
+        wait_for(lambda: count("revive") >= stopped + 6)
+        self.assertEqual(count("restart-stale"), restarts, "off in machine.json stops restart-stale too")
 
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):

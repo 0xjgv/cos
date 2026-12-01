@@ -10,6 +10,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`),
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it and `deliver.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
+`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),

@@ -636,6 +636,26 @@ class DoctorTests(unittest.TestCase):
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on Stop, so cos does not see them from "
             "sessions there; README's hooks block lists them"])
 
+    def test_doctor_prints_whether_cos_serve_revives_and_restarts_and_why(self):
+        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART"):
+            self.env.pop(key, None)
+        # Never the real /Library/LaunchDaemons job.
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
+        self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
+        self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off"}')
+        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
+        agents = self.home / "Library/LaunchAgents"
+        agents.mkdir(parents=True)
+        (agents / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(
+            {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"],
+             "EnvironmentVariables": {"PATH": "/bin", "COS_AUTO_RESTART": "0"}}))
+        self.env["COS_AUTO_REVIVE"] = "1"
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
+        self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
+        self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
+        self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
+
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
                            "ghe.example": [{"login": "alice", "state": "success"}]}}

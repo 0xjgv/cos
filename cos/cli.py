@@ -63,9 +63,10 @@ HELP = (
             "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate <value>]...]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart <value>]...]",
          "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off]]",), (
+         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
+          "[--auto-restart on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -74,7 +75,10 @@ HELP = (
             "(the laptop's, on a machine with no screen); a later `--write` keeps it. With none, this machine's own",
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
-            "`--write` keeps it, and the next stop reads it")),
+            "`--write` keeps it, and the next stop reads it",
+            "`--auto-revive off` and `--auto-restart off` stop `cos serve` running `cos revive --auto` and "
+            "`cos restart-stale --auto` here from its next minute, with no restart; `on`, as with none, runs them. "
+            "COS_AUTO_REVIVE or COS_AUTO_RESTART at 1 or 0 in `cos serve`'s environment overrides either")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
@@ -94,9 +98,9 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, `cos revive --auto` each minute with COS_AUTO_REVIVE=1, and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` with COS_AUTO_REVIVE=1 "
-            "and `cos restart-stale --auto` with COS_AUTO_RESTART=1",
+            "a minute after start and every 15 minutes, `cos revive --auto` and `cos restart-stale --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` and "
+            "`cos restart-stale --auto`",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -259,7 +263,7 @@ HELP = (
             "a lead reopens in its playground, Rex session <ledger>-leads: a tab with room, else a new one",
             "never a lead whose PR is merged or closed (it prints the cos close line), that exited cleanly or runs "
             "elsewhere",
-            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_REVIVE=1, reopens a no-PR lead that died "
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-revive off`, reopens a no-PR lead that died "
             "uncleanly, with backoff and one pop-up")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
@@ -267,7 +271,7 @@ HELP = (
             "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
-            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_RESTART=1, stops after 3 tries per version")),
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -864,15 +868,11 @@ def _session_problems(procs):
 
 
 def _machine():
-    sys.path.append(str(PKG / "bin"))
-    import machine
-    return machine.read() or {}
+    return serve_loop.machine().read() or {}
 
 
 def _notify_to():
-    sys.path.append(str(PKG / "bin"))
-    import machine
-    return machine.notify_to()
+    return serve_loop.machine().notify_to()
 
 
 def _role():
@@ -1097,6 +1097,12 @@ def doctor(args):
                 line(f"restate admin {ingress.admin_url()}: up")
             for text in found.values():
                 line(text, problem=True)
+    # cos serve's environment is its installed job's, not this shell's.
+    job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
+    serve_env = (job or {}).get("EnvironmentVariables") or {}
+    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale")):
+        on, why = serve_loop.supervised(key, serve_env)
+        line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
