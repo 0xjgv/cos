@@ -138,10 +138,10 @@ def now():
 
 
 @contextmanager
-def records():
-    """(the --auto record, {conv: {ledger, dead, tries, stopped, popped, pane}}, and a function that writes it), under
-    its lock; it is written on exit too."""
-    path = Path(state_root()) / ".sessions" / "revives.json"
+def records(name="revives.json"):
+    """(an --auto record, revive's {conv: {ledger, dead, tries, stopped, popped, pane}} by default, and a function that
+    writes it), under its lock; it is written on exit too."""
+    path = Path(state_root()) / ".sessions" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

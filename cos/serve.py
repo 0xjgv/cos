@@ -37,6 +37,13 @@ def revive():
         time.sleep(REVIVE_S)
 
 
+def restart():
+    time.sleep(DOCTOR_FIRST_S)
+    while True:
+        cos("restart-stale", "--auto")
+        time.sleep(REVIVE_S)
+
+
 def distill_due(now, last):
     return now.weekday() in DISTILL_DAYS and now.hour >= DISTILL_HOUR and last != now.date().isoformat()
 
@@ -85,6 +92,9 @@ def main(args):
     # Off unless asked: it can close a pane someone just started using, and it reads GitHub beside the Poller.
     if os.environ.get("COS_AUTO_REVIVE") == "1":
         keep("revive", revive)
+    # Off unless asked, like revive: it types into agent panes.
+    if os.environ.get("COS_AUTO_RESTART") == "1":
+        keep("restart", restart)
     if args:
         threading.Event().wait()
     keep("distill", distill)
