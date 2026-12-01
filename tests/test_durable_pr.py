@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import sys
 import time
 import unittest
@@ -48,6 +49,19 @@ def machine_json(h, **fields):
 
 
 ACK_NEVER_FIRES_S = "600"
+
+
+def hook_twice(h, event, n, k, **payload):
+    """`cos claim-hook --harness claude-code` for one event of session c<n>-<k>, run twice at once, as a Claude chief
+    whose own settings carry cos's hooks beside its --settings runs it: the two outputs, sorted."""
+    body = json.dumps({"hook_event_name": event, "session_id": f"c{n}-{k}", "cwd": "/", **payload})
+    procs = [subprocess.Popen(["python3", str(Path(__file__).resolve().parents[1] / "cos" / "bin" / "claim.py"),
+                               "--harness", "claude-code"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              env=h.env) for _ in range(2)]
+    for p in procs:  # both get their input before either is read: they run at once
+        p.stdin.write(body)
+        p.stdin.close()
+    return sorted(p.communicate(timeout=30)[0] for p in procs)
 
 
 class Wakes:
@@ -816,6 +830,16 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(209), [("1", "active", None)])
         self.assertEqual([e.split()[1] for e in self.sends(209)], ["a209/s1"])
 
+    def test_a_resume_hook_run_twice_at_once_prints_the_missed_wake_once(self):
+        self.subscribe(230, 1)
+        s = self.observe(230)
+        self.session(230, 1, False)
+        self.assertEqual(self.state(230)["missed"]["key"], s["wake_key"])
+        first, second = hook_twice(self.h, "SessionStart", 230, 1, source="resume", cwd="/w/230/1")
+        self.assertEqual(first, "")
+        self.assertTrue(second.startswith(f"cos: a WAKE for {URL.format(230)} came while this session was closed:\nWAKE"),
+                        second)
+
     def test_a_resumed_session_takes_the_wake_it_missed_without_a_reason_send(self):
         self.subscribe(203, 1)
         s = self.observe(203)
@@ -1188,6 +1212,15 @@ class StopGateTests(Stops, unittest.TestCase):
         self.assertEqual(self.stop(501, 1), NOTHING)
         s = self.observe(501, "c2", sha="bbbbbbb2")
         self.assertEqual(self.stop(501, 1)["owed"], self.owed((501, s)), "a new wake key is owed again")
+
+    def test_a_stop_hook_run_twice_at_once_refuses_the_stop_once(self):
+        self.subscribe(520, 1)
+        s = self.observe(520)
+        first, second = hook_twice(self.h, "Stop", 520, 1, stop_hook_active=False)
+        self.assertEqual(first, "")
+        self.assertEqual(json.loads(second)["decision"], "block")
+        rows = [json.loads(r) for r in (Path(self.h.env["COS_STATE"]) / ".sessions" / "stops.jsonl").read_text().splitlines()]
+        self.assertEqual([r["key"] for r in rows if r["conv"] == conv(520, 1)], [s["wake_key"]])
 
     def test_a_push_that_acks_the_wake_leaves_nothing_owed(self):
         self.subscribe(502, 1)

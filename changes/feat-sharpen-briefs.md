@@ -1,1 +1,0 @@
-The chief sharpens the brief before `cos start` for new work whose shape is open: the practitioner's view, raw material, methods, an outside check, evidence then a `QUESTION:` checkpoint then code, and the user's words quoted; maintenance and small, fully specified changes skip it.

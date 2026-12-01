@@ -1,0 +1,7 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "SessionEnd",
+ "prompt_id": "be28b13d-4479-4bcf-8d8f-316217d203aa",
+ "reason": "prompt_input_exit",
+ "session_id": "CONV"
+}

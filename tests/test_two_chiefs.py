@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import deliver  # noqa: E402
+import review_queue  # noqa: E402
 
 from cos import chief  # noqa: E402
 from cos.ledger import cli as ledger_cli  # noqa: E402
@@ -54,6 +55,19 @@ class TwoChiefsTests(unittest.TestCase):
         for seed in range(12):
             with self.subTest(seed=seed):
                 self.race(random.Random(seed), self.root / f"seed-{seed}")
+
+    def test_the_humans_answer_to_a_chiefs_own_ask_goes_to_that_chief_only(self):
+        # cos decide hands it to the live chief chief.json names (review_queue.send_chief): each ledger names its own.
+        os.environ["COS_STATE"] = str(self.root / "state")
+        me = {"pid": os.getpid(), "start": chief.started(os.getpid())}
+        for harness, conv in (("agy", "a"), ("codex", "c")):
+            with contextlib.redirect_stderr(io.StringIO()):
+                where = chief.home("cos-repo", harness)
+            where.mkdir(parents=True, exist_ok=True)
+            chief.write(where, {"procs": [me], "conv": conv, "harness": harness})
+        state = self.root / "state"
+        self.assertEqual(review_queue.chief_conversations(state / "cos-repo"), ["antigravity:a"])
+        self.assertEqual(review_queue.chief_conversations(state / "cos-repo.codex"), ["codex:c"])
 
     def race(self, rng, base):
         os.environ["COS_STATE"] = str(base / "state")

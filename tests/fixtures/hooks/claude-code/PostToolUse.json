@@ -1,0 +1,17 @@
+{
+ "cwd": "CWD",
+ "duration_ms": 231,
+ "effort": {
+  "level": "low"
+ },
+ "hook_event_name": "PostToolUse",
+ "permission_mode": "bypassPermissions",
+ "prompt_id": "88abddf2-6e9d-492b-8cf0-1fd864c6eca3",
+ "session_id": "CONV",
+ "tool_input": {
+  "command": "COMMAND"
+ },
+ "tool_name": "Bash",
+ "tool_response": {},
+ "tool_use_id": "toolu_01R9u4f62T57CK3CZWQfhaZ4"
+}

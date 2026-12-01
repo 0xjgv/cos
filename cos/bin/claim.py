@@ -34,14 +34,20 @@ GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-en
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
-# Shell commands only the human runs, which an agy chief's PreToolUse hook denies: under
-# --dangerously-skip-permissions agy runs a command a hook asks about without asking.
-# A command's start: the line's, or after ;, &, | or (.
-STARTS = r"(?:^|[;&|(]\s*)"
+# Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
+# in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
+# --dangerously-skip-permissions.
+# A command's start, past any blanks: the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
+# next word (then, do, else, exec, env, time, sudo).
+STARTS = r"(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo)\b)\s*"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
 RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
-HUMAN_GATED = (re.compile(r"\bgh\s+pr\s+merge\b"),
+# A merge anywhere in the command, a quoted `bash -c` or an `if` included: this hook is the only merge gate, so text
+# that only names one (a commit message, a grep) is refused too, the safe side.
+# gh's flags may come before pr merge (gh -R o/r pr merge); the scan stops at 300 characters, so a long command costs
+# linear time, not quadratic.
+HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
                re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
                re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
                re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
@@ -282,9 +288,10 @@ def ancestors():
     return found
 
 
-def record_chief(native):
-    """An agy chief's first SessionStart names its conversation in <ledger>/chief.json, as claude's --session-id
-    does at launch, when this hook runs under the chief process the record holds."""
+def record_chief(kind, native):
+    """The first SessionStart of a chief whose harness takes no conversation id at launch (Codex, agy) names its
+    conversation in <ledger>/chief.json, as claude's --session-id does at launch, when this hook runs under the chief
+    process the record holds."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -296,7 +303,8 @@ def record_chief(native):
             pids = {p.get("pid") for p in rec["procs"]}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return
-        if rec.get("harness") != "agy" or rec.get("conv") == native or not pids & ancestors():
+        if rec.get("harness", "claude") != HARNESSES[kind]["cli"] or rec.get("conv") == native \
+                or not pids & ancestors():
             return
         tmp = path.with_name("chief.json.tmp")
         tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
@@ -329,20 +337,27 @@ def resumed(conv, cwd):
             print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
 
 
-def main():
+def main(kind=None):
+    """kind: the harness that runs this hook, as --harness names it; a bare `cos claim-hook` (the user's own Claude
+    Code settings, an agy chief from before --harness) reads it from the payload."""
     hook = json.load(sys.stdin)
-    kind = "antigravity" if "conversationId" in hook else "claude-code"
+    kind = kind or ("antigravity" if "conversationId" in hook else "claude-code")
     if kind == "antigravity":
         hook = antigravity(hook)
-    conv = f"{kind}:{hook.get('session_id') or os.environ.get(HARNESSES[kind]) or ''}"
+    harness = HARNESSES[kind]
+    conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
-    if kind == "antigravity" and event == "PreToolUse":
-        # agy denies a tool on any other answer, {} included.
+    if event == "PreToolUse":
         denied = gated(hook["tool_input"]["command"])
-        print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
+        if kind == "antigravity":
+            # agy denies a tool on any other answer, {} included.
+            print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
+        elif denied:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": GATED_REASON}}))
         return
-    if kind == "antigravity" and event == "SessionStart" and conversation(conv):
-        record_chief(hook["session_id"])
+    if event == "SessionStart" and not harness["preset_id"] and conversation(conv):
+        record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands.
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
@@ -350,7 +365,7 @@ def main():
         if conversation(conv) and event != "Stop":
             mark = end_mark(conv)
             try:
-                if event == "SessionEnd" and hook.get("reason") != "other":
+                if event == "SessionEnd" and hook.get("reason") not in harness["unclean_end"]:
                     mark.parent.mkdir(parents=True, exist_ok=True)
                     mark.write_text(str(hook.get("reason") or ""))
                 elif mark.exists():
@@ -360,7 +375,7 @@ def main():
         if conversation(conv) and wanted:
             try:
                 if event == "Stop":
-                    stopped(conv, "continue" if kind == "antigravity" else "block")
+                    stopped(conv, harness["stop"])
                 elif event == "SessionEnd":
                     ended(conv)
                 else:
@@ -394,11 +409,11 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:]:
-        print("usage: cos claim-hook", file=sys.stderr)
+    if not (sys.argv[1:] == [] or len(sys.argv) == 3 and sys.argv[1] == "--harness" and sys.argv[2] in HARNESSES):
+        print("usage: cos claim-hook [--harness claude-code|codex|antigravity]", file=sys.stderr)
         sys.exit(2)
     try:
-        main()
+        main(sys.argv[2] if sys.argv[1:] else None)
     except Exception:
         pass
     sys.exit(0)

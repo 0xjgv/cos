@@ -1,0 +1,8 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "SessionStart",
+ "model": "gpt-6.2-sol",
+ "permission_mode": "bypassPermissions",
+ "session_id": "CONV",
+ "source": "startup"
+}

@@ -123,8 +123,8 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[--harness agy] [<claude args>]", "open a chief of staff session on this repo's ledger", "w",
-         ("chief [--harness agy] [<claude args>]",), (
+        ("chief", "[--harness claude|codex|agy] [<harness args>]", "open a chief of staff session on this repo's ledger",
+         "w", ("chief [--harness claude|codex|agy] [<harness args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
@@ -132,7 +132,8 @@ HELP = (
             "this one takes cos-<repo dir>.<harness>",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
             "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
-            "the chief's terms as its cos-chief agent, skipping permissions as agx does",
+            "the chief's terms as its cos-chief agent, skipping permissions as agx does; `--harness codex` runs it "
+            "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
@@ -227,8 +228,11 @@ HELP = (
             "a new one does",
             "`--ask` also pops your human up once with the reason as its question",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
-        ("claim-hook", "", "subscribe this session to each branch it pushes", "w", ("claim-hook",), (
-            "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings",
+        ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
+         ("claim-hook [--harness claude-code|codex|antigravity]",), (
+            "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings; "
+            "`--harness` names the harness whose payload it reads, as the hooks `cos chief` and `cos start` pass do",
+            "as a PreToolUse hook it denies `gh pr merge` and production deploys: the human merges (cos queue)",
             "the branch's PR then wakes this session first; not for a non-GitHub remote or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a waiting wake on; "
             "as a SessionStart resume hook it puts it back and prints a wake it missed",
