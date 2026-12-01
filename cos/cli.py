@@ -117,12 +117,14 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
-         ("chief [<claude args>]",), (
+        ("chief", "[--harness agy] [<claude args>]", "open a chief of staff session on this repo's ledger", "w",
+         ("chief [--harness agy] [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
+            "`--harness agy` runs it on Antigravity CLI (experimental): agy with the chief's terms as its cos-chief "
+            "agent, skipping permissions as agx does",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (

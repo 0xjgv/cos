@@ -103,3 +103,4 @@ at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and 
 an admin API that does not answer restarting with no drain after the cap;
 and on another machine no read at all.
 One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.
+`cos watch` from an agy session subscribes `antigravity:<id>` with the address Reason gives it when told its agent and conversation.
