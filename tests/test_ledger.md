@@ -24,5 +24,5 @@ empty text and a hand-made `req-<n>` ID are refused;
 `--key` returns the request that already has the key, closed or not, with `existing: true`, and six concurrent processes with one key file one;
 `set <task> request=<R>` is refused unless R is another task filed by `ledger request` and the task is no request, `kind=request` is set only by `ledger request` and kept, and a request moves todo to done directly but never to review.
 A request's status and owners are derived, never written.
-An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one whose children all dropped or that has none is the chief's, else it is done.
+An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one with no done child task is the chief's (an answered ask alone hands it back), else it is done.
 `ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.

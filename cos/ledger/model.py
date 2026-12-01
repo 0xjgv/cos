@@ -82,14 +82,14 @@ def is_request(t):
 def request_view(s, t):
     """Request t's status and owners, derived from its children: the tasks whose request field names it and the inbox
     items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live children work;
-    then a reopened request, or one whose children all dropped or that has none, is the chief's; else it is done.
-    A closed request has no owner."""
+    then a reopened request, or one with no done child task, is the chief's (an answered ask hands it back to the chief:
+    a decision alone is not the work done); else it is done. A closed request has no owner."""
     kids = [c for c in s.tasks.values() if c["fields"].get("request") == t["id"]]
     items = [i for i in s.items.values() if i["task"] == t["id"]]
     children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
     asks = {i["to"] for i in items if i["status"] == "open"}
     live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}
-    finished = any(c["state"] == "done" for c in kids) or any(i["status"] == "answered" for i in items)
+    finished = any(c["state"] == "done" for c in kids)
     if t["state"] in ENDED:
         status, owner = t["state"], []
     elif asks:

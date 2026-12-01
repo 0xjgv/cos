@@ -541,7 +541,7 @@ class Ledger(unittest.TestCase):
         self.run_l("ask", b, "Merge now?", "--to", "human")
         n = self.log()[-1]["seq"]
         self.run_l("answer", str(n), "yes", who="human")
-        self.assertEqual(view(b)[:2], ("done", []))
+        self.assertEqual(view(b)[:2], ("pending", ["chief"]), "an answer hands the request back to the chief")
 
         c = self.request("Dropped work")["task"]
         self.run_l("new", "try", "Try it", "--lead", "bo")

@@ -439,8 +439,8 @@ Its status and owner are derived from them, never written:
 |---|---|---|
 | `waiting` | an ask on it is open | whom the ask is to: `human` for you |
 | `working` | a linked task is open | that task's lead, or its ID with none |
-| `pending` | no child yet, every child dropped, or you reopened it | `chief` |
-| `done` | a child finished and none is open, or the chief closed it | none |
+| `pending` | no child task done and none open, every ask answered (an answer hands it back), or you reopened it | `chief` |
+| `done` | a linked task finished and no child is open, or the chief closed it | none |
 | `dropped` | the chief dropped it | none |
 
 The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
