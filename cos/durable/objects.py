@@ -20,6 +20,7 @@ import machine
 
 RETENTION = timedelta(days=8)
 PRUNE = timedelta(days=7)
+BACKOFF_MAX = timedelta(hours=1)
 RUN = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=2))
 KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
@@ -133,6 +134,36 @@ def login_of(key):
 
 def watch_key(ctx, key):
     ctx.object_send(poller_add, key=login_of(key), arg={"key": key}, idempotency_key=f"add:{key}:{ctx.request().id}")
+
+
+def unwatch_key(ctx):
+    ctx.object_send(poller_remove, key=login_of(ctx.key()), arg={"key": ctx.key()},
+                    idempotency_key=f"remove:{ctx.key()}:{ctx.request().id}")
+
+
+async def back_off(ctx, key, who):
+    """who's offer of the wake key went failed or unread: the PR offers it that wake again at a read no sooner than
+    COS_POLL_HOT_S seconds later, doubling with each miss up to BACKOFF_MAX. A new wake key starts over."""
+    from .poller import HOT
+    b = await ctx.get("backoff", type_hint=dict) or {}
+    to = b["to"] if b.get("key") == key else {}
+    n = (to.get(who) or {}).get("n", 0) + 1
+    until = await ctx.time() + min(HOT.total_seconds() * 2 ** min(n - 1, 20), BACKOFF_MAX.total_seconds())
+    ctx.set("backoff", {"key": key, "to": {**to, who: {"n": n, "until": until}}})
+
+
+async def forgive(ctx, who):
+    """who answered, or showed up live: its next offer goes at once."""
+    b = await ctx.get("backoff", type_hint=dict)
+    if not b or who not in b["to"]:
+        return
+    to = {k: v for k, v in b["to"].items() if k != who}
+    ctx.set("backoff", dict(b, to=to)) if to else ctx.clear("backoff")
+
+
+async def backed_off(ctx, key, target):
+    b = await ctx.get("backoff", type_hint=dict) or {}
+    return b.get("key") == key and (b["to"].get(target) or {}).get("until", 0) > await ctx.time()
 
 
 def ack_delay():
@@ -262,11 +293,19 @@ async def nobody(ctx, key, wake_key, base, subs):
 
 
 async def offer(ctx, wake, tried=(), failover=False, first=None):
+    """Offers the wake to the next candidate (walk), first first. A candidate backed off from this wake (back_off), other
+    than first, is skipped when its offer failed (offline), and, but in a failover, holds the wake when it went unread
+    (active): nothing is offered and the next read due for it tries again. A failover never holds: the reads skip a
+    delivered wake key, so nothing would try it again."""
     from .owner import offer as owner_offer
     key, subs = ctx.key(), await entries_of(ctx)
-    found = walk(subs, await ctx.get("owner", type_hint=str), tried, first)
+    found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
+             if s["owner"] == first or s["status"] == "active" or not await backed_off(ctx, wake["key"], s["owner"])]
     if not found:
         return await nobody(ctx, key, wake["key"], wake["packet"], subs)
+    if not failover and found[0]["owner"] != first and await backed_off(ctx, wake["key"], found[0]["owner"]):
+        ctx.clear("pending")
+        return False
     target, gen = found[0], ctx.request().id
     ctx.set("wake", wake)
     pending: Pending = {"key": wake["key"], "to": target["owner"], "at": iso(await ctx.time()), "gen": gen,
@@ -369,6 +408,7 @@ async def end(ctx, s, cycle):
         ctx.set("telling", telling)
     ctx.clear("pending")
     ctx.clear("missed")
+    ctx.clear("backoff")
     await close(ctx, subs, told, telling, now)
 
 
@@ -387,6 +427,7 @@ async def close(ctx, subs, told, telling, now):
         return
     ctx.set("ended", {"at": now})
     ctx.object_send(pr_prune, key=ctx.key(), arg={"at": now}, send_delay=PRUNE, idempotency_key=f"prune:{ctx.key()}:{now}")
+    unwatch_key(ctx)
 
 
 @pr.handler()
@@ -396,10 +437,11 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
         raise restate.TerminalError(f"PR.subscribe: {url} is not a pr_key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
-    subs = await entries_of(ctx)
-    if arg.get("branch") is True and (not subs or await ctx.get("ended", type_hint=dict)):
+    subs, ended = await entries_of(ctx), await ctx.get("ended", type_hint=dict)
+    if arg.get("branch") is True and (not subs or ended):
         return {"changed": False, "ended": True}
     me = new["owner"]
+    await forgive(ctx, me)
     merged = merge(subs, new, take)
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != me
@@ -408,7 +450,8 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     acks = bool(new["push"]) and new["push"]["at"] > before and owner == me \
         and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
-    if merged is None and not owns and not acks and not missed:
+    # An ended PR left the poller: a subscribe reads it again, in case it reopened.
+    if merged is None and not owns and not acks and not missed and not ended:
         return {"changed": False}
     if merged is not None:
         ctx.set("subscribers", merged)
@@ -421,7 +464,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
         offered = await offer(ctx, wake, first=me)
     else:
         offered = bool(missed) and pending is None and await offer(ctx, missed, first=me)
-    if merged is None and not owns and not acks and not offered:
+    if merged is None and not owns and not acks and not offered and not ended:
         return {"changed": False}
     watch_key(ctx, url)
     return {"changed": True}
@@ -474,6 +517,7 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
         ctx.clear("missed")
     else:
         ctx.clear("pending")
+    await forgive(ctx, conv)
     wake_key = (missed or pending)["key"]
     row = {"key": wake_key, "conv": conv, "reason": reason, "ask": ask, "popped": popped,
            "at": iso(await ctx.time()), **({"late": True} if missed else {})}
@@ -497,7 +541,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
     if s["state"] in ("MERGED", "CLOSED"):
         ctx.clear("ready")
-        if not await ctx.get("ended", type_hint=dict):
+        if await ctx.get("ended", type_hint=dict):
+            unwatch_key(ctx)
+        else:
             await end(ctx, s, cycle)
         return
     if any([await ctx.get(name, type_hint=dict) for name in ("ended", "told", "telling")]):
@@ -508,8 +554,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if not s["flags"]:
         ctx.clear("missed")
         ctx.clear("pending")
+        ctx.clear("backoff")
         return
     wake_key = s["wake_key"]
+    if (await ctx.get("backoff", type_hint=dict) or {}).get("key", wake_key) != wake_key:
+        ctx.clear("backoff")
     if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
     pending = await ctx.get("pending", type_hint=dict)
@@ -518,14 +567,14 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
         return
+    tried = pending.get("tried", []) if same else []
     ctx.clear("pending")
     if not await settled(ctx, key, s):
         return
     wake = await ctx.get("wake", type_hint=dict)
     base = wake["packet"] if wake and wake["key"] == wake_key else await ctx.run_typed(
         f"packet:{wake_key}", build_packet, RUN, s)
-    await offer(ctx, {"key": wake_key, "packet": base}, pending.get("tried", []) if same else (),
-                same and pending.get("failover", False))
+    await offer(ctx, {"key": wake_key, "packet": base}, tried, same and pending.get("failover", False))
 
 
 @pr.handler()
@@ -572,16 +621,20 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         await offer(ctx, wake, tried, failover)
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
+        await forgive(ctx, who)
         await assign(ctx, who, dict(pending, phase="delivered"))
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(await ctx.time())))
+        await back_off(ctx, key, who)
         await offer(ctx, wake, tried, failover)
     elif failover:
+        await back_off(ctx, key, who)
         pending = dict(pending, phase="retry")
         ctx.set("pending", pending)
         ctx.object_send(timeout, key=ctx.key(), arg=pending, send_delay=ack_delay(),
                         idempotency_key=f"timeout:{ctx.key()}:{key}:{who}:retry:{gen}")
     else:
+        await back_off(ctx, key, who)
         ctx.clear("pending")
 
 
@@ -601,7 +654,7 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     if phase == "delivered":
         ctx.set("subscribers", offline(await entries_of(ctx), pending["to"], "no ack", iso(await ctx.time())))
         tried = [*tried, pending["to"]]
-    await offer(ctx, wake, tried, failover=True)
+    await offer(ctx, wake, tried, failover=True, first=pending["to"] if phase == "retry" else None)
 
 
 @pr.handler()
@@ -640,6 +693,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     status = entry["status"] if entry else None
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
+    await forgive(ctx, me)
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:

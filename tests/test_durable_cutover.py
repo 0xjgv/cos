@@ -208,19 +208,20 @@ class CutoverTests(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(len(self.sends(key)), 1, "the poller's next reads send nothing for the acked state")
 
-    def test_a_merged_then_reopened_pr_wakes_its_owner(self):
+    def test_a_closed_then_reopened_pr_wakes_its_owner_once_it_watches_again(self):
         key = url("ro", 1)
         self.live("o-1", "me/o1")
         self.fixture("pr-ro-r-1", failing("ro", 1, sha="r1"))
         self.h.call("PR", key, "subscribe", {"sub": {"conv": "claude-code:o-1", "via": "watch"}})
         wait_until(lambda: len(self.sends(key)) == 1)
         self.assertEqual(self.sends(key), [f"send me/o1 {wake(failing('ro', 1, sha='r1'), key)}"])
-        self.fixture("pr-ro-r-1", node("ro", 1, state="MERGED", sha="r1"))
+        self.fixture("pr-ro-r-1", node("ro", 1, state="CLOSED", sha="r1"))
         wait_until(lambda: len(self.sends(key)) == 2)
-        self.assertEqual(self.sends(key)[1], f"send me/o1 cos: ro/r#1 {key} merged; nothing more comes for "
+        self.assertEqual(self.sends(key)[1], f"send me/o1 cos: ro/r#1 {key} closed; nothing more comes for "
                                              "it. Carry on with what waited on it, if anything.")
-        self.assertIn(key, self.h.state("Poller", "ro")["keys"])
+        wait_until(lambda: key not in self.h.state("Poller", "ro")["keys"])
         self.fixture("pr-ro-r-1", failing("ro", 1, sha="r1"))
+        self.h.call("PR", key, "subscribe", {"sub": {"conv": "claude-code:o-1", "via": "watch"}})
         wait_until(lambda: len(self.sends(key)) == 3)
         self.assertEqual(self.sends(key)[2], f"send me/o1 {wake(failing('ro', 1, sha='r1'), key)}")
         self.assertNotIn("ended", self.h.state("PR", key))

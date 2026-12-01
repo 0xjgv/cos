@@ -195,6 +195,44 @@ class PollerTests(unittest.TestCase):
         self.assertEqual(len(self.h.state("Branch", "pr/r live")["subscribers"]), 1)
         wait_until(lambda: self.h.state("Poller", "pr").get("keys") == ["https://github.com/pr/r/tree/live"])
 
+    def test_an_ended_pr_leaves_the_poller_and_a_push_or_a_watch_brings_it_back_reopened(self):
+        pr, tree, now = url("reo", 7), "https://github.com/reo/r/tree/feat", int(time.time())
+        self.fixture("pr-reo-r-7", node("reo", 7, sha="s1"))
+        self.fixture("branch-reo-r-feat", [node("reo", 7, sha="s1")])
+        self.addCleanup(self.send, "Poller", "reo", "remove", {"key": pr})
+        self.addCleanup(self.send, "Poller", "reo", "remove", {"key": tree})
+        self.send("Branch", "reo/r feat", "subscribe", {"sub": sub(1, "s1", now - 10)})
+        wait_until(lambda: self.h.state("Poller", "reo").get("keys") == [pr] and self.h.state("PR", pr).get("subscribers"))
+        self.fixture("pr-reo-r-7", node("reo", 7, state="CLOSED", sha="s1"))
+        self.fixture("branch-reo-r-feat", [node("reo", 7, state="CLOSED", sha="s1")])
+        wait_until(lambda: "ended" in self.h.state("PR", pr))
+        wait_until(lambda: self.h.state("Poller", "reo").get("keys", []) == [])
+        read = len(self.rows(f"PR/{pr}/observe"))
+        self.fixture("pr-reo-r-7", node("reo", 7, sha="s1"))
+        self.fixture("branch-reo-r-feat", [node("reo", 7, sha="s1")])
+        time.sleep(3)
+        self.assertEqual((len(self.rows(f"PR/{pr}/observe")), "ended" in self.h.state("PR", pr)), (read, True),
+                         "a reopen with no push is not read")
+        self.fixture("pr-reo-r-7", node("reo", 7, sha="s2"))
+        self.fixture("branch-reo-r-feat", [node("reo", 7, sha="s2")])
+        self.send("Branch", "reo/r feat", "subscribe", {"sub": sub(1, "s2", now)})
+        wait_until(lambda: "ended" not in self.h.state("PR", pr) and pr in self.h.state("Poller", "reo").get("keys", []))
+        self.assertEqual(self.h.state("PR", pr)["subscribers"][0]["push"], {"sha": "s2", "at": now})
+        self.assertEqual(self.h.state("PR", pr)["last"]["state"], "OPEN")
+        self.fixture("pr-reo-r-7", node("reo", 7, state="CLOSED", sha="s2"))
+        wait_until(lambda: "ended" in self.h.state("PR", pr) and pr not in self.h.state("Poller", "reo").get("keys", []))
+        self.fixture("pr-reo-r-7", node("reo", 7, sha="s2"))
+        self.assertEqual(self.h.call("PR", pr, "subscribe", {"sub": sub(1, "s2", now)}), {"changed": True})
+        wait_until(lambda: "ended" not in self.h.state("PR", pr) and pr in self.h.state("Poller", "reo").get("keys", []))
+
+    def test_an_ended_pr_added_again_is_read_once_and_leaves(self):
+        pr = url("again", 1)
+        self.fixture("pr-again-r-1", node("again", 1, state="MERGED"))
+        self.h.call("PR", pr, "subscribe", {"sub": {"conv": "claude-code:conv-1", "via": "watch"}})
+        wait_until(lambda: "ended" in self.h.state("PR", pr) and self.h.state("Poller", "again").get("keys", []) == [])
+        self.send("Poller", "again", "add", {"key": pr}, idem="add-again")
+        wait_until(lambda: len(self.rows(f"PR/{pr}/observe")) >= 2 and self.h.state("Poller", "again").get("keys", []) == [])
+
     def test_promote_refuses_another_repos_pr(self):
         with self.assertRaises(ingress.Error):
             self.h.call("Branch", "o/r feat", "promote", {"url": "https://github.com/o/other/pull/1"})
