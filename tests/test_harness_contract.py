@@ -438,6 +438,17 @@ class Contract(unittest.TestCase):
                     self.assertIsNone(self.hook(kind, self.prompt(kind, "c-1", "Ship it"), env))
                 self.assertEqual((self.filed(ledger), (self.root / ".git" / "ledger").exists()), ([], False))
 
+    def test_a_ledger_reply_the_hook_cannot_read_is_logged(self):
+        ledger, env = self.chief_env("claude-code")
+        hook_log = self.root / ".sessions" / "hook.log"
+        for n, reply in enumerate(("not json", "[]", "{}", "null"), 1):
+            with self.subTest(reply):
+                self.script("ledger", f"#!/bin/sh\ncat >/dev/null\necho '{reply}'\n")
+                self.assertIsNone(self.hook("claude-code", self.prompt("claude-code", "c-1", "Ship it"), env))
+                lines = hook_log.read_text().splitlines() if hook_log.exists() else []
+                self.assertEqual([line.split(" ", 1)[1].startswith("claude-code:c-1 UserPromptSubmit: ledger request: "
+                                                                   "bad reply: ") for line in lines], [True] * n)
+
     def test_a_hanging_ledger_costs_the_prompt_at_most_its_timeout(self):
         self.script("ledger", "#!/bin/sh\nsleep 30\n")
         ledger, env = self.chief_env("claude-code")

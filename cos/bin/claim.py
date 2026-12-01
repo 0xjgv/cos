@@ -366,10 +366,16 @@ def requested(kind, conv, hook):
     if done.returncode != 0:
         log(f"{conv} UserPromptSubmit: ledger request: {done.stderr.strip()[:300]}")
         return
-    got = json.loads(done.stdout)
+    try:
+        got = json.loads(done.stdout)
+        task = got["task"]
+    except (ValueError, KeyError, TypeError) as e:
+        # The error, not the reply: a reply holds the prompt.
+        log(f"{conv} UserPromptSubmit: ledger request: bad reply: {type(e).__name__}: {e}")
+        return
     if kind == "claude-code" and not got.get("existing"):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-                                                 f"cos: filed {got['task']}; ledger set <task> request={got['task']} "
+                                                 f"cos: filed {task}; ledger set <task> request={task} "
                                                  "links the work it starts."}}))
 
 
