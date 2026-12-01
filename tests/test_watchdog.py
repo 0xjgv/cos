@@ -302,6 +302,22 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
 
+    def test_a_chief_is_unreachable_only_when_each_of_its_conversations_is(self):
+        native = "c41ef000-2222-4333-8444-555555555555"  # a Claude Code chief in this process too, read first
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
+                                                                                  "sessionId": native}))
+        (self.tmp / "who-fails").write_text(native + "\n")
+        (self.tmp / "queued").write_text(f"{LEAD_AT}\n{CHIEF_AT}\n")
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "one chief conversation unknown, the other queued: no pop-up")
+        (self.tmp / "queued").write_text(LEAD_AT + "\n")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, CHIEF_AT], "the other delivered: the chief is told")
+        self.tick(14 * MIN)
+        self.assertEqual(len(self.sent()), 3)
+
     # Cleared on progress.
 
     def test_progress_clears_the_incident_and_an_idle_lead_after_its_nudge_goes_to_its_chief(self):
