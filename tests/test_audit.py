@@ -35,7 +35,7 @@ class AuditTests(unittest.TestCase):
             {"type": "user", "message": {"role": "user", "content": "go"}},
             copied,
             use("t2", "Read", file_path="/p/skills/deslop-extra/SKILL.md"),
-            use("t3", "Bash", command="cat /p/skills/blast-radius/SKILL.md | head"),
+            use("t3", "Bash", command="P=/p/skills; cat $P/blast-radius/SKILL.md | head"),
             use("t4", "Skill", skill="pstack:poteto-mode"),
         ])
         self.sub = project / CONV / "subagents/agent-a1.jsonl"

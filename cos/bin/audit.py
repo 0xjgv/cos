@@ -6,7 +6,7 @@
 A task is read with `ledger show` from the ledger LEDGER_DIR names, and its lead's conversation names the transcript.
 It reads that transcript and its <session>/subagents/*.jsonl, and prints, per skill, each signal seen and where (file:line), or `none`:
   skill  a Skill tool call naming it (<name> or <plugin>:<name>)
-  read   a Read of a path ending skills/<name>/SKILL.md, or a Bash command that names one
+  read   a Read of a path ending <name>/SKILL.md, or a Bash command that names one ($P/<name>/SKILL.md too)
   agent  an Agent (or Task) call whose subagent_type is the agent the skill spawns (SPAWNS)
 A signal says what the session did, not that it followed the skill: a read of SKILL.md shows it was loaded, no more.
 One tool call is counted once, though a forked transcript copies its parent's. It writes nothing.
@@ -46,7 +46,7 @@ def signal(use, name, path):
 
 def audit(path, skills):
     seen, found = set(), {s: [] for s in skills}
-    paths = {s: re.compile(r"(?:^|[\s/\"'=])skills/" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
+    paths = {s: re.compile(r"(?:^|[\s/\"'=])" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
     for f in actions.session_files(path):
         for n, r in actions.numbered(f):
             m = r.get("message")
