@@ -165,6 +165,8 @@ set_sysprompt() {
     sysprompt=0
     echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
   fi
+  [[ $kind != claude || $settings == 1 ]] ||
+    echo "cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard" >&2
   # A Codex lead's hooks (the push subscription, the merge guard, the WAKE gate) ride rex-agents' --config.
   [[ $kind != codex ]] || (( config )) || die "a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents"
 }

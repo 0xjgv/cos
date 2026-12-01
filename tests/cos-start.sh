@@ -563,7 +563,8 @@ touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
 rm -f "$tmp/log"
 err=$(start q --profile poteto 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
-[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile poteto's" ]] ||
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile poteto's
+cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard" ]] ||
   fail "profile, no --settings: stderr $err"
 grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"

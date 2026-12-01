@@ -11,6 +11,6 @@ A Codex chief trusts its repo and cwd for its session only (`-c projects=…`), 
 `cos claim-hook --harness <kind>` reads that harness's payload; a bare `cos claim-hook` reads Claude Code's or agy's as before.
 The guard refuses `gh pr merge` anywhere in a command, as agy's did, now for every harness: a commit message that names it is refused too (use `git commit -F <file>`).
 `cos cost`, `cos improve` and `cos audit` still read only Claude Code transcripts.
-A Codex session's `SessionEnd`, which Codex fires only on `/quit` and Ctrl-C, marks a clean exit, so `cos revive --auto` resumes a Codex lead only after a hangup.
+A Codex session's `SessionEnd`, which Codex fires only on `/quit` and Ctrl-C, marks a clean exit, so a WAKE's resume and `cos start --recover` leave a lead that quit on purpose alone; `cos revive --auto` still tracks only Claude Code sessions.
 Merges need the human: the guard never blocks the human's own shell, where `gh pr merge`, `cos decide` and `cos queue --next` run through no hook.
 `cos decide`'s answer to a task-less ask now reaches a Codex or agy chief, through the conversation `chief.json` names.

@@ -45,7 +45,9 @@ PYTHON = r"python(?:3(?:\.\d+)?)?"
 RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
 # A merge anywhere in the command, a quoted `bash -c` or an `if` included: this hook is the only merge gate, so text
 # that only names one (a commit message, a grep) is refused too, the safe side.
-HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]*?\bpr\s+merge\b"),  # gh's flags may come first: gh -R o/r pr merge
+# gh's flags may come before pr merge (gh -R o/r pr merge); the scan stops at 300 characters, so a long command costs
+# linear time, not quadratic.
+HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
                re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
                re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
                re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
