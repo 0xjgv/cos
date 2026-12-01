@@ -1,7 +1,11 @@
 `tests/test_leadpane.py`: `cos/bin/leadpane.py` on recorded `session.view` snapshots (`tests/leadpane_views.json`: a throwaway playground after real rex-agents launches with a fake harness) through a fake `rex` that sizes each pane from its rect and a window size: the first lead creating the playground (`--new-session <ledger>-leads`) while the chief's own session has room;
 leads 2..N `--with` the first while every pane of the grid stays at least 80x24, at 281x71 (six a tab) and 200x55 (four a tab), and the next a new tab;
 the first tab with room taken, two tabs in;
-a tab's size from its own sized panes first (a wide tab never sizes a narrow one), else another playground tab's, never the caller's own window, else none (a new tab), a tab with a pane Rex cannot size taking no lead (never sized by a wider tab);
+a tab's size from its own sized panes first (a wide tab never sizes a narrow one),
+else another playground tab's,
+else the caller's own tab's (`REX_BLOCK`: 218x71 takes a second lead beside the first),
+else none (a new tab: no caller pane, a caller tab too small, unsized, read in part or unreadable),
+a tab with a pane Rex cannot size taking no lead (never sized by a wider tab or the caller's);
 a size read from part of a tab a lower bound (243 columns refuse a third column, 246 take it);
 a tab rearranged out of plain-stack columns taking no lead;
 a valid Rex label for any ledger name (`team.alpha`), `cos-cos-leads` unchanged;

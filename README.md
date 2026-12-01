@@ -225,7 +225,9 @@ A tab takes another lead while every pane of the grid it would then hold keeps a
 Else it opens in a new tab of the playground (`--new-session`), which rex-agents creates for the first lead.
 At 281x71 a tab holds six leads (three columns of 92 by two rows of 34) and the seventh opens the next tab; at 200x55 a tab holds four.
 cos reads a tab's size from its own panes a Rex client has sized (`rex block call … size` with a desired size), each axis from the pane with the largest share of it, rounded down, so a size read from part of a tab may be a cell short, never long.
-A tab Rex cannot size takes no lead; one with no sized pane takes another playground tab's size (the tabs of one session share their client's window), and with none each lead opens a tab of its own: a playground no client has shown yet grids nothing until you look at it.
+A tab Rex cannot size takes no lead;
+one with no sized pane takes another playground tab's size (the tabs of one session share their client's window), else the size of the caller's own tab (`$REX_BLOCK`'s), since rex-agents creates the playground with no client attached and you show it in the same Rex window;
+with none of these (`cos start` run outside Rex, say), each lead opens a tab of its own.
 A tab with any other pane in it (a shell, another conversation's worker, a `--group` worker), a floating pane, or a column that is not a plain stack takes no lead, since rex-agents would grow it into another shape.
 Leads started from a shell with no agent conversation share tabs under rex-agents' human owner (`-`).
 Rex does not rebalance a tab when a pane closes, so once a lead opens in a tab cos evens out its borders: equal columns, and equal rows within each column.

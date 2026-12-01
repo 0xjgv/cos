@@ -155,11 +155,13 @@ def spot(ledger, owner, ignore=None):
     """(name, block) of owner's lead to open the next lead --with, in the first playground tab with room for one
     more; None for a new tab of the playground. A tab qualifies when it is one tiled layer of owner's leads in
     columns, each a plain stack, the shape rex-agents grids. Its size is its own panes', else another tab's of the
-    playground, which share their client's window; with none, a new tab. ignore is a pane
-    about to close, such as a husk cos revive replaces."""
+    playground, which share their client's window, else the caller's own tab's ($REX_BLOCK's), since rex-agents
+    creates the playground with no client attached and the human shows it in the caller's window; with none, a new
+    tab. ignore is a pane about to close, such as a husk cos revive replaces."""
     label = leads_label(ledger)
     mine = f"{WORKER}{owner_hash(owner) or HUMAN}:"
     sizes = {}  # a tab's blocks -> its measured size, None or False (see measure), read once per placement
+    near = []  # the caller's tab's size, read once per placement
 
     def size_of(session, window):
         key = tuple(leaf.get("block_id") for leaf in tips(layout(window)))
@@ -167,12 +169,24 @@ def spot(ledger, owner, ignore=None):
             sizes[key] = measure(session, window)
         return sizes[key]
 
+    def callers():
+        """The caller's own tab's size, or None: only an estimate, so a caller Rex cannot read never fails a launch."""
+        here = os.environ.get("REX_BLOCK")
+        if not near:
+            try:
+                found = view(here) if here else None
+                tab = window_of(found, here) if found else None
+                near.append(size_of(found["session_id"], tab) if tab and layout(tab) else None)
+            except (Error, LookupError, TypeError):
+                near.append(None)
+        return near[0]
+
     for s in rex("ls", "--json")["sessions"]:
         found = view(s["session_id"]) if s.get("label") == label else None
         windows = [w for w in (found or {}).get("windows") or [] if layout(w)]
 
         def fallback():
-            return next(filter(None, (size_of(found["session_id"], w) for w in windows)), None)
+            return next(filter(None, (size_of(found["session_id"], w) for w in windows)), None) or callers()
 
         for window in windows:
             labels = {b.get("block_id"): str(b.get("label") or "") for b in window["layers"][0].get("blocks", [])}
