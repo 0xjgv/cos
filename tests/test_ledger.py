@@ -399,6 +399,23 @@ class Ledger(unittest.TestCase):
         self.assertEqual((e["task"], e["sha"], "n" in e), (None, "", False))
         self.assertEqual(self.json("show", "x")["state"], "todo")
 
+    def test_decide_tell_files_the_askers_item_in_the_same_write(self):
+        self.env = {k: v for k, v in self.env.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID")}
+        self.run_l("new", "x", "X")
+        self.run_l("ask", "x", "Ship it?", "--to", "human")
+        e = self.json("decide", "x", "approve", "--id", "l:ask:#2", "--kind", "ask", "--answer", "2",
+                      "--tell", "x", "--text", "cos decide: approve", "--as", "human")
+        self.assertEqual((e["seq"], e["tell"]), (3, 5))
+        item = self.json("show", "#5")
+        self.assertEqual((item["task"], item["to"], item["text"], item["key"], item["status"]),
+                         ("x", "x", "cos decide: approve", "decision:l:ask:#2#3", "open"))
+        self.assertEqual([x["kind"] for x in self.log()], ["new", "ask", "decision", "answer", "ask"])
+        for argv in (("--tell", "x"), ("--text", "t"), ("--tell", "Bad Name", "--text", "t")):
+            r = self.run_l("decide", "x", "note", "--reason", "r", "--id", "l:ready:x", "--kind", "ready", *argv,
+                           "--json", ok=False)
+            self.assertIn("bad_tell", r.stderr)
+        self.assertEqual(len(self.log()), 5)
+
     def test_ask_without_key_is_unchanged(self):
         self.run_l("new", "x", "X")
         a, b = self.json("ask", "x", "q"), self.json("ask", "x", "q")

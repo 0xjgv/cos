@@ -4,6 +4,7 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
 
   cos queue [--json]                                  print the queue
   cos queue --serve [--port N]                        serve it as a local page for batch review
+  cos queue --next                                    decide it one item at a time, one keystroke each
   cos decide <id> approve|reject|note [--reason <text>]
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
@@ -29,26 +30,41 @@ checks failed), merged or closed.
 
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
-  ask              approve or reject answers its inbox item with the verdict and reason
+  ask              approve or reject answers its inbox item with the verdict and reason, and tells
+                   the asker
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails; a page decision whose head moved since
                    the page showed it records nothing
-  stalled          approve prints the PR to merge on GitHub
+  stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached: exit 1)
-  ready, stalled   reject sends the
-                   reason to the task's lead (its live session, else
-                   reopened with it; a lead it cannot reach gets an inbox item and cos decide
-                   exits 1, so you tell it). One approve or reject per item and head: either
-                   leaves the queue until the PR's head moves
+  ready            approve tells the task's lead it merged
+  ready, stalled   reject sends the reason to the task's lead. One approve or reject per item and
+                   head: either leaves the queue until the PR's head moves
   prompt           records only and prints the pane; it never answers a prompt
   note             records only, on any kind
+Telling the asker: an ask's asker is its task's lead, or for a task-less ask (-) the ledger's chief.
+The same ledger decide write files the message as an inbox item for the asker, keyed
+decision:<id>#<seq>; cos decide then sends it to the asker's live session over Reason, else reopens
+a gone lead with it, and closes the item once it arrives. An answer that can no longer help (the
+lead's task ended, its PR merged or closed) closes its item undelivered and says so. An asker it
+cannot reach keeps the item, cos board shows it, and cos decide exits 1, so you tell it. cos decide,
+cos queue --next and --serve first retry each such item an earlier run left open (a crash between
+the record and the send included). A send holds the ledger's deliver.lock and goes only while its
+item is open, so two runs never both send it; a run that dies between a send and its close sends it
+again on the next run.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
 inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID set) and write nothing;
 cos queue reads for anyone.
+
+--next shows the first item in full (task, PR, the whole ask, its options, the asker's pick first)
+and reads one keystroke: 1-9 approves with that option, Enter with the asker's pick, a approves
+(a ready PR after a y), r rejects and n notes (each asks its reason), / types a reason first, s
+skips it for this run, q quits. It decides through the same code as cos decide, then shows the
+next. It keeps nothing but its skips: rerun, it starts at the first open item.
 
 --serve serves the same queue on 127.0.0.1 (port N, default any free one) with approve, reject
 and note, through the same code as cos decide, and a board of every open task beside it: needs you
@@ -61,6 +77,7 @@ Runs under the system python3 (3.9); stdlib only.
 """
 
 import argparse
+import fcntl
 import hashlib
 import hmac
 import json
@@ -69,6 +86,7 @@ import re
 import secrets
 import sys
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -77,17 +95,18 @@ import board
 import effects
 import ingress
 import prstate
+import restart
 from effects import read_json, run
 from identities import owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
+TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
                  ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"))
-REJECTED = ("cos decide: the human rejected your PR {pr} @ {sha}: {reason}\n"
-            "Treat it as a review that requested changes: fix what it names, record the correction "
-            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn.')
+REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
+            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 
 
 def lead_pane(t, live, reads, env=None):
@@ -100,7 +119,8 @@ def lead_pane(t, live, reads, env=None):
     return mine, reads[mine[0]["block"]]
 
 
-def reach(ledger, t, text, key, live):
+def send(ledger, t, text, live):
+    """(reached, how) of giving text to t's lead: its live session over Reason, else a gone lead reopened with it."""
     owner = (t.get("fields") or {}).get("owner") or ""
     where = "unread"
     if live is not None and owner_hash(owner) is not None:
@@ -117,8 +137,83 @@ def reach(ledger, t, text, key, live):
         where = "unread" if to else where  # unread, or live elsewhere and the send failed: never a second copy
     if where == "gone" and conv and effects.resume_lead(ledger, t, text, conv)[0] == "resumed":
         return True, "reopened with it"
-    n = effects.ask(t["id"], text, t.get("lead") or t["id"], key)
-    return False, "no inbox item either" if n is None else f"left as inbox item #{n}, which it reads only when told"
+    return False, ""
+
+
+def send_chief(ledger, text):
+    """(reached, how) of giving text to the ledger's live chief over Reason."""
+    for conv in dict.fromkeys(s["conv"] for s in restart.chief_sessions(ledger)):
+        to = effects.conversation_address(conv)
+        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+            return True, "sent to its session"
+    return False, ""
+
+
+def moot(t):
+    """Why an answer can no longer help t's lead (its task ended, its PR merged or closed), or None."""
+    if t.get("state") in ("done", "dropped"):
+        return f"its task is {t['state']}"
+    url, state = effects.lead_pr(t)
+    return f"its PR {url} is {state.lower()}" if state in ("MERGED", "CLOSED") else None
+
+
+def deliver(ledger, n, t, text, live):
+    """(sent | moot | waiting, how) of giving text, held by open inbox item #n, to its asker: t's lead, or the chief
+    when t is empty (a task-less ask). Under the ledger's deliver.lock, and only while the item is open, so two runs
+    never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
+    not reached keeps it (waiting)."""
+    env = dict(os.environ, LEDGER_DIR=ledger)
+    with open(Path(ledger) / "deliver.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        item = read_json(lambda d: isinstance(d, dict), "ledger", "show", f"#{n}", "--json", env=env)
+        if item is None or item.get("status") != "open":
+            return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \
+                ("waiting", f"inbox item #{n} cannot be read")
+        reached, how = send(ledger, t, text, live) if t else send_chief(ledger, text)
+        why = None if reached or not t else moot(t)
+        if not reached and why is None:
+            return "waiting", f"left as inbox item #{n}, " + ("which it reads only when told" if t else
+                                                              "which it reads at its start")
+        ok, _, err = run("ledger", "answer", str(n), f"delivered: {how}" if reached else f"not delivered: {why}",
+                         "--as", "human", env=env)
+    if not ok and "item_closed" not in err:
+        how += f", but its item #{n} stays open, so a later run sends it again: {err.strip()}"
+    return ("sent", how) if reached else ("moot", why)
+
+
+def redeliver():
+    """Retry each answer an earlier run left undelivered (an open decision: item); a line for each."""
+    lines, live = [], None
+    for ledger in effects.ledgers()[1]:
+        env = dict(os.environ, LEDGER_DIR=ledger)
+        inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) or []
+        # An earlier build's heartbeat filed decision: items for a reject the human then told by hand: not ours.
+        waiting = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("from") == "human"
+                   and str(i.get("key") or "").startswith(TOLD)]
+        found = effects.read_board(env) if waiting else None
+        if found is None:
+            lines += [f"{Path(ledger).name}: ledger read failed: its undelivered answers wait"] if waiting else []
+            continue
+        tasks = {t.get("id"): t for t in found["tasks"]}
+        live = effects.live_workers() if live is None else live
+        for i in waiting:
+            t = tasks.get(i["task"]) if i.get("task") else {}
+            who = i["to"] if i.get("task") else "the chief"
+            if t is None:
+                lines.append(f"{Path(ledger).name}: #{i['n']} for {who}: its task {i['task']} is not on the board")
+                continue
+            with in_ledger(ledger):
+                state, how = deliver(ledger, i["n"], t, i.get("text") or "", live)
+            lines.append(f"delivered #{i['n']} to {who}: {how}" if state == "sent" else
+                         f"closed #{i['n']} for {who} undelivered: {how}" if state == "moot" else
+                         f"#{i['n']} for {who} is still undelivered ({how}); tell it yourself, then "
+                         f"LEDGER_DIR={ledger} ledger answer {i['n']} told closes it")
+    return lines
+
+
+def report(lines):
+    for line in lines:
+        print(f"cos queue: {line}", file=sys.stderr)
 
 
 def ledger_items(ledger, live, reads, objects, claimed=None):
@@ -362,10 +457,16 @@ def decide(qid, verdict, reason, shown=None):
                    "nothing recorded. Reload and decide again.")
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
-    before = os.environ.get("LEDGER_DIR")
-    os.environ["LEDGER_DIR"] = item["dir"]
-    try:
+    with in_ledger(item["dir"]):
         return act(item, qid, verdict, reason, live)
+
+
+@contextmanager
+def in_ledger(ledger):
+    before = os.environ.get("LEDGER_DIR")
+    os.environ["LEDGER_DIR"] = ledger
+    try:
+        yield
     finally:
         if before is None:
             os.environ.pop("LEDGER_DIR", None)
@@ -392,6 +493,30 @@ def merge(item):
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
 
 
+def picked(item, verdict, reason):
+    """(the option an approve picks, the rest of its reason): the page and --next send "<option id>[: <reason>]"."""
+    head, _, rest = reason.partition(":")
+    for o in (item.get("options") or []) if verdict == "approve" and reason else []:
+        if (o.split(":")[0].strip() or o) == head.strip():
+            return o, rest.strip()
+    return None, reason
+
+
+def answer(item, verdict, reason, merged):
+    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one."""
+    kind = item["kind"]
+    if verdict == "note" or kind not in ("ask", "ready", "stalled"):
+        return None, None
+    option, note = picked(item, verdict, reason)
+    short = verdict + (f', option "{option}"' if option else "") + (f", reason: {note}" if note else "")
+    subject = f'your question "{item["ask"]}"' if kind == "ask" else f"your PR {item['pr']} @ {item['sha'][:7]}"
+    done = f", merged it ({merged})" if merged else ", the human merges it on GitHub" \
+        if kind == "stalled" and verdict == "approve" else ""
+    return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
+            + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
+            + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
+
+
 def act(item, qid, verdict, reason, live):
     kind, t = item["kind"], item["t"]
     merged = None
@@ -399,35 +524,38 @@ def act(item, qid, verdict, reason, live):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    answer = kind == "ask" and verdict != "note"
+    answered = kind == "ask" and verdict != "note"
+    text, short = answer(item, verdict, reason, merged)
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
     args += ["--sha", item["sha"]] if item["sha"] else []
-    args += ["--answer", str(item["n"])] if answer else []
+    args += ["--answer", str(item["n"])] if answered else []
+    args += ["--tell", item["lead"] if item["task"] else "driver", f"--text={text}"] if text else []
     ok, out, err = run(*args)
     try:
-        seq = json.loads(out)["seq"] if ok else None
+        got = json.loads(out) if ok else {}
+        seq, told = got["seq"], got.get("tell")
     except (ValueError, KeyError, TypeError):
         seq = None
-    if seq is None:
+    if seq is None or text and not told:
         done = f"merged {item['pr']}, but " if merged else ""
         return 1, f"cos decide: {done}ledger decide failed, nothing recorded: {(err or out).strip()}"
     lines = [f"recorded #{seq} in {item['ledger']}: {verdict} {qid}"]
-    if answer:
+    if answered:
         lines.append(f"answered inbox item #{item['n']}: {verdict}: {reason}".rstrip(": "))
     elif merged:
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
     elif kind == "stalled" and verdict == "approve":
         lines.append(f"merge it on GitHub: {item['pr']}")
-    elif kind in ("ready", "stalled") and verdict == "reject":
-        text = REJECTED.format(pr=item["pr"], sha=item["sha"][:7], reason=reason)
-        reached, how = reach(item["dir"], t, text, f"decision:{qid}#{seq}", live)
-        if not reached:
-            return 1, "\n".join(lines + [f"cos decide: {item['lead']} was not reached ({how}); tell it yourself: {reason}"])
-        lines.append(f"told {item['lead']}: {how}")
     elif kind == "prompt":
         lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
                      f"rex block focus -s {item['session']} -b {item['block']}")
+    if text:
+        who = item["lead"] if item["task"] else "the chief"
+        state, how = deliver(item["dir"], told, t, text, live)
+        if state == "waiting":
+            return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
+        lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")
     return 0, "\n".join(lines)
 
 
@@ -782,7 +910,109 @@ class Page(BaseHTTPRequestHandler):
         self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 
 
+HELP = "1-9 an option · Enter the asker's pick · a approve · r reject · n note · / reason first · s skip · q quit"
+
+
+def keystroke():
+    """One key: unbuffered from a terminal, else the next character of stdin; '' at its end."""
+    if not sys.stdin.isatty():
+        return sys.stdin.read(1)
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        # From the descriptor, not sys.stdin: its buffer would keep the rest of a paste from input()'s reason prompt.
+        return os.read(fd, 1).decode(errors="replace")
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def ask_line(prompt):
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        return ""
+
+
+def shown(i, pos, total):
+    """An item in full, for --next."""
+    st = i.get("status")
+    lines = [f"{pos} of {total}  {i['id']}  {i['kind']}  {i['age']}  task {i['task'] or '-'}  PR {i['pr'] or '-'}"
+             + (f"  {st['status']}: {st['detail']}" if st else "") + (f"  ({stat(i['diff'])})" if i["diff"] else ""),
+             i.get("text") or i["ask"]]
+    lines += [f"  {n}. {o}" + ("  (the asker's pick: Enter)" if n == 1 else "")
+              for n, o in enumerate((i.get("options") or [])[:9], 1)]
+    if i["kind"] == "prompt":
+        lines.append(f"answer it in its pane: rex block focus -s {i['session']} -b {i['block']}")
+    return "\n".join(lines + [HELP])
+
+
+def next_loop():
+    """cos queue --next: the queue one item at a time, one keystroke per decision, through decide()."""
+    why = agent()
+    if why:
+        print(f"cos queue --next: only the human decides, and {why}; nothing recorded. Run it from your own shell.",
+              file=sys.stderr)
+        return 3
+    report(redeliver())
+    passed = set()
+    while True:
+        items, problems, _, _ = queue()
+        report(problems)
+        left = [i for i in items if i["id"] not in passed]
+        if not left:
+            print("queue empty: nothing needs you" if not items else "nothing left but what you passed this run")
+            return 0
+        item, options, typed = left[0], (left[0].get("options") or [])[:9], ""
+        print("\n" + shown(item, items.index(item) + 1, len(items)))
+        while True:
+            print("> ", end="", flush=True)
+            k = keystroke()
+            print(k.strip())
+            if k in ("", "q"):
+                return 0
+            if k == "s":
+                passed.add(item["id"])
+                break
+            if k == "/":
+                typed = ask_line("reason: ")
+                continue
+            if k == "\n" and not options:
+                print("Enter takes the asker's pick; this item has none")
+                continue
+            k = "1" if k == "\n" else k
+            if k in "123456789" and int(k) <= len(options):
+                verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
+                reason += f": {typed}" if typed else ""
+            elif k in ("a", "r", "n"):
+                verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed
+            else:
+                print(HELP)
+                continue
+            if verdict != "approve" and not reason:
+                reason = ask_line("reason: ")
+                if not reason:
+                    print(f"a {verdict} needs a reason; nothing recorded")
+                    continue
+            if verdict == "approve" and item["kind"] == "ready":
+                print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
+                yes = keystroke()
+                print(yes.strip())
+                if yes.lower() != "y":
+                    print("not merged; nothing recorded")
+                    continue
+            code, text = decide(item["id"], verdict, reason, shown=item["sha"])
+            print(text)
+            if code == 0 and verdict != "note":
+                passed.add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
+            break
+
+
 def serve(port):
+    if not agent():
+        report(redeliver())
     server = HTTPServer(("127.0.0.1", port), Page)
     port = server.server_address[1]
     Page.token, Page.hosts = secrets.token_urlsafe(24), {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -802,16 +1032,21 @@ def main(argv):
         p.add_argument("verdict", choices=VERDICTS)
         p.add_argument("--reason", default="")
         a = p.parse_args(argv[1:])
+        if not agent():
+            report(redeliver())
         code, text = decide(a.id, a.verdict, a.reason)
         print(text, file=sys.stdout if code == 0 else sys.stderr)
         return code
     p = argparse.ArgumentParser(prog="cos queue", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--json", action="store_true", help="print the items as JSON")
     p.add_argument("--serve", action="store_true", help="serve the queue as a local page")
+    p.add_argument("--next", action="store_true", help="decide the queue one item at a time")
     p.add_argument("--port", type=int, default=0, help="the page's port (default: any free one)")
     a = p.parse_args(argv[1:])
     if a.serve:
         return serve(a.port)
+    if a.next:
+        return next_loop()
     items, problems, _, _ = queue()
     print(json.dumps([public(i) for i in items], indent=2) if a.json else show(items))
     for problem in problems:

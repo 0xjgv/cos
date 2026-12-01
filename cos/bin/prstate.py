@@ -388,12 +388,13 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
-def board(prs, live, rows, inbox=None, activity=None):
+def board(prs, live, rows, inbox=None, activity=None, human=()):
     """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
-    tasks whose lead has a pane, activity maps a task to (pane state, prompt)."""
+    tasks whose lead has a pane, activity maps a task to (pane state, prompt), human holds the lines for asks and
+    answers waiting in the inbox, first under needs the human."""
     live = f" {live} "
     out = [inbox_line(inbox)]
-    groups = {"needs the human": [], "leads working": [], "quiet": []}
+    groups = {"needs the human": list(human), "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
