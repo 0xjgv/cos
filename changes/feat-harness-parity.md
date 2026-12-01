@@ -13,3 +13,4 @@ The guard refuses `gh pr merge` anywhere in a command, as agy's did, now for eve
 `cos cost`, `cos improve` and `cos audit` still read only Claude Code transcripts.
 A Codex session's `SessionEnd`, which Codex fires only on `/quit` and Ctrl-C, marks a clean exit, so `cos revive --auto` resumes a Codex lead only after a hangup.
 Merges need the human: the guard never blocks the human's own shell, where `gh pr merge`, `cos decide` and `cos queue --next` run through no hook.
+`cos decide`'s answer to a task-less ask now reaches a Codex or agy chief, through the conversation `chief.json` names.
