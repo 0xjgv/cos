@@ -206,7 +206,7 @@ def read(paths, text=False):
     for path in paths:
         conv = "claude-code:" + os.path.basename(path)[:-6]
         windows, waking, start, ids, reply, reply_id = [], False, None, set(), "", None
-        for f in actions.session(path):
+        for f in actions.session_files(path):
             try:
                 recs = actions.lines(f)
             except OSError:

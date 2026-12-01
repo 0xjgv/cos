@@ -338,13 +338,12 @@ def transcript(conv):
     return max(found, key=os.path.getmtime) if found else None
 
 
-def session(path):
-    """A session transcript's files: its own, then its subagents' (<session>/subagents/*.jsonl)."""
-    return [path] + sorted(glob.glob(os.path.join(glob.escape(path[:-6]), "subagents", "*.jsonl")))
+def session_files(path):
+    return [path] + sorted(glob.glob(os.path.join(glob.escape(os.path.splitext(path)[0]), "subagents", "*.jsonl")))
 
 
 def numbered(path):
-    """Each JSON object record of a JSONL file with its 1-based line; a torn or non-object line is skipped."""
+    """A torn line, as the tail of a transcript still being written, is skipped."""
     try:
         with open(path, "rb") as fh:
             data = fh.read()

@@ -30,16 +30,17 @@ class AuditTests(unittest.TestCase):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
         project = self.tmp / "claude/projects/-w"
         self.main = project / f"{CONV}.jsonl"
+        copied = use("t1", "Skill", skill="deslop", args="scope")
         write(self.main, [
             {"type": "user", "message": {"role": "user", "content": "go"}},
-            use("t1", "Skill", skill="deslop", args="scope"),
+            copied,
             use("t2", "Read", file_path="/p/skills/deslop-extra/SKILL.md"),
             use("t3", "Bash", command="cat /p/skills/blast-radius/SKILL.md | head"),
             use("t4", "Skill", skill="pstack:poteto-mode"),
         ])
         self.sub = project / CONV / "subagents/agent-a1.jsonl"
         write(self.sub, [
-            use("t1", "Skill", skill="deslop", args="scope"),  # a fork's copy of the parent's call
+            copied,
             use("t5", "Read", file_path="/p/skills/no-comments/SKILL.md.bak"),
             use("t6", "Agent", subagent_type="pstack:comment-sicko", prompt="review"),
             use("t7", "Read", file_path="/p/skills/fresh/SKILL.md"),

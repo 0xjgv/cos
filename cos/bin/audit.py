@@ -3,9 +3,8 @@
 
   cos audit <task | transcript.jsonl> <skill>...
 
-A task is read with `ledger show` from the ledger LEDGER_DIR names; its lead's conversation (lead_conversation, else
-its rex-agents record) names the transcript, found under each config home cos knows. It reads that transcript and its
-<session>/subagents/*.jsonl, and prints, per skill, each signal seen and where (file:line), or `none`:
+A task is read with `ledger show` from the ledger LEDGER_DIR names, and its lead's conversation names the transcript.
+It reads that transcript and its <session>/subagents/*.jsonl, and prints, per skill, each signal seen and where (file:line), or `none`:
   skill  a Skill tool call naming it (<name> or <plugin>:<name>)
   read   a Read of a path ending skills/<name>/SKILL.md, or a Bash command that names one
   agent  an Agent (or Task) call whose subagent_type is the agent the skill spawns (SPAWNS)
@@ -24,7 +23,6 @@ import actions
 import effects
 
 USAGE = "usage: cos audit <task | transcript.jsonl> <skill>..."
-# The agent a skill must spawn, when the skill is not run with the Skill tool.
 SPAWNS = {"no-comments": "comment-sicko"}
 
 
@@ -32,8 +30,7 @@ def named(value, name):
     return isinstance(value, str) and (value == name or value.endswith(":" + name))
 
 
-def kind(use, name, path):
-    """The signal a tool_use block gives for `name`, whose SKILL.md `path` matches, or None."""
+def signal(use, name, path):
     tool, inp = use.get("name"), use.get("input")
     if not isinstance(inp, dict):
         return None
@@ -48,10 +45,9 @@ def kind(use, name, path):
 
 
 def audit(path, skills):
-    """{skill: [(signal, file, line)]} over the session's files, each tool call once by its id."""
     seen, found = set(), {s: [] for s in skills}
     paths = {s: re.compile(r"(?:^|[\s/\"'=])skills/" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
-    for f in actions.session(path):
+    for f in actions.session_files(path):
         for n, r in actions.numbered(f):
             m = r.get("message")
             if r.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
@@ -61,7 +57,7 @@ def audit(path, skills):
                     continue
                 seen.add(b.get("id"))
                 for s in skills:
-                    k = kind(b, s, paths[s])
+                    k = signal(b, s, paths[s])
                     if k:
                         found[s].append((k, f, n))
     return found
