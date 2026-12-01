@@ -316,10 +316,10 @@ def open_side(ledger):
     """`cos side` beside this chief's Rex pane, a third of its tab (README's Side pane); Rex failing costs a warning,
     never the chief."""
     sys.path.insert(0, str(PKG / "bin"))
-    import side
     try:
+        import side
         side.open_pane(str(ledger), os.environ["REX_BLOCK"])
-    except (side.leadpane.Error, LookupError, TypeError) as exc:
+    except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
         print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
 
 

@@ -153,9 +153,40 @@ class Render(unittest.TestCase):
         self.assertTrue(lines[1].startswith("> ask "), lines)
         self.assertNotIn("question 2", "\n".join(lines))
 
-    def test_it_never_draws_more_rows_than_the_pane_has(self):
+    def test_it_never_draws_more_rows_than_the_pane_has_and_problems_win_them(self):
         lines = side.render([self.item(n) for n in range(1, 30)], {}, [], [], "", (100, 10))
         self.assertLessEqual(len(lines), 9)
+        lines = side.render([self.item(1)], {}, [], ["p1", "p2", "p3"], "n1\nn2\nn3\nn4", (100, 6))
+        self.assertEqual(lines, ["p3", "n1", "n2", "n3", "n4"])
+
+    def test_open_requests_come_from_cos_boards_renderer_given_the_ledgers_board(self):
+        real = side.RENDERER
+        self.addCleanup(setattr, side, "RENDERER", real)
+        side.RENDERER = None
+        self.assertEqual(side.requests({"requests": []}, 80), ["(request tracking is not installed yet)"])
+        side.RENDERER = lambda found, width: [f"  req-1 pending {found['requests'][0]['title'][:width - 18]}"] \
+            if found["requests"] else []
+        self.assertEqual(side.requests({"requests": [{"title": "x" * 99}]}, 30), ["  req-1 pending " + "x" * 12])
+        self.assertEqual(side.requests({"requests": []}, 80), ["no open requests"])
+        self.assertEqual(side.requests(None, 80), ["ledger read failed: requests not shown"])
+
+    def test_a_passed_id_is_forgotten_once_the_queue_no_longer_lists_it(self):
+        listed = [[self.item(1, kind="prompt"), self.item(2)], [self.item(2)], [self.item(1, kind="prompt")]]
+        calls = []
+
+        def queue(reads=None, read=None):
+            calls.append((reads, read))
+            return listed.pop(0), [], [], {}
+        real, side.review_queue.queue = side.review_queue.queue, queue
+        self.addCleanup(setattr, side.review_queue, "queue", real)
+        passed, reads = {"cos-x:prompt:#1"}, {"block:l": []}
+        mine, *_ = side.refresh("/s/cos-x", passed, None, reads)
+        self.assertEqual([i["id"] for i in mine], ["cos-x:ask:#2"])
+        side.refresh("/s/cos-x", passed, ([], {}), reads)
+        self.assertEqual(passed, set())
+        mine, *_ = side.refresh("/s/cos-x", passed, ([], {}), reads)
+        self.assertEqual([i["id"] for i in mine], ["cos-x:prompt:#1"])
+        self.assertTrue(all(r is reads for r, _ in calls))
 
 
 class Pane(unittest.TestCase):
@@ -247,7 +278,8 @@ class Pane(unittest.TestCase):
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def test_a_ledger_event_shows_in_the_pane_without_waiting_for_restate(self):
-        _, screen, _ = self.side()
+        # Its ledgers are the ones beside its own, whatever COS_STATE says.
+        _, screen, _ = self.side(env=dict(self.env, COS_STATE=str(self.tmp / "elsewhere")))
         self.until(lambda: "Which port?" in screen())
         self.assertIn("other ledgers: 0", screen())
         self.ask("Deploy now?")
@@ -258,6 +290,11 @@ class Pane(unittest.TestCase):
     def test_a_key_decides_the_top_item_through_decide_and_the_asker_gets_it(self):
         press, screen, p = self.side()
         self.until(lambda: "Which port?" in screen())
+        # A key as the item comes to the top was meant for the one before: it is not applied.
+        press("a")
+        self.until(lambda: "cos-x:ask:#1 just came to the top: read it, then press again" in screen())
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        time.sleep(side.GRACE_S)
         press("r")
         self.until(lambda: "reason: " in screen())
         press("use 8081\n")

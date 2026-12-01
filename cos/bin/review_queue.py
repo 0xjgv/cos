@@ -1049,6 +1049,7 @@ def press(item, k, state):
         if yes.lower() != "y":
             return None, "not merged; nothing recorded"
     code, text = decide(item["id"], verdict, reason, shown=item["sha"])
+    state["typed"] = ""
     if code == 0 and verdict != "note":
         state["passed"].add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
     return "next", text

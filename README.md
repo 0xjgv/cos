@@ -187,9 +187,12 @@ The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
 **Needs you** lists this ledger's `cos queue` items: the top one in full, as `cos queue --next` shows it, and the rest one line each.
 Its keys act on the top item exactly as `--next`'s do (`1`-`9`, Enter, `a`, `r`, `n`, `/`, `s`, `q` closes the pane), through the same code, so a ready PR's merge asks `y` first.
+A key that comes within 1.5 s of a new item reaching the top is not applied to it, since it was meant for the one before; a skip lasts while the queue lists the item, so a lead's next prompt or a PR's next head shows again.
 One line counts the items on every other ledger, `cos watch` PRs included.
-**Open requests** shows the ledger's request list, through the renderer `cos board` uses for it.
-The pane reads each ledger's `events.jsonl` once a second (`stat` only: 0.03% of a core over six ledgers, measured) and the queue again when one changes; Rex (`rex-agents status`) and restate-server's admin SQL API (the single query `cos board` makes) at most once a minute.
+**Open requests** shows the ledger's request list through the renderer `cos board` uses for it (`board.requests_lines`), and a placeholder until that is installed.
+Its ledgers are its own and those beside it.
+The pane reads each ledger's `events.jsonl` once a second (`stat` only: 0.03% of a core over six ledgers, measured) and the ledgers' boards and inboxes again when one changes (about a second over six ledgers);
+Rex (`rex-agents status` and each lead's pane) and restate-server's admin SQL API (the single query `cos board` makes) at most once a minute.
 Below 60 columns it shows the counts and the top item only.
 
 ### Ownership directory

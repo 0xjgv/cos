@@ -2,8 +2,9 @@
 """cos side <ledger>: the side pane `cos chief` opens beside the chief, a third of its tab, labelled
 cos-side:<ledger>. It shows what needs the human on this ledger (cos queue's items, the top one in full, one line
 counting other ledgers' items) and the ledger's open requests, and decides the top item with --next's keys, through
-the same code. It reads each ledger's events.jsonl once a second and the queue again when one changes; Rex and
-Restate (one admin SQL query) at most once a minute. No gh call, no model turn. Only the human decides: it refuses
+the same code. It reads the ledgers beside its own: each one's events.jsonl once a second, and their boards and
+inboxes again when one changes; Rex (rex-agents status and each lead's pane) and Restate (one admin SQL query) at
+most once a minute. No gh call, no model turn. Only the human decides: it refuses
 inside an agent.
 
 Runs under the system python3 (3.9); stdlib only.
@@ -19,16 +20,17 @@ import board
 import effects
 import leadpane
 import review_queue
+from identities import REASON_ENV, SESSION_ENV
 
 PREFIX = "cos-side:"
 RATIO = "33"
 COMPACT = 60  # columns below which the pane shows counts and the top item only
 TICK_S = 1  # each ledger's events.jsonl is stat'ed this often: 0.03% CPU over 6 ledgers, measured
 READ_S = 60  # Rex and Restate are read again this often
+GRACE_S = 1.5  # a key this soon after a new item comes to the top is not applied to it
 # What `cos chief` strips from the pane's environment, Rex's login environment included: an agent's identity there
 # would make cos decide refuse, or decide as someone else.
-AGENT_ENV = ("LEDGER_AS", "LEDGER_DIR", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
-             "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE", "COS_PROFILE", "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
+AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
 
 
@@ -57,11 +59,18 @@ def open_pane(ledger, block):
     return got["block_ids"][0], how
 
 
-def requests(ledger, width):
-    # shortcut: cos-request-tracking's board.requests_lines(ledger, width) is not on main yet; call it directly once
-    # it lands.
-    lines = getattr(board, "requests_lines", None)
-    return lines(ledger, width) if lines else ["(request tracking is not installed yet)"]
+# shortcut: cos-request-tracking's board.requests_lines(board, width) is not on main yet; call it directly once it
+# lands.
+RENDERER = getattr(board, "requests_lines", None)
+
+
+def requests(found, width):
+    """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer."""
+    if RENDERER is None:
+        return ["(request tracking is not installed yet)"]
+    if found is None:
+        return ["ledger read failed: requests not shown"]
+    return RENDERER(found, width) or ["no open requests"]
 
 
 def stamps():
@@ -101,20 +110,25 @@ def render(mine, others, asked, problems, note, size):
         lines.append(f"other ledgers: {elsewhere}" + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
                                                       + ")" if elsewhere else ""))
         lines += ["", "OPEN REQUESTS"] + asked
-    tail = list(problems) + wrap(note, width)[-3:]
-    lines = [clip(line, width) for line in lines[:rows - 1 - len(tail)]] + [clip(line, width) for line in tail]
-    return lines[:rows - 1]
+    tail = list(problems) + wrap(note, width)
+    # The problems and the last key's result win the rows; past them, their last lines.
+    return [clip(line, width) for line in lines[:max(0, rows - 1 - len(tail))] + tail][-(rows - 1):]
 
 
-def refresh(ledger, passed, read):
-    """(this ledger's items not passed this run, {other ledger: items}, problems, the Rex and Restate read used)."""
-    items, problems, live, objects = review_queue.queue(read=read)
+def refresh(ledger, passed, read, reads):
+    """(this ledger's items not passed, {other ledger: items}, its board for the requests, problems, the Rex and
+    Restate read used). A passed id
+    the queue no longer lists is forgotten, so the next item with that id (a lead's next prompt, a PR's next head)
+    shows. reads caches each lead pane's records until the next minute read."""
+    items, problems, live, objects = review_queue.queue(reads=reads, read=read)
+    passed.intersection_update(i["id"] for i in items)
+    found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) if RENDERER else None
     name, others = Path(ledger).name, {}
     for i in items:
         if i["ledger"] != name:
             others[i["ledger"]] = others.get(i["ledger"], 0) + 1
     mine = [i for i in items if i["ledger"] == name and i["id"] not in passed]
-    return mine, others, problems, (live, objects)
+    return mine, others, found, problems, (live, objects)
 
 
 def run(ledger):
@@ -122,7 +136,7 @@ def run(ledger):
     import tty
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
-    state, read, read_at, seen, drawn = {"passed": set(), "typed": ""}, None, 0.0, None, None
+    state, read, read_at, seen, drawn, reads, since = {"passed": set(), "typed": ""}, None, 0.0, None, None, {}, 0.0
     try:
         tty.setcbreak(fd)
         note = "\n".join(review_queue.redeliver())
@@ -130,16 +144,19 @@ def run(ledger):
             now, stamp = time.monotonic(), stamps()
             size = tuple(os.get_terminal_size(fd))
             if read is None or now - read_at >= READ_S or stamp != seen:
+                if seen is not None and stamp != seen:
+                    note = ""  # another event since the last key: what that key did is old news
                 if read is None or now - read_at >= READ_S:
-                    read, read_at = None, now
-                mine, others, problems, read = refresh(ledger, state["passed"], read)
+                    read, read_at, reads = None, now, {}
+                mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
                 seen, drawn = stamp, None
             top = mine[0] if mine else None
             if top is None or top["id"] != state.get("top"):
                 state.update(top=top and top["id"], typed="")
+                since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             frame = (size, [i["id"] for i in mine], others, problems, note)
             if frame != drawn:
-                lines = render(mine, others, requests(ledger, size[0]), problems, note, size)
+                lines = render(mine, others, requests(found, size[0]), problems, note, size)
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
                 drawn = frame
@@ -149,6 +166,10 @@ def run(ledger):
             if top is None:
                 if k in ("", "q"):
                     return 0
+                continue
+            if time.monotonic() - since < GRACE_S and k != "q":
+                # The item on top changed as the key came: it was meant for the one before.
+                note, drawn = f"{top['id']} just came to the top: read it, then press again", None
                 continue
             print()
             what, note = review_queue.press(top, k, state)
@@ -173,8 +194,11 @@ def main(argv):
     if not sys.stdin.isatty():
         print("cos side: it reads keys from a terminal", file=sys.stderr)
         return 2
+    ledger = str(Path(argv[0]).resolve())
+    # The ledgers beside this one are the others, as for the chief that runs on it (claim.state_root).
+    os.environ["LEDGER_DIR"] = ledger
     try:
-        return run(str(Path(argv[0]).resolve()))
+        return run(ledger)
     except KeyboardInterrupt:
         return 130
 
