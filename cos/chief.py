@@ -18,6 +18,10 @@ AGY_AGENT = "cos-chief"
 # What agx gets from the user's global agy settings.json beside its model, set per session so the chief does not
 # depend on that file.
 AGY_SETTINGS = {"verbosity": "low"}
+# Reason registers an agy session only at a turn (its SessionStart hook does not fire on a resume), so a resumed
+# chief would stay off Reason, and its mail unrung, until the human's next prompt: it opens with this one.
+AGY_RESUMED = "cos: this chief resumed; read the mail Reason hands you and your ledger inbox."
+PROMPTING = ("-i", "--prompt-interactive", "-p", "--print", "--prompt")
 # agy runs a custom agent's body as its system prompt, from a .agents folder it is given with --add-dir; the
 # frontmatter names the full toolset, since an agent without `tools` gets a read-only few.
 AGY_FRONTMATTER = f"""---
@@ -359,7 +363,11 @@ def launch(args):
             env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
             session = args[:1] not in ([a] for a in NO_SESSION)
             folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []
-            command = ["agy", *folder, "--model", AGY_MODEL, "--dangerously-skip-permissions", *agy_settings(args)]
+            opts = args[:args.index("--")] if "--" in args else args
+            first = ["-i", AGY_RESUMED] if conv and session and not any(
+                a in PROMPTING or a.startswith(tuple(f"{p}=" for p in PROMPTING)) for a in opts) else []
+            command = ["agy", *folder, "--model", AGY_MODEL, "--dangerously-skip-permissions", *agy_settings(args),
+                       *first]
             if os.environ.get("REX_BLOCK") and session:
                 doorbell(ledger, env)
             os.execvpe(command[0], command, env)

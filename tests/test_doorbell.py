@@ -28,6 +28,7 @@ class Agy:
         self.vim, self.insert = vim, not vim
         self.status, self.unread = "idle", 1
         self.composer, self.keys, self.after_type, self.submitted = "", [], None, []
+        self.placeholder = ""  # agy's grey hint on an empty prompt
 
     def who(self):
         return {"address": "me/chief-antigravity", "agent": "antigravity", "status": self.status,
@@ -37,6 +38,15 @@ class Agy:
         foot = ("-- INSERT --" if self.vim and self.insert else "? for shortcuts") + "   auto · cos-chief"
         return "\n".join(["  Waiting for skel-1's DONE.", "", RULE, ">" + (" " + self.composer if self.composer else ""),
                           RULE, foot]) + "\n"
+
+    def vt(self):
+        """The VT capture, as agy 1.5.21 draws it (out/p19-*.raw): the rules and a placeholder on an empty prompt in
+        grey, the prompt's > in blue, typed text plain."""
+        text = self.screen()
+        text = text.replace(RULE, f"\x1b[0m\x1b[38;5;8m{RULE}\x1b[0m")  # agy's rules are grey too
+        if not self.composer and self.placeholder:
+            text = text.replace("\n>\n", f"\n\x1b[0m\x1b[38;5;12m>\x1b[0m \x1b[0m\x1b[38;5;8m{self.placeholder}\x1b[0m\n")
+        return text
 
     def send(self, text):
         self.keys.append(("send", text))
@@ -68,7 +78,7 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
             mock.patch.object(restart, "screen", lambda pane: self.a.screen()),
-            mock.patch.object(restart, "vt", lambda pane: self.a.screen()),
+            mock.patch.object(restart, "vt", lambda pane: self.a.vt()),
             mock.patch.object(restart, "rex_send", lambda pane, text: self.a.send(text)),
             mock.patch.object(restart, "rex_key", lambda pane, key: self.a.key(key)),
             mock.patch.object(doorbell, "me", lambda conv: self.a.who() if conv == "antigravity:g-1" else None),
@@ -108,6 +118,11 @@ class Ring(Base):
         self.assertTrue(self.ring()[0])
         self.assertEqual(self.a.keys, [("key", "escape"), ("key", "i"), ("send", doorbell.LINE),
                                        ("key", "escape"), ("key", "enter")])
+        self.assertEqual(self.a.submitted, [doorbell.LINE])
+
+    def test_agys_grey_placeholder_on_an_empty_prompt_is_typed_over(self):
+        self.a.placeholder = "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
+        self.assertTrue(self.ring()[0])
         self.assertEqual(self.a.submitted, [doorbell.LINE])
 
     def test_a_half_typed_human_prompt_gets_no_key(self):

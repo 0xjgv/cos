@@ -158,6 +158,7 @@ and on `Stop` (the WAKE gate).
 Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
 agy hands its tool shells the environment it inherited, so the launch drops every other harness's conversation id; the chief's own is `ANTIGRAVITY_CONVERSATION_ID`, and its tasks' `owner` reads `antigravity:<id>`.
 `cos chief --harness agy --resume <id>` (or `--conversation <id>`) reopens one; `chief.json` records `harness: agy`.
+Its leads belong to it in rex-agents (`driver: antigravity:<id>`, `rex-agents answer` and the permission relay) from rex-agents b89fd4a (#12) on; an older rex-agents gives them to the human, so `cos close` cannot match them.
 Reason hands an Antigravity CLI session its mail (a lead's `DONE:`, a WAKE, a relayed permission prompt) only at its next turn,
 so in Rex the launch starts `cos doorbell` beside agy: every 3 s it asks this machine's Reason whether the chief is idle with unread mail,
 and types `cos: you have mail.` into its prompt,

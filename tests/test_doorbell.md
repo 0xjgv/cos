@@ -5,3 +5,4 @@ a half-typed human prompt (vim or not), a busy chief or no prompt on screen gets
 a turn starting or a human typing between the two checks gets no Enter;
 the loop rings once for mail the turn reads, again only after `AGAIN_S` for mail left unread, and never with no mail or no recorded conversation.
 A failed ring waits `AGAIN_S` too; the first conversation the loop sees rejoins its PRs once (`claim.resumed`), and a WAKE it prints comes to the chief as Reason mail.
+agy draws its rules and an empty prompt's placeholder in grey (SGR 38;5;8): the placeholder reads as an empty prompt and is typed over, from the prompt row alone.

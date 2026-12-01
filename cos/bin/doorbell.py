@@ -58,7 +58,7 @@ def ring(pane, conv):
         s = me(conv)
         return None if s and s.get("status") == "idle" else "it is not idle"
     keys = (("escape", "i"), ("escape", "enter")) if vim() else ((), ("enter",))
-    return restart.type_command(pane, None, LINE, check=idle, marker=MARKER, keys=keys)
+    return restart.type_command(pane, None, LINE, check=idle, marker=MARKER, keys=keys, grey=True)
 
 
 def conversation(ledger):

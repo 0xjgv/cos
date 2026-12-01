@@ -95,9 +95,10 @@ def vt(pane):
     return out if ok else ""
 
 
-def undim(text):
+def undim(text, grey=False):
     """VT capture to plain text without its dim runs (SGR 2): Claude Code draws its placeholder and its suggested
-    next prompt dim on the prompt line, where a plain capture cannot tell them from typed text."""
+    next prompt dim on the prompt line, where a plain capture cannot tell them from typed text. grey: grey runs
+    (SGR 38;5;8) go too, as agy draws its placeholder."""
     out, dim, at = [], False, 0
     for m in re.finditer(r"\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)|\x1b\[([0-?]*)[ -/]*([@-~])", text):
         if not dim:
@@ -109,6 +110,7 @@ def undim(text):
             i = 0
             while i < len(codes):
                 if codes[i] in ("38", "48", "58"):  # a color: 5;n or 2;r;g;b follows, no attribute
+                    dim = True if grey and codes[i:i + 3] == ["38", "5", "8"] else dim
                     i += 3 if codes[i + 1:i + 2] == ["5"] else 5
                     continue
                 dim = True if codes[i] == "2" else False if codes[i] in ("", "0", "22") else dim
@@ -122,9 +124,12 @@ def undim(text):
     return "".join(out)
 
 
-def prompt(pane, marker=PROMPT):
-    """What is typed on the session's prompt, or None when no prompt shows."""
-    return prompt_line(undim(vt(pane)), marker)
+def prompt(pane, marker=PROMPT, grey=False):
+    """What is typed on the session's prompt, or None when no prompt shows. grey: the prompt row's grey runs go too
+    (agy's placeholder; its rules are grey as well, so they are found first)."""
+    rows = vt(pane).rstrip("\n").split("\n")
+    at = prompt_row([undim(r) for r in rows], marker)
+    return None if at is None else undim(rows[at], grey)[len(marker):].replace("\xa0", " ").strip()
 
 
 def rex_send(pane, text):
@@ -170,14 +175,20 @@ def rule(line):
     return len(line) > 10 and line[0] == "─" and line[-1] == "─"
 
 
-def prompt_line(text, marker=PROMPT):
-    """The text on the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
+def prompt_row(lines, marker=PROMPT):
+    """The index of the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
     when no prompt shows there (a dialog is open, or the text wraps)."""
-    lines = text.rstrip("\n").splitlines()
     rules = [i for i, line in enumerate(lines) if rule(line)]
     if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(marker):
         return None
-    return lines[rules[-2] + 1][len(marker):].replace("\xa0", " ").strip()
+    return rules[-2] + 1
+
+
+def prompt_line(text, marker=PROMPT):
+    """The text on the prompt, or None when no prompt shows."""
+    lines = text.rstrip("\n").splitlines()
+    at = prompt_row(lines, marker)
+    return None if at is None else lines[at][len(marker):].replace("\xa0", " ").strip()
 
 
 def ready(pane, pid):
@@ -193,19 +204,19 @@ def ready(pane, pid):
     return None if prompt_line(text) is not None else "no prompt shows"
 
 
-def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",))):
+def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",)), grey=False):
     """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
     and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
     in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
     went to the pane. check: None when the session is idle with a prompt showing, else why not (Claude Code's
     registry by default); marker: the prompt's first character; keys: the keys before the text and the keys that
-    enter it (agy in vim mode: Esc and i, then Esc and Enter)."""
+    enter it (agy in vim mode: Esc and i, then Esc and Enter); grey: a grey placeholder reads as empty (agy's)."""
     check = check or (lambda: ready(pane, pid))
     before, enter = keys
     why = check()
     if why:
         return False, why, False
-    line = prompt(pane, marker)
+    line = prompt(pane, marker, grey)
     if line is None:
         return False, "no prompt shows", False
     if line not in ("", text):
@@ -219,7 +230,7 @@ def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",
     why = check()
     if why:
         return False, f"after typing {text}, {why}", keyed
-    line = prompt(pane, marker)
+    line = prompt(pane, marker, grey)
     if line != text:
         return False, f"after typing {text}, its prompt reads {line!r}", keyed
     for key in enter:
