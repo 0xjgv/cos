@@ -2,6 +2,7 @@ One contract for every harness: `cos chief --harness codex` runs the chief on Co
 beside Claude Code and agy,
 and `identities.HARNESSES` holds one record per harness that `tests/test_harness_contract.py` runs the contract over.
 Every chief runs at its harness's highest effort with low verbosity, set per session: a Claude Code chief now passes `--effort xhigh`.
+A Claude Code chief also gets every `cos claim-hook` event in its `--settings`, so its Stop gate and clean exit no longer depend on the user's own settings.
 `cos/agents/cos.md` and `lead.md` name capabilities, not one harness's tools; each session gets them after its preface, `cos/agents/harness/<kind>.md`, a lead's terms file included.
 The merge guard moves into cos: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and production deploys on every harness with "the human merges: cos queue", so a Claude Code chief no longer holds a merge for your approval in its pane;
 approve it in `cos queue` or merge on GitHub.

@@ -187,7 +187,7 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | Terms | `--append-system-prompt` | `-c developer_instructions=…` | the `cos-chief` agent |
 | Model, effort, verbosity | `opus`, `--effort xhigh`, the `Concise` output style | `gpt-6.2-astra`, `model_reasoning_effort="xhigh"`, `model_verbosity="low"` | `gemini-4-neon-xhigh`, `verbosity: low` |
 | Permission prompts | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
-| cos's hooks on a chief | `PreToolUse` in `--settings`; the rest from the user's settings (Who gets a WAKE) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
+| cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
 | Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | none: Codex gives `other` on `/quit`, which a hangup may give too | none |

@@ -18,8 +18,9 @@ KINDS = {h["cli"]: kind for kind, h in HARNESSES.items()}
 # Concise output style, Codex's model_reasoning_effort and model_verbosity, agy's model and its verbosity setting.
 CODEX_MODEL = "gpt-6.2-astra"
 CODEX_CONFIG = {"model_reasoning_effort": "xhigh", "model_verbosity": "low"}
-# The events cos's hook reads; a Claude chief gets all but PreToolUse from the user's own settings (README's hooks).
-CODEX_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+# The events cos's hook reads, passed to every chief per session. Where the user's own Claude Code settings run it
+# too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once.
+CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 # The variables a Codex chief's tool shells get beside the core ones, which the user's shell_environment_policy may
 # keep to: the ledger, the role, the Rex pane and cos's own settings.
 CODEX_SHELL_ENV = ("LEDGER_", "COS_", "REX_")
@@ -330,7 +331,7 @@ def codex_command(args, conv, prompt, env, dirs):
     hook = f'[{{matcher="*",hooks=[{{type="command",command={command},timeout=10}}]}}]'
     config = {**{k: toml(v) for k, v in CODEX_CONFIG.items()}, "developer_instructions": toml(prompt),
               "projects": "{" + ",".join(f'{toml(d)}={{trust_level="trusted"}}' for d in sorted(set(dirs))) + "}",
-              **{f"hooks.{e}": hook for e in CODEX_HOOKS},
+              **{f"hooks.{e}": hook for e in CHIEF_HOOKS},
               **{f"shell_environment_policy.set.{k}": toml(v) for k, v in sorted(env.items())
                  if k.startswith(CODEX_SHELL_ENV)}}
     # conv is the last --resume's value (conversation()); every --resume goes, since codex takes none, and a bare one
@@ -436,9 +437,10 @@ def launch(args):
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
-        guard = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
-                    "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
+                    "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
+                              for e in CHIEF_HOOKS}}
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
         os.execvpe(command[0], command, env)

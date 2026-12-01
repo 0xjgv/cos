@@ -21,9 +21,8 @@ FIXTURES = ROOT / "tests" / "fixtures" / "hooks"
 IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
             "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
-# The events whose hooks cos itself passes to a chief, per harness. A Claude chief gets push, resume, end and
-# stop from the user's Claude Code settings (README's hooks block, which cos doctor checks); agy has no SessionEnd.
-CHIEF_EVENTS = {"claude-code": {"PreToolUse"},
+# The events whose hooks cos itself passes to a chief, per harness: all it reads, but agy has no SessionEnd.
+CHIEF_EVENTS = {"claude-code": {"SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "codex": {"SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "antigravity": {"SessionStart", "PreToolUse", "PostToolUse", "Stop"}}
 # Words that name one harness's tool, path or variable: cos.md and lead.md leave them to the per-harness preface.

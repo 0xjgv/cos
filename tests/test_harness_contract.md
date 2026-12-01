@@ -3,7 +3,7 @@ Launch cases run `cos chief --harness <cli>` against a stub of that CLI from a s
 The terms reach the session in that CLI's form (`--append-system-prompt`, `-c developer_instructions`, the `cos-chief` agent) after the harness's preface (`cos/agents/harness/<kind>.md`);
 the chief runs at xhigh effort with low verbosity, set per session (`--effort xhigh` and the `Concise` output style, `model_reasoning_effort` and `model_verbosity`, agy's model and `verbosity`), and nothing appears under the fake HOME;
 the permission-skip flag is passed;
-every hook cos passes runs `cos claim-hook --harness <kind> || true`, on exactly the events cos owns for that harness (Claude Code `PreToolUse`, Codex all five with `--dangerously-bypass-hook-trust`, agy all but `SessionEnd`);
+every hook cos passes runs `cos claim-hook --harness <kind> || true`, on exactly the events cos owns for that harness (Claude Code and Codex all five, Codex with `--dangerously-bypass-hook-trust`, agy all but `SessionEnd`);
 the inherited conversation ids and Reason variables are gone, `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=chief` are set, and a Codex chief's tool shells get them through `shell_environment_policy.set`;
 `chief.json` records the harness, with the conversation only where the harness takes one at launch;
 a Codex chief keeps a caller's `-m` and bypass flag as the only ones (codex refuses a repeated option) and turns `--resume <id>` into `codex resume <id>` and a bare `--resume` into `codex resume`, its picker.
