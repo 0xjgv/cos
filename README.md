@@ -166,7 +166,9 @@ checked again before Enter (`restart.type_command`, with Esc and `i` first and E
 Reason's hook then delivers the mail with that turn.
 It rings again after 60 s while the mail stays unread, logs to `<ledger>/agy/doorbell.log` and exits with agy.
 It is a shortcut until Reason pushes to Antigravity CLI sessions, which would retire it; outside Rex nothing rings, and mail waits for the human's next prompt.
-Known gaps: `cos cost` and `cos improve` do not read agy transcripts; agy has no `SessionEnd`, so no clean-exit mark, and `cos revive` never resumes a chief; a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`.
+Known gaps: `cos cost` and `cos improve` do not read agy transcripts;
+agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chief, and an exited agy chief stays an active subscriber of the PRs it watched until a wake finds its pane gone;
+a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`.
 
 ### Ownership directory
 

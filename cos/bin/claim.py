@@ -363,7 +363,7 @@ def main():
             except ingress.Error as e:
                 log(f"{conv} {event}: {e}")
         return
-    if event != "PostToolUse" or kind == "antigravity" and hook.get("tool_name") != "run_command":
+    if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
         return
     command, cwd = hook["tool_input"]["command"], hook["cwd"]
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
