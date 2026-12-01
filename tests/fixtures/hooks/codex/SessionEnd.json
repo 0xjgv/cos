@@ -1,0 +1,6 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "SessionEnd",
+ "reason": "other",
+ "session_id": "CONV"
+}

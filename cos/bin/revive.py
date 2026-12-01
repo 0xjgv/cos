@@ -192,7 +192,8 @@ def hooked(home):
 def tracked(conv):
     """Whether cos tracks conv's exits: a Claude Code session whose config runs the SessionEnd hook and whose
     transcript was written since --auto first ran. One that ended before then may have exited cleanly with no record
-    of it, and a Codex session records none."""
+    of it. A Codex session records its clean exits (any SessionEnd) but is not tracked here: its transcript is
+    not read, so --auto leaves it to cos revive."""
     kind, native = OWNER.fullmatch(conv).groups()
     home = deliver.transcript_home(native) if kind == "claude-code" else None
     path = home and hooked(home) and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)

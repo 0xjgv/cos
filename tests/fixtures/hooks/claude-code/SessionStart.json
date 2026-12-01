@@ -1,0 +1,7 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "SessionStart",
+ "model": "claude-sonnet-5-5",
+ "session_id": "CONV",
+ "source": "startup"
+}
