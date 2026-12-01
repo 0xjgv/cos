@@ -676,12 +676,27 @@ class Alert(Base):
         self.assertEqual((len(self.chief), len(self.popped)), (2, 2))
         self.assertEqual(self.record()["alerted"], ["shell"])
 
-    def test_an_unread_ledger_sends_and_records_nothing(self):
+    def test_an_unread_ledger_pops_up_the_human_once(self):
         self.shell(restart.SHELL_S)
-        self.lead = effects.READ_FAILED
+        self.lead = effects.READ_FAILED  # no chief can be found without the board
         self.run_main("--auto")
-        self.assertEqual((self.chief, self.popped), ([], []))
-        self.assertNotIn("alerted", self.record())
+        self.run_main("--auto")
+        self.assertEqual((self.chief, len(self.popped)), ([], 1))
+        self.assertNotIn("It leads", self.popped[0])
+        self.assertEqual(self.record()["alerted"], ["shell"])
+
+    def test_a_worker_missed_one_pass_is_not_alerted_again(self):
+        self.shell(restart.SHELL_S)
+        self.run_main("--auto")
+        with mock.patch.object(restart, "foreground", lambda pane: None):  # one failed pane read
+            self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(len(self.chief), 1)
+        self.t += restart.FORGET_S + 1  # unseen a day: forgotten
+        with mock.patch.object(restart, "foreground", lambda pane: None):
+            self.run_main("--auto")
+        recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
+        self.assertNotIn(self.CONV, recs)
 
     def test_dry_run_sends_nothing_and_a_name_pass_alerts(self):
         self.shell(restart.SHELL_S)

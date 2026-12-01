@@ -37,5 +37,7 @@ The alert: a stale worker cos cannot restart is reported in one line that names 
 with no task, or no chief reached, the human gets one pop-up;
 a status shell held 3600 s alerts, and a shorter one sends nothing;
 3 failed tries alert once with the last failure's why, and a session without `/restart` alerts once;
-when nobody is reached, or a ledger board cannot be read, nothing is recorded and the next pass tries again;
+when nobody is reached, nothing is recorded and the next pass tries again;
+when a ledger board cannot be read, the human gets one pop-up, since no chief can be found without it;
+a worker a pass misses (a failed pane read) keeps its record and is not alerted again when it is back, and its record goes once it is unseen 86400 s;
 `--dry-run` sends nothing, and a `--name` pass alerts.

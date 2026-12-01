@@ -8,6 +8,6 @@ so the orchestrator's failover is unchanged,
 but first puts the packet in the ledger inbox of the open task the session leads (`--to` its lead, keyed by the packet) and pops you up once a week per conversation to run `/mcp` in that pane and reconnect reason-network.
 The deliver request and reply do not change.
 `ledger remind` is gone: nothing sent a reminder once the `Ledger` tick went, and `board --json` no longer has a task's `reminders`; a log with old `remind` events still loads.
-`cos serve` stamps `<state root>/.sweeps/<name>` after each pass of its doctor, revive and restart-stale loops, and `cos doctor` (and `--alert`) reports a loop late past its deadline, counted from the latest of the stamp, the last wake and the boot, as `cos serve` hung or down.
+`cos serve` stamps `<state root>/.sweeps/<name>` when each of its doctor, revive and restart-stale loops starts and after each pass, with its deadline and the uptime on a clock that stops in sleep, and `cos doctor` (and `--alert`) reports a loop late past its deadline as `cos serve` hung or down.
 `com.0xjgv.cos-doctor` is back as a launchd job on every machine, running `cos doctor --alert` every 15 minutes outside `cos serve`, since launchd restarts a `cos serve` that exits but leaves one that hangs; `cos serve` keeps its own doctor, and `.doctor-alerted.json` is now written under a lock.
 `cos update` loads the job where a LaunchAgent can; on a machine with no screen login, as on the mini, an admin runs the commands `cos install-launchd` prints once more.

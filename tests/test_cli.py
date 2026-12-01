@@ -970,23 +970,16 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual([g.returncode for g in got], [1, 1])
         self.assertEqual((len(self.pops()), self.alerted()), (1, ["admin"]))
 
-    def sweep(self, name, age, deadline="900"):
-        """A cos serve loop's stamp, .sweeps/<name>, holding deadline, its mtime age seconds ago."""
+    def sweep(self, name, age, deadline="900", asleep=0):
+        """A cos serve loop's stamp, .sweeps/<name>, holding deadline and the uptime age seconds ago, its mtime
+        age + asleep seconds ago: the uptime clock stops in sleep."""
         stamp = self.state / ".sweeps" / name
         stamp.parent.mkdir(exist_ok=True)
-        stamp.write_text(f"{deadline}\n")
-        then = time.time() - age
+        stamp.write_text(f"{deadline} {cli.serve_loop.uptime() - age}\n")
+        then = time.time() - age - asleep
         os.utime(stamp, (then, then))
 
-    def woke(self, wake=None, boot=86400):
-        """A stub sysctl: the last wake `wake` seconds ago (None: never slept, `sec = 0`), the boot `boot` ago."""
-        now = int(time.time())
-        stub(self.bin, "sysctl", f'[ "$*" = "-n kern.waketime kern.boottime" ] || exit 1\n'
-                                 f'echo "{{ sec = {0 if wake is None else now - wake}, usec = 7 }} Thu Jan  1 01:00:00 1970"\n'
-                                 f'echo "{{ sec = {now - boot}, usec = 510253 }} Fri Nov 27 13:34:39 2026"')
-
     def test_a_late_sweep_is_a_problem_popped_up_once(self):
-        self.woke()
         self.sweep("restart-stale", 1000)
         self.sweep("revive", 10)
         self.sweep("doctor", 1000, "2700")
@@ -995,7 +988,8 @@ class DoctorTests(unittest.TestCase):
         [line] = got.stdout.splitlines()
         kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos` "
                 "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos`)")
-        self.assertTrue(line.startswith("PROBLEM cos serve's restart-stale loop last completed a pass at "), line)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime((self.state / ".sweeps/restart-stale").stat().st_mtime))
+        self.assertTrue(line.startswith(f"PROBLEM cos serve's restart-stale loop last completed a pass at {when}, "), line)
         for want in ("deadline of 900 s", "cos serve is hung or down here", "~/.local/state/cos/cos-launchd.log", kick):
             self.assertIn(want, line)
         self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + line[8:]], ["sweep:restart-stale"]))
@@ -1004,17 +998,44 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [line]), got.stdout)
 
-    def test_a_fresh_sweep_one_since_the_last_wake_or_boot_a_malformed_one_or_none_is_no_problem(self):
-        self.woke()
+    def test_a_fresh_sweep_one_late_only_in_sleep_a_malformed_one_or_none_is_no_problem(self):
+        def old(name, text):
+            """A stamp written long ago, holding text."""
+            stamp = self.state / ".sweeps" / name
+            stamp.write_text(text)
+            os.utime(stamp, (0, 0))
+
         for setup in (lambda: None,
                       lambda: self.sweep("revive", 10),
-                      lambda: self.sweep("restart-stale", 1000, "soon"),
-                      lambda: (self.woke(wake=100), self.sweep("restart-stale", 1000)),
-                      lambda: (self.woke(boot=100), self.sweep("restart-stale", 1000))):
+                      lambda: self.sweep("restart-stale", 100, asleep=5000),
+                      lambda: self.sweep("doctor", 1000, "soon"),
+                      lambda: old("doctor", "2700\n"),  # a stamp from before the uptime
+                      lambda: old("doctor", "2700 1 2\n")):
             setup()
             got = self.doctor("--alert")
             self.assertEqual((got.returncode, got.stdout), (0, ""))
         self.assertEqual(self.pops(), [])
+
+    def test_a_stamp_from_before_the_boot_counts_from_the_boot(self):
+        """An uptime past the clock's means a boot since the stamp: the loop is late once the boot is past its
+        deadline."""
+        (self.state / ".sweeps").mkdir()
+        (self.state / ".sweeps/revive").write_text("900 5000\n")
+        for up, want in ((100, []), (1000, ["sweep:revive"])):
+            with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
+                    mock.patch.object(cli.serve_loop, "uptime", return_value=up):
+                self.assertEqual(list(cli._sweep_problems()), want, up)
+
+    def test_alert_with_an_unwritable_state_root_prints_and_pops_up_unlocked(self):
+        self.env["COS_RESTATE_ADMIN"] = closed_port()
+        self.state.chmod(0o555)
+        self.addCleanup(self.state.chmod, 0o755)
+        got = self.doctor("--alert")
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertRegex(got.stdout, r"\APROBLEM restate admin: [^\n]+\n\Z")
+        self.assertNotIn("Traceback", got.stderr)
+        self.assertTrue(got.stderr.startswith("cos doctor --alert: no lock ("), got.stderr)
+        self.assertEqual(len(self.pops()), 1)
 
     def sessions(self, *agents, machine="mini", me=True):
         """who.json listing one session per agent kind on this machine, the first as is_me, and one elsewhere."""

@@ -1,3 +1,4 @@
+import contextlib
 import fcntl
 import json
 import os
@@ -70,8 +71,9 @@ HELP = (
             "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
-            "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> after each pass, and one "
-            "late past its deadline, counted from its stamp or the last wake or boot, is a problem")),
+            "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
+            "pass, and one late past its deadline is a problem, its age on a clock that stops in sleep and restarts "
+            "at boot")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
@@ -112,8 +114,8 @@ HELP = (
             "a minute after start and every 15 minutes, `cos revive --auto` and `cos restart-stale --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday and Sunday from 10:00, once a day",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` and "
             "`cos restart-stale --auto`",
-            "each loop stamps <state root>/.sweeps/<name> after each pass, switched off or on: `cos doctor` "
-            "reports one late past its deadline",
+            "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: "
+            "`cos doctor` reports one late past its deadline",
             "exits 1 when any part stops, so launchd starts it again; launchd leaves one that hangs alone, so "
             "com.0xjgv.cos-doctor checks the stamps from outside; `cos install-launchd` installs both jobs")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
@@ -925,26 +927,22 @@ def _machine_problems(procs):
 
 def _sweep_problems():
     """Each `cos serve` loop late, as {key: text}: its <state root>/.sweeps/<name> stamp (`serve.stamp`) older than
-    the deadline it holds, counted from the latest of the stamp, the last wake and the boot, since a machine asleep or
-    off runs no loop. A stamp that holds no number is skipped, and no stamp (cos serve never ran here) is no problem."""
-    stamps = []
+    the deadline it holds by `serve.uptime()`, which stops while the machine sleeps and restarts at boot, since a
+    machine asleep or off runs no loop. A stamp that holds no deadline and uptime is skipped, and no stamp (cos serve
+    never ran here) is no problem."""
+    problems, now = {}, serve_loop.uptime()
     for found in sorted((profile_config.state_root() / ".sweeps").glob("*")):
         try:
-            stamps.append((found.name, found.stat().st_mtime, int(found.read_text())))
+            deadline, at = found.read_text().split()
+            deadline, at, done = int(deadline), float(at), found.stat().st_mtime
         except (OSError, ValueError):
             continue
-    if not stamps:
-        return {}
-    # Each prints `{ sec = N, usec = M } <date>`, the wake `sec = 0` when never asleep; off macOS neither counts.
-    times = _output("sysctl", "-n", "kern.waketime", "kern.boottime") or ""
-    since = max((int(sec) for sec in re.findall(r"\{ sec = (\d+)", times)), default=0)
-    problems = {}
-    for name, done, deadline in stamps:
-        if time.time() - max(done, since) > deadline:
+        # An uptime past now's means a boot since the stamp: count from the boot.
+        if (now - at if at <= now else now) > deadline:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(done))
-            problems[f"sweep:{name}"] = (f"cos serve's {name} loop last completed a pass at {when}, past its deadline "
-                                         f"of {deadline} s: cos serve is hung or down here; its log is "
-                                         f"~/.local/state/cos/cos-launchd.log; restart it with {KICK}")
+            problems[f"sweep:{found.name}"] = (f"cos serve's {found.name} loop last completed a pass at {when}, past "
+                                               f"its deadline of {deadline} s: cos serve is hung or down here; its "
+                                               f"log is ~/.local/state/cos/cos-launchd.log; restart it with {KICK}")
     return problems
 
 
@@ -953,11 +951,16 @@ def _alert(problems):
     machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
     keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
     so the next run sends it again. cos serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock
-    beside the record holds its read to its write: two runs at once pop a problem up once."""
+    beside the record holds its read to its write: two runs at once pop a problem up once. A lock it cannot take (an
+    unwritable state root) costs one line, not the problems."""
     record = profile_config.state_root() / ".doctor-alerted.json"
-    record.parent.mkdir(parents=True, exist_ok=True)
-    with record.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with contextlib.ExitStack() as held:
+        try:
+            record.parent.mkdir(parents=True, exist_ok=True)
+            fcntl.flock(held.enter_context(record.with_suffix(".lock").open("a")), fcntl.LOCK_EX)
+        except OSError as e:
+            # The problems still print, and pop up, unlocked: two runs at once may pop one up twice.
+            print(f"cos doctor --alert: no lock ({e}); going on without it", file=sys.stderr)
         try:
             alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
         except (OSError, ValueError, TypeError):
