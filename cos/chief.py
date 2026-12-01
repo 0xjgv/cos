@@ -386,8 +386,8 @@ def launch(args):
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     **({"harness": harness} if harness == "agy" else {})})
-        if with_side and os.environ.get("REX_BLOCK") and not (args[:1] and args[0] in NO_SESSION):
-            open_side(ledger)
+            if with_side and os.environ.get("REX_BLOCK"):
+                open_side(ledger)
         if harness == "agy":
             # agy hands its tool shells what it inherited: another harness's id there would name the wrong caller.
             env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}

@@ -393,21 +393,35 @@ def chiefs():
     return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
 
 
-def chief_sessions(ledger):
-    """The ledger's live chief processes, from <ledger>/chief.json, as sessions. A chief from cos 0.9.0 holds
-    chief.lock instead, which carries its token, so it is not read: such a chief is not told."""
+def live_chief(ledger):
+    """(<ledger>/chief.json, its processes that still run). A chief from cos 0.9.0 holds chief.lock instead, which
+    carries its token, so it is not read: such a chief is not found."""
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
-        return []
-    found = []
-    for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
-        if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
-            # Its registry names the conversation it runs now; chief.json's can predate a /clear.
-            reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
-            if reg:
-                found.append(session(reg, None, "chief"))
-    return found
+        return {}, []
+    rec = rec if isinstance(rec, dict) else {}
+    return rec, [p for p in rec.get("procs") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)
+                 and alive(p["pid"], str(p.get("start")))]
+
+
+def chief_sessions(ledger):
+    """The ledger's live Claude Code chief processes, as sessions."""
+    rec, procs = live_chief(ledger)
+    # Its registry names the conversation it runs now; chief.json's can predate a /clear.
+    regs = [registry(p["pid"], p.get("config") or rec.get("config")) for p in procs]
+    return [session(reg, None, "chief") for reg in regs if reg]
+
+
+def chief_conversations(ledger):
+    """The conversations of the ledger's live chief: a Claude Code chief's from its registry, an agy chief's as
+    chief.json records it (its SessionStart hook writes it)."""
+    rec, procs = live_chief(ledger)
+    if rec.get("harness") == "agy":
+        conv = rec.get("conv")
+        return [f"antigravity:{conv}"] if procs and isinstance(conv, str) and conv else []
+    regs = [registry(p["pid"], p.get("config") or rec.get("config")) for p in procs]
+    return [f"claude-code:{reg['sessionId']}" for reg in regs if reg]
 
 
 def workers(name=None):

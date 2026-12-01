@@ -542,7 +542,7 @@ class Queue(unittest.TestCase):
         before, clean = len(self.log()), self.env
         for key, who in (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
                          ("CODEX_THREAD_ID", "a Codex session"),
-                         ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session")):
+                         ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"), ("COS_ROLE", "a cos agent")):
             self.env = dict(clean, **{key: "x"})
             out = self.decide("cos-x:ask:#13", "approve", code=3)
             self.assertIn(f"only the human decides, and {key} is set ({who}); nothing recorded", out)

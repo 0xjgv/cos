@@ -57,7 +57,8 @@ item is open, so two runs never both send it; a run that dies between a send and
 again on the next run.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
-inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID set) and write nothing;
+inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID or COS_ROLE set) and write
+nothing;
 cos queue reads for anyone.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the asker's pick first)
@@ -104,7 +105,8 @@ TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"))
+                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"),
+                 ("COS_ROLE", "a cos agent"))
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 
@@ -141,27 +143,12 @@ def send(ledger, t, text, live):
 
 
 def send_chief(ledger, text):
-    """(reached, how) of giving text to the ledger's live chief over Reason: a Claude Code chief by its registry, which
-    follows /clear; a chief on another harness by chief.json's conversation while a recorded process of it runs."""
-    for conv in dict.fromkeys([s["conv"] for s in restart.chief_sessions(ledger)] or other_chief(ledger)):
+    """(reached, how) of giving text to the ledger's live chief over Reason."""
+    for conv in dict.fromkeys(restart.chief_conversations(ledger)):
         to = effects.conversation_address(conv)
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
     return False, ""
-
-
-def other_chief(ledger):
-    """[<kind>:<conversation>] of the ledger's live chief on a harness other than Claude Code, else []."""
-    try:
-        rec = json.loads((Path(ledger) / "chief.json").read_text())
-    except (OSError, ValueError):
-        return []
-    rec = rec if isinstance(rec, dict) else {}
-    kind = {"agy": "antigravity", "codex": "codex"}.get(rec.get("harness"))
-    conv = rec.get("conv")
-    live = any(isinstance(p, dict) and isinstance(p.get("pid"), int) and restart.alive(p["pid"], str(p.get("start")))
-               for p in rec.get("procs") or [])
-    return [f"{kind}:{conv}"] if kind and isinstance(conv, str) and conv and live else []
 
 
 def moot(t):
@@ -416,12 +403,11 @@ def queue(only=None, reads=None, read=None):
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
-        objects = read[1] if read else board.read()
-        if objects is None:
-            raise ingress.Error("at the last read")
+        objects, why = (read[1], "at the last read") if read else (board.read(), "")
     except ingress.Error as exc:
-        objects = None
-        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
+        objects, why = None, exc
+    if objects is None:
+        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {why}")
     claimed = set()
     for ledger in found:
         got = ledger_items(ledger, live, reads, objects, claimed)
@@ -949,25 +935,10 @@ def keystroke():
 
 
 def ask_line(prompt):
-    """A line typed after prompt ('' at stdin's end). A terminal reads it in its line mode, with echo and erase, even
-    when the caller holds it in cbreak (cos side)."""
-    if not sys.stdin.isatty():
-        try:
-            return input(prompt).strip()
-        except EOFError:
-            return ""
-    import termios
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    lined = list(old)
-    lined[3] |= termios.ICANON | termios.ECHO
-    termios.tcsetattr(fd, termios.TCSANOW, lined)
     try:
         return input(prompt).strip()
     except EOFError:
         return ""
-    finally:
-        termios.tcsetattr(fd, termios.TCSANOW, old)
 
 
 def shown(i, pos, total):

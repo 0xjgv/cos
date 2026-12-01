@@ -14,6 +14,7 @@ import select
 import sys
 import textwrap
 import time
+from collections import Counter
 from pathlib import Path
 
 import board
@@ -93,6 +94,10 @@ def wrap(text, width):
     return [w for line in text.splitlines() for w in (textwrap.wrap(line, width) or [""])]
 
 
+def brief(i):
+    return f"{i['kind']} {i['task'] or '-'} {i['age']} {i['ask']}"
+
+
 def render(mine, others, asked, problems, note, size):
     """The pane's lines for a terminal of size (columns, rows): mine, this ledger's items in queue order, others,
     {ledger: items} elsewhere, asked, the open requests' lines."""
@@ -100,13 +105,12 @@ def render(mine, others, asked, problems, note, size):
     top = mine[0] if mine else None
     elsewhere = sum(others.values())
     if width < COMPACT:
-        lines = [f"needs you {len(mine)} · other {elsewhere}",
-                 f"> {top['kind']} {top['task'] or '-'} {top['age']} {top['ask']}" if top else "nothing needs you",
+        lines = [f"needs you {len(mine)} · other {elsewhere}", f"> {brief(top)}" if top else "nothing needs you",
                  "1-9 ⏎ a r n / s q" if top else ""] + asked[:1]
     else:
         lines = [f"NEEDS YOU ({len(mine)})"]
         lines += wrap(review_queue.shown(top, 1, len(mine)), width) if top else ["queue empty: nothing needs you"]
-        lines += [f"{n}. {i['kind']} {i['task'] or '-'} {i['age']} {i['ask']}" for n, i in enumerate(mine[1:], 2)]
+        lines += [f"{n}. {brief(i)}" for n, i in enumerate(mine[1:], 2)]
         lines.append(f"other ledgers: {elsewhere}" + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
                                                       + ")" if elsewhere else ""))
         lines += ["", "OPEN REQUESTS"] + asked
@@ -116,17 +120,14 @@ def render(mine, others, asked, problems, note, size):
 
 
 def refresh(ledger, passed, read, reads):
-    """(this ledger's items not passed, {other ledger: items}, its board for the requests, problems, the Rex and
-    Restate read used). A passed id
-    the queue no longer lists is forgotten, so the next item with that id (a lead's next prompt, a PR's next head)
-    shows. reads caches each lead pane's records until the next minute read."""
+    """(this ledger's items not passed, Counter of other ledgers' items, its board for the requests, problems, the Rex
+    and Restate read used). A passed id the queue no longer lists is forgotten, so the next item with that id (a
+    lead's next prompt, a PR's next head) shows. reads caches each lead pane's records until the next minute read."""
     items, problems, live, objects = review_queue.queue(reads=reads, read=read)
     passed.intersection_update(i["id"] for i in items)
     found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) if RENDERER else None
-    name, others = Path(ledger).name, {}
-    for i in items:
-        if i["ledger"] != name:
-            others[i["ledger"]] = others.get(i["ledger"], 0) + 1
+    name = Path(ledger).name
+    others = Counter(i["ledger"] for i in items if i["ledger"] != name)
     mine = [i for i in items if i["ledger"] == name and i["id"] not in passed]
     return mine, others, found, problems, (live, objects)
 
@@ -136,30 +137,34 @@ def run(ledger):
     import tty
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
-    state, read, read_at, seen, drawn, reads, since = {"passed": set(), "typed": ""}, None, 0.0, None, None, {}, 0.0
+    state, read, read_at, seen, drawn, reads = {"passed": set(), "typed": ""}, None, float("-inf"), None, None, {}
+    top_id, since, note, owed = None, 0.0, "", True
     try:
         tty.setcbreak(fd)
-        note = "\n".join(review_queue.redeliver())
         while True:
             now, stamp = time.monotonic(), stamps()
-            size = tuple(os.get_terminal_size(fd))
-            if read is None or now - read_at >= READ_S or stamp != seen:
+            stale = now - read_at >= READ_S
+            if stale or stamp != seen:
                 if seen is not None and stamp != seen:
                     note = ""  # another event since the last key: what that key did is old news
-                if read is None or now - read_at >= READ_S:
+                if stale:
                     read, read_at, reads = None, now, {}
                 mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
-                seen, drawn = stamp, None
+                seen = stamp
             top = mine[0] if mine else None
-            if top is None or top["id"] != state.get("top"):
-                state.update(top=top and top["id"], typed="")
+            if (top and top["id"]) != top_id:
+                top_id, state["typed"] = top and top["id"], ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
-            frame = (size, [i["id"] for i in mine], others, problems, note)
-            if frame != drawn:
-                lines = render(mine, others, requests(found, size[0]), problems, note, size)
+            size = tuple(os.get_terminal_size(fd))
+            lines = render(mine, others, requests(found, size[0]), problems, note, size)
+            if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
-                drawn = frame
+                drawn = (size, lines)
+            if owed:
+                # Answers an earlier run left undelivered, retried once the pane shows: it can wait on Reason.
+                owed, note, seen = False, "\n".join(review_queue.redeliver()), None
+                continue
             if not select.select([fd], [], [], TICK_S)[0]:
                 continue
             k = os.read(fd, 1).decode(errors="replace")
@@ -169,10 +174,14 @@ def run(ledger):
                 continue
             if time.monotonic() - since < GRACE_S and k != "q":
                 # The item on top changed as the key came: it was meant for the one before.
-                note, drawn = f"{top['id']} just came to the top: read it, then press again", None
+                note = f"{top['id']} just came to the top: read it, then press again"
                 continue
             print()
-            what, note = review_queue.press(top, k, state)
+            termios.tcsetattr(fd, termios.TCSANOW, old)  # a reason is typed in line mode, with echo and erase
+            try:
+                what, note = review_queue.press(top, k, state)
+            finally:
+                tty.setcbreak(fd)
             if what == "quit":
                 return 0
             drawn = None  # the key's prompts and echo give way to the pane again
@@ -186,7 +195,7 @@ def main(argv):
     if len(argv) != 1 or argv[0].startswith("-"):
         print("usage: cos side <ledger>", file=sys.stderr)
         return 2
-    why = review_queue.agent() or ("COS_ROLE is set (a cos agent)" if os.environ.get("COS_ROLE") else None)
+    why = review_queue.agent()
     if why:
         print(f"cos side: only the human decides, and {why}; nothing shown. `cos chief` opens it without them.",
               file=sys.stderr)
