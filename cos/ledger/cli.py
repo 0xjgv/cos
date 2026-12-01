@@ -276,9 +276,10 @@ def cmd_board(store, a):
               for r in rows]
     lines.append("inbox: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
     lines.append("requests:" + ("" if requests else " none"))
-    for owner in sorted({r["owner"] or "-" for r in requests}):
+    for owner in sorted({", ".join(r["owner"]) or "-" for r in requests}):
         lines.append(f"  {owner}:")
-        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}" for r in requests if (r["owner"] or "-") == owner]
+        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}" for r in requests
+                  if (", ".join(r["owner"]) or "-") == owner]
     data = {"tasks": rows, "requests": requests, "inbox": counts, "head": s.head}
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
@@ -310,7 +311,7 @@ def cmd_stats(store, a):
 
     tasks = []
     for t in s.tasks.values():
-        if any(value(t, k) != v for k, v in where):
+        if model.is_request(t) or any(value(t, k) != v for k, v in where):
             continue
         moves = s.moves[t["id"]]
         ended = moves[-1][0] if t["state"] in model.ENDED else None

@@ -338,6 +338,17 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("running the suite", text)
         self.assertIn("nothing recalled", self.run_l("recall", "nope").stdout)
 
+    def test_stats_leaves_requests_out(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        r = json.loads(self.run_l("request", "--json", "--", "Fix login").stdout)["task"]
+        self.run_l("set", "x", f"request={r}", "state=active")
+        self.run_l("set", "x", "state=done")
+        self.run_l("set", r, "state=done")
+        out = self.json("stats")
+        self.assertEqual(([t["id"] for t in out["tasks"]], out["summary"]["count"], out["summary"]["ended"]),
+                         (["x"], 1, 1))
+        self.assertIn("tasks 1, ended 1", self.run_l("stats").stdout)
+
     def test_stats_empty(self):
         self.assertIn("tasks 0, ended 0, cycle median - max -", self.run_l("stats").stdout)
         self.assertEqual(self.json("stats")["summary"]["cycle_median_s"], None)
@@ -504,44 +515,44 @@ class Ledger(unittest.TestCase):
             r = self.requests()[rid]
             return r["status"], r["owner"], r["children"]
         a = self.request("Ship the login fix")["task"]
-        self.assertEqual(view(a), ("pending", "chief", []))
+        self.assertEqual(view(a), ("pending", ["chief"], []))
         self.run_l("ask", a, "Which db?", "--to", "human")
-        self.assertEqual(view(a), ("waiting", "human", ["#2"]))
+        self.assertEqual(view(a), ("waiting", ["human"], ["#2"]))
         self.run_l("new", "build", "Build it", "--lead", "ana")
         self.run_l("set", "build", f"request={a}", "state=active")
-        self.assertEqual(view(a), ("waiting", "human", ["build", "#2"]))
+        self.assertEqual(view(a), ("waiting", ["human"], ["build", "#2"]))
         self.run_l("answer", "2", "postgres", who="human")
-        self.assertEqual(view(a), ("working", "ana", ["build", "#2"]))
+        self.assertEqual(view(a), ("working", ["ana"], ["build", "#2"]))
         self.run_l("new", "docs", "Docs")
         self.run_l("set", "docs", f"request={a}")
-        self.assertEqual(view(a)[:2], ("working", "ana, docs"))
+        self.assertEqual(view(a)[:2], ("working", ["ana", "docs"]))
         self.run_l("set", "docs", "state=dropped")
-        self.assertEqual(view(a)[:2], ("working", "ana"))
+        self.assertEqual(view(a)[:2], ("working", ["ana"]))
         self.run_l("set", "build", "state=done")
-        self.assertEqual(view(a), ("done", None, ["build", "docs", "#2"]))
+        self.assertEqual(view(a), ("done", [], ["build", "docs", "#2"]))
         self.assertEqual(self.json("show", a)["state"], "todo", "auto-done is derived, never written")
         self.assertNotIn(a, [r["id"] for r in self.json("board")["requests"]])
         self.run_l("set", a, "state=active", who="human")
-        self.assertEqual(view(a)[:2], ("pending", "chief"))
+        self.assertEqual(view(a)[:2], ("pending", ["chief"]))
         self.run_l("set", a, "state=done")
-        self.assertEqual(view(a)[:2], ("done", None))
+        self.assertEqual(view(a)[:2], ("done", []))
 
         b = self.request("Answered in an ask")["task"]
         self.run_l("ask", b, "Merge now?", "--to", "human")
         n = self.log()[-1]["seq"]
         self.run_l("answer", str(n), "yes", who="human")
-        self.assertEqual(view(b)[:2], ("done", None))
+        self.assertEqual(view(b)[:2], ("done", []))
 
         c = self.request("Dropped work")["task"]
         self.run_l("new", "try", "Try it", "--lead", "bo")
         self.run_l("set", "try", f"request={c}", "state=dropped")
-        self.assertEqual(view(c), ("pending", "chief", ["try"]))
+        self.assertEqual(view(c), ("pending", ["chief"], ["try"]))
         self.run_l("new", "again", "Again", "--lead", "bo")
         self.run_l("set", "again", f"request={c}")
-        self.assertEqual(view(c)[:2], ("working", "bo"))
+        self.assertEqual(view(c)[:2], ("working", ["bo"]))
         self.run_l("ask", c, "Still want it?", "--to", "human")
         self.run_l("set", c, "state=dropped")
-        self.assertEqual(view(c)[:2], ("dropped", None))
+        self.assertEqual(view(c)[:2], ("dropped", []))
         self.assertEqual(self.json("inbox", "--all"), [])
         self.assertEqual(self.json("show", "again")["state"], "todo")
 
@@ -557,10 +568,10 @@ class Ledger(unittest.TestCase):
         self.assertEqual([t["id"] for t in board["tasks"]], ["x"])
         self.assertEqual([{k: r[k] for k in ("id", "title", "from", "status", "owner", "children")}
                           for r in board["requests"]],
-                         [{"id": "req-2", "title": "Fix login", "from": "human", "status": "working", "owner": "ana",
+                         [{"id": "req-2", "title": "Fix login", "from": "human", "status": "working", "owner": ["ana"],
                            "children": ["x"]},
                           {"id": "req-3", "title": "Write the docs", "from": "chief", "status": "waiting",
-                           "owner": "human", "children": ["#6"]}])
+                           "owner": ["human"], "children": ["#6"]}])
         self.assertEqual(set(board["requests"][0]), {"id", "title", "from", "status", "owner", "children", "created",
                                                      "updated"})
         self.assertEqual(board["inbox"], {"human": 1})

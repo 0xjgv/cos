@@ -80,9 +80,10 @@ def is_request(t):
 
 
 def request_view(s, t):
-    """Request t's status and owner, derived from its children: the tasks whose request field names it and the inbox
+    """Request t's status and owners, derived from its children: the tasks whose request field names it and the inbox
     items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live children work;
-    then a reopened request, or one whose children all dropped or that has none, is the chief's; else it is done."""
+    then a reopened request, or one whose children all dropped or that has none, is the chief's; else it is done.
+    A closed request has no owner."""
     kids = [c for c in s.tasks.values() if c["fields"].get("request") == t["id"]]
     items = [i for i in s.items.values() if i["task"] == t["id"]]
     children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
@@ -90,15 +91,15 @@ def request_view(s, t):
     live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}
     finished = any(c["state"] == "done" for c in kids) or any(i["status"] == "answered" for i in items)
     if t["state"] in ENDED:
-        status, owner = t["state"], None
+        status, owner = t["state"], []
     elif asks:
-        status, owner = "waiting", ", ".join(sorted(asks))
+        status, owner = "waiting", sorted(asks)
     elif live:
-        status, owner = "working", ", ".join(sorted(live))
+        status, owner = "working", sorted(live)
     elif t["state"] == "active" or not finished:
-        status, owner = "pending", "chief"
+        status, owner = "pending", ["chief"]
     else:
-        status, owner = "done", None
+        status, owner = "done", []
     return {"status": status, "owner": owner, "children": children}
 
 

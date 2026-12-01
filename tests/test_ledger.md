@@ -11,7 +11,7 @@ a task blocked from review and unblocked back to review leaving `reworks` at 0,
 bad names,
 a torn tail repaired and a sequence gap refused,
 the SessionStart hook,
-`stats`,
+`stats` (requests left out),
 `recall` of tagged notes,
 `ask --key` (an open item reused, conflicts refused, six concurrent processes opening one item),
 an event that is not v3 refused with its line and seq,
@@ -23,5 +23,6 @@ Requests: `ledger request` files task `req-<seq>` with no lead, its text verbati
 empty text and a hand-made `req-<n>` ID are refused;
 `--key` returns the request that already has the key, closed or not, with `existing: true`, and six concurrent processes with one key file one;
 `set <task> request=<R>` is refused unless R is another task filed by `ledger request` and the task is no request, `kind=request` is set only by `ledger request` and kept, and a request moves todo to done directly but never to review.
-A request's status is derived, never written: an explicit close stands, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one whose children all dropped or that has none is the chief's, else it is done.
-`ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests` and in a `requests:` block grouped by owner.
+A request's status and owners are derived, never written.
+An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one whose children all dropped or that has none is the chief's, else it is done.
+`ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.
