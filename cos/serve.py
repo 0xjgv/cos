@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from . import teammate
 from .bin import ingress
@@ -30,17 +31,31 @@ def doctor():
         time.sleep(DOCTOR_S)
 
 
-def revive():
-    time.sleep(DOCTOR_FIRST_S)
-    while True:
-        cos("revive", "--auto")
-        time.sleep(REVIVE_S)
+def machine():
+    """cos/bin/machine.py, which imports its siblings from that directory."""
+    bin_dir = str(Path(__file__).parent / "bin")
+    if bin_dir not in sys.path:
+        sys.path.append(bin_dir)
+    import machine
+    return machine
 
 
-def restart():
+def supervised(key, env=os.environ):
+    """Whether `cos serve` with env runs auto_revive or auto_restart, and why: COS_AUTO_REVIVE or COS_AUTO_RESTART at
+    1 or 0, else machine.json's on or off, else on."""
+    name = "COS_" + key.upper()
+    if env.get(name) in ("0", "1"):
+        return env[name] == "1", f"{name}={env[name]}"
+    value = (machine().read() or {}).get(key)
+    return value != "off", f"machine.json {key}" if value else "default"
+
+
+def supervise(key, *args):
+    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart."""
     time.sleep(DOCTOR_FIRST_S)
     while True:
-        cos("restart-stale", "--auto")
+        if supervised(key)[0]:
+            cos(*args)
         time.sleep(REVIVE_S)
 
 
@@ -89,12 +104,10 @@ def main(args):
         return 1
     keep("host", teammate.host)
     keep("doctor", doctor)
-    # Off unless asked: it can close a pane someone just started using, and it reads GitHub beside the Poller.
-    if os.environ.get("COS_AUTO_REVIVE") == "1":
-        keep("revive", revive)
-    # Off unless asked, like revive: it types into agent panes.
-    if os.environ.get("COS_AUTO_RESTART") == "1":
-        keep("restart", restart)
+    # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started
+    # using) or `--auto-restart off` (restart-stale types into agent panes).
+    keep("revive", lambda: supervise("auto_revive", "revive", "--auto"))
+    keep("restart", lambda: supervise("auto_restart", "restart-stale", "--auto"))
     if args:
         threading.Event().wait()
     keep("distill", distill)

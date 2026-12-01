@@ -16,8 +16,12 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
-# else sent is logged, so a start that sends to Restate fails.
-python3 -c 'import http.server, json, os, sys
+# else sent is logged, so a start that sends to Restate fails. It exits when its stdin, a FIFO this shell holds open
+# as fd 9, closes: when this test dies, by SIGKILL too.
+mkfifo "$tmp/hold"
+exec 9<>"$tmp/hold"
+python3 -c 'import http.server, json, os, sys, threading
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
@@ -37,7 +41,7 @@ class Ingress(http.server.BaseHTTPRequestHandler):
         pass
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
 print(server.server_port, flush=True)
-server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" &
+server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" <"$tmp/hold" 9>&- &
 ingress=$!
 for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
 export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")
@@ -94,7 +98,7 @@ if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
   [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"
   [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-settings" ] || echo "  --settings JSON"
-  [ -e "$STUB/config" ] && echo "  --config KEY=VALUE"
+  [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-config" ] || echo "  --config KEY=VALUE"
   exit
 fi
 # $STUB/argv gets each call whole; $STUB/log gets it without the pane cos aims it at.
@@ -604,17 +608,15 @@ grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && f
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
 cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "codex harness: terms not the Codex preface and lead.md: $(head -c 300 "$tmp/brief v.terms.md")"
-grep -q -- --config "$tmp/log" && fail "codex harness: --config to a rex-agents without it: $(cat "$tmp/log")"
-# A rex-agents with launch --config passes a Codex lead cos's hook on each event it reads.
-touch "$tmp/config"
-printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
-rm -f "$tmp/log"
-start vh --harness codex:gpt-6.1-sol >/dev/null || fail "codex hooks: exited $?"
+# A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
 codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
 want=$(for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do printf -- '--config hooks.%s=%s ' "$e" "$codex_hook"; done)
-grep -qF -- "${want% }" "$tmp/log" ||
-  fail "codex hooks: $(cat "$tmp/log")"
-rm "$tmp/config"
+grep -qF -- "${want% }" "$tmp/log" || fail "codex hooks: $(cat "$tmp/log")"
+touch "$tmp/no-config"
+printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
+refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \
+  vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol
+rm "$tmp/no-config"
 # A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
 # covered in tests/test_directory.py).
 mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"

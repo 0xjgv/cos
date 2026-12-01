@@ -389,20 +389,24 @@ def alive(pid, start):
 
 
 def chiefs():
-    """Each ledger's live chief processes, from <ledger>/chief.json, as sessions. A chief from cos 0.9.0 holds
+    """Each ledger's live chief processes, as sessions."""
+    return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
+
+
+def chief_sessions(ledger):
+    """The ledger's live chief processes, from <ledger>/chief.json, as sessions. A chief from cos 0.9.0 holds
     chief.lock instead, which carries its token, so it is not read: such a chief is not told."""
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return []
     found = []
-    for ledger in effects.ledgers()[1]:
-        try:
-            rec = json.loads((Path(ledger) / "chief.json").read_text())
-        except (OSError, ValueError):
-            continue
-        for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
-            if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
-                # Its registry names the conversation it runs now; chief.json's can predate a /clear.
-                reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
-                if reg:
-                    found.append(session(reg, None, "chief"))
+    for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
+        if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
+            # Its registry names the conversation it runs now; chief.json's can predate a /clear.
+            reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
+            if reg:
+                found.append(session(reg, None, "chief"))
     return found
 
 

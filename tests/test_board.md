@@ -2,6 +2,8 @@
 the package's `ledger` and stub `gh`,
 `rex-agents` and `rex` that log each call: the groups with each PR as its `PR` object's `last` (an earlier build's lifecycle-only read `not read yet`) and each worker from its Rex pane (working, idle, a waiting lead's prompt on one line, hung, gone),
 the inbox line,
+the open asks for the human and the undelivered answers (not an earlier build's heartbeat item) under needs the human (count, oldest, `cos queue --next`),
+with no open task too,
 a done task's merge in the last 24h,
 the oldest PR read on its first line,
 no mark from a session's `Owner` holding a wake on the same PR,

@@ -2,11 +2,13 @@
 
 You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
 
-- `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you.
+- `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you. Every question goes to `CHIEF`, one that comes up while the human steers you in your pane included: never file one `--to human` yourself, and never leave one only in pane text. `CHIEF` answers what it can and files the rest for the human, whose answer reaches you as a message from `cos decide`.
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
 Before each send, leave the same message in the ledger, so your parent, or a session that opens this ledger after it ends, still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
+
+When you start or are resumed, run `ledger inbox` before you act: an answer or message that could not reach you waits there as an open item. Act on each, then close it with `ledger answer <n> "<what you did>"`.
 
 Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
@@ -81,7 +83,7 @@ Give one entry per done criterion in the brief, in its order. Name in `review` t
 
 ## Your PR
 
-Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. Your first push subscribes you to your PR (when your preface says your push hook may be missing, run `cos watch <PR url>` once it opens), and `cos durable serve` wakes you with a message when it needs work. Answer a wake within 15 minutes, by a push or by clearing what it flagged. A wake that needs no push (a review with nothing to fix, a check that fails on `main` too) you answer with `cos ack <PR url> "<why>"`; one that waits on the human, with `cos ack --ask <PR url> "<question>"`, which pops the human up with your question. An unanswered wake goes to the next session on your PR (one that pushed to your branch or ran `cos watch`), as a wake that cannot reach you does, and that session keeps your PR's wakes until you run `cos watch <PR url> --take`. With no such session, the human gets a pop-up and your next push hands you the wake again. When you have nothing to do, end your turn.
+Never merge the PR. You own it until it merges or closes, but you do not poll it: run no watcher, no `gh pr checks --watch`, no sleep loop. Your first push subscribes you to your PR, and `cos durable serve` wakes you with a message when it needs work. Answer a wake within 15 minutes, by a push or by clearing what it flagged. A wake that needs no push (a review with nothing to fix, a check that fails on `main` too) you answer with `cos ack <PR url> "<why>"`; one that waits on the human, with `cos ack --ask <PR url> "<question>"`, which pops the human up with your question. An unanswered wake goes to the next session on your PR (one that pushed to your branch or ran `cos watch`), as a wake that cannot reach you does, and that session keeps your PR's wakes until you run `cos watch <PR url> --take`. With no such session, the human gets a pop-up and your next push hands you the wake again. When you have nothing to do, end your turn.
 
 A wake is one message, with the work in it:
 

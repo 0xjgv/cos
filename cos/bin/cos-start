@@ -160,10 +160,13 @@ set_sysprompt() {
   [[ -z $settings_json || $settings == 1 ]] ||
     echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile $profile's" >&2
   sysprompt=1
-  [[ $help == *--append-system-prompt-file* ]] && return
-  (( ! durable_terms )) || die "profile $profile needs rex-agents launch --append-system-prompt-file: update rex-agents"
-  sysprompt=0
-  echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
+  if [[ $help != *--append-system-prompt-file* ]]; then
+    (( ! durable_terms )) || die "profile $profile needs rex-agents launch --append-system-prompt-file: update rex-agents"
+    sysprompt=0
+    echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
+  fi
+  # A Codex lead's hooks (the push subscription, the merge guard, the WAKE gate) ride rex-agents' --config.
+  [[ $kind != codex ]] || (( config )) || die "a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents"
 }
 check_terms_file() {
   local t=${1%.md}.terms.md
@@ -238,11 +241,11 @@ launch_steps() {
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
-  # cos's hook: a Codex lead's on each event it reads, when rex-agents passes Codex config (else the lead runs
-  # cos watch, as its preface says); a Claude lead's merge guard, beside the hooks of the user's own settings.
+  # cos's hook: a Codex lead's on each event it reads; a Claude lead's merge guard, beside the hooks of the user's own
+  # settings.
   local e codex_hook
   codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
-  if [[ $kind == codex ]] && (( config )); then
+  if [[ $kind == codex ]]; then
     for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
   fi
   if [[ $kind == claude ]] && (( settings )); then
