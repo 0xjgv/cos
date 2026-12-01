@@ -39,13 +39,18 @@ a reply owing nothing writing and printing nothing;
 `stop_hook_active: true` and a bad session id sending and writing nothing;
 a hanging call ending the hook within 2.0 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
-`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`,
-a `gh api` PUT to `pulls/<n>/merge`,
-`mergePullRequest` and the deploy scripts,
-and `{"decision": "allow"}` for anything else,
-a payload with no tool call included,
-sending nothing (a Claude Code `PreToolUse` prints nothing);
+`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`, a `gh api` PUT to `pulls/<n>/merge`, `mergePullRequest` and the deploy scripts, and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
+a Claude Code `PreToolUse` (and a Codex one under `--harness codex`) prints `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}` for `gh pr merge` and nothing for `gh pr view`;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues or the human canceled sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
-The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`, `;` or `(`, run by `python3.12`, `uv run --with x` or directly as `./scripts/deploy_web.py`, and lets `cat`, `git log --` and `echo` of those names run;
+The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
+`;` or `(`,
+run by `python3.12`,
+`uv run --with x` or directly as `./scripts/deploy_web.py`,
+denies `gh pr merge` after variable assignments,
+by a full path or after a pipe,
+and lets `cat`,
+`git log --` and `echo` of those names run,
+as it does a commit message,
+an `rg` or a `grep` that only names `gh pr merge` or `mergePullRequest`;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.

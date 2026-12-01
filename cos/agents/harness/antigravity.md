@@ -1,0 +1,3 @@
+## Your harness: Antigravity CLI (agy)
+
+The terms below hold on every harness cos runs; this says how agy does what they name. Your conversation is `antigravity:$ANTIGRAVITY_CONVERSATION_ID`. Your agent config is `~/.gemini`. Where the terms name a Reason Network tool (list_team, send_message, ask_user, message_status), call it with call_mcp_tool on the reason-network server (`cos-chief_reason-network` when this chief's plugin supplies it). Reason hands you mail only when you take a turn: a line `cos: you have mail.` typed into your prompt is cos's doorbell; read the mail it brings and act on it. The rex-agents skill is `~/.claude/skills/rex-agents/SKILL.md`.

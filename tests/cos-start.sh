@@ -4,6 +4,10 @@ unset LEDGER_DIR LEDGER_AS COS_DEFAULT_PROFILE
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
+# A Claude lead's terms: its harness preface, then lead.md under its parent's address; and cos's merge guard in its settings.
+lead_terms() { cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"; }
+guard='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"cos claim-hook --harness claude-code || true"}]}]}}'
+guarded() { jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}]' <<<"$1"; }
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
 ingress=
@@ -94,6 +98,7 @@ if [ "$1 $2" = "launch --help" ]; then
   echo "  --task-file PATH"
   [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"
   [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-settings" ] || echo "  --settings JSON"
+  [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-config" ] || echo "  --config KEY=VALUE"
   exit
 fi
 # $STUB/argv gets each call whole; $STUB/log gets it without the pane cos aims it at.
@@ -280,10 +285,10 @@ rm "$tmp/launch-down" "$tmp/log"
 out=$(start a) || fail "rerun: exited $?"
 wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
-grep -q '^sed ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
+grep -q '^{ cat ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv parent=me/cos-chief-home
-rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
+rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --settings $guard --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 # No playground yet: the lead opens a new one, cos-chief-leads, not the parent's tab.
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name a "*" SendFeedback" ]] ||
@@ -291,7 +296,7 @@ rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claud
 [[ $(worktrees) == 2 && $(cut -d " " -f 1 "$tmp/workers") == a && $(ls "$tmp/tasks") == a ]] ||
   fail "rerun: $(worktrees) worktrees, workers '$(cat "$tmp/workers")', tasks '$(ls "$tmp/tasks")'"
 no_sentinel "lessons: another task's lesson in a fresh lead's terms or brief" "$tmp/brief a.md" "$tmp/brief a.terms.md"
-cmp -s "$tmp/brief a.terms.md" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
+cmp -s "$tmp/brief a.terms.md" <(lead_terms me/cos-chief-home) ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
 cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
 [[ ! -e $LEDGER_DIR/chief-address.json && ! -e $LEDGER_DIR/chief.lock ]] || fail "start: wrote a chief record"
@@ -366,7 +371,7 @@ out=$(CLAUDE_CODE_SESSION_ID=sid-b REX_BLOCK=block:gone start b) || fail "start 
 [[ ! -s $tmp/ingress.log ]] || fail "start b: sent $(cat "$tmp/ingress.log")"
 grep -qF -- "owner=claude-code:sid-b parent=me/second" "$tmp/log" ||
   fail "start b: the second parent not recorded: $(cat "$tmp/log")"
-cmp -s "$tmp/brief b.terms.md" <(sed 's#CHIEF#me/second#g' "$root/agents/lead.md") ||
+cmp -s "$tmp/brief b.terms.md" <(lead_terms me/second) ||
   fail "start b: CHIEF is not its parent's address: $(head -c 300 "$tmp/brief b.terms.md")"
 [[ $dry == "$(sed '$d' <<<"$out")" ]] || fail "dry run printed
 $dry
@@ -378,7 +383,7 @@ grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") 
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
   fail "second parent: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
-grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --settings $guard --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 
 # An agy chief: its conversation is the owner, and Reason finds its address as an antigravity session.
@@ -387,7 +392,7 @@ rm -f "$tmp/log"
 env -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=agy-1 "$root/bin/cos-start" g --repo "$repo" --branch feat-g \
   --title "Lead g" --brief "$tmp/brief g.md" --done "PR green, 0 threads" >/dev/null || fail "agy chief: exited $?"
 grep -qF -- "owner=antigravity:agy-1 parent=me/agy-chief" "$tmp/log" || fail "agy chief: fields $(cat "$tmp/log")"
-cmp -s "$tmp/brief g.terms.md" <(sed 's#CHIEF#me/agy-chief#g' "$root/agents/lead.md") ||
+cmp -s "$tmp/brief g.terms.md" <(lead_terms me/agy-chief) ||
   fail "agy chief: CHIEF is not its address: $(head -c 300 "$tmp/brief g.terms.md")"
 
 printf 'Do s2.\n' >"$tmp/brief s2.md"
@@ -395,7 +400,7 @@ touch "$tmp/launch-down"
 start s2 >/dev/null 2>&1 && fail "rerun parent: the launch did not fail"
 rm "$tmp/launch-down"
 CLAUDE_CODE_SESSION_ID=sid-b start s2 >/dev/null || fail "rerun parent: exited $?"
-cmp -s "$tmp/brief s2.terms.md" <(sed 's#CHIEF#me/second#g' "$root/agents/lead.md") ||
+cmp -s "$tmp/brief s2.terms.md" <(lead_terms me/second) ||
   fail "rerun parent: CHIEF is not the new parent's: $(head -c 300 "$tmp/brief s2.terms.md")"
 touch "$STUB/old-rex" "$tmp/launch-down"
 printf 'Do s3.\n' >"$tmp/brief s3.md"
@@ -488,7 +493,7 @@ rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
 grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
-[[ $(grep -c -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $guard --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
@@ -528,6 +533,7 @@ rm -f "$tmp/log"
 dry=$(start p --profile poteto --dry-run) || fail "profile dry run: exited $?"
 memory="$HOME/.local/state/cos/profiles/poteto/memory"
 psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true},\"autoMemoryDirectory\":\"$memory\"}"
+psettings=$(guarded "$psettings")
 [[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "profile dry run: changed state"
 touch "$tmp/launch-down"
 out=$(start p --profile poteto 2>/dev/null) && fail "profile launch down: exited 0"
@@ -551,7 +557,7 @@ grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
 [[ -d $memory ]] || fail "profile: no memory dir $memory"
-[[ $(grep -c -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
@@ -576,7 +582,7 @@ start t --profile trial >/dev/null || fail "user profile: exited $?"
 tmemory="$HOME/.config/cos/profiles/trial/memory"
 grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
   fail "user profile: not its harness: $(cat "$tmp/log")"
-grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\"} --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}]}} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
@@ -600,6 +606,17 @@ start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
+cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
+  fail "codex harness: terms not the Codex preface and lead.md: $(head -c 300 "$tmp/brief v.terms.md")"
+# A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
+codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
+want=$(for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do printf -- '--config hooks.%s=%s ' "$e" "$codex_hook"; done)
+grep -qF -- "${want% }" "$tmp/log" || fail "codex hooks: $(cat "$tmp/log")"
+touch "$tmp/no-config"
+printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
+refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \
+  vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol
+rm "$tmp/no-config"
 # A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
 # covered in tests/test_directory.py).
 mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
@@ -838,7 +855,7 @@ grep -q 'me/old-chief' "$new1" && fail "recover brief kept the old terms"
 terms1="$rbrief.recover-1.terms.md"
 no_sentinel "lessons: another task's lesson in a recover brief or its terms" "$new1" "$terms1"
 grep -q '^## Terms' "$new1" && fail "recover brief holds the terms"
-cmp -s "$terms1" <(sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") || fail "recover terms file: $(cat "$terms1")"
+cmp -s "$terms1" <(lead_terms me/cos-chief-home) || fail "recover terms file: $(cat "$terms1")"
 [[ $(sed -n '/^- Unpushed/,/^- Uncommitted/p' "$new1" | grep -c '^[0-9a-f]\{7,\} ') == 1 ]] ||
   fail "recover brief: want one unpushed commit in $(cat "$new1")"
 
@@ -851,7 +868,7 @@ out=$(COS_DEFAULT_PROFILE=poteto recover) || fail "recover rerun: exited $?"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
 grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --settings $guard --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
@@ -869,7 +886,7 @@ refuses "recover --requires" "cos-start: $usage" --recover r --requires no-comme
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
 new3="$rbrief.recover-3.md"
-grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $guard --disallowed-tools" "$tmp/log" ||
   fail "code mode recover: launch $(cat "$tmp/log")"
 [[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
 ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"
