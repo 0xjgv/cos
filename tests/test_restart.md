@@ -9,15 +9,23 @@ a busy session gets no key;
 a permission dialog or a turn starting between the checks gets no Enter and no other key, and the dialog stays unanswered;
 a prompt holding other text is not typed into;
 its own text left by an earlier stop is entered, not typed again;
-vim normal mode gets no key;
-an unreadable VT capture gets no key.
-Restart: Remote Control is disconnected through its dialog (up to "Disconnect this session", Enter) before `/restart`, and the session lands on the installed version;
+vim normal mode gets no key, and so does a vim prompt without Claude Code's `-- INSERT --` label (2.1.332 draws none in normal mode, where typed letters are commands), while a prompt without vim needs no label;
+the label is read below the prompt only, so `-- INSERT --` quoted in the transcript is not the mode, and a `-- NORMAL --` label gets no key even when the settings do not say vim;
+an unreadable VT capture gets no key;
+a piece of its own text left in the prompt after a failed check is erased with Backspace, also once a short turn that started between the checks ends, and text that is not its own is never erased.
+Restart: `/restart` is typed first, and only when Claude Code refuses it for Remote Control is Remote Control disconnected through its dialog (up to "Disconnect this session", Enter) and `/restart` typed again, landing on the installed version;
+with Remote Control off, `/restart` is typed once;
+a refusal wrapped in a narrow pane is still read;
+once the process runs the installed binary, a refusal its redrawn transcript shows is no reply, and only the registry counts;
+a `/remote-control` an earlier pass left in the prompt is erased before `/restart`;
+a build that answers `Unknown command: /restart` keeps Remote Control connected and its prompt empty;
 a Remote Control dialog without that choice, or with no cursor row, is closed with Esc and nothing restarts;
 a Remote Control dialog that never shows (a turn started instead), or that a permission prompt replaces during navigation, gets no Esc;
 a restart that never shows the installed version fails naming it, and so does one whose registry says the new version while lsof still shows the old binary.
 The pass: `--auto` restarts an idle stale worker once, its try on disk before the first key;
 a busy worker waits, then restarts once idle 120 s;
 a failing restart gets at most 3 tries per version;
+a session without `/restart` is reported and never tried again on that version;
 a pass that typed no key uses no try;
 a session now current leaves the record on the next pass;
 `--dry-run` types nothing and writes no record;
