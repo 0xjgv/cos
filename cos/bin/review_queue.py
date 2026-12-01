@@ -984,7 +984,7 @@ def next_loop():
     while True:
         items, problems, _, _ = queue()
         report(problems)
-        left = [i for i in items if i["id"] not in passed]
+        left = [i for i in items if instance(i) not in passed]
         if not left:
             print("queue empty: nothing needs you" if not items else "nothing left but what you passed this run")
             return 0
@@ -1003,16 +1003,22 @@ def next_loop():
                 break
 
 
+def instance(item):
+    """What a pass holds an item by: its id, and its head and time, since a lead's next prompt or a PR's next head
+    keeps the id."""
+    return item["id"], item.get("sha") or "", item.get("at") or ""
+
+
 def press(item, k, state):
     """One keystroke on item, as --next reads it, deciding through decide(): (what, text to show). what is "quit",
-    "next" once the item is decided or skipped, or None to stay on it. state holds the run's passed ids, which a
-    skip or a decision joins, and the reason typed first ("/"), which stays with this item. A reason is read with
-    ask_line and a merge's y/N with keystroke, both on this terminal."""
+    "next" once the item is decided or skipped, or None to stay on it. state holds the run's passed items (by
+    instance), which a skip or a decision joins, and the reason typed first ("/"), which stays with this item. A
+    reason is read with ask_line and a merge's y/N with keystroke, both on this terminal."""
     options = (item.get("options") or [])[:9]
     if k in ("", "q"):
         return "quit", ""
     if k == "s":
-        state["passed"].add(item["id"])
+        state["passed"].add(instance(item))
         return "next", ""
     if k == "/":
         state["typed"] = ask_line("reason: ")
@@ -1040,7 +1046,7 @@ def press(item, k, state):
     code, text = decide(item["id"], verdict, reason, shown=item["sha"])
     state["typed"] = ""
     if code == 0 and verdict != "note":
-        state["passed"].add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
+        state["passed"].add(instance(item))  # a prompt stays in the queue after its decision: pass it this run
     return "next", text
 
 

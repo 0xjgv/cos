@@ -13,7 +13,11 @@ never wider or taller than the terminal,
 the problems and the last key's result winning the rows,
 and below 60 columns the counts and the top item only.
 The open requests come from `board.requests_lines` given the ledger's board, with a placeholder while it is not installed, `no open requests` when it returns none and a read failure named.
-Refreshing it, with `review_queue.queue` stubbed: a passed id is hidden while the queue lists it and forgotten once it does not, so the next item with that id shows, and each lead pane's records are cached across refreshes.
+Refreshing it,
+with `review_queue.queue` stubbed: a pass is held by the item's instance (its id, head and time),
+so a ready PR skipped at one head shows again at the next though no refresh missed it,
+and a pass is forgotten once the queue no longer lists the item,
+and each lead pane's records are cached across refreshes.
 Running it on a pseudo-terminal,
 on a scratch ledger whose chief is the test's own process (a stub `reason-network` that logs each send),
 with stub `ledger` (the real CLI),

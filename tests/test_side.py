@@ -163,6 +163,17 @@ class Render(unittest.TestCase):
         self.assertEqual(side.requests({"requests": []}, 80), ["no open requests"])
         self.assertEqual(side.requests(None, 80), ["ledger read failed: requests not shown"])
 
+    def test_a_skip_ends_when_the_item_moves_on_though_it_never_left_the_queue(self):
+        # A ready PR skipped at one head, listed again at the next with no refresh in between that missed it.
+        listed = [[self.item(1, kind="ready", sha="a" * 40, at="t1")], [self.item(1, kind="ready", sha="b" * 40, at="t2")]]
+        real, side.review_queue.queue = side.review_queue.queue, lambda reads=None, read=None: (listed.pop(0), [], [], {})
+        self.addCleanup(setattr, side.review_queue, "queue", real)
+        passed = {side.review_queue.instance(self.item(1, kind="ready", sha="a" * 40, at="t1"))}
+        mine, *_ = side.refresh("/s/cos-x", passed, None, {})
+        self.assertEqual(mine, [])
+        mine, *_ = side.refresh("/s/cos-x", passed, ([], {}), {})
+        self.assertEqual([i["sha"] for i in mine], ["b" * 40])
+
     def test_a_passed_id_is_forgotten_once_the_queue_no_longer_lists_it(self):
         listed = [[self.item(1, kind="prompt"), self.item(2)], [self.item(2)], [self.item(1, kind="prompt")]]
         calls = []
@@ -172,7 +183,7 @@ class Render(unittest.TestCase):
             return listed.pop(0), [], [], {}
         real, side.review_queue.queue = side.review_queue.queue, queue
         self.addCleanup(setattr, side.review_queue, "queue", real)
-        passed, reads = {"cos-x:prompt:#1"}, {"block:l": []}
+        passed, reads = {side.review_queue.instance(self.item(1, kind="prompt"))}, {"block:l": []}
         mine, *_ = side.refresh("/s/cos-x", passed, None, reads)
         self.assertEqual([i["id"] for i in mine], ["cos-x:ask:#2"])
         side.refresh("/s/cos-x", passed, ([], {}), reads)

@@ -121,14 +121,15 @@ def render(mine, others, asked, problems, note, size):
 
 def refresh(ledger, passed, read, reads):
     """(this ledger's items not passed, Counter of other ledgers' items, its board for the requests, problems, the Rex
-    and Restate read used). A passed id the queue no longer lists is forgotten, so the next item with that id (a
-    lead's next prompt, a PR's next head) shows. reads caches each lead pane's records until the next minute read."""
+    and Restate read used). A pass holds an item's instance (review_queue.instance), so a lead's next prompt or a
+    PR's next head shows, and is forgotten once the queue no longer lists it. reads caches each lead pane's records
+    until the next minute read."""
     items, problems, live, objects = review_queue.queue(reads=reads, read=read)
-    passed.intersection_update(i["id"] for i in items)
+    passed.intersection_update(review_queue.instance(i) for i in items)
     found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) if RENDERER else None
     name = Path(ledger).name
     others = Counter(i["ledger"] for i in items if i["ledger"] != name)
-    mine = [i for i in items if i["ledger"] == name and i["id"] not in passed]
+    mine = [i for i in items if i["ledger"] == name and review_queue.instance(i) not in passed]
     return mine, others, found, problems, (live, objects)
 
 
@@ -152,8 +153,8 @@ def run(ledger):
                 mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
                 seen = stamp
             top = mine[0] if mine else None
-            if (top and top["id"]) != top_id:
-                top_id, state["typed"] = top and top["id"], ""
+            if (top and review_queue.instance(top)) != top_id:  # a new item, or the same one at a new head
+                top_id, state["typed"] = top and review_queue.instance(top), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
             lines = render(mine, others, requests(found, size[0]), problems, note, size)
