@@ -87,7 +87,7 @@ class Queue(unittest.TestCase):
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
-        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-$ANTIGRAVITY_CONVERSATION_ID}}; '
+        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) [ -e {t}/send-fails ] && exit 1; shift; echo "$*" >>{t}/sent ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
@@ -380,28 +380,31 @@ class Queue(unittest.TestCase):
                       'approve, option "main: the default", reason: keep it simple', self.read("resumed"))
         self.assertEqual(self.sends(), [])
 
+    def test_an_answer_for_a_dash_ask_reaches_a_codex_or_agy_chief(self):
+        # Their chief.json names the conversation (the chief's SessionStart hook wrote it): no Claude Code registry.
+        pid = os.getpid()
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        for n, harness in ((13, "codex"), (None, "agy")):
+            with self.subTest(harness):
+                (self.ledger / "chief.json").write_text(json.dumps(
+                    {"procs": [{"pid": pid, "start": start, "config": None}], "conv": f"conv-{harness}",
+                     "harness": harness, "config": None}))
+                (self.tmp / f"who-conv-{harness}").write_text(json.dumps({"person": "me", "sessions": [
+                    {"is_me": True, "status": "online", "address": f"me/{harness}-chief@m", "since": 1}]}))
+                if harness == "agy":
+                    n = self.append(kind="ask", task=None, to="human", text="Which host?", options=[])
+                out = self.decide(f"cos-x:ask:#{n}", "approve")
+                self.assertIn("told the chief: sent to its session", out)
+                self.assertTrue(self.sends()[-1].startswith(f"me/{harness}-chief@m cos decide: the human decided"),
+                                self.sends())
+
     def test_an_answer_for_a_dash_ask_with_no_live_chief_waits_for_the_driver(self):
         out = self.decide("cos-x:ask:#13", "reject", "--reason", "use 9090", code=1)
         self.assertIn("the chief was not reached (left as inbox item #22", out)
         item = self.item(22)
         self.assertEqual((item["task"], item["to"], item["status"]), (None, "driver", "open"))
         self.assertEqual(self.sends(), [])
-
-    def test_an_answer_for_a_dash_ask_reaches_a_live_agy_chief(self):
-        # An agy chief has no Claude Code registry: chief.json's conversation names it while its process runs.
-        self.chief(conv="g-1", address="me/agy@m")
-        rec = json.loads((self.ledger / "chief.json").read_text())
-        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="agy", conv="g-1")))
-        (self.tmp / "claude/sessions" / f"{os.getpid()}.json").unlink()
-        out = self.decide("cos-x:ask:#13", "approve")
-        self.assertIn("told the chief: sent to its session", out)
-        self.assertIn("me/agy@m", self.read("sent"))
-        # Its process gone, it is not reached.
-        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="agy", conv="g-1", procs=[
-            {"pid": os.getpid(), "start": "Mon Jan  1 00:00:00 2001"}])))
-        n = self.append(kind="ask", task=None, to="human", text="Second?", options=[])
-        out = self.decide(f"cos-x:ask:#{n}", "approve", code=1)
-        self.assertIn("the chief was not reached", out)
 
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.

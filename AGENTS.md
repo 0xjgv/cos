@@ -27,7 +27,13 @@ Moved from `~/.utils` at 5cda6bf.
 
 ## Commands
 
-- `make test`: every test, with `LEDGER_AS` and `LEDGER_DIR` set to junk, so a test that inherits a chief's value fails, and `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port, so no test reaches this machine's restate-server.
+- `make test`: every test,
+  with `LEDGER_AS` and `LEDGER_DIR` set to junk,
+  so a test that inherits a chief's value fails,
+  `COS_ROLE` and `BUMP` set to junk,
+  so no test sees a chief's role or a release's bump,
+  and `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
+  so no test reaches this machine's restate-server.
 - CI (`.github/workflows/test.yml`) runs `make test` on every pull request and every push to main; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.

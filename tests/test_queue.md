@@ -9,7 +9,7 @@ its option's text named,
 a gone lead's resume text,
 and a task-less ask's live chief,
 found from `chief.json` and Claude Code's registry,
-or for an agy chief from `chief.json`'s conversation while its process runs;
+or for a Codex or agy chief from the conversation `chief.json` names;
 with no live chief the driver's inbox item and exit 1;
 a ready PR's approve and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
 the delivery item filed in the decide write closed once sent,

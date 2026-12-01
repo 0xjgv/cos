@@ -218,11 +218,11 @@ jq -n --arg u https://github.com/o/r/pull/ '
 serve "$log"
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 session() {
-  local label=$1 payload=$2 want=$3 out
+  local label=$1 payload=$2 want=$3 out; shift 3
   rm -f "$tmp/took"
   out=$(printf '%s' "$payload" | python3 -c 'import subprocess, sys, time
 t = time.monotonic(); rc = subprocess.run(sys.argv[2:]).returncode
-open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" 2>&1) ||
+open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" "$@" 2>&1) ||
     fail "$label: hook exited $?"
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
@@ -368,15 +368,24 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
            "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh" \
            "cd ~/r && bash all_wave_deployments.sh" "cd r; ./all_wave_deployments.sh" "python3.12 scripts/deploy_web.py" \
-           "./scripts/deploy_web.py --prod" "uv run --with x deploy_x.py" "(python -u deploy_api.py)"; do
+           "./scripts/deploy_web.py --prod" "uv run --with x deploy_x.py" "(python -u deploy_api.py)" \
+           "GH_TOKEN=x gh pr merge 7" "/opt/homebrew/bin/gh pr merge 7" "echo ok | gh pr merge 7" \
+           "  gh pr merge 7" "if true; then gh pr merge 7; fi" "env GH_TOKEN=x gh pr merge 7" "{ gh pr merge 7; }" \
+           "if gh pr merge 7; then :; fi" "bash -c 'gh pr merge 7'" "timeout 60 gh pr merge 7" "! gh pr merge 7" \
+           "git commit -m 'never gh pr merge'" "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
-           "echo all_wave_deployments.sh"; do
+           "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
+           "cos decide 3 approve"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
-session "claude PreToolUse stays silent" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' ""
+session "claude guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' \
+  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}'
+session "claude guard lets gh pr view run" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr view 7"}}' ""
+session "codex guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "x-1", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 7"}}' \
+  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}' --harness codex
 [[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
 session "agy Stop with a reason" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
@@ -394,7 +403,7 @@ chief 1
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, another chief's record" "$(agy SessionStart g-1 /w)" ""
 [[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart named a chief it does not descend from"
 chief $$
-LEDGER_DIR=$tmp/agy-ledger session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
+LEDGER_DIR=$tmp/agy-ledger COS_ROLE=lead session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
 [[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart outside a chief named the conversation"
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, the chief" "$(agy SessionStart g-1 /w)" ""
 jq -e '.conv == "g-1" and .previous == "old" and .procs[0].pid > 1' "$tmp/agy-ledger/chief.json" >/dev/null ||

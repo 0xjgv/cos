@@ -98,7 +98,7 @@ import ingress
 import prstate
 import restart
 from effects import read_json, run
-from identities import owner_hash, worker_conversation
+from identities import HARNESSES, owner_hash, worker_conversation
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
@@ -142,9 +142,27 @@ def send(ledger, t, text, live):
     return False, ""
 
 
+def chief_conversations(ledger):
+    """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
+    another harness's from chief.json, which its SessionStart hook writes."""
+    found = [s["conv"] for s in restart.chief_sessions(ledger)]
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return found
+    if not isinstance(rec, dict):
+        return found
+    kind = next((k for k, h in HARNESSES.items() if h["cli"] == rec.get("harness") and not h["preset_id"]), None)
+    live = any(isinstance(p, dict) and isinstance(p.get("pid"), int) and restart.alive(p["pid"], str(p.get("start")))
+               for p in rec.get("procs") or [])
+    if kind and live and isinstance(rec.get("conv"), str) and rec["conv"]:
+        found.append(f"{kind}:{rec['conv']}")
+    return found
+
+
 def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason."""
-    for conv in dict.fromkeys(restart.chief_conversations(ledger)):
+    for conv in dict.fromkeys(chief_conversations(ledger)):
         to = effects.conversation_address(conv)
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"

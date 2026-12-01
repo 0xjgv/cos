@@ -1,0 +1,16 @@
+{
+ "conversationId": "CONV",
+ "cwd": "CWD",
+ "hookEventName": "PreToolUse",
+ "modelName": "gemini-4-neon-low",
+ "stepIdx": 4,
+ "toolCall": {
+  "args": {
+   "CommandLine": "COMMAND",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Run reason-network who check"
+  },
+  "id": "call_13380250653526025243",
+  "name": "run_command"
+ }
+}

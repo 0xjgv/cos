@@ -1,4 +1,10 @@
-`tests/test_chief.py`: `cos chief`'s launch (claude with its model and name, `cos.md` appended and the caller's arguments, the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`, `LEDGER_AS=driver`, `COS_ROLE=chief`, no `COS_PROFILE` and no hooks in its settings),
+`tests/test_chief.py`: `cos chief`'s launch (claude with its model,
+`--effort xhigh` and name,
+its harness preface and `cos.md` appended and the caller's arguments,
+the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`,
+`LEDGER_AS=driver`,
+`COS_ROLE=chief`,
+no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every event it reads in its settings),
 and `cos chief` sending nothing to a stub ingress.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
@@ -29,7 +35,7 @@ and no `CLAUDECODE`,
 `ANTIGRAVITY_CONVERSATION_ID`,
 `REASON_NETWORK_AGENT`,
 `REASON_NETWORK_SESSION` or `COS_PROFILE` in its environment;
-`<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook || true` on `SessionStart`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
+`<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook --harness antigravity || true` on `SessionStart`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
 Reason's MCP server and hooks come from a stub `reason-network setup --no-service` run under a temporary HOME, and are left out, with no setup run, when the user's `~/.gemini/config/mcp_config.json` already has `reason-network`;
 the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
