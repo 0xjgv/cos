@@ -2,3 +2,4 @@
 It reads the transcript as `cos audit` does, through the new `cos audit --agent-after <epoch> <task>`, and prints `brief check: <subagent_type> <file>:<line>` on a pass.
 When the transcript is not on this machine (a lead elsewhere, a Codex lead) or the SHA is not a commit in the worktree, it prints `unverified: brief check: <why>` and does not fail.
 The lead terms now tell a lead to hand each substantial build, research or review step to a native subagent, to run the brief check after its last commit and again after a fix, and the poteto lead terms hand code-writing to `pstack:poteto-agent`.
+A lead keeps its terms for life, so a lead started before this change has not been told: its `cos evidence` can now fail on a fix committed after its check, and the chief tells it to run the brief check again.

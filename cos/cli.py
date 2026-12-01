@@ -244,12 +244,12 @@ HELP = (
             "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
-         "rL", ("audit <task | transcript.jsonl> <skill>...",), (
+         "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
             "per skill, each signal and its file:line: a Skill call, a read of its SKILL.md, or an Agent call to the "
             "agent it spawns (comment-sicko for no-comments); else `none`",
             "a signal shows what the session did, not that it followed the skill",
             "exits 1 when a named skill has no signal, 2 when the transcript is not on this machine",
-            "`--agent-after <epoch> <task|transcript>` prints the first non-fork Agent call at or after that time")),
+            "--agent-after prints the lead's first non-fork Agent call after that second, for cos evidence")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
             "safe to run again after a close that failed halfway")),
