@@ -126,6 +126,9 @@ refuses "dirty" "cos-check: a: $wt has uncommitted changes: commit first" a
 g checkout -q -- file
 touch "$wt/new"
 refuses "untracked file" "cos-check: a: $wt has uncommitted changes: commit first" a
+g config status.showUntrackedFiles no
+refuses "untracked file, status.showUntrackedFiles=no" "cos-check: a: $wt has uncommitted changes: commit first" a
+g config --unset status.showUntrackedFiles
 rm "$wt/new"
 task ''
 refuses "no check field" "cos-check: a: no check field: cos start --check \"<cmd>\", or ledger set a check=<cmd>" a
