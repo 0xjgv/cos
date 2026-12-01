@@ -835,9 +835,10 @@ Refreshing them takes a relaunch with re-rendered terms, which neither `/restart
 It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open inbox item on its task, from it or to it, whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
 Such an item means the lead waits on someone: an ask it filed, its question its chief passed on to you, or an answer not yet delivered.
 A Claude Code lead is read from Claude Code's registry for the pid in its pane's foreground, as Stale sessions reads it, with its transcript and its subagents' transcripts (`<config>/projects/<dir>/<sessionId>/subagents/*.jsonl`); a Codex or agy lead from its Rex pane's status records.
-Three kinds of quiet open an incident: `idle` for 4 minutes, counted from the registry's last status change or the last transcript write (a Rex pane idle or done), nudges the lead;
+Four kinds of quiet open an incident: `idle` for 4 minutes, counted from the registry's last status change or the last transcript write (a Rex pane idle or done), nudges the lead;
 `waiting` for 150 seconds (a permission prompt; a Rex pane blocked) goes to its chief, the prompt in the message;
-and `quiet` for `COS_HUNG_MIN` minutes (30), a lead reading `busy` or `shell` with no status change, transcript or subagent write (a Rex pane working with no status update, the board's hung), goes to its chief with that evidence.
+`quiet` for `COS_HUNG_MIN` minutes (30), a lead reading `busy` or `shell` with no status change, transcript or subagent write (a Rex pane working with no status update, the board's hung), goes to its chief with that evidence;
+and `error` for 150 seconds, a Rex pane in error, goes to its chief with the pane's message.
 A message counts as delivered only when the session has a live Reason address and `reason-network send` exits 0 without `queued:` in its output: a send to an offline session exits 0 too but is only queued, so the next rung gets it in the same pass.
 When Reason cannot be read or `reason-network send` fails, whether it arrived is unknown: the next minute tries the same rung again, and the next rung hears nothing yet.
 Fifteen minutes after a delivery with no progress, the next rung gets it: the lead's chief, then you as a pop-up (`reason-network send --notify` to `machine.json`'s notify person, else this machine's).

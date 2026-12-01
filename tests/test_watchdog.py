@@ -418,6 +418,17 @@ class Watchdog(unittest.TestCase):
             self.tick(MIN)
         self.assertEqual(len(self.sent()), 3, "a child record's update is progress")
 
+    def test_a_rex_lead_in_error_goes_to_its_chief_after_150_s(self):
+        self.ledger(("a", {"lead_conversation": "codex:lead-x"}))
+        self.online("lead-x", "me/codex-lead@m")
+        (self.tmp / "b-a.process").unlink()
+        self.rex(("error", 149, "stream disconnected before completion"))
+        self.tick()
+        self.assertEqual(self.sent(), [], "error 149 s")
+        self.tick(1)
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn("error in its pane (stream disconnected before completion) for 2m", self.sent()[0][1])
+
     # Read-only.
 
     def test_cos_watchdog_prints_what_auto_would_do_and_writes_and_sends_nothing(self):

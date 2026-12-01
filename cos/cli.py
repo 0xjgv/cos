@@ -293,8 +293,8 @@ HELP = (
             "long, and what `--auto` would do; it writes and sends nothing",
             "it watches a lead whose task is active with no pr and no wait_for, with no open inbox item on its task, "
             "from it or to it, that runs in one live pane here",
-            "idle 4 minutes nudges the lead once; waiting on a prompt 150 s, or busy or shell with no status change, "
-            "transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
+            "idle 4 minutes nudges the lead once; waiting on a prompt or a Rex pane in error 150 s, or busy or shell "
+            "with no status change, transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
             "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
             "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
             "minute",

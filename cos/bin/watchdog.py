@@ -28,7 +28,8 @@ from identities import OWNER
 
 USAGE = "usage: cos watchdog [--auto]"
 IDLE_S, WAITING_S, QUIET_S = 240, 150, effects.HUNG_S
-RULES = {"idle": (IDLE_S, "lead"), "waiting": (WAITING_S, "chief"), "quiet": (QUIET_S, "chief")}
+RULES = {"idle": (IDLE_S, "lead"), "waiting": (WAITING_S, "chief"), "quiet": (QUIET_S, "chief"),
+         "error": (WAITING_S, "chief")}
 LADDER = ("lead", "chief", "human")
 ANSWER_S = 900  # no progress this long after a confirmed delivery: the next rung
 RECORD = "watchdog.json"
@@ -93,6 +94,9 @@ def rex_lead(pane, t0):
     if state in ("working", "hung"):
         return ("quiet", max(prstate.epoch(r["updated_at"]) for r in records),
                 "has read working in its pane with no Rex status update")
+    if state == "error":
+        return "error", prstate.epoch(root["updated_at"]), \
+            f"has read error in its pane ({prstate.one_line(root.get('msg')) or '-'})"
     return None, None, f"reads {state} in its pane"
 
 
