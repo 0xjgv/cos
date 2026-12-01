@@ -68,7 +68,8 @@ class ServeTests(unittest.TestCase):
         group = reaper.start()
         self.addCleanup(reaper.stop, group)
         proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, process_group=group.pid)
+                                stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL,
+                                process_group=group.pid)
         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
         return proc
 

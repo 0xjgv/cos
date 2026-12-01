@@ -216,9 +216,9 @@ class Harness:
                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
                         **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
+        self.procs, self.reaper = [], reaper.start()
         self.patch = mock.patch.dict(os.environ, self.urls)
         self.patch.start()
-        self.procs, self.reaper = [], reaper.start()
         try:
             self.server = self.spawn("restate", ["restate-server", "--no-logo"], dict(
                 self.env, RESTATE_NODE_NAME="cos", RESTATE_BASE_DIR=str(self.dir / "restate"), RESTATE_LISTEN_MODE="tcp",

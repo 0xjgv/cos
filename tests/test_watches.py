@@ -313,7 +313,7 @@ class Watches(unittest.TestCase):
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
                                    "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
-                                  process_group=group.pid)
+                                  stdin=subprocess.DEVNULL, process_group=group.pid)
         self.addCleanup(server.stderr.close)
         self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait)

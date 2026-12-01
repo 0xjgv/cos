@@ -1,4 +1,5 @@
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -6,10 +7,10 @@ import unittest
 
 import durable_harness
 
-# A child Python builds a Harness, prints the pids it spawned, then waits for orders on stdin.
+# A child Python builds a Harness, prints its directory and the pids it spawned, then waits for orders on stdin.
 HOLDER = ("import sys; sys.path.insert(0, 'tests'); import durable_harness as d; h = d.Harness(); "
-          "print(*(p.pid for p in h.procs), flush=True); sys.stdin.readline() and h.stop(); print('stopped', flush=True); "
-          "sys.stdin.readline()")
+          "print(h.dir, flush=True); print(*(p.pid for p in h.procs), flush=True); "
+          "sys.stdin.readline() and h.stop(); print('stopped', flush=True); sys.stdin.readline()")
 
 
 def tree(pids):
@@ -32,6 +33,7 @@ class HarnessChildrenTests(unittest.TestCase):
         self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
         self.addCleanup(holder.stdout.close)
         self.addCleanup(holder.stdin.close)
+        self.addCleanup(shutil.rmtree, holder.stdout.readline().strip(), True)
         pids = tree([int(p) for p in holder.stdout.readline().split()])
         self.assertGreaterEqual(len(pids), 2, "restate-server and cos durable serve")
         # Only the processes this test started, should the harness leave one.
@@ -49,4 +51,4 @@ class HarnessChildrenTests(unittest.TestCase):
         holder.stdin.write("stop\n")
         holder.stdin.flush()
         self.assertEqual(holder.stdout.readline(), "stopped\n")
-        self.assertEqual(alive(pids), [])
+        durable_harness.wait_until(lambda: not alive(pids), timeout=5)

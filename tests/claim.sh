@@ -35,9 +35,9 @@ server.serve_forever()
 PY
 serve() {
   rm -f "$tmp/hold" && mkfifo "$tmp/hold"
-  python3 "$tmp/ingress.py" "$1" >"$1.port" <"$tmp/hold" &
+  exec 9<>"$tmp/hold"
+  python3 "$tmp/ingress.py" "$1" >"$1.port" <"$tmp/hold" 9>&- &
   ingress=$!
-  exec 9>"$tmp/hold"
   for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
   export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
 }
