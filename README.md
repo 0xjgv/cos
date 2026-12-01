@@ -207,9 +207,8 @@ A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which th
 The guard reads a command in run position (after `;`, `&&`, `|`, `(` or variable assignments): a commit message or a grep that only names `gh pr merge` runs.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
-Codex trusts a project, and so runs its hooks and config, only once the human said so; a launch cannot grant that per session.
-Run a Codex chief in a repo Codex already trusts (a linked worktree of a trusted repo counts).
-In another, Codex first asks whether to trust the folder, and Yes writes the trust into `~/.codex/config.toml`.
+Codex opens a folder it does not trust on its "Trust this folder?"
+dialog, whose Yes writes the trust into `~/.codex/config.toml`; the chief passes `-c projects={"<repo>"={trust_level="trusted"}}` (the repo and the cwd), as rex-agents does for a Codex worker, so it trusts them for that session only and writes nothing.
 Known gap: `cos cost`, `cos improve` and `cos audit` read only Claude Code transcripts, so a Codex or agy session's tokens and actions are missing from them until a follow-up adds those parsers.
 
 ### Ownership directory

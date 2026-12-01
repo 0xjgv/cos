@@ -164,6 +164,9 @@ class Contract(unittest.TestCase):
             with self.subTest(kind):
                 argv, _, _ = self.launch(kind)
                 self.assertIn(flag[kind], argv)
+                if kind == "codex":
+                    # Trusted for this session only: no trust dialog, nothing written to ~/.codex/config.toml.
+                    self.assertEqual(self.codex_config(argv)["projects"], f'{{"{self.root}"={{trust_level="trusted"}}}}')
 
     def test_a_chief_runs_cos_claim_hook_for_its_harness_on_every_event_cos_passes(self):
         for kind in self.kinds():

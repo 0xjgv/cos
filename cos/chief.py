@@ -320,15 +320,16 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
-def codex_command(args, conv, prompt, env):
+def codex_command(args, conv, prompt, env, dirs):
     """codex for a chief, all per session: the terms as developer instructions, cos's hook on each event it reads
     (trusted without a prompt, as a hooks.json Codex reviewed would be), the role and ledger in its tool shells, and
-    `--resume <id>` as `codex resume <id>`. Codex runs project config only in a project it trusts: README's
-    Harnesses says what the human sees in one it does not."""
+    `--resume <id>` as `codex resume <id>`. dirs (the repo and the cwd) are trusted for this session only, as
+    rex-agents trusts a worker's: without it Codex opens on its trust dialog, whose Yes writes ~/.codex/config.toml."""
     toml = json.dumps
     command = toml("cos claim-hook --harness codex || true")
     hook = f'[{{matcher="*",hooks=[{{type="command",command={command},timeout=10}}]}}]'
     config = {**{k: toml(v) for k, v in CODEX_CONFIG.items()}, "developer_instructions": toml(prompt),
+              "projects": "{" + ",".join(f'{toml(d)}={{trust_level="trusted"}}' for d in sorted(set(dirs))) + "}",
               **{f"hooks.{e}": hook for e in CODEX_HOOKS},
               **{f"shell_environment_policy.set.{k}": toml(v) for k, v in sorted(env.items())
                  if k.startswith(CODEX_SHELL_ENV)}}
@@ -420,7 +421,7 @@ def launch(args):
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
         session = args[:1] not in ([a] for a in NO_SESSION)
         if harness == "codex":
-            command = codex_command(args, conv, prompt, env) if session else ["codex", *args]
+            command = codex_command(args, conv, prompt, env, (root, os.getcwd())) if session else ["codex", *args]
             os.execvpe(command[0], command, env)
         if harness == "agy":
             folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []

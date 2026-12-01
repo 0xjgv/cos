@@ -127,7 +127,7 @@ HELP = (
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
             "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
             "the chief's terms as its cos-chief agent, skipping permissions as agx does; `--harness codex` runs it "
-            "on Codex, gpt-6.2-astra at xhigh effort, in a repo Codex trusts (README's Harnesses)",
+            "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
