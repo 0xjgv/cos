@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- `cos install-launchd` fills in the home directory, the installed cos command, and the
+     installing shell's PATH, REX_SERVER and COS_RESTATE_INGRESS, as it does for com.0xjgv.cos. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.0xjgv.cos-doctor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__COS__</string>
+    <string>doctor</string>
+    <string>--alert</string>
+  </array>
+  <!-- A fresh process every 900 seconds (15 minutes), outside cos serve, so a hung or dead cos serve is seen:
+       launchd restarts a cos serve that exits, never one that hangs. No RunAtLoad: at login cos serve's endpoint
+       and listeners are not up yet, and a check then pops up problems that are not there. -->
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>REX_SERVER</key>
+    <string>__REX_SERVER__</string>
+    <key>COS_RESTATE_INGRESS</key>
+    <string>__RESTATE_INGRESS__</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/cos/doctor-launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/cos/doctor-launchd.log</string>
+</dict>
+</plist>

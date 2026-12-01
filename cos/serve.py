@@ -17,6 +17,9 @@ DOCTOR_S = 900
 # The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
 DOCTOR_FIRST_S = 60
 REVIVE_S = 60
+# How long after a loop's last completed pass `cos doctor` calls cos serve hung: a minute loop's pass may resume or
+# restart several sessions, and the doctor's runs 15 minutes apart.
+SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
 DISTILL_DAYS, DISTILL_HOUR, DISTILL_CHECK_S = (calendar.SATURDAY, calendar.SUNDAY), 10, 60
 
 
@@ -24,10 +27,22 @@ def cos(*args):
     return subprocess.run([sys.executable, "-m", "cos.cli", *args], stdin=subprocess.DEVNULL).returncode
 
 
+def stamp(name, deadline):
+    """Record a completed pass of a loop in <state root>/.sweeps/<name>: its mtime is when, its text the deadline
+    `cos doctor` holds the next pass to. A failed write costs the loop nothing."""
+    path = profiles.state_root() / ".sweeps" / name
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{deadline}\n")
+    except OSError as e:
+        print(f"cos serve: no stamp for {name}: {e}", file=sys.stderr, flush=True)
+
+
 def doctor():
     time.sleep(DOCTOR_FIRST_S)
     while True:
         cos("doctor", "--alert")
+        stamp("doctor", DOCTOR_DEADLINE_S)
         time.sleep(DOCTOR_S)
 
 
@@ -51,11 +66,13 @@ def supervised(key, env=os.environ):
 
 
 def supervise(key, *args):
-    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart."""
+    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart.
+    Each tick stamps the command's name, on or off: the stamp says the loop runs."""
     time.sleep(DOCTOR_FIRST_S)
     while True:
         if supervised(key)[0]:
             cos(*args)
+        stamp(args[0], SWEEP_DEADLINE_S)
         time.sleep(REVIVE_S)
 
 

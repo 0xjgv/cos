@@ -4,7 +4,9 @@ refused while one runs, the orchestrator also running the endpoint on port 19080
 and distill, revive and restart-stale each minute unless machine.json or the env switches one off, and distill's
 weekend schedule on a fixed clock."""
 
+import contextlib
 import datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -59,6 +61,56 @@ class SupervisedTests(unittest.TestCase):
                     os.environ["COS_AUTO_REVIVE"] = env
                 (state / "machine.json").write_text(json.dumps({"reason": "air", "auto_revive": value}))
                 self.assertEqual(serve.supervised("auto_revive"), want)
+
+
+class Stop(Exception):
+    pass
+
+
+class SweepStampTests(unittest.TestCase):
+    """One pass of a loop, its sleeps patched: the second sleep, after the pass, ends it."""
+
+    def setUp(self):
+        self.state = Path(tempfile.mkdtemp(prefix="cos sweeps "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.state)])
+        self.ran = []
+        for patch in (mock.patch.object(serve, "cos", side_effect=lambda *args: self.ran.append(args) or 0),
+                      mock.patch.object(serve.time, "sleep", side_effect=[None, Stop]),
+                      mock.patch.dict(os.environ, {"COS_STATE": str(self.state)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def stamp(self, name):
+        path = self.state / ".sweeps" / name
+        return path.read_text(), time.time() - path.stat().st_mtime
+
+    def test_a_supervised_pass_stamps_its_deadline_switched_on_or_off(self):
+        for env, ran in (("1", [("restart-stale", "--auto")]), ("0", [])):
+            with self.subTest(env=env), mock.patch.dict(os.environ, {"COS_AUTO_RESTART": env}):
+                serve.time.sleep.side_effect = [None, Stop]
+                self.ran.clear()
+                (self.state / ".sweeps/restart-stale").unlink(missing_ok=True)
+                with self.assertRaises(Stop):
+                    serve.supervise("auto_restart", "restart-stale", "--auto")
+                self.assertEqual(self.ran, ran)
+                text, age = self.stamp("restart-stale")
+                self.assertEqual(text, "900\n")
+                self.assertLess(age, 5)
+
+    def test_a_doctor_pass_stamps_its_deadline(self):
+        with self.assertRaises(Stop):
+            serve.doctor()
+        self.assertEqual(self.ran, [("doctor", "--alert")])
+        self.assertEqual(self.stamp("doctor")[0], "2700\n")
+
+    def test_a_failed_stamp_prints_one_line_and_the_loop_goes_on(self):
+        (self.state / ".sweeps").write_text("not a directory")
+        err = io.StringIO()
+        with self.assertRaises(Stop), contextlib.redirect_stderr(err):
+            serve.doctor()
+        self.assertEqual(self.ran, [("doctor", "--alert")])
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+        self.assertTrue(err.getvalue().startswith("cos serve: no stamp for doctor: "), err.getvalue())
 
 
 class ServeTests(unittest.TestCase):

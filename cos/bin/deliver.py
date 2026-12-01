@@ -14,7 +14,9 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-A gone session not resumed replies with "gone": true too.
+A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
+disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
+once a week per conversation to reconnect it.
 
 Close request: {"id", "conv", "close": <the ended PR's pr_key>, "notice": "delivered" | "gone" | "missed",
 "pane", "end": <when the session was told>, "reply"}, the same reply. The open lead task (active, review or
@@ -34,6 +36,7 @@ Only the person machine.json names as orchestrator is served. A repeated id acts
 week in <state root>/deliveries.json and sent again to the repeat's awakeable, and an id whose first attempt was
 cut short replies unknown.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -280,6 +283,44 @@ def resume(conv, cwd, packet):
     return "resumed", f"claude --resume in a new tab of the Rex session {SESSIONS}"
 
 
+def popup(text):
+    """Whether the human's pop-up was sent: to machine.json's notify person, else this machine's own. revive and
+    restart-stale use it too."""
+    to = machine.notify_to() or (effects.read_json(lambda d: isinstance(d, dict), effects.REASON, "who", "--json",
+                                                   timeout=60) or {}).get("person")
+    return isinstance(to, str) and bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
+
+
+def off_reason(r):
+    """Why a session in a live pane but off Reason (its reason-network MCP disconnected) missed r's packet, after
+    the fallback: the packet as an item to the lead of the open task it leads, read when it starts or resumes, and
+    one pop-up per conversation (kept a week) telling the human how to reconnect it."""
+    conv, pane = r["conv"], r["pane"]
+    found, item, task, done = lead_of(conv), None, "", []
+    if found is effects.READ_FAILED:
+        done.append("a ledger board could not be read, so no inbox item")
+    elif found and found[1].get("state") not in ("done", "dropped"):
+        ledger, t = found
+        lead, task = t.get("lead") or t["id"], f" ({Path(ledger).name}/{t['id']})"
+        env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
+        text = f"cos could not send you this over Reason, which has no live session for you:\n{r['packet']}"
+        # Keyed by the packet: the orchestrator's retries of one WAKE (each a new id) reuse one open item.
+        key = f"wake:{conv}:{hashlib.sha256(r['packet'].encode()).hexdigest()[:16]}"
+        item = effects.ask(t["id"], text, lead, key, env=env, timeout=20)
+        done.append(f"inbox item #{item} for {lead}" if item else f"the inbox item for {lead} failed")
+    key = f"offreason {conv}"
+    if key in replies():
+        done.append("human already popped up")
+    else:
+        went = f"went to its ledger inbox as #{item}" if item else "was not delivered"
+        sent = popup(f"cos: {conv}{task} runs in pane {pane} here but has no Reason session, so its WAKE {went}; "
+                     "in that pane run /mcp and reconnect reason-network")
+        if sent:
+            keep(replies(), key, {"pane": pane}, time.time())
+        done.append("human popped up" if sent else "the pop-up failed")
+    return f"pane {pane} runs a program, but Reason has no live session for {conv}; {', '.join(done)}"
+
+
 def act(r):
     """(result, why) of delivering the request r, and {"gone": true} for a gone session it does not resume."""
     if "close" in r:
@@ -292,7 +333,7 @@ def act(r):
         return "failed", f"{conv} has a live Reason session, but not in pane {pane or '(none given)'} here"
     if at == "live":
         if not address:
-            return "failed", f"pane {pane} runs a program, but Reason has no live session for {conv}"
+            return "failed", off_reason(r)
         ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
         return ("delivered", f"sent to {address}") if ok else \
             ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")

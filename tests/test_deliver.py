@@ -19,7 +19,7 @@ import effects  # noqa: E402
 
 from cos import teammate  # noqa: E402
 
-# Each stub logs {cmd, argv (rex's without its connection flags), conv} and answers from world.json. The box path is baked in: Reason runs with a
+# Each stub logs {cmd, argv (rex's without its connection flags), conv, dir, as} and answers from world.json. The box path is baked in: Reason runs with a
 # stripped environment.
 STUB = r"""#!/usr/bin/env python3
 import json, os, pathlib, sys, time
@@ -31,7 +31,8 @@ if cmd == "rex":
 if cmd == "rex-agents" and args == ["resume", "--help"]:
     sys.exit(print("--tab | --new-session [LABEL] | --with WORKER"))
 with (box / "calls.jsonl").open("a") as f:
-    f.write(json.dumps({"cmd": cmd, "argv": args, "conv": conv}) + "\n")
+    f.write(json.dumps({"cmd": cmd, "argv": args, "conv": conv, "dir": os.environ.get("LEDGER_DIR"),
+                        "as": os.environ.get("LEDGER_AS")}) + "\n")
 def out(value):
     print(json.dumps(value))
     sys.exit(0)
@@ -180,12 +181,61 @@ class Deliver(unittest.TestCase):
         who = next(c for c in calls if c["argv"][:1] == ["who"])
         self.assertEqual(who["conv"], NATIVE, "the address is looked up as the session's own conversation")
 
-    def test_a_live_pane_with_no_reason_session_fails_and_sends_nothing(self):
-        self.world({"panes": {PANE: AGENT}})
+    def off_reason(self, calls):
+        """(the ledger asks, the human's pop-ups) in calls."""
+        return ([c for c in calls if c["cmd"] == "ledger" and c["argv"][:1] == ["ask"]],
+                [c for c in calls if c["argv"][:2] == ["send", "--notify"]])
+
+    PACKET_KEY = hashlib.sha256("WAKE ci-failed · PR #7".encode()).hexdigest()[:16]
+    OFF = f"pane {PANE} runs a program, but Reason has no live session for {CONV}"
+    WHO = {"person": "laptop-person", "sessions": []}  # this machine's person; no live session for the conversation
+
+    def test_a_lead_in_a_live_pane_off_reason_gets_its_wake_in_its_inbox_and_the_human_one_pop_up(self):
+        os.environ["LEDGER_AS"] = "a-chief"
+        task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        self.world({"panes": {PANE: AGENT}, "boards": self.ledgers(L1=[task]), "who": self.WHO})
         reply, calls, _ = self.deliver()
-        self.assertEqual(reply["result"], "failed")
-        self.assertIn("Reason has no live session", reply["why"])
-        self.assertEqual(self.acts(calls), [])
+        self.assertEqual(reply, {"id": "d-1", "result": "failed",
+                                 "why": f"{self.OFF}; inbox item #5 for lead-a, human popped up"})
+        asks, pops = self.off_reason(calls)
+        self.assertEqual([(c["argv"], c["dir"], c["as"]) for c in asks], [(
+            ["ask", "a", "cos could not send you this over Reason, which has no live session for you:\n"
+             "WAKE ci-failed · PR #7", "--to", "lead-a", "--as", "heartbeat", "--json", "--key",
+             f"wake:{CONV}:{self.PACKET_KEY}"],
+            str(self.state / "L1"), None)])
+        self.assertEqual([c["argv"] for c in pops], [[
+            "send", "--notify", "laptop-person",
+            f"cos: {CONV} (L1/a) runs in pane {PANE} here but has no Reason session, so its WAKE went to its ledger "
+            "inbox as #5; in that pane run /mcp and reconnect reason-network"]])
+        self.assertEqual([c for c in self.acts(calls) if c not in pops], [], "nothing is sent to the session")
+        # A retry of the same WAKE (a new id): the same item's key, and no second pop-up.
+        reply, calls, _ = self.deliver(id="d-2")
+        asks, pops = self.off_reason(calls)
+        self.assertEqual(([c["argv"][-1] for c in asks], pops), ([f"wake:{CONV}:{self.PACKET_KEY}"], []))
+        self.assertEqual(reply["why"], f"{self.OFF}; inbox item #5 for lead-a, human already popped up")
+
+    def test_a_session_off_reason_that_leads_no_open_task_pops_the_human_up_only(self):
+        ended = {"id": "a", "lead": "lead-a", "state": "done", "fields": {"owner": OWNER, "lead_conversation": CONV}}
+        for i in range(2):  # no ledger here, then one whose task it led is done
+            (self.state / "deliveries.json").unlink(missing_ok=True)
+            boards = self.ledgers(L1=[ended]) if i else {}
+            self.world({"panes": {PANE: AGENT}, "boards": boards, "who": self.WHO})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            asks, pops = self.off_reason(calls)
+            self.assertEqual((reply["result"], reply["why"], asks), ("failed", f"{self.OFF}; human popped up", []))
+            self.assertEqual([c["argv"][2:] for c in pops], [[
+                "laptop-person", f"cos: {CONV} runs in pane {PANE} here but has no Reason session, so its WAKE was "
+                "not delivered; in that pane run /mcp and reconnect reason-network"]])
+
+    def test_a_failed_pop_up_is_tried_again_and_an_unread_ledger_takes_no_item(self):
+        self.ledgers(L1=[])
+        for i, (rc, said) in enumerate(((1, "the pop-up failed"), (0, "human popped up"),
+                                        (0, "human already popped up"))):
+            self.world({"panes": {PANE: AGENT}, "boards": {}, "who": self.WHO, "send_rc": rc})
+            reply, calls, _ = self.deliver(id=f"d-{i}")
+            asks, pops = self.off_reason(calls)
+            self.assertEqual(reply["why"], f"{self.OFF}; a ledger board could not be read, so no inbox item, {said}")
+            self.assertEqual((asks, len(pops)), ([], int(i < 2)), said)
 
     def test_a_failed_send_is_failed(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "send_rc": 1})
