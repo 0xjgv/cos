@@ -9,6 +9,6 @@ approve it in `cos queue` or merge on GitHub.
 `cos start` gives a Claude Code lead that guard in its `--settings`, and a Codex lead cos's hooks through `rex-agents launch --config` (rex-agents#13), so a Codex lead needs a rex-agents with it and no longer runs `cos watch` for its own PR.
 A Codex chief trusts its repo and cwd for its session only (`-c projects=…`), so Codex shows no trust dialog and writes nothing to `~/.codex/config.toml`.
 `cos claim-hook --harness <kind>` reads that harness's payload; a bare `cos claim-hook` reads Claude Code's or agy's as before.
-The guard now reads only a command in run position, so a commit message or a grep that names `gh pr merge` runs.
+The guard refuses `gh pr merge` anywhere in a command, as agy's did, now for every harness: a commit message that names it is refused too (use `git commit -F <file>`).
 `cos cost`, `cos improve` and `cos audit` still read only Claude Code transcripts.
 A Codex session's `SessionEnd`, which Codex fires only on `/quit` and Ctrl-C, marks a clean exit, so `cos revive --auto` resumes a Codex lead only after a hangup.

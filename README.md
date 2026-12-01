@@ -206,7 +206,7 @@ Codex does not support a hook's `ask` (it runs the command), and agy under `--da
 `cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings`, beside the hooks of the user's own settings, and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13), its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard reads a command in run position (after `;`, `&&`, `|`, `(` or variable assignments): a commit message or a grep that only names `gh pr merge` runs.
+The guard refuses `gh pr merge` anywhere in a command, a quoted `bash -c` or a commit message that names it included: it is the only merge gate, so it errs on the safe side (commit such a message with `git commit -F <file>`).
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex opens a folder it does not trust on its "Trust this folder?"

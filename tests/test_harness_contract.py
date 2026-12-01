@@ -293,7 +293,10 @@ class Contract(unittest.TestCase):
         def twice(payload):
             procs = [subprocess.Popen([*CLI, "claim-hook", "--harness", "claude-code"], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, text=True, cwd=self.root, env=self.env) for _ in range(2)]
-            return [p.communicate(json.dumps(payload), timeout=30)[0] for p in procs]
+            for p in procs:  # both get their input before either is read: they run at once
+                p.stdin.write(json.dumps(payload))
+                p.stdin.close()
+            return [p.communicate(timeout=30)[0] for p in procs]
         self.server.log.clear()
         twice(self.payload("claude-code", "PostToolUse", "t-1", wt, "git push -u origin twice"))
         self.assertEqual(len([r for r in self.server.log if r["path"].startswith("/restate/send/Branch/")]), 1)

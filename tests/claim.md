@@ -47,13 +47,7 @@ The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
-denies `gh pr merge` after variable assignments,
-leading blanks,
-`then`,
-`env` or `{`,
-by a full path or after a pipe,
+denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, a commit message that names it included),
 and lets `cat`,
-`git log --` and `echo` of those names run,
-as it does a commit message,
-an `rg` or a `grep` that only names `gh pr merge` or `mergePullRequest`;
+`git log --` and `echo` of the deploy names and a `grep` of `mergePullRequest` run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.

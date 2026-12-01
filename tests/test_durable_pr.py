@@ -58,7 +58,10 @@ def hook_twice(h, event, n, k, **payload):
     procs = [subprocess.Popen(["python3", str(Path(__file__).resolve().parents[1] / "cos" / "bin" / "claim.py"),
                                "--harness", "claude-code"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                               env=h.env) for _ in range(2)]
-    return sorted(p.communicate(body, timeout=30)[0] for p in procs)
+    for p in procs:  # both get their input before either is read: they run at once
+        p.stdin.write(body)
+        p.stdin.close()
+    return sorted(p.communicate(timeout=30)[0] for p in procs)
 
 
 class Wakes:
