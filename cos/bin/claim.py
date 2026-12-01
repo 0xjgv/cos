@@ -353,11 +353,11 @@ def requested(kind, conv, hook):
     turn = hook.get("prompt_id") or hook.get("turn_id")
     key = ["--key", f"{conv}:{turn}"] if conversation(conv) and turn not in (None, "") else []
     try:
-        done = subprocess.run(["ledger", "request", "--json", *key, "--", hook["prompt"]], capture_output=True,
-                              text=True, timeout=max(STARTED + PROMPT_S - time.monotonic(), 0.01),
-                              stdin=subprocess.DEVNULL)
+        # On stdin: a pasted log can pass the argv limit (Linux's 128 KiB per argument).
+        done = subprocess.run(["ledger", "request", "--json", *key, "--", "-"], input=hook["prompt"],
+                              capture_output=True, text=True,
+                              timeout=max(STARTED + PROMPT_S - time.monotonic(), 0.01))
     except subprocess.TimeoutExpired:
-        # Not the exception's text: it holds the prompt.
         log(f"{conv} UserPromptSubmit: ledger request timed out")
         return
     except OSError as e:

@@ -424,10 +424,12 @@ Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carr
 ### Requests
 
 A request is an ask you make of a chief, or a promise the chief makes you, kept as ledger task `req-<seq>` with no lead, so none lives only in the chief's context.
-`ledger request [--promise] [--key K] -- <text>` files one with its text verbatim, its first line (80 characters at most) as its title, and `from: human`, or `from: chief` with `--promise`; a key a request already has returns that request (`existing: true`) and writes nothing.
+`ledger request [--promise] [--key K] -- <text>` files one with its text verbatim (`-` as the text reads it from stdin), its first line (80 characters at most) as its title, and `from: human`, or `from: chief` with `--promise`;
+a key a request already has returns that request (`existing: true`) and writes nothing.
 `ledger new req-<n>` is refused.
 
-cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn>` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
+cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn> -- -` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
+It passes the prompt on stdin, since a pasted log can pass the argv limit.
 Wakes, Reason mail, `/compact`, `/clear` and the lines cos types (they start `cos: `) file nothing, nor does any session but a chief with `LEDGER_DIR`.
 Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`); a Codex or agy chief takes the newest pending request on `cos board`.
 The chief files each promise itself, `ledger request --promise`, as the Requests section of `cos/agents/cos.md` says.

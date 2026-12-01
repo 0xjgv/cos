@@ -20,6 +20,7 @@ an event that is not v3 refused with its line and seq,
 a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written, `show` rendering it),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
+`-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
 empty text and a hand-made `req-<n>` ID are refused;
 `--key` returns the request that already has the key, closed or not, with `existing: true`, and six concurrent processes with one key file one;
 `set <task> request=<R>` is refused unless R is another task filed by `ledger request` and the task is no request, `kind=request` is set only by `ledger request` and kept, and a request moves todo to done directly but never to review.

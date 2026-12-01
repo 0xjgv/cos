@@ -104,6 +104,8 @@ def cmd_new(store, a):
 
 
 def cmd_request(store, a):
+    if a.text == "-":
+        a.text = sys.stdin.read()
     need(a.text.strip(), "empty_text", "Request text is empty.")
     need(a.key is None or KEY.fullmatch(a.key), "bad_key",
          f"Bad key: {a.key!r}. Keys are 1-128 of A-Z a-z 0-9 . _ : / @ # + = -, starting with a letter or digit.")
@@ -451,7 +453,8 @@ def parser():
         return names, kw
     add("new", cmd_new, "add a task", A("task"), A("title"), A("--lead"))
     add("request", cmd_request, "file a human's request (or with --promise the chief's own) as task req-<seq>",
-        A("text", help="its text, after --"), A("--promise", action="store_true", help="a promise the chief made"),
+        A("text", help="its text, after --; - reads it from stdin"),
+        A("--promise", action="store_true", help="a promise the chief made"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
         A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",

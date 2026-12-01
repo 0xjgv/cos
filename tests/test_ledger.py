@@ -469,6 +469,19 @@ class Ledger(unittest.TestCase):
         self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "bad_id"))
         self.assertEqual([e["kind"] for e in self.log()], ["new"] * 4)
 
+    def test_request_reads_its_text_from_stdin_on_a_dash(self):
+        # A pasted log past any argv limit (Linux's 128 KiB per argument, macOS's 1 MiB in all) arrives on stdin.
+        text = "Fix the import\n" + "log line\n" * 300_000
+        done = subprocess.run([*LEDGER, "request", "--json", "--", "-"], input=text, cwd=self.repo, env=self.env,
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:300])
+        filed = self.json("show", "req-1")["fields"]["text"]
+        self.assertEqual((json.loads(done.stdout)["title"], len(filed), filed == text),
+                         ("Fix the import", len(text), True))
+        done = subprocess.run([*LEDGER, "request", "--json", "--", "-"], input=" \n", cwd=self.repo, env=self.env,
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, json.loads(done.stderr)["error"]), (1, "empty_text"))
+
     def test_request_key_files_one_request(self):
         first = self.request("Fix it", "--key", "claude-code:s-1:p-1")
         again = self.request("Fix it again", "--key", "claude-code:s-1:p-1")
