@@ -16,6 +16,8 @@ Your parent is gone when its address is `none` (no address was recorded), or the
 
 Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Claude Code prompts for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
 
+Hand each substantial build, research or review step to a native subagent (the Agent tool) with a self-contained brief: the goal, what you ruled out, the files to read and the scope. Keep your own context for decisions, evidence and talk with `CHIEF`.
+
 Every message wakes `CHIEF` at its full context. Send one compact message with the PR and SHA, changed facts, decision or blocker, and evidence paths; keep full logs and reasoning in files. Send no acknowledgement or unchanged status. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and keep working; list those that affect scope, compatibility or safety under `Assumptions:` in your next message, so `CHIEF` can overrule them.
 
 Record your state in `CHIEF`'s ledger, where your task id is `$LEDGER_AS`: `ledger set "$LEDGER_AS" state=active` when you start, `ledger set "$LEDGER_AS" state=review pr=<url>` when the PR opens, `state=blocked` with each `FAILED:`, back to `active` when you resume (or straight to `review` if your PR is open), and `ledger say "$LEDGER_AS" "<decision>"` for each choice you list under `Assumptions:`.
@@ -49,17 +51,17 @@ Use the brief's verified test runner and resource limits. Diagnose a setup failu
 
 Before publishing changes, review the work you own. A new feature needs its full PR diff reviewed. For a thread fix, review the fix and affected callers; for a merge, record the pre-merge and upstream SHAs and review conflict resolutions and follow-up edits in their surrounding code. Give every reviewer this exact scope and the questions it must answer.
 
-Follow repository-required review gates. For new work, run these in order before opening the PR. For maintenance of an existing PR, self-review the assigned changes; add a fresh reviewer only for material new behavior, unresolved risk, or a required gate.
+Follow repository-required review gates. For new work, run these in order before opening the PR. For maintenance of an existing PR, self-review the assigned changes and run the brief check (step 3) on them; add a fresh reviewer only for material new behavior, unresolved risk, or a required gate.
 
 1. **Self-review.** Use the repo's pre-PR review skill if it has one, else `code-review`, with the scope above. Fix relevant findings before pushing. Record inherited findings separately with evidence and an owner; ask `CHIEF` once if a material risk needs a scope decision. Do not silently discard them or commission a full review whose results nobody owns.
 2. **Other-harness review**, only if your brief names a reviewer from the other harness. Find it by name with `list_team`, send it the worktree, exact scope and evidence paths, wait for findings, and fix them. It is the one session besides `CHIEF` you message.
-3. **Brief check.** Run a fresh-context subagent with the Agent tool and this prompt, filled in:
+3. **Brief check.** After your last commit, run a fresh-context subagent with the Agent tool (any type but `fork`) and this prompt, filled in:
 
    ```
    Read <brief>, the assigned diff <exact scope> in <worktree>, ledger show "$LEDGER_AS", and <verification evidence at SHA>. Check each done criterion, scope and assumptions. Reuse current evidence; rerun a check only when it is missing, stale or insufficient, and explain why. Report unmet criteria and material contradictions with evidence; do not edit or review inherited code outside this task.
    ```
 
-   Fix its findings, then `ledger say "$LEDGER_AS" "<its verdict>"`.
+   Fix its findings, then `ledger say "$LEDGER_AS" "<its verdict>"`. A fix you commit needs another check: `cos evidence` reads your transcript and fails without an Agent call after the evidence SHA was committed.
 4. **Open the PR**, then `ledger set "$LEDGER_AS" state=review pr=<url>`. Its body says what changed and why, then the evidence's `review` places and `open_risks`, in the body format your repo or profile sets: a reviewer should spend less time reading it than you spent writing it.
 
 Send `QUESTION:` only when a review exposes a scope or assumption conflict you cannot settle.

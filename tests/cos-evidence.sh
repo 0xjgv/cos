@@ -56,6 +56,7 @@ task
 evidence
 got=$("$root/bin/cos-evidence" a) || fail "valid: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
+unverified: brief check: $sha is not a commit in $wt
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
@@ -127,4 +128,69 @@ refuses "done task" "cos-evidence: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-evidence: a: no open task"
 [[ $("$root/bin/cos-evidence" 2>&1 || true) == "cos-evidence: usage: cos evidence <task>" ]] || fail "usage"
+
+# The brief check: a fresh-context Agent call in the lead's transcript after the evidence SHA was committed.
+conv=0b7e3c1a-1111-2222-3333-444455556666
+export CLAUDE_CONFIG_DIR="$tmp/claude" COS_LEAD_CONFIG=
+transcript="$tmp/claude/projects/-w/$conv.jsonl"
+mkdir -p "${transcript%/*}"
+git -C "$wt" init -q
+GIT_COMMITTER_DATE="@1796126400 +0000" git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t \
+  commit -q --allow-empty -m change
+sha=$(git -C "$wt" rev-parse HEAD)
+echo "$sha" >"$tmp/head"
+task
+jq --arg c "claude-code:$conv" '.fields.lead_conversation = $c' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+evidence
+agent() {  # agent <time> <subagent_type>: one assistant record with an Agent call
+  jq -cn --arg t "$1" --arg s "$2" '{type: "assistant", timestamp: $t, message: {role: "assistant",
+    content: [{type: "tool_use", id: ($t + $s), name: "Agent", input: {subagent_type: $s, prompt: "Read the brief"}}]}}'
+}
+bash_call() {
+  jq -cn --arg t "$1" '{type: "assistant", timestamp: $t, message: {role: "assistant",
+    content: [{type: "tool_use", id: $t, name: "Bash", input: {command: "git commit -m change"}}]}}'
+}
+no_check="cos-evidence: a: brief check: no fresh-context Agent call in $transcript after $sha was committed (2026-12-01T12:00:00Z)"
+
+bash_call 2026-12-01T11:59:58.000Z >"$transcript"
+refuses "no Agent call" "$no_check"
+
+{ agent 2026-12-01T11:30:00.000Z general-purpose; bash_call 2026-12-01T11:59:58.000Z; } >"$transcript"
+refuses "Agent call only before the change" "$no_check"
+
+{ bash_call 2026-12-01T11:59:58.000Z; agent 2026-12-01T12:05:00.000Z fork; } >"$transcript"
+refuses "a fork has its parent's context" "$no_check"
+
+{ agent 2026-12-01T11:30:00.000Z Explore; bash_call 2026-12-01T11:59:58.000Z; agent 2026-12-01T12:05:00.123Z general-purpose; } >"$transcript"
+got=$("$root/bin/cos-evidence" a) || fail "Agent call after the change: exited $?"
+[[ $(sed -n 2p <<<"$got") == "brief check: general-purpose $transcript:3" ]] || fail "Agent call after the change: got '$got'"
+
+{ bash_call 2026-12-01T11:59:58.000Z; agent 2026-12-01T12:00:00.900Z general-purpose; } >"$transcript"
+refuses "Agent call within the commit's second" "$no_check"
+
+mkdir -p "${transcript%.jsonl}/subagents"
+bash_call 2026-12-01T11:59:58.000Z >"$transcript"
+agent 2026-12-01T12:05:00.000Z general-purpose >"${transcript%.jsonl}/subagents/agent-a1.jsonl"
+refuses "Agent call only in a subagent's transcript (a review skill's reviewer)" "$no_check"
+rm -r "${transcript%.jsonl}"
+
+jq '.fields.mode = "codemode"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+got=$("$root/bin/cos-evidence" a) || fail "Code Mode lead: exited $?"
+[[ $(sed -n 2p <<<"$got") == "unverified: brief check: a Code Mode lead's subagent calls are not read" ]] ||
+  fail "Code Mode lead: got '$got'"
+jq 'del(.fields.mode)' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+
+mv "$transcript" "$tmp/kept" && mkdir "$transcript"
+got=$("$root/bin/cos-evidence" a) || fail "audit crashes: exited $?"
+[[ $(sed -n 2p <<<"$got") == "unverified: brief check: cos audit failed: IsADirectoryError:"* ]] ||
+  fail "audit crashes: got '$got'"
+rmdir "$transcript" && mv "$tmp/kept" "$transcript"
+
+bash_call 2026-12-01T11:59:58.000Z >"$transcript"
+for lead in "claude-code:$(sed 's/1111/9999/' <<<"$conv")" "codex:$conv"; do
+  jq --arg c "$lead" '.fields.lead_conversation = $c' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+  got=$("$root/bin/cos-evidence" a) || fail "transcript not here ($lead): exited $?"
+  [[ $(sed -n 2p <<<"$got") == "unverified: brief check: no Claude Code transcript of a's lead on this machine" ]] ||
+    fail "transcript not here ($lead): got '$got'"
+done
 echo "cos-evidence: ok"
