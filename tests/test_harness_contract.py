@@ -4,6 +4,8 @@ import http.server
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -170,13 +172,36 @@ class Contract(unittest.TestCase):
     def test_a_chief_runs_cos_claim_hook_for_its_harness_on_every_event_cos_passes(self):
         for kind in self.kinds():
             with self.subTest(kind):
-                argv, _, ledger = self.launch(kind)
+                argv, env, ledger = self.launch(kind)
                 hooks = self.hooks(kind, argv, ledger)
                 self.assertEqual(set(hooks), CHIEF_EVENTS[kind])
-                command = f"cos claim-hook --harness {kind} || true"
+                # Codex's hook shell is zsh, whose startup files may reorder PATH: its hook names the launch's.
+                pin = f"PATH={shlex.quote(env['PATH'])} " if kind == "codex" else ""
+                command = f"{pin}cos claim-hook --harness {kind} || true"
                 self.assertEqual({e: c for e, c in hooks.items()}, {e: [command] for e in CHIEF_EVENTS[kind]})
                 if kind == "codex":
                     self.assertIn("--dangerously-bypass-hook-trust", argv)
+
+    def test_a_codex_hook_runs_the_cos_on_its_chiefs_path_whatever_the_shell_startup_files_put_first(self):
+        # Codex runs a hook with zsh -c, which reads ~/.zshenv first (measured, codex-cli 0.172.0); bash -c reads
+        # BASH_ENV the same way, so this runs where zsh is missing too.
+        argv, env, ledger = self.launch("codex")
+        command = self.hooks("codex", argv, ledger)["Stop"][0]
+        self.script("cos", "#!/bin/sh\necho launched\n")
+        decoy = self.root / "decoy"
+        decoy.mkdir()
+        (decoy / "cos").write_text("#!/bin/sh\necho decoy\n")
+        (decoy / "cos").chmod(0o755)
+        startup = self.root / "zdotdir"
+        startup.mkdir()
+        (startup / ".zshenv").write_text(f"export PATH={shlex.quote(str(decoy))}:$PATH\n")
+        shells = [("bash", {"BASH_ENV": str(startup / ".zshenv")})] + \
+            ([("zsh", {"ZDOTDIR": str(startup)})] if shutil.which("zsh") else [])
+        for shell, startup_env in shells:
+            with self.subTest(shell):
+                done = subprocess.run([shell, "-c", command], env=dict(env, **startup_env), input="",
+                                      capture_output=True, text=True, timeout=30)
+                self.assertEqual(done.stdout, "launched\n", done.stderr)
 
     def test_a_chief_drops_the_identity_it_inherited_and_its_tool_shells_see_the_ledger(self):
         for kind in self.kinds():

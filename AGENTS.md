@@ -11,6 +11,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it and `deliver.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief),
+`cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py` and `revive.py`),
 `cos side` runs `side.py` (which imports `review_queue.py` and `leadpane.py`; `cos chief` imports it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
@@ -55,7 +56,14 @@ Moved from `~/.utils` at 5cda6bf.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand), and `PR.report`, which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
+  Nothing supervises a lead but `cos revive --auto`,
+  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand),
+  `cos watchdog --auto`,
+  which it runs each minute to nudge a no-PR lead gone quiet,
+  then tell its chief,
+  then pop up the human (README's Lead watchdog),
+  and `PR.report`,
+  which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Leads, sessions and the chief never poll; keep it that way.
   The exceptions are local and spend no model turn: an agy chief's `cos doorbell` reads this machine's Reason every few seconds and types one line into the idle chief's pane when it holds mail, since Reason hands an Antigravity CLI session its mail only at its next turn;

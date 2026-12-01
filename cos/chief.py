@@ -356,7 +356,8 @@ def codex_command(args, conv, prompt, env, dirs):
     `--resume <id>` as `codex resume <id>`. dirs (the repo and the cwd) are trusted for this session only, as
     rex-agents trusts a worker's: without it Codex opens on its trust dialog, whose Yes writes ~/.codex/config.toml."""
     toml = json.dumps
-    command = toml("cos claim-hook --harness codex || true")
+    # Codex runs a hook with zsh -c, which reads ~/.zshenv first: the launch's PATH picks the cos the hook runs.
+    command = toml(f"PATH={shlex.quote(env.get('PATH', os.defpath))} cos claim-hook --harness codex || true")
     hook = f'[{{matcher="*",hooks=[{{type="command",command={command},timeout=10}}]}}]'
     config = {**{k: toml(v) for k, v in CODEX_CONFIG.items()}, "developer_instructions": toml(prompt),
               "projects": "{" + ",".join(f'{toml(d)}={{trust_level="trusted"}}' for d in sorted(set(dirs))) + "}",

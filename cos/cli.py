@@ -28,7 +28,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py", "doorbell": "doorbell.py", "side": "side.py",
+           "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -63,10 +63,10 @@ HELP = (
             "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart <value>]...]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -76,9 +76,10 @@ HELP = (
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
             "`--write` keeps it, and the next stop reads it",
-            "`--auto-revive off` and `--auto-restart off` stop `cos serve` running `cos revive --auto` and "
-            "`cos restart-stale --auto` here from its next minute, with no restart; `on`, as with none, runs them. "
-            "COS_AUTO_REVIVE or COS_AUTO_RESTART at 1 or 0 in `cos serve`'s environment overrides either")),
+            "`--auto-revive off`, `--auto-restart off` and `--auto-watchdog off` stop `cos serve` running "
+            "`cos revive --auto`, `cos restart-stale --auto` and `cos watchdog --auto` here from its next minute, with "
+            "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART or COS_AUTO_WATCHDOG at 1 or "
+            "0 in `cos serve`'s environment overrides its switch")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
@@ -98,9 +99,11 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, `cos revive --auto` and `cos restart-stale --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` and "
-            "`cos restart-stale --auto`",
+            "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto` and "
+            "`cos watchdog --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday "
+            "and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
+            "`cos restart-stale --auto` and `cos watchdog --auto`",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -293,6 +296,19 @@ HELP = (
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
+        ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
+         ("watchdog [--auto]",), (
+            "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
+            "long, and what `--auto` would do; it writes and sends nothing",
+            "it watches a lead whose task is active with no pr and no wait_for, with no open inbox item on its task, "
+            "from it or to it, that runs in one live pane here",
+            "idle 4 minutes nudges the lead once; waiting on a prompt or a Rex pane in error 150 s, or busy or shell "
+            "with no status change, transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
+            "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
+            "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
+            "minute",
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-watchdog off`, keeps its "
+            "record in <state root>/.sessions/watchdog.json")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -357,7 +373,8 @@ ENV = """the environment cos reads
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
-  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
+  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30),
+                          and with no write before `cos watchdog` tells a busy lead's chief
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
 
@@ -1121,7 +1138,7 @@ def doctor(args):
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
-    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale")):
+    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale"), ("auto_watchdog", "watchdog")):
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
     rex = shutil.which("rex")
