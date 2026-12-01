@@ -13,7 +13,7 @@ vim normal mode gets no key;
 an unreadable VT capture gets no key.
 Restart: Remote Control is disconnected through its dialog (up to "Disconnect this session", Enter) before `/restart`, and the session lands on the installed version;
 a Remote Control dialog without that choice, or with no cursor row, is closed with Esc and nothing restarts;
-a Remote Control dialog that never shows (a turn started instead) gets no Esc;
+a Remote Control dialog that never shows (a turn started instead), or that a permission prompt replaces during navigation, gets no Esc;
 a restart that never shows the installed version fails naming it, and so does one whose registry says the new version while lsof still shows the old binary.
 The pass: `--auto` restarts an idle stale worker once, its try on disk before the first key;
 a busy worker waits, then restarts once idle 120 s;

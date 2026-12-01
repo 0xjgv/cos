@@ -317,6 +317,19 @@ class Restart(Base):
         self.assertFalse(ok)
         self.assertIn(NEW, why)
 
+    def test_a_remote_control_dialog_replaced_during_navigation_gets_no_escape(self):
+        real = self.c.key
+
+        def key(name):
+            real(name)
+            if name == "up" and self.c.cursor == 0:  # a permission prompt takes the screen after the last Up
+                self.c.dialog, self.c.status, self.c.waiting_for = "permission", "waiting", "permission prompt"
+        self.c.key = key
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertFalse(ok)
+        self.assertEqual(self.c.keys[-1], ("key", "up"))
+        self.assertEqual(self.c.dialog, "permission")  # unanswered
+
     def test_a_restart_that_does_not_show_the_installed_version_fails(self):
         self.c.rc = False
         self.c.key = lambda name: self.c.keys.append(("key", name))  # Claude refuses: nothing changes

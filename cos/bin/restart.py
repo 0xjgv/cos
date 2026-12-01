@@ -246,7 +246,9 @@ def disconnect(s):
         return False, f"the Remote Control dialog did not offer {DISCONNECT} with a cursor", True
     for _ in range(abs(want - at)):
         rex_key(pane, "up" if want < at else "down")
-    rows = menu(screen(pane)) or []
+    rows = menu(screen(pane))
+    if not rows:  # gone or unread: something else may hold the screen, so no key
+        return False, "the Remote Control dialog went away", True
     if not any(DISCONNECT in r and r.lstrip().startswith(PROMPT) for r in rows):
         rex_key(pane, "escape")
         return False, "the cursor did not reach " + DISCONNECT, True
