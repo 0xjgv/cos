@@ -3,9 +3,10 @@
 
 A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief. Claude
 Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A worker that has been idle IDLE_S
-gets Claude Code's /restart typed into its prompt, after Remote Control is disconnected (/restart refuses while it is
-connected, and it reconnects by itself after): the same process, pane and conversation, on the installed binary, with
-no SessionEnd. A chief is told once per version and never restarted."""
+gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the installed binary,
+with no SessionEnd. /restart refuses while Remote Control is connected, so only that refusal gets Remote Control
+disconnected and /restart typed again (it reconnects by itself after); a build without /restart keeps it. A chief is
+told once per version and never restarted."""
 import json
 import os
 import re
@@ -26,6 +27,9 @@ CAP, RETRY_S = 3, 600  # tries per session and installed version, this far apart
 STEP_S, ANSWER_S, RESTART_S = 0.5, 10, 30
 PROMPT = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"  # ❯, Claude Code's prompt
 DISCONNECT = "Disconnect this session"
+RC_REFUSAL = "Can't restart while Remote Control is connected"
+UNKNOWN = "Unknown command: /restart"  # Claude Code without /restart: a binary outside its native install root, say
+CANNOT = f"its Claude Code has no /restart ({UNKNOWN}); restart it by hand"
 TELL = ("cos: this session runs Claude Code {old}; {new} is installed. When you are idle, run /remote-control, "
         "disconnect, then /restart: it keeps this conversation.")
 
@@ -60,6 +64,26 @@ def registry(pid, config=None):
         if isinstance(reg, dict) and reg.get("pid") == pid and isinstance(reg.get("sessionId"), str):
             return reg
     return None
+
+
+def vim(pid):
+    """Whether the session's prompt has vim keys: editorMode in the user settings of the config dir holding its
+    registry entry. shortcut: project, local and --settings files are not read; read them when a session sets
+    editorMode there."""
+    for home in homes():
+        if (Path(home) / "sessions" / f"{pid}.json").is_file():
+            try:
+                return json.loads((Path(home) / "settings.json").read_text()).get("editorMode") == "vim"
+            except (OSError, ValueError, AttributeError):
+                return False
+    return False
+
+
+def transcript(pid):
+    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl, or None."""
+    sid = (registry(pid) or {}).get("sessionId")
+    found = [p for home in homes() for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
+    return found[0] if found else None
 
 
 def binary(pid):
@@ -149,8 +173,7 @@ def tell(conv, text):
 def session(reg, pane, kind):
     return {"pid": reg["pid"], "conv": f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
             "version": reg.get("version"), "status": reg.get("status"), "waiting": reg.get("waitingFor"),
-            "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "rc": bool(reg.get("bridgeSessionId")), "pane": pane,
-            "kind": kind}
+            "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "pane": pane, "kind": kind}
 
 
 def verdict(s, to, t):
@@ -199,9 +222,15 @@ def ready(pane, pid):
     if reg.get("status") != "idle" or reg.get("waitingFor"):
         return f"it is {reg.get('status')}" + (f" ({reg['waitingFor']})" if reg.get("waitingFor") else "")
     text = screen(pane)
-    if "-- NORMAL --" in text:
+    if prompt_line(text) is None:
+        return "no prompt shows"
+    # The mode label, below the prompt. Claude Code 2.1.332 labels vim's insert mode only: in normal mode each typed
+    # letter is a command (o opens a line).
+    lines = text.splitlines()
+    footer = "\n".join(lines[max(i for i, line in enumerate(lines) if rule(line)) + 1:])
+    if "-- NORMAL --" in footer or vim(pid) and "-- INSERT --" not in footer:
         return "its prompt is in vim normal mode"
-    return None if prompt_line(text) is not None else "no prompt shows"
+    return None
 
 
 def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",)), grey=False):
@@ -228,14 +257,31 @@ def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",
         rex_send(pane, text)
         sleep(STEP_S)
     why = check()
-    if why:
-        return False, f"after typing {text}, {why}", keyed
-    line = prompt(pane, marker, grey)
-    if line != text:
-        return False, f"after typing {text}, its prompt reads {line!r}", keyed
+    line = None if why else prompt(pane, marker, grey)
+    if why or line != text:
+        why = f"after typing {text}, " + (why or f"its prompt reads {line!r}")
+        return False, why + (erase(pane, text, check, marker, grey) if keyed else ""), keyed
     for key in enter:
         rex_key(pane, key)
     return True, "", True
+
+
+def erase(pane, text, check, marker=PROMPT, grey=False):
+    """After a failed type of text, Backspace over the prompt when it holds a piece of text, so the session is left
+    as found; what to add to the why. Only once the session is ready again by type_command's check (a key would
+    answer a dialog), and never over other text: a human's."""
+    if not until(lambda: check() is None, ANSWER_S):
+        return f"; {text!r} may be left in its prompt"
+    line = prompt(pane, marker, grey)
+    if line is None:
+        return "; its prompt cannot be read"
+    if line not in text:
+        return f"; its prompt holds {line!r}, left alone"
+    for _ in line:
+        rex_key(pane, "backspace")
+    sleep(STEP_S)
+    left = prompt(pane, marker, grey)
+    return "" if left == "" else f"; after erasing, its prompt reads {left!r}"
 
 
 def until(check, seconds):
@@ -287,19 +333,51 @@ def menu(text):
     return rows or None
 
 
-def restart(s, to):
-    """(ok, why, keyed): Remote Control off if on, then /restart; ok once the same process runs version to, by lsof
-    and by its own registry."""
-    rc_keyed = False
-    if s["rc"]:
-        ok, why, rc_keyed = disconnect(s)
-        if not ok:
-            return False, f"Remote Control: {why}", rc_keyed
-    ok, why, keyed = type_command(s["pane"], s["pid"], "/restart")
+def attempt(s, to):
+    """(entered, why, keyed, reply): /restart typed and entered; reply "landed" once the same process runs version to,
+    by lsof and by its own registry, else RC_REFUSAL or UNKNOWN once Claude Code writes it to the session's
+    transcript, else None. The transcript, not the screen: a screen wraps a reply and scrolls an old one off."""
+    pane, pid = s["pane"], s["pid"]
+    if prompt(pane) == "/remote-control":  # an earlier pass's, left when its session stopped being ready
+        erase(pane, "/remote-control", lambda: ready(pane, pid))
+    log = transcript(pid)
+    try:
+        at = log.stat().st_size if log else 0
+    except OSError:
+        log = None
+    ok, why, keyed = type_command(pane, pid, "/restart")
     if not ok:
-        return False, why, keyed or rc_keyed
-    if until(lambda: (registry(s["pid"]) or {}).get("version") == to and binary(s["pid"]) == to, RESTART_S):
+        return False, why, keyed, None
+
+    def reply():
+        if binary(pid) == to:  # re-exec'd: only the registry tells when it is done
+            return "landed" if (registry(pid) or {}).get("version") == to else None
+        try:
+            with open(log, "rb") as f:
+                f.seek(at)
+                new = f.read().decode("utf-8", "replace")
+        except (OSError, TypeError):
+            return None
+        return next((m for m in (RC_REFUSAL, UNKNOWN) if m in new), None)
+    return True, "", True, until(reply, RESTART_S)
+
+
+def restart(s, to):
+    """(ok, why, keyed): /restart, and when Claude Code refuses it for Remote Control, Remote Control off and /restart
+    again. Remote Control stays on until Claude Code has shown it has /restart: why is CANNOT when it has none."""
+    ok, why, keyed, got = attempt(s, to)
+    if got == RC_REFUSAL:
+        ok, why, _ = disconnect(s)
+        if not ok:
+            return False, f"Remote Control: {why}", True
+        ok, why, keyed, got = attempt(s, to)
+        keyed = True
+    if not ok:
+        return False, why, keyed
+    if got == "landed":
         return True, "", True
+    if got == UNKNOWN:
+        return False, CANNOT, True
     line = next((l.strip() for l in screen(s["pane"]).splitlines() if "restart" in l.lower() and "⎿" in l), "")
     return False, f"still not on {to} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
@@ -386,6 +464,9 @@ def main(argv):
             if dry:
                 print(label + f"would restart {s['version']} -> {to}")
                 continue
+            if r.get("cannot"):
+                print(label + "cannot restart: " + CANNOT)
+                continue
             if len(r["tries"]) >= CAP:
                 print(label + f"stopped after {CAP} tries on {to}; restart it by hand")
                 continue
@@ -399,6 +480,8 @@ def main(argv):
             failed += not ok
             if ok:
                 r["done"] = now()
+            elif why == CANNOT:  # never tried again on this version
+                r["cannot"] = True
             elif not keyed:  # no key reached the pane: a race, not a try
                 r["tries"].pop()
         if not name:  # a session current or gone needs no record
