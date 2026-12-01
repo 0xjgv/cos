@@ -387,6 +387,25 @@ class Watchdog(unittest.TestCase):
         self.tick(14 * MIN)
         self.assertEqual(self.to(), [CHIEF_AT], "no decision while it cannot be read")
 
+    def test_a_lead_that_raises_is_skipped_and_the_rest_of_its_ledger_runs(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        kept = self.record()["cos-x/a"]
+        reg = self.tmp / f"claude/sessions/{PID}.json"
+        reg.write_text(json.dumps(dict(json.loads(reg.read_text()), statusUpdatedAt="soon")))  # not a number
+        self.ledger(("a", {}), ("b", {"lead_conversation": "codex:lead-b"}))
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": [
+            {"name": n, "owner": identities.owner_hash(CHIEF), "session": "s", "block": f"b-{n}"} for n in "ab"]}))
+        (self.tmp / "b-b.program_status").write_text(json.dumps({"records": [
+            {"state": "idle", "updated_at": iso(self.t - 5 * MIN), "msg": "done"}]}))
+        self.online("lead-b", "me/lead-b@m")
+        self.t += MIN
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(["--auto"]), 0)
+        self.assertEqual(self.to(), [CHIEF_AT, "me/lead-b@m"], "b, after a, is still nudged")
+        self.assertRegex(out.getvalue(), r"(?m)^cos-x/a: .*TypeError")
+        self.assertEqual(self.record()["cos-x/a"], kept)
+
     def test_another_session_in_the_lead_pane_decides_nothing(self):
         self.claude("busy", 30 * MIN)
         self.tick()

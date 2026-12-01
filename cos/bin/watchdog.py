@@ -201,34 +201,38 @@ def watch(ledger, live, recs, save, auto):
             continue
         key = f"{label}/{t.get('id')}"
         kept.add(key)
-        conv, pane = scope(t, live, items)
-        r = recs.get(key)
-        if r and conv and r.get("gen") != conv:  # a new conversation starts fresh
-            del recs[key]
-            r = None
-        seen = observe(conv, pane, t0) if conv else (None, None, "")
-        if seen is None:  # unread: no decision, and its record stays
+        try:
+            conv, pane = scope(t, live, items)
+            r = recs.get(key)
+            if r and conv and r.get("gen") != conv:  # a new conversation starts fresh
+                del recs[key]
+                r = None
+            seen = observe(conv, pane, t0) if conv else (None, None, "")
+            if seen is None:  # unread: no decision, and its record stays
+                if not auto:
+                    print(f"{key}: skipped: its pane or session cannot be read")
+                continue
+            kind, since, evidence = seen
+            due = kind if kind and since is not None and t0 - since >= RULES[kind][0] else None
             if not auto:
-                print(f"{key}: skipped: its pane or session cannot be read")
-            continue
-        kind, since, evidence = seen
-        due = kind if kind and since is not None and t0 - since >= RULES[kind][0] else None
-        if not auto:
-            if conv:
-                age = f" for {prstate.ago(t0 - since)}" if since is not None else ""
-                print(f"{key}: {kind or 'fine'}: {evidence}{age}; " + (plan(r, due, t0) if due else "nothing to do"))
-            continue
-        if not due:
-            if r:
-                r["incident"] = None
-            continue
-        r = recs.setdefault(key, {"gen": conv, "nudged": False, "incident": None})
-        age = prstate.ago(t0 - since)
-        tried = act(r, due, evidence, t0,
-                    lambda rung: tell(rung, ledger, conv, TEXT[rung].format(key=key, evidence=evidence, age=age)))
-        if tried:
-            save()  # shortcut: a death between a send and this write repeats that send once
-            print(f"{key}: {due} {age}: " + "; ".join(SAID[got].format(rung) for rung, got in tried))
+                if conv:
+                    age = f" for {prstate.ago(t0 - since)}" if since is not None else ""
+                    print(f"{key}: {kind or 'fine'}: {evidence}{age}; "
+                          + (plan(r, due, t0) if due else "nothing to do"))
+                continue
+            if not due:
+                if r:
+                    r["incident"] = None
+                continue
+            r = recs.setdefault(key, {"gen": conv, "nudged": False, "incident": None})
+            age = prstate.ago(t0 - since)
+            tried = act(r, due, evidence, t0,
+                        lambda rung: tell(rung, ledger, conv, TEXT[rung].format(key=key, evidence=evidence, age=age)))
+            if tried:
+                save()  # shortcut: a death between a send and this write repeats that send once
+                print(f"{key}: {due} {age}: " + "; ".join(SAID[got].format(rung) for rung, got in tried))
+        except Exception as exc:  # the rest of the ledger runs, and its record stays
+            print(f"{key}: check failed: {type(exc).__name__}: {exc}")
     for key in [k for k in recs if k.rpartition("/")[0] == label and k not in kept]:
         del recs[key]
 
