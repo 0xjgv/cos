@@ -233,7 +233,7 @@ def watch(ledger, live, recs, save, auto):
                 print(f"{key}: {due} {age}: " + "; ".join(SAID[got].format(rung) for rung, got in tried))
         except Exception as exc:  # the rest of the ledger runs, and its record stays
             print(f"{key}: check failed: {type(exc).__name__}: {exc}")
-    for key in [k for k in recs if k.rpartition("/")[0] == label and k not in kept]:
+    for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
 
 
@@ -260,7 +260,11 @@ def main(argv):
             watch(ledger, live, recs, lambda: None, False)
         return 0
     with revive.records(RECORD) as (recs, save):
-        for ledger in effects.ledgers()[1]:
+        ledgers = effects.ledgers()[1]
+        labels = {Path(ledger).name for ledger in ledgers}
+        for key in [k for k in recs if k.partition("/")[0] not in labels]:  # its ledger is gone
+            del recs[key]
+        for ledger in ledgers:
             try:
                 watch(ledger, live, recs, save, True)
             except Exception as exc:  # the next ledgers run, and the record keeps what this pass told

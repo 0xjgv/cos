@@ -21,7 +21,7 @@ Scope: an open ask from the lead suppresses it and another lead's does not;
 so does an open item on its task or to it (its question the chief passed on, a decision not yet delivered, an ask to it), and another task's does not;
 a task with a `pr`, a `wait_for`, or not `active` is out;
 so is a lead that exited cleanly or has no pane;
-out of scope clears the incident, and a task that ended drops its record;
+out of scope clears the incident, a task that ended drops its record, and a ledger that is gone drops its records;
 an unreadable pane keeps its incident and decides nothing, and so does another session in the lead's pane (a `/clear`, a fresh `claude`);
 a lead whose registry cannot be parsed is skipped with one line naming it, its record as it was, and the next lead in its ledger is still nudged.
 A Codex lead is read from its Rex pane: idle nudges it, blocked and a stale working pane go to its chief, and a child record's update is progress; a pane in error 150 s goes to its chief with the pane's message.

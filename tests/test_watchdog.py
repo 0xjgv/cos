@@ -378,6 +378,14 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertNotIn("cos-x/a", self.record())
 
+    def test_a_ledger_that_is_gone_drops_its_records(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        self.assertIn("cos-x/a", self.record())
+        shutil.rmtree(self.dir)
+        self.tick(MIN)
+        self.assertEqual(self.record(), {})
+
     def test_an_unreadable_pane_keeps_its_incident(self):
         self.claude("busy", 30 * MIN)
         self.tick()

@@ -849,7 +849,7 @@ A lead gets one nudge per conversation: when it goes idle again after its nudge,
 A new conversation for the task starts over, and a pane or registry that cannot be read, or that runs another session than the task names (after a `/clear`, or a fresh `claude` in that pane), decides nothing and keeps the incident as it was.
 A lead whose check raises an error is skipped with one line naming its task, its record as it was, and the rest of its ledger still runs.
 `cos watchdog` alone prints each watched lead's state, for how long, and what `--auto` would do; it writes and sends nothing.
-`<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, and its open incident; a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended drops its record.
+`<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, and its open incident; a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended, or whose ledger is gone, drops its record.
 The thresholds come from one measured Claude Code 2.1.333 session: its registry read `busy` while a background subagent ran and `shell` while a background shell ran, never `idle`, so idle is real idle;
 its status time and transcript stayed frozen for minutes in every state, so neither alone means stuck;
 and Claude Code moved a foreground Bash call to the background at 180 s, freezing the transcript no longer (measured in a subagent, inferred for the main thread), so only a background shell or subagent should freeze it for 30 minutes.
