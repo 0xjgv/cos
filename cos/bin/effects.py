@@ -191,7 +191,7 @@ def classify(records, now):
 def resume_hint(t):
     f = t.get("fields") or {}
     kind, conv = OWNER.fullmatch(f.get("owner") or "").groups()
-    resume = f"codex resume {conv}" if kind == "codex" else f"claude --resume {conv}"
+    resume = {"codex": f"codex resume {conv}", "antigravity": f"agy --conversation {conv}"}.get(kind, f"claude --resume {conv}")
     return f"cd {shlex.quote(f['cwd']) if f.get('cwd') else '~'} && {resume}"
 
 

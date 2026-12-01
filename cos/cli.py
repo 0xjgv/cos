@@ -19,6 +19,7 @@ from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
+from .bin import identities
 from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
@@ -524,8 +525,7 @@ def pr(args):
 
 
 def _conv():
-    return (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
-            f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    return identities.current()
 
 
 def _pr(target):
@@ -541,7 +541,8 @@ def watch(args):
     conv, take = _conv(), "--take" in args
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
-        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
+        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20,
+                             env=identities.as_conversation(conv) if conv else None).stdout
         address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
         address = ""

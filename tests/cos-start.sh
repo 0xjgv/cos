@@ -157,6 +157,12 @@ if [ "${CLAUDE_CODE_SESSION_ID:-}" = conv-r ]; then
   exit 0
 fi
 [ -e "$STUB/no-reason" ] && exit 1
+# An Antigravity session is is_me only when Reason is told its agent and conversation.
+if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+  [ "${REASON_NETWORK_AGENT:-} ${REASON_NETWORK_SESSION:-}" = "antigravity $ANTIGRAVITY_CONVERSATION_ID" ] &&
+    echo '{"sessions": [{"address": "me/agy-chief", "is_me": true}]}' || echo '{"sessions": []}'
+  exit 0
+fi
 [ "${CLAUDE_CODE_SESSION_ID:-}" = sid-b ] && me=me/second || me=me/cos-chief-home
 echo "{\"sessions\": [{\"address\": \"me/other\"}, {\"address\": \"$me\", \"is_me\": true}]}"
 SH
@@ -370,6 +376,15 @@ grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") 
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
+
+# An agy chief: its conversation is the owner, and Reason finds its address as an antigravity session.
+printf 'Do g.\n' >"$tmp/brief g.md"
+rm -f "$tmp/log"
+env -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=agy-1 "$root/bin/cos-start" g --repo "$repo" --branch feat-g \
+  --title "Lead g" --brief "$tmp/brief g.md" --done "PR green, 0 threads" >/dev/null || fail "agy chief: exited $?"
+grep -qF -- "owner=antigravity:agy-1 parent=me/agy-chief" "$tmp/log" || fail "agy chief: fields $(cat "$tmp/log")"
+cmp -s "$tmp/brief g.terms.md" <(sed 's#CHIEF#me/agy-chief#g' "$root/agents/lead.md") ||
+  fail "agy chief: CHIEF is not its address: $(head -c 300 "$tmp/brief g.terms.md")"
 
 printf 'Do s2.\n' >"$tmp/brief s2.md"
 touch "$tmp/launch-down"

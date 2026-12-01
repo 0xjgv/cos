@@ -97,7 +97,11 @@ fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
-parent=$("$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
+# The calling conversation, from identities.py's harness table; Reason finds its address acting as it.
+owner=$(python3 "$pkg/bin/identities.py" current)
+as_caller=()
+[[ -z $owner ]] || IFS=$'\n' read -r -d '' -a as_caller < <(python3 "$pkg/bin/identities.py" env "$owner")
+parent=$(env ${as_caller[@]+"${as_caller[@]}"} "$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
 [[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
   { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
@@ -108,10 +112,6 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
   state=""
 else
   die "ledger show $lead failed"
-fi
-owner=""
-if [[ -n ${CODEX_THREAD_ID-} ]]; then owner=codex:$CODEX_THREAD_ID
-elif [[ -n ${CLAUDE_CODE_SESSION_ID-} ]]; then owner=claude-code:$CLAUDE_CODE_SESSION_ID
 fi
 remember_launch() {
   local task
@@ -269,9 +269,7 @@ if (( recover )); then
   # shortcut: sets its id variable; use rex-agents resume --owner once it exists.
   as_owner=()
   prev=$(field owner)
-  if [[ $prev =~ ^claude-code:[^[:space:]:]+$ ]]; then as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${prev#claude-code:}")
-  elif [[ $prev =~ ^codex:[^[:space:]:]+$ ]]; then as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${prev#codex:}")
-  fi
+  if args=$(python3 "$pkg/bin/identities.py" env "$prev" 2>/dev/null); then IFS=$'\n' read -r -d '' -a as_owner <<<"$args"; as_owner=(env "${as_owner[@]}"); fi
   # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
   # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation
   # (under the owner the resume runs as: the task's, else this caller).

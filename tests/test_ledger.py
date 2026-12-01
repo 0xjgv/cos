@@ -365,7 +365,7 @@ class Ledger(unittest.TestCase):
         self.assertIn("Keys are", self.run_l("ask", "x", "a", "--key", "k1\n", ok=False).stderr)
 
     def test_decide_records_a_decision_and_answers_its_item(self):
-        self.env = {k: v for k, v in self.env.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID")}
+        self.env = {k: v for k, v in self.env.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
         self.run_l("new", "x", "X")
         self.run_l("ask", "x", "Ship it?", "--to", "human")
         e = self.json("decide", "x", "reject", "--id", "l:ask:#2", "--kind", "ask", "--reason", "split it",
@@ -388,7 +388,7 @@ class Ledger(unittest.TestCase):
             self.assertIn(want, r.stderr)
         self.assertEqual(len(self.log()), 4)
         clean = self.env
-        for key in ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID"):
+        for key in ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
             self.env = dict(clean, **{key: "1"})
             r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--json", ok=False)
             self.assertIn("not_human", r.stderr)
