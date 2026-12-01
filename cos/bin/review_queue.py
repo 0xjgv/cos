@@ -141,12 +141,27 @@ def send(ledger, t, text, live):
 
 
 def send_chief(ledger, text):
-    """(reached, how) of giving text to the ledger's live chief over Reason."""
-    for conv in dict.fromkeys(s["conv"] for s in restart.chief_sessions(ledger)):
+    """(reached, how) of giving text to the ledger's live chief over Reason: a Claude Code chief by its registry, which
+    follows /clear; a chief on another harness by chief.json's conversation while a recorded process of it runs."""
+    for conv in dict.fromkeys([s["conv"] for s in restart.chief_sessions(ledger)] or other_chief(ledger)):
         to = effects.conversation_address(conv)
         if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
             return True, "sent to its session"
     return False, ""
+
+
+def other_chief(ledger):
+    """[<kind>:<conversation>] of the ledger's live chief on a harness other than Claude Code, else []."""
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return []
+    rec = rec if isinstance(rec, dict) else {}
+    kind = {"agy": "antigravity", "codex": "codex"}.get(rec.get("harness"))
+    conv = rec.get("conv")
+    live = any(isinstance(p, dict) and isinstance(p.get("pid"), int) and restart.alive(p["pid"], str(p.get("start")))
+               for p in rec.get("procs") or [])
+    return [f"{kind}:{conv}"] if kind and isinstance(conv, str) and conv and live else []
 
 
 def moot(t):
@@ -391,15 +406,19 @@ def decided(task, sha, env):
                and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
 
 
-def queue(only=None, reads=None):
-    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None)."""
+def queue(only=None, reads=None, read=None):
+    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). read, the
+    (workers, objects) an earlier call returned, is used instead of reading Rex and Restate again (cos side between
+    its minute reads)."""
     found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = effects.live_workers() if found else []
+    live = read[0] if read else effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
-        objects = board.read()
+        objects = read[1] if read else board.read()
+        if objects is None:
+            raise ingress.Error("at the last read")
     except ingress.Error as exc:
         objects = None
         problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
@@ -930,10 +949,25 @@ def keystroke():
 
 
 def ask_line(prompt):
+    """A line typed after prompt ('' at stdin's end). A terminal reads it in its line mode, with echo and erase, even
+    when the caller holds it in cbreak (cos side)."""
+    if not sys.stdin.isatty():
+        try:
+            return input(prompt).strip()
+        except EOFError:
+            return ""
+    import termios
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    lined = list(old)
+    lined[3] |= termios.ICANON | termios.ECHO
+    termios.tcsetattr(fd, termios.TCSANOW, lined)
     try:
         return input(prompt).strip()
     except EOFError:
         return ""
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, old)
 
 
 def shown(i, pos, total):
@@ -965,49 +999,59 @@ def next_loop():
         if not left:
             print("queue empty: nothing needs you" if not items else "nothing left but what you passed this run")
             return 0
-        item, options, typed = left[0], (left[0].get("options") or [])[:9], ""
+        item, state = left[0], {"passed": passed, "typed": ""}
         print("\n" + shown(item, items.index(item) + 1, len(items)))
         while True:
             print("> ", end="", flush=True)
             k = keystroke()
             print(k.strip())
-            if k in ("", "q"):
+            what, text = press(item, k, state)
+            if text:
+                print(text)
+            if what == "quit":
                 return 0
-            if k == "s":
-                passed.add(item["id"])
+            if what == "next":
                 break
-            if k == "/":
-                typed = ask_line("reason: ")
-                continue
-            if k == "\n" and not options:
-                print("Enter takes the asker's pick; this item has none")
-                continue
-            k = "1" if k == "\n" else k
-            if k in "123456789" and int(k) <= len(options):
-                verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
-                reason += f": {typed}" if typed else ""
-            elif k in ("a", "r", "n"):
-                verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed
-            else:
-                print(HELP)
-                continue
-            if verdict != "approve" and not reason:
-                reason = ask_line("reason: ")
-                if not reason:
-                    print(f"a {verdict} needs a reason; nothing recorded")
-                    continue
-            if verdict == "approve" and item["kind"] == "ready":
-                print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
-                yes = keystroke()
-                print(yes.strip())
-                if yes.lower() != "y":
-                    print("not merged; nothing recorded")
-                    continue
-            code, text = decide(item["id"], verdict, reason, shown=item["sha"])
-            print(text)
-            if code == 0 and verdict != "note":
-                passed.add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
-            break
+
+
+def press(item, k, state):
+    """One keystroke on item, as --next reads it, deciding through decide(): (what, text to show). what is "quit",
+    "next" once the item is decided or skipped, or None to stay on it. state holds the run's passed ids, which a
+    skip or a decision joins, and the reason typed first ("/"), which stays with this item. A reason is read with
+    ask_line and a merge's y/N with keystroke, both on this terminal."""
+    options = (item.get("options") or [])[:9]
+    if k in ("", "q"):
+        return "quit", ""
+    if k == "s":
+        state["passed"].add(item["id"])
+        return "next", ""
+    if k == "/":
+        state["typed"] = ask_line("reason: ")
+        return None, ""
+    if k == "\n" and not options:
+        return None, "Enter takes the asker's pick; this item has none"
+    k, typed = "1" if k == "\n" else k, state["typed"]
+    if k in "123456789" and int(k) <= len(options):
+        verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
+        reason += f": {typed}" if typed else ""
+    elif k in ("a", "r", "n"):
+        verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed
+    else:
+        return None, HELP
+    if verdict != "approve" and not reason:
+        reason = ask_line("reason: ")
+        if not reason:
+            return None, f"a {verdict} needs a reason; nothing recorded"
+    if verdict == "approve" and item["kind"] == "ready":
+        print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
+        yes = keystroke()
+        print(yes.strip())
+        if yes.lower() != "y":
+            return None, "not merged; nothing recorded"
+    code, text = decide(item["id"], verdict, reason, shown=item["sha"])
+    if code == 0 and verdict != "note":
+        state["passed"].add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
+    return "next", text
 
 
 def serve(port):

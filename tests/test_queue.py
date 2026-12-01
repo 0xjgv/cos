@@ -87,7 +87,7 @@ class Queue(unittest.TestCase):
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
-        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-$CLAUDE_CODE_SESSION_ID; '
+        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-$ANTIGRAVITY_CONVERSATION_ID}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) [ -e {t}/send-fails ] && exit 1; shift; echo "$*" >>{t}/sent ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
@@ -386,6 +386,22 @@ class Queue(unittest.TestCase):
         item = self.item(22)
         self.assertEqual((item["task"], item["to"], item["status"]), (None, "driver", "open"))
         self.assertEqual(self.sends(), [])
+
+    def test_an_answer_for_a_dash_ask_reaches_a_live_agy_chief(self):
+        # An agy chief has no Claude Code registry: chief.json's conversation names it while its process runs.
+        self.chief(conv="g-1", address="me/agy@m")
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="agy", conv="g-1")))
+        (self.tmp / "claude/sessions" / f"{os.getpid()}.json").unlink()
+        out = self.decide("cos-x:ask:#13", "approve")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertIn("me/agy@m", self.read("sent"))
+        # Its process gone, it is not reached.
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="agy", conv="g-1", procs=[
+            {"pid": os.getpid(), "start": "Mon Jan  1 00:00:00 2001"}])))
+        n = self.append(kind="ask", task=None, to="human", text="Second?", options=[])
+        out = self.decide(f"cos-x:ask:#{n}", "approve", code=1)
+        self.assertIn("the chief was not reached", out)
 
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.

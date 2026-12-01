@@ -28,7 +28,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py", "doorbell": "doorbell.py",
+           "restart-stale": "restart.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -132,7 +132,8 @@ HELP = (
             "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
             "the chief's terms as its cos-chief agent, skipping permissions as agx does",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
-            "ledger stays held until both exit")),
+            "ledger stays held until both exit",
+            "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--code-mode] [--dry-run]",
@@ -233,6 +234,11 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
+        ("side", "<ledger>", "the chief's side pane: what needs you, and the open requests", "w", ("side <ledger>",), (
+            "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal",
+            "its keys decide the top item as `cos queue --next`'s do, through the same code",
+            "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
+            "it refuses inside an agent, as `cos decide` does")),
         ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
          "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
             "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",

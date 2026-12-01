@@ -312,6 +312,17 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
+def open_side(ledger):
+    """`cos side` beside this chief's Rex pane, a third of its tab (README's Side pane); Rex failing costs a warning,
+    never the chief."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import side
+    try:
+        side.open_pane(str(ledger), os.environ["REX_BLOCK"])
+    except (side.leadpane.Error, LookupError, TypeError) as exc:
+        print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
+
+
 def launch(args):
     harness = "claude"
     if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
@@ -320,6 +331,10 @@ def launch(args):
         if harness not in HARNESSES:
             print("cos chief: --harness takes claude or agy", file=sys.stderr)
             return 2
+    args = list(args)
+    with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
+    if not with_side:
+        args.remove("--no-side")
     try:
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
@@ -371,6 +386,8 @@ def launch(args):
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     **({"harness": harness} if harness == "agy" else {})})
+        if with_side and os.environ.get("REX_BLOCK") and not (args[:1] and args[0] in NO_SESSION):
+            open_side(ledger)
         if harness == "agy":
             # agy hands its tool shells what it inherited: another harness's id there would name the wrong caller.
             env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
