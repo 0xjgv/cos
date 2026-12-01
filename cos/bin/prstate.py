@@ -30,6 +30,7 @@ CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
+STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
 # shortcut: the query reads 50 reviews and review requests, 100 threads, the last 5
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
 # shortcut: the query reads the last 5 PR conversation comments and review bodies; a
@@ -390,18 +391,18 @@ def one_line(text):
 
 def board(prs, live, rows, inbox=None, activity=None, human=()):
     """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
-    tasks whose lead has a pane, activity maps a task to (pane state, prompt), human holds the lines for asks and
-    answers waiting in the inbox, first under needs the human."""
+    tasks whose lead has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines
+    for asks and answers waiting in the inbox, first under needs the human."""
     live = f" {live} "
     out = [inbox_line(inbox)]
-    groups = {"needs the human": list(human), "leads working": [], "quiet": []}
+    groups = {"needs the human": list(human), "leads stuck": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
         gone = f" {t['id']} " not in live
-        state, prompt = (activity or {}).get(t["id"], ("unknown", ""))
-        worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else state
+        shown, prompt, state = (activity or {}).get(t["id"], ("unknown", "", "unknown"))
+        worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else shown
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")
         url = fields.get("pr") or ""
@@ -409,7 +410,8 @@ def board(prs, live, rows, inbox=None, activity=None, human=()):
         group = "quiet"
         if not url:
             if not nxt and not gone:
-                group = "leads working"
+                nxt = STUCK.get(state, "")
+                group = "leads stuck" if nxt else "leads working"
             nxt = nxt or ("resume" if gone else "human answers" if state == "waiting_input" else "lead working")
             line = f"{head} no PR worker={worker} next: {nxt}"
         elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:

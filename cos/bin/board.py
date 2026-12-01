@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cos board: each open task's line, grouped under needs the human, leads working and quiet, then what changed in
-the last 24h.
+"""cos board: each open task's line, grouped under needs the human, leads stuck, leads working and quiet, then what
+changed in the last 24h.
 
   cos board [--live] [--all]
 
@@ -60,7 +60,8 @@ def from_rex(rows, workers, env):
         _, mine = effects.lead_panes(t, workers)
         records = effects.pane_records(mine[0], env) if len(mine) == 1 else None
         if records is not None:
-            activity[t["id"]] = (pane_line(effects.classify(records, time.time())), effects.root(records).get("msg"))
+            state = effects.classify(records, time.time())
+            activity[t["id"]] = (pane_line(state), effects.root(records).get("msg"), state)
         if mine:
             up.append(t["id"])
     return up, activity
