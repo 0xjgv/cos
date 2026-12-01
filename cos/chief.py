@@ -19,8 +19,9 @@ KINDS = {h["cli"]: kind for kind, h in HARNESSES.items()}
 CODEX_MODEL = "gpt-6.2-astra"
 CODEX_CONFIG = {"model_reasoning_effort": "xhigh", "model_verbosity": "low"}
 # The events cos's hook reads, passed to every chief per session. Where the user's own Claude Code settings run it
-# too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once.
-CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+# too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a prompt is filed
+# once.
+CHIEF_HOOKS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 # The variables a Codex chief's tool shells get beside the core ones, which the user's shell_environment_policy may
 # keep to: the ledger, the role, the Rex pane and cos's own settings.
 CODEX_SHELL_ENV = ("LEDGER_", "COS_", "REX_")
@@ -256,8 +257,9 @@ def agy_folder(ledger, terms):
     # `|| true`: agy blocks every shell command when a PreToolUse hook fails, and runs it on empty output.
     hook = {"command": "cos claim-hook --harness antigravity || true"}
     on_shell = [{"matcher": "run_command", "hooks": [hook]}]
-    hooks = {"cos": {"SessionStart": [hook], "PreToolUse": on_shell, "PostToolUse": on_shell, "Stop": [hook]},
-             **reason_hooks}
+    # PreInvocation is agy's UserPromptSubmit: cos claim-hook reads a turn's first one as the human's prompt.
+    hooks = {"cos": {"SessionStart": [hook], "PreInvocation": [hook], "PreToolUse": on_shell, "PostToolUse": on_shell,
+                     "Stop": [hook]}, **reason_hooks}
     (plugin / "plugin.json").write_text(json.dumps({"name": AGY_AGENT, "description": "cos chief hooks and Reason"}))
     (plugin / "hooks.json").write_text(json.dumps(hooks, indent=1))
     mcp = plugin / "mcp_config.json"

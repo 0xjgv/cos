@@ -106,7 +106,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         cos_hooks = hooks["cos"]
         self.assertEqual({e: [h["command"] for g in cos_hooks[e] for h in g.get("hooks", [g])] for e in cos_hooks},
                          {e: ["cos claim-hook --harness antigravity || true"]
-                          for e in ("SessionStart", "PreToolUse", "PostToolUse", "Stop")})
+                          for e in ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")})
         self.assertEqual([g["matcher"] for e in ("PreToolUse", "PostToolUse") for g in cos_hooks[e]],
                          ["run_command", "run_command"])
         rec = self.recorded()
@@ -323,7 +323,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
-            **{e: [{"hooks": [hook]}] for e in ("SessionStart", "Stop", "SessionEnd")}})
+            **{e: [{"hooks": [hook]}] for e in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
