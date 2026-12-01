@@ -79,13 +79,22 @@ def is_request(t):
     return t["fields"].get("kind") == "request"
 
 
-def request_view(s, t):
-    """Request t's status and owners, derived from its children: the tasks whose request field names it and the inbox
-    items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live children work;
-    then a reopened request, or one with no done child task, is the chief's (an answered ask hands it back to the chief:
-    a decision alone is not the work done); else it is done. A closed request has no owner."""
-    kids = [c for c in s.tasks.values() if c["fields"].get("request") == t["id"]]
-    items = [i for i in s.items.values() if i["task"] == t["id"]]
+def request_views(s):
+    """Each request's status, owners and children, by id: one pass over the tasks and items, not one per request."""
+    kids, items = {}, {}
+    for c in s.tasks.values():
+        kids.setdefault(c["fields"].get("request"), []).append(c)
+    for i in s.items.values():
+        items.setdefault(i["task"], []).append(i)
+    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []))
+            for t in s.tasks.values() if is_request(t)}
+
+
+def request_view(t, kids, items):
+    """Request t's status and owners, derived from its children: kids, the tasks whose request field names it, and
+    items, the inbox items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live
+    children work; then a reopened request, or one with no done child task, is the chief's (an answered ask hands it
+    back to the chief: a decision alone is not the work done); else it is done. A closed request has no owner."""
     children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
     asks = {i["to"] for i in items if i["status"] == "open"}
     live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}

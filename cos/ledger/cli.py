@@ -266,9 +266,11 @@ def cmd_board(store, a):
     s, events, _ = load(store)
     # Requests stay out of tasks, which every reader of the board takes for leads' work.
     tasks = [t for t in s.tasks.values() if not model.is_request(t) and (a.all or t["state"] not in model.ENDED)]
-    rows = [{**t, "asks": sum(1 for i in s.inbox() if i["task"] == t["id"])} for t in tasks]
+    asks = Counter(i["task"] for i in s.inbox())
+    rows = [{**t, "asks": asks[t["id"]]} for t in tasks]
     counts = Counter(i["to"] for i in s.inbox())
-    requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **model.request_view(s, t),
+    views = model.request_views(s)
+    requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **views[t["id"]],
                  "created": t["created"], "updated": t["updated"]} for t in s.tasks.values() if model.is_request(t)]
     requests = [r for r in requests if a.all or r["status"] not in model.ENDED]
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
