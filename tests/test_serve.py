@@ -18,6 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import serve  # noqa: E402
+import reaper  # noqa: E402
 
 
 def wait_for(check, timeout=30):
@@ -87,8 +88,11 @@ class ServeTests(unittest.TestCase):
 
     def spawn(self, *args, code=None):
         code = code or f"import sys; from cos import serve; sys.exit(serve.main({list(args)!r}))"
+        group = reaper.start()
+        self.addCleanup(reaper.stop, group)
         proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+                                stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL,
+                                process_group=group.pid)
         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
         return proc
 

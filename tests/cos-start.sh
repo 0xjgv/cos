@@ -12,8 +12,12 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
-# else sent is logged, so a start that sends to Restate fails.
-python3 -c 'import http.server, json, os, sys
+# else sent is logged, so a start that sends to Restate fails. It exits when its stdin, a FIFO this shell holds open
+# as fd 9, closes: when this test dies, by SIGKILL too.
+mkfifo "$tmp/hold"
+exec 9<>"$tmp/hold"
+python3 -c 'import http.server, json, os, sys, threading
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
@@ -33,7 +37,7 @@ class Ingress(http.server.BaseHTTPRequestHandler):
         pass
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
 print(server.server_port, flush=True)
-server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" &
+server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" <"$tmp/hold" 9>&- &
 ingress=$!
 for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
 export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")

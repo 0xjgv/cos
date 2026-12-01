@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import reaper
+
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
 
@@ -572,9 +574,12 @@ class Queue(unittest.TestCase):
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def serve(self):
+        group = reaper.start()
+        self.addCleanup(reaper.stop, group)
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
                                    "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
+                                  stdin=subprocess.DEVNULL, process_group=group.pid)
         self.addCleanup(server.stderr.close)
         self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait)
