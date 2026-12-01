@@ -4,7 +4,7 @@ the first tab with room taken, two tabs in;
 a tab's size from its own sized panes first (a wide tab never sizes a narrow one),
 else another playground tab's,
 else the caller's own tab's (`REX_BLOCK`: 218x71 takes a second lead beside the first),
-else none (a new tab: no caller pane, a caller tab too small, unsized, read in part or unreadable),
+else none (a new tab: no caller pane, a caller tab too small, unsized, sized in one pane of two (a zoomed pane would scale past the tab), read in part or unreadable),
 a tab with a pane Rex cannot size taking no lead (never sized by a wider tab or the caller's);
 a size read from part of a tab a lower bound (243 columns refuse a third column, 246 take it);
 a tab rearranged out of plain-stack columns taking no lead;

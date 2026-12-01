@@ -181,6 +181,13 @@ class Launch(Case):
         argv, _ = self.caller_sized(screen=(150, 40))  # two columns of 74
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
+    def test_a_caller_tab_with_one_pane_sized_takes_a_new_tab(self):
+        # A client showing one pane of the chief's 218x71 tab alone (zoomed) sizes it 218x71; scaled by its half
+        # share, as if the tab were 438x71, two leads would fit. Only a tab a client sized in every pane counts.
+        zoomed = blocks(chief_view())[0]["block_id"]
+        argv, _ = self.caller_sized(screen=(438, 71), shown=lambda b: b == zoomed)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
     def test_a_caller_tab_no_client_sized_or_read_in_part_takes_a_new_tab(self):
         argv, _ = self.caller_sized(shown=lambda block: False)
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])

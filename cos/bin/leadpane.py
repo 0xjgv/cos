@@ -94,11 +94,12 @@ def layout(window):
     return layers[0].get("layout") if len(layers) == 1 else None
 
 
-def measure(session, window):
+def measure(session, window, whole=False):
     """(columns, rows) of a tab, at least: from its panes a Rex client has sized (a desired size), each axis read
     from the pane with the largest share of it (rect) and rounded down, since Rex rounds each pane to whole cells;
     None when no pane is sized (a pane no client has shown reads 80x24 with no desired size), and False when Rex
-    cannot size one of them, so a tab read in part is never taken for another tab's size."""
+    cannot size one of them, so a tab read in part is never taken for another tab's size. whole: None unless every
+    pane is sized, since a client that shows one pane alone (zoomed) sizes it as the whole tab."""
     best = [(0, 0), (0, 0)]  # (share, cells) per axis
     for leaf in tips(layout(window)):
         rect = leaf.get("rect") or ()
@@ -110,6 +111,8 @@ def measure(session, window):
             return False
         cells = (got.get("columns"), got.get("rows")) if isinstance(got, dict) and got.get("desired") else (0, 0)
         if not all(isinstance(c, int) and c > 0 for c in cells):
+            if whole:
+                return None
             continue
         best = [max(b, (share, c)) for b, share, c in zip(best, rect[2:], cells)]
     if not all(share > 0 for share, _ in best):
@@ -170,13 +173,14 @@ def spot(ledger, owner, ignore=None):
         return sizes[key]
 
     def callers():
-        """The caller's own tab's size, or None: only an estimate, so a caller Rex cannot read never fails a launch."""
+        """The caller's own tab's size when a client sized every pane of it, else None: a guess for another tab must
+        never exceed that tab, and a caller Rex cannot read never fails a launch."""
         here = os.environ.get("REX_BLOCK")
         if not near:
             try:
                 found = view(here) if here else None
                 tab = window_of(found, here) if found else None
-                near.append(size_of(found["session_id"], tab) if tab and layout(tab) else None)
+                near.append(measure(found["session_id"], tab, whole=True) if tab and layout(tab) else None)
             except (Error, LookupError, TypeError):
                 near.append(None)
         return near[0]
