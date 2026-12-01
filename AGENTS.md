@@ -49,6 +49,7 @@ Moved from `~/.utils` at 5cda6bf.
   Nothing supervises a lead but `cos revive --auto`, which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand), and `PR.report`, which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Leads, sessions and the chief never poll; keep it that way.
+  The one exception is local and spends no model turn: an agy chief's `cos doorbell` reads this machine's Reason every few seconds and types one line into the idle chief's pane when it holds mail, since Reason hands an Antigravity CLI session its mail only at its next turn.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.

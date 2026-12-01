@@ -122,9 +122,9 @@ def undim(text):
     return "".join(out)
 
 
-def prompt(pane):
+def prompt(pane, marker=PROMPT):
     """What is typed on the session's prompt, or None when no prompt shows."""
-    return prompt_line(undim(vt(pane)))
+    return prompt_line(undim(vt(pane)), marker)
 
 
 def rex_send(pane, text):
@@ -170,14 +170,14 @@ def rule(line):
     return len(line) > 10 and line[0] == "─" and line[-1] == "─"
 
 
-def prompt_line(text):
-    """The text on Claude Code's prompt, the one line between the screen's last two rules, or None when no prompt
-    shows there (a dialog is open)."""
+def prompt_line(text, marker=PROMPT):
+    """The text on the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
+    when no prompt shows there (a dialog is open, or the text wraps)."""
     lines = text.rstrip("\n").splitlines()
     rules = [i for i, line in enumerate(lines) if rule(line)]
-    if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(PROMPT):
+    if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(marker):
         return None
-    return lines[rules[-2] + 1][len(PROMPT):].replace("\xa0", " ").strip()
+    return lines[rules[-2] + 1][len(marker):].replace("\xa0", " ").strip()
 
 
 def ready(pane, pid):
@@ -193,30 +193,37 @@ def ready(pane, pid):
     return None if prompt_line(text) is not None else "no prompt shows"
 
 
-def type_command(pane, pid, text):
+def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",))):
     """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
     and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
     in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
-    went to the pane."""
-    why = ready(pane, pid)
+    went to the pane. check: None when the session is idle with a prompt showing, else why not (Claude Code's
+    registry by default); marker: the prompt's first character; keys: the keys before the text and the keys that
+    enter it (agy in vim mode: Esc and i, then Esc and Enter)."""
+    check = check or (lambda: ready(pane, pid))
+    before, enter = keys
+    why = check()
     if why:
         return False, why, False
-    line = prompt(pane)
+    line = prompt(pane, marker)
     if line is None:
         return False, "no prompt shows", False
     if line not in ("", text):
         return False, f"its prompt holds other text: {line[:60]!r}", False
     keyed = line == ""
     if keyed:
+        for key in before:
+            rex_key(pane, key)
         rex_send(pane, text)
         sleep(STEP_S)
-    why = ready(pane, pid)
+    why = check()
     if why:
         return False, f"after typing {text}, {why}", keyed
-    line = prompt(pane)
+    line = prompt(pane, marker)
     if line != text:
         return False, f"after typing {text}, its prompt reads {line!r}", keyed
-    rex_key(pane, "enter")
+    for key in enter:
+        rex_key(pane, key)
     return True, "", True
 
 

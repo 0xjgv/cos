@@ -71,7 +71,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         (config / "hooks.json").write_text(json.dumps({{"reason-network": {{"enabled": True,
             "Stop": [{{"type": "command", "command": "/r/reason-network hook antigravity stop", "timeout": 15}}]}}}}))
 """)
-        self.env.update(REASON_NETWORK=str(self.bin / "reason-network"), HOME=str(self.root / "home"))
+        # No Rex pane, so no doorbell outlives a test; the doorbell's own test sets one.
+        self.env.update(REASON_NETWORK=str(self.bin / "reason-network"), HOME=str(self.root / "home"), REX_BLOCK="")
         (self.root / "home").mkdir(exist_ok=True)
 
     def agy_files(self):
@@ -143,6 +144,20 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertIn("plain agy: cd ", result.stderr)
         self.assertIn("agy --conversation g-1", result.stderr)
         self.assertNotIn("CLAUDE_CONFIG_DIR", result.stderr)
+
+    def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
+        self.stub_agy()
+        log = self.root / "ledger" / "agy" / "doorbell.log"
+        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
+        self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
+        pid = self.recorded()["procs"][0]["pid"]
+        self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
+        found = lambda: subprocess.run(["pgrep", "-f", f"doorbell.py {self.root / 'ledger'}"], capture_output=True).stdout
+        self.wait_for(lambda: not found())
+        log.unlink()
+        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        time.sleep(0.5)
+        self.assertFalse(log.exists())
 
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "codex"], ["--harness"]):

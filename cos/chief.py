@@ -28,7 +28,8 @@ tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]
 You run on Antigravity CLI (agy). Where these terms name a Reason Network tool (list_team, send_message, ask_user,
 message_status), call it with call_mcp_tool on the reason-network server (`{AGY_AGENT}_reason-network` when this
 chief's plugin supplies it). Your conversation is antigravity:$ANTIGRAVITY_CONVERSATION_ID: use it where the terms
-say claude-code:$CLAUDE_CODE_SESSION_ID. Mail from leads waits for your next turn.
+say claude-code:$CLAUDE_CODE_SESSION_ID. Reason hands you mail only when you take a turn: a line `cos: you have
+mail.` typed into your prompt is cos's doorbell; read the mail it brings and act on it.
 
 """
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
@@ -245,6 +246,26 @@ def agy_folder(ledger, terms):
     return root.parent
 
 
+def doorbell(ledger, env):
+    """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
+    for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
+    agy = os.getpid()
+    if os.fork():
+        return
+    try:
+        os.setsid()
+        log = os.open(ledger / "agy" / "doorbell.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.dup2(log, 1)
+        os.dup2(log, 2)
+        os.execve(sys.executable, [sys.executable, "-m", "cos.cli", "doorbell", str(ledger), str(agy),
+                                   os.environ["REX_BLOCK"], *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])],
+                  env)
+    finally:
+        os._exit(1)
+
+
 def launch(args):
     harness = "claude"
     if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
@@ -310,6 +331,8 @@ def launch(args):
             env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
             command = ["agy", "--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT, "--model", AGY_MODEL,
                        "--dangerously-skip-permissions", *args]
+            if os.environ.get("REX_BLOCK") and args[:1] not in ([a] for a in NO_SESSION):
+                doorbell(ledger, env)
             os.execvpe(command[0], command, env)
         settings = {"outputStyle": "Concise", "advisorModel": "off"}
         command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),

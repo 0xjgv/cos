@@ -1,0 +1,158 @@
+"""cos doorbell (cos/bin/doorbell.py): an agy chief's doorbell types one line into the chief's empty composer when
+Reason holds unread mail for it and it is idle, through restart.type_command. Rex, Reason, agy's settings and the
+clock are faked; nothing real runs."""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import doorbell  # noqa: E402
+import restart  # noqa: E402
+
+RULE = "─" * 80
+
+
+class Agy:
+    """An agy chief in a Rex pane, as the experiments saw it: Reason's view of it (status, unread) and its screen,
+    whose composer is the `>` line between the last two rules; in vim mode (editorMode: vim) a key typed in normal
+    mode is a command, so text lands only after `i`, and Enter submits only from normal mode."""
+
+    def __init__(self, vim=False):
+        self.vim, self.insert = vim, not vim
+        self.status, self.unread = "idle", 1
+        self.composer, self.keys, self.after_type, self.submitted = "", [], None, []
+
+    def who(self):
+        return {"address": "me/chief-antigravity", "agent": "antigravity", "status": self.status,
+                "unread": self.unread, "is_me": True}
+
+    def screen(self):
+        foot = ("-- INSERT --" if self.vim and self.insert else "? for shortcuts") + "   auto · cos-chief"
+        return "\n".join(["  Waiting for skel-1's DONE.", "", RULE, ">" + (" " + self.composer if self.composer else ""),
+                          RULE, foot]) + "\n"
+
+    def send(self, text):
+        self.keys.append(("send", text))
+        if not self.insert:  # vim normal mode: the keys are commands, not text
+            return
+        self.composer += text
+        if self.after_type:
+            hook, self.after_type = self.after_type, None
+            hook(self)
+
+    def key(self, name):
+        self.keys.append(("key", name))
+        if name == "escape" and self.vim:
+            self.insert = False
+        elif name == "i" and self.vim and not self.insert:
+            self.insert = True
+        elif name == "enter" and (not self.vim or not self.insert) and self.status == "idle":
+            self.submitted.append(self.composer)
+            self.composer, self.unread = "", 0
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.a = Agy()
+        self.t = 1_000_000.0
+        self.pane = {"session": "block:c", "block": "block:c"}
+        patches = [
+            mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
+            mock.patch.object(restart, "screen", lambda pane: self.a.screen()),
+            mock.patch.object(restart, "vt", lambda pane: self.a.screen()),
+            mock.patch.object(restart, "rex_send", lambda pane, text: self.a.send(text)),
+            mock.patch.object(restart, "rex_key", lambda pane, key: self.a.key(key)),
+            mock.patch.object(doorbell, "me", lambda conv: self.a.who() if conv == "antigravity:g-1" else None),
+            mock.patch.object(doorbell, "vim", lambda: self.a.vim),
+            mock.patch.object(doorbell, "now", lambda: self.t),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def ring(self):
+        return doorbell.ring(self.pane, "antigravity:g-1")
+
+
+class Ring(Base):
+    def test_an_idle_chief_with_mail_gets_the_line_and_enter(self):
+        self.assertTrue(self.ring()[0])
+        self.assertEqual(self.a.keys, [("send", doorbell.LINE), ("key", "enter")])
+        self.assertEqual(self.a.submitted, [doorbell.LINE])
+
+    def test_vim_mode_types_after_i_and_enters_from_normal_mode(self):
+        self.a = Agy(vim=True)
+        self.assertTrue(self.ring()[0])
+        self.assertEqual(self.a.keys, [("key", "escape"), ("key", "i"), ("send", doorbell.LINE),
+                                       ("key", "escape"), ("key", "enter")])
+        self.assertEqual(self.a.submitted, [doorbell.LINE])
+
+    def test_a_half_typed_human_prompt_gets_no_key(self):
+        for vim in (False, True):
+            self.a = Agy(vim=vim)
+            self.a.composer = "half a thought"
+            self.assertFalse(self.ring()[0])
+            self.assertEqual((self.a.keys, self.a.composer), ([], "half a thought"))
+
+    def test_a_busy_chief_gets_no_key(self):
+        self.a.status = "busy"
+        self.assertFalse(self.ring()[0])
+        self.assertEqual(self.a.keys, [])
+
+    def test_a_turn_starting_between_the_checks_gets_no_enter(self):
+        self.a.after_type = lambda a: setattr(a, "status", "busy")
+        ok, why, keyed = self.ring()
+        self.assertEqual((ok, keyed), (False, True))
+        self.assertIn("not idle", why)
+        self.assertEqual(self.a.keys, [("send", doorbell.LINE)])
+
+    def test_a_human_typing_between_the_checks_gets_no_enter(self):
+        self.a.after_type = lambda a: setattr(a, "composer", a.composer + "x")
+        self.assertFalse(self.ring()[0])
+        self.assertEqual(self.a.keys, [("send", doorbell.LINE)])
+
+    def test_no_prompt_on_screen_gets_no_key(self):
+        with mock.patch.object(restart, "vt", lambda pane: "a dialog\n"):
+            self.assertFalse(self.ring()[0])
+        self.assertEqual(self.a.keys, [])
+
+
+class Loop(Base):
+    def run_loop(self, steps, conv="g-1"):
+        ledger = self.tmp / "ledger"
+        ledger.mkdir(exist_ok=True)
+        (ledger / "chief.json").write_text(json.dumps({"conv": conv, "harness": "agy", "procs": []}))
+        left = iter(range(steps))
+        with mock.patch.object(doorbell, "alive", lambda pid: next(left, None) is not None), \
+                mock.patch.object(doorbell, "sleep", lambda s: setattr(self, "t", self.t + s)), \
+                redirect_stdout(io.StringIO()):
+            doorbell.main(ledger, 77, self.pane)
+
+    def test_mail_rings_once_and_the_answered_mail_rings_no_more(self):
+        self.run_loop(5)
+        self.assertEqual(self.a.submitted, [doorbell.LINE])
+
+    def test_mail_left_unread_rings_again_only_after_a_while(self):
+        self.a.key = lambda name: self.a.keys.append(("key", name))  # the turn never reads its mail
+        self.run_loop(int(doorbell.AGAIN_S / doorbell.STEP_S) + 2)
+        self.assertEqual(self.a.keys.count(("key", "enter")), 2)
+
+    def test_no_mail_or_no_conversation_yet_rings_nothing(self):
+        self.a.unread = 0
+        self.run_loop(3)
+        self.a.unread = 1
+        self.run_loop(3, conv=None)
+        self.assertEqual(self.a.keys, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

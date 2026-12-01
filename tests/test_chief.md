@@ -29,3 +29,4 @@ Reason's MCP server and hooks come from a stub `reason-network setup --no-servic
 the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
+An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.

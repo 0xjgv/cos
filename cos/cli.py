@@ -28,7 +28,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py",
+           "restart-stale": "restart.py", "doorbell": "doorbell.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -229,6 +229,12 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
+        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
+         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
+            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
+            "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
+            "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
+            "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
