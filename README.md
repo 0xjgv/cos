@@ -143,7 +143,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 
 launchd keeps `cos serve` running whether or not a chief is live, and nothing in it supervises a lead.
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
-A chief runs leads in parallel only on disjoint files or in separate repos, and orders leads whose files overlap with `after=`.
+A chief runs leads in parallel only on disjoint files or in separate repos, and orders the merges of leads whose files overlap with `after=`, or holds the second with `wait_for=`.
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 Closing a whole Rex session closes the worker panes it contains.
 
