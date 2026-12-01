@@ -3,11 +3,11 @@
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
 runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
 machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
-else off>, "auto_revive" and "auto_restart": <off: `cos serve` stops running `cos revive --auto` or
-`cos restart-stale --auto`; else on>}, kept in <state root>/machine.json so the hooks and the host name their machine
-with no network call.
+else off>, "auto_revive", "auto_restart" and "auto_watchdog": <off: `cos serve` stops running `cos revive --auto`,
+`cos restart-stale --auto` or `cos watchdog --auto`; else on>}, kept in <state root>/machine.json so the hooks and the
+host name their machine with no network call.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off]]
 """
 import json
 import os
@@ -19,9 +19,10 @@ import effects
 from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
-         "[--auto-revive on|off] [--auto-restart on|off]]")
-NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart")
-CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off")}
+         "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off]]")
+NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog")
+CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
+           "auto_watchdog": ("on", "off")}
 
 
 def flag(key):
@@ -38,8 +39,8 @@ def valid(m):
 
 
 def read():
-    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart}, or None
-    when it is missing or malformed."""
+    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
+    auto_watchdog}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
