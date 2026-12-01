@@ -19,7 +19,7 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "plugins", "memory", "permission_mode")
+CLAUDE_ONLY = ("skills", "skills_on", "plugins", "memory", "permission_mode")
 # shortcut: the choices `claude --help` lists for --permission-mode; update when Claude Code adds one.
 PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual", "plan")
 
@@ -50,7 +50,7 @@ def find(name):
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split skill, plugin and inline lists on commas."""
+    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -66,7 +66,7 @@ def parse(path):
     if mode and mode not in PERMISSION_MODES:
         raise ModeError(f"profile {path.parent.name}: unknown permission_mode '{mode}': "
                         f"use one of {', '.join(PERMISSION_MODES)}")
-    for key in ("skills", "plugins", "inline"):
+    for key in ("skills", "skills_on", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if not body.strip():
@@ -137,6 +137,9 @@ def settings(meta, name, path, worktree):
             if directory.is_dir():
                 found |= {p.name for p in directory.iterdir() if (p / "SKILL.md").is_file()}
         out["skillOverrides"] = {s: "off" for s in sorted(found - keep)}
+    if "skills_on" in meta:
+        # After the skills list, so a name in both stays on. On here beats an off in the user's settings.
+        out.setdefault("skillOverrides", {}).update({s: "on" for s in meta["skills_on"]})
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
     memory = Path(meta["memory"]).expanduser() if meta.get("memory") else state_root() / "profiles" / name / "memory"

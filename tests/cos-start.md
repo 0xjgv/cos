@@ -37,7 +37,7 @@ its plugin's user-scope install path filled in,
 kept by `--recover`,
 refused with it,
 and refused before any change for an unknown profile or a plugin missing from the lead's Claude Code;
-the profile's settings (enabled plugins, memory directory made) passed as `--settings`, by `--recover` too, never by `--dry-run`, and with no `--settings` in rex-agents one line and no flag;
+the profile's settings (`poteto`'s skills turned on, enabled plugins, memory directory made) passed as `--settings`, by `--recover` too, never by `--dry-run`, and with no `--settings` in rex-agents one line and no flag;
 a user profile's harness, skills and plugins in the launch and its `harness=` field, `--harness` overriding it, refused when malformed and with `--recover`, which keeps the task's harness, and a codex harness launched with no Claude flags),
 a profile's `permission_mode` as the launch's `--permission-mode` (`--dry-run` too, and `--recover` through the task's profile),
 `bypassPermissions` with no such field,

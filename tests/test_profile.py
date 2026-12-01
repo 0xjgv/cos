@@ -87,6 +87,14 @@ class ResolveTests(unittest.TestCase):
             "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False},
             "autoMemoryDirectory": str(self.tmp / "home/mem")})
 
+    def test_skills_on_turns_a_skill_on_alone_and_over_the_skills_list(self):
+        self.profile("alone", "skills_on: other, absent\n")
+        self.assertEqual(profiles.resolve("alone")["settings"]["skillOverrides"], {"other": "on", "absent": "on"})
+        self.profile("both", "skills: craft\nskills_on: other\n")
+        self.assertEqual(profiles.resolve("both")["settings"]["skillOverrides"], {"other": "on"})
+        self.assertEqual(profiles.parse(profiles.find("poteto"))[0]["skills_on"],
+                         ["how", "why", "blast-radius", "benchmark-checklist"])
+
     def test_inline_names_plugin_and_absolute_files_in_order(self):
         extra = self.tmp / "extra.md"
         extra.touch()
@@ -151,6 +159,7 @@ class ResolveTests(unittest.TestCase):
     def test_refusals(self):
         self.profile("missing", "plugins: nope@x\n")
         self.profile("codex", "harness: codex:gpt-6.1-sol\nskills: craft\nmemory: /m\n")
+        self.profile("codex-on", "harness: codex:gpt-6.1-sol\nskills_on: how\n")
         self.profile("relative", "memory: mem\n")
         self.profile("codex-mode", "harness: codex:gpt-6.1-sol\npermission_mode: plan\n")
         self.profile("claude-with-codex-plugin", "codex_plugin: pstack@pstack-claude\n")
@@ -159,6 +168,7 @@ class ResolveTests(unittest.TestCase):
         self.profile("rel", "inline: notes.md\n")
         for name, error in (("missing", "profile missing needs the Claude Code plugin nope@x: claude plugin install nope@x"),
                             ("codex", "profile codex: skills, memory apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
+                            ("codex-on", "profile codex-on: skills_on apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("codex-mode", "profile codex-mode: permission_mode apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("relative", "profile relative: memory must be an absolute path: mem"),
                             ("claude-with-codex-plugin", "profile claude-with-codex-plugin: codex_plugin applies to codex harnesses only, not claude:opus:medium"),
