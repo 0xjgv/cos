@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -382,8 +382,9 @@ class Watchdog(unittest.TestCase):
 
     def test_bad_usage(self):
         for argv in (["--bogus"], ["--auto", "--auto"], ["x"]):
-            with redirect_stdout(io.StringIO()):
+            with redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(watchdog.main(argv), 2, argv)
+            self.assertEqual(err.getvalue(), "usage: cos watchdog [--auto]\n")
         self.assertEqual(self.sent(), [])
 
 
