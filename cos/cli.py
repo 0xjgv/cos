@@ -934,11 +934,12 @@ def _machine_problems(procs):
 
 
 def _sweep_problems():
-    """Each `cos serve` loop late, as {key: text}: its <state root>/.sweeps/<name> stamp (`serve.stamp`) older than
-    the deadline it holds by `serve.uptime()`, which stops while the machine sleeps and restarts at boot, since a
-    machine asleep or off runs no loop. A stamp that holds no deadline and uptime is skipped, and no stamp (cos serve
-    never ran here) is no problem."""
-    problems, now = {}, serve_loop.uptime()
+    """The `cos serve` loops late, as one problem {"sweep": text}, since one hung cos serve stalls them all: a loop is
+    late when its <state root>/.sweeps/<name> stamp (`serve.stamp`) is older than the deadline it holds by
+    `serve.uptime()`, which stops while the machine sleeps and restarts at boot, since a machine asleep or off runs no
+    loop. A stamp that holds no deadline and uptime is skipped, and no stamp (cos serve never ran here) is no
+    problem."""
+    late, now = [], serve_loop.uptime()
     for found in sorted((profile_config.state_root() / ".sweeps").glob("*")):
         try:
             deadline, at = found.read_text().split()
@@ -947,11 +948,14 @@ def _sweep_problems():
             continue
         # An uptime past now's means a boot since the stamp: count from the boot.
         if (now - at if at <= now else now) > deadline:
-            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(done))
-            problems[f"sweep:{found.name}"] = (f"cos serve's {found.name} loop last completed a pass at {when}, past "
-                                               f"its deadline of {deadline} s: cos serve is hung or down here; its "
-                                               f"log is ~/.local/state/cos/cos-launchd.log; restart it with {KICK}")
-    return problems
+            late.append(f"{found.name} (last pass {time.strftime('%Y-%m-%d %H:%M', time.localtime(done))}, "
+                        f"deadline {deadline} s)")
+    if not late:
+        return {}
+    loops = " and ".join([", ".join(late[:-1]), late[-1]] if len(late) > 1 else late)
+    return {"sweep": f"cos serve is hung or down here: its loop{'s' if len(late) > 1 else ''} {loops} "
+                     f"{'are' if len(late) > 1 else 'is'} late; its log is ~/.local/state/cos/cos-launchd.log; "
+                     f"restart it with {KICK}"}
 
 
 def _alert(problems):

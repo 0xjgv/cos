@@ -417,5 +417,16 @@ class Guards(unittest.TestCase):
                          done.stderr)
 
 
+class MakeTestEnv(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("LEDGER_AS") == "leaked-ledger-as", "runs under make test's environment")
+    def test_a_pop_up_under_make_test_reaches_no_one(self):
+        """make test points REASON_NETWORK where nothing runs: a test that forgets its Reason stub sends nothing."""
+        # First, so a missing guard fails here and the pop-up below never reaches the human.
+        self.assertFalse(os.access(effects.REASON, os.X_OK), f"{effects.REASON} runs: a test could pop up the human")
+        import deliver
+        with mock.patch.object(deliver.machine, "notify_to", return_value="someone/cos-actions"):
+            self.assertFalse(deliver.popup("cos: a test that forgot its stub"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,7 +49,12 @@ else to `who`'s: a problem that persists not sent again,
 one that cleared and came back sent again,
 a failed send or `who` sent again next run;
 two runs at once (a stub send that sleeps) popping a problem up once;
-a `cos serve` loop's `.sweeps/<name>` stamp older than the deadline it holds by the uptime clock it holds, a problem line naming the loop, its mtime, its deadline, the log and both restart commands, popped up once and printed by plain `cos doctor` too;
+`cos serve` loops whose `.sweeps/<name>` stamps are older than the deadline each holds by the uptime clock it holds,
+one problem line naming each late loop with its mtime and deadline,
+the log and both restart commands,
+popped up once,
+not again when a third loop goes late,
+and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;

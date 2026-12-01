@@ -979,22 +979,28 @@ class DoctorTests(unittest.TestCase):
         then = time.time() - age - asleep
         os.utime(stamp, (then, then))
 
-    def test_a_late_sweep_is_a_problem_popped_up_once(self):
+    def test_late_sweeps_are_one_problem_popped_up_once(self):
         self.sweep("restart-stale", 1000)
         self.sweep("revive", 10)
-        self.sweep("doctor", 1000, "2700")
+        self.sweep("doctor", 3000, "2700")
         got = self.doctor("--alert")
         self.assertEqual(got.returncode, 1, got.stdout)
         [line] = got.stdout.splitlines()
         kick = (f"`launchctl kickstart -k gui/{os.getuid()}/com.0xjgv.cos` "
                 "(a LaunchDaemon: `sudo launchctl kickstart -k system/com.0xjgv.cos`)")
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime((self.state / ".sweeps/restart-stale").stat().st_mtime))
-        self.assertTrue(line.startswith(f"PROBLEM cos serve's restart-stale loop last completed a pass at {when}, "), line)
-        for want in ("deadline of 900 s", "cos serve is hung or down here", "~/.local/state/cos/cos-launchd.log", kick):
+        when = {n: time.strftime("%Y-%m-%d %H:%M", time.localtime((self.state / ".sweeps" / n).stat().st_mtime))
+                for n in ("doctor", "restart-stale")}
+        self.assertTrue(line.startswith("PROBLEM cos serve is hung or down here: its loops doctor (last pass "
+                                        f"{when['doctor']}, deadline 2700 s) and restart-stale (last pass "
+                                        f"{when['restart-stale']}, deadline 900 s) are late; "), line)
+        for want in ("~/.local/state/cos/cos-launchd.log", kick):
             self.assertIn(want, line)
-        self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + line[8:]], ["sweep:restart-stale"]))
-        self.assertEqual(self.doctor("--alert").stdout, line + "\n")
-        self.assertEqual(len(self.pops()), 1, "a sweep that stays late pops up once")
+        self.assertNotIn("revive", line)
+        self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + line[8:]], ["sweep"]))
+        self.sweep("revive", 1000)  # a third loop late too: the same hung serve, no second pop-up
+        self.assertEqual(len(self.doctor("--alert").stdout.splitlines()), 1)
+        self.assertEqual(len(self.pops()), 1, "one hung cos serve pops up once")
+        line = self.doctor("--alert").stdout.splitlines()[0]
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [line]), got.stdout)
 
@@ -1021,7 +1027,7 @@ class DoctorTests(unittest.TestCase):
         deadline."""
         (self.state / ".sweeps").mkdir()
         (self.state / ".sweeps/revive").write_text("900 5000\n")
-        for up, want in ((100, []), (1000, ["sweep:revive"])):
+        for up, want in ((100, []), (1000, ["sweep"])):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
                 self.assertEqual(list(cli._sweep_problems()), want, up)
