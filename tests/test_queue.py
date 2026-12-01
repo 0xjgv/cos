@@ -195,6 +195,12 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"held": "1" * 40})
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
         self.assertEqual((ready["cos-x:ready:r"]["held"], ready["cos-x:ready:g"]["held"]), (True, False))
+        # A short sha holds it as cos evidence matches one: 7 characters or more of the head.
+        for sha, held in (("1" * 7, True), ("1" * 6, False), ("", False)):
+            self.append(kind="set", task="r", fields={"held": sha})
+            ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+            self.assertEqual(ready["cos-x:ready:r"]["held"], held, sha)
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
         self.prs["r"]["sha"] = "9" * 40
         self.sync()
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}

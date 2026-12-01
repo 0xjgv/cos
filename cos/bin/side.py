@@ -30,13 +30,13 @@ COMPACT = 60  # columns below which the pane shows the first row, counts and the
 TICK_S = 1  # each ledger's events.jsonl is stat'ed this often: 0.03% CPU over 6 ledgers, measured
 READ_S = 60  # Rex and Restate are read again this often
 GRACE_S = 1.5  # a key this soon after a refresh brings a new item to the selection is not applied to it
-ESC_S = 0.05  # an arrow key's bytes after its ESC arrive within this
+ESC_S = 0.05  # an escape sequence's bytes after its ESC arrive within this
 # What `cos chief` strips from the pane's environment, Rex's login environment included: an agent's identity there
 # would make cos decide refuse, or decide as someone else.
 AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
 ICON = {"ask": "?", "ready": "⇡", "prompt": "!", "stalled": "…"}
-MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1}  # j and the down arrow, k and the up arrow
+MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1, "\x1bOB": 1, "\x1bOA": -1}
 HELP = "Enter ★ · 1-9 pick · j/k move · a r n / s · t to-do · q"
 HELP_COMPACT = "⏎ 1-9 j k a r n / s t q"
 
@@ -66,11 +66,12 @@ def open_pane(ledger, block):
     return got["block_ids"][0], how
 
 
-def requests(found, width):
-    """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer."""
+def requests(found):
+    """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer, uncut:
+    render cuts each at a word."""
     if found is None:
         return ["ledger read failed: requests not shown"]
-    return board.requests_lines(found, width) or ["no open requests"]
+    return board.requests_lines(found, sys.maxsize) or ["no open requests"]
 
 
 def stamps():
@@ -135,14 +136,16 @@ def next_line(i):
 def listing(mine, sel, width, cap):
     """One row per item, the selected one marked, in cap rows at most: past that, a window around the selection and
     a row counting the rest."""
-    shown = len(mine) if len(mine) <= cap else cap - 1
+    shown = len(mine) if len(mine) <= cap else max(1, cap - 1)
     start = max(0, min(sel - shown // 2, len(mine) - shown))
     window, rows = mine[start:start + shown], []
     where = lambda i: "⏸ held" if i.get("held") else i["task"] or "-"
-    age_w, where_w = (max((len(f(i)) for i in window), default=0) for f in (lambda i: i["age"], where))
+    age_w = max((len(i["age"]) for i in window), default=0)
+    # The task gives way to keep 10 columns for the title: the row is "▶ ? ", title, 2 spaces, age, 2 spaces, task.
+    where_w = min(max((len(where(i)) for i in window), default=0), width - 4 - 10 - 4 - age_w)
     for n, i in enumerate(window, start):
         head = f"{'▶' if n == sel else ' '} {ICON[i['kind']]} "
-        tail = f"  {i['age']:>{age_w}}  {where(i):<{where_w}}"
+        tail = f"  {i['age']:>{age_w}}  {cut(where(i), where_w):<{where_w}}"
         room = max(10, width - len(head) - len(tail))
         rows.append(head + cut(title(i["ask"]), room).ljust(room) + tail)
     return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown else [])
@@ -177,7 +180,7 @@ def summary(asked):
             counts[owner] = 0
         else:
             return asked[0]
-    return " · ".join(f"{k} {v}" for k, v in counts.items()) or "".join(asked[:1])
+    return " · ".join(f"{k} {v}" for k, v in counts.items())
 
 
 def render(mine, sel, others, asked, todo, problems, note, size):
@@ -187,6 +190,8 @@ def render(mine, sel, others, asked, todo, problems, note, size):
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
+    # The problems, the last key's result and the keys win the rows; past them, their last lines.
+    tail = list(problems) + wrap(note, width) + [HELP_COMPACT if width < COMPACT else HELP]
     if width < COMPACT:
         lines = wrap(next_line(i), width)
         if len(lines) > 2:
@@ -199,20 +204,19 @@ def render(mine, sel, others, asked, todo, problems, note, size):
                 lines.append("> " + cut(title(i["ask"]), width - 2))
                 lines += [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)]
             lines.append(f"TO-DO  {summary(asked)}")
-        keys = HELP_COMPACT
     else:
         counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
         lines = [next_line(i), spread(f"NEEDS YOU ({len(mine)})",
                                       f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
-        lines += listing(mine, sel, width, max(3, rows // 4)) + ["─" * width]
+        # A quarter of the rows, 3 at least, but never so many that the selected row falls below what shows.
+        cap = max(1, min(max(3, rows // 4), rows - 1 - len(tail) - 2))
+        lines += listing(mine, sel, width, cap) + ["─" * width]
         if todo:
             lines += [spread("TO-DO", "t close", width)] + asked
         else:
-            lines += detail(i, width) + ["─" * width] if i else []
+            if i:
+                lines += detail(i, width) + ["─" * width]
             lines.append(spread(f"TO-DO  {summary(asked)}", "t open", width))
-        keys = HELP
-    tail = list(problems) + wrap(note, width) + [keys]
-    # The problems, the last key's result and the keys win the rows; past them, their last lines.
     return [cut(line, width) for line in lines[:max(0, rows - 1 - len(tail))] + tail][-(rows - 1):]
 
 
@@ -231,14 +235,28 @@ def refresh(ledger, passed, read, reads):
 
 
 def key(fd):
-    """One key from the terminal: a byte, or an arrow's escape sequence whole."""
+    """One key from the terminal: a byte, or an escape sequence whole, read while each byte comes within ESC_S, to
+    its end: a CSI's (ESC [) final byte, an SS3's (ESC O) one byte, else the byte after ESC. Two arrows in one read
+    stay two keys."""
     k = os.read(fd, 1)
-    if k == b"\x1b":
-        for _ in range(2):
-            if not select.select([fd], [], [], ESC_S)[0]:
-                break
-            k += os.read(fd, 1)
+    while k[:1] == b"\x1b" and select.select([fd], [], [], ESC_S)[0]:
+        k += os.read(fd, 1)
+        if k[1:2] not in (b"[", b"O") or k[1:2] == b"O" and len(k) == 3 \
+                or k[1:2] == b"[" and len(k) > 2 and 0x40 <= k[-1] <= 0x7e:
+            break
     return k.decode(errors="replace")
+
+
+def place(mine, chosen, sel):
+    """The selected item's index after a refresh: chosen (an instance) where it is now, else the item with its id (a
+    PR at its next head, a lead's next prompt), else, once it is gone (decided, skipped), the one at its place."""
+    listed = [review_queue.instance(i) for i in mine]
+    ids = [n for n, _, _ in listed]
+    if chosen in listed:
+        return listed.index(chosen)
+    if chosen and chosen[0] in ids:
+        return ids.index(chosen[0])
+    return min(sel, max(0, len(mine) - 1))
 
 
 def run(ledger):
@@ -259,16 +277,13 @@ def run(ledger):
                 if stale:
                     read, read_at, reads = None, now, {}
                 mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
-                seen = stamp
-                # The selected item where it is now; once it is gone (decided, skipped), the one at its place.
-                listed = [review_queue.instance(i) for i in mine]
-                sel = listed.index(chosen) if chosen in listed else min(sel, max(0, len(mine) - 1))
+                seen, sel = stamp, place(mine, chosen, sel)
             item = mine[sel] if mine else None
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
-            lines = render(mine, sel, others, requests(found, size[0]), todo, problems, note, size)
+            lines = render(mine, sel, others, requests(found), todo, problems, note, size)
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -286,6 +301,9 @@ def run(ledger):
                 sel = max(0, min(sel + MOVES[k], len(mine) - 1))
                 if mine and review_queue.instance(mine[sel]) != chosen:  # a move is no surprise: no grace
                     chosen, state["typed"] = review_queue.instance(mine[sel]), ""
+                continue
+            if k.startswith("\x1b"):  # a key with no use here (Shift+Up, F5, Alt+x): never its bytes as keys
+                note = f"key ESC{''.join(c if c.isprintable() else '?' for c in k[1:])} does nothing here"
                 continue
             if k == "t":
                 todo = not todo

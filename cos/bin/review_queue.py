@@ -283,7 +283,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if s.get("ready"):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], held=f.get("held") == s["sha"])
+                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]))
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:

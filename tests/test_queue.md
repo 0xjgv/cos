@@ -1,6 +1,6 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
 a ready PR held by its after field alone, an alert an earlier build asked the driver and the chief's items left out;
-a ready PR marked held while its task's `held` field is its head, and not after a new head;
+a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
 a `cos watch` PR's `watch:ready:<o/r#n>` item from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;

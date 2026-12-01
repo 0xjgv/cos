@@ -250,13 +250,14 @@ The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
 The first row names the selected item's recommended action and the key that does it: `Next: Enter → approve "<option>" (#<n>)` for an ask, `Next: a then y → merge #<PR>` for a ready PR, where to answer a prompt, and `Nothing needs you` when nothing waits.
 **Needs you** lists this ledger's `cos queue` items one row each: an icon for its kind (`?` an ask, `⇡` a ready PR, `!` a prompt, `…` a stalled PR), a short title (the ask's first clause), its age and task, and `▶` on the selected one.
+The list takes a quarter of the rows, three at least, but on a short pane never so many that the selected row goes unseen, and a long task is cut to leave the title 10 columns.
 Below the list the selected item shows in full: its title, id, task, PR, status and diff, its whole text, and its options, the first marked `★` and `(recommended)`, Enter's.
-`j` and `k`, or the arrow keys, move the selection.
+`j` and `k`, or the arrow keys, move the selection; another escape key (Shift+Up, F5) does nothing and says so.
 The other keys act on the selected item exactly as `--next`'s do (`1`-`9`, Enter, `a`, `r`, `n`, `/`, `s`, `q` closes the pane), through the same code, so a ready PR's merge asks `y` first.
 A key that comes within 1.5 s of a refresh bringing a new item to the selection is not applied to it, since it was meant for the one before;
-after a decision or a skip the item at its place is selected;
+a PR's next head or a lead's next prompt stays selected, and after a decision or a skip the item at its place is selected;
 a skip lasts while the queue lists the item, so a lead's next prompt or a PR's next head shows again.
-A ready PR its chief sent back shows `⏸ held` in place of its task until its lead pushes again, and an approve of it is refused: the chief runs `ledger set <lead> held=<its head sha>`, and a new head clears it.
+A ready PR its chief sent back shows `⏸ held` in place of its task until its lead pushes again, and an approve of it is refused: the chief runs `ledger set <lead> held=<its head sha>` (7 or more characters of it), and a new head clears it.
 One line counts the items on every other ledger, `cos watch` PRs included.
 **To-do** folds the ledger's request list to one line counting each owner's requests, and `t` opens it in place of the selected item; it comes from the renderer `cos board` uses for it (`board.requests_lines`).
 Its ledgers are its own and those beside it.

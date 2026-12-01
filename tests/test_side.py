@@ -206,11 +206,15 @@ class Render(unittest.TestCase):
                               "(review APPROVED, checks SUCCESS)"),
                 self.item(3, kind="prompt", task="p", session="session:s", block="block:b",
                           ask="prompt: Allow edit of the configuration file that holds the deploy keys?")]
-        for sel in range(len(mine)):
+        asked = side.requests({"requests": [{"id": "req-1", "status": "pending", "owner": ["chief"],
+                                             "title": "Trim the CI matrix down to the jobs that caught a real bug in "
+                                                      "the last quarter"}]})
+        for sel, todo in [(sel, False) for sel in range(len(mine))] + [(0, True)]:
             # Every word the pane can show, uncut: a word cut short before its … is not among them.
-            whole = {w for line in self.render(mine, sel=sel, size=(1000, 200)) for w in line.split()}
+            whole = {w for line in self.render(mine, sel=sel, asked=asked, todo=todo, size=(1000, 200))
+                     for w in line.split()}
             for width in (72, 40):
-                lines = self.render(mine, sel=sel, size=(width, 60))
+                lines = self.render(mine, sel=sel, asked=asked, todo=todo, size=(width, 60))
                 for line in lines:
                     self.assertLessEqual(len(line), width, line)
                     for cut in re.findall(r"(\S+)…", line):
@@ -261,6 +265,20 @@ class Render(unittest.TestCase):
         lines = self.render([self.item(1)], problems=["p1", "p2", "p3"], note="n1\nn2\nn3\nn4", size=(100, 6))
         self.assertEqual(lines, ["n1", "n2", "n3", "n4", HELP])
 
+    def test_on_a_short_pane_the_selected_row_is_drawn(self):
+        mine = [self.item(n) for n in range(1, 4)]
+        for rows, problems in ((6, ()), (8, ("p1", "p2")), (5, ())):
+            lines = self.render(mine, sel=2, problems=problems, size=(80, rows))
+            self.assertLessEqual(len(lines), rows - 1)
+            self.assertTrue(any(line.startswith("▶ ? question 3") for line in lines), (rows, lines))
+            self.assertEqual(lines[-1 - len(problems):], [*problems, HELP])
+
+    def test_a_wide_task_is_cut_to_keep_ten_columns_for_the_title(self):
+        row = self.render([self.item(1, task="t" * 70)], size=(80, 40))[2]
+        self.assertLessEqual(len(row), 80)
+        self.assertTrue(row.startswith("▶ ? question 1"), row)
+        self.assertTrue(row.endswith("t…"), row)
+
     def test_a_long_list_is_windowed_around_the_selection(self):
         lines = self.render([self.item(n) for n in range(1, 30)], sel=20, size=(100, 40))
         rows = [line for line in lines if line[2:4] == "? "]
@@ -270,9 +288,22 @@ class Render(unittest.TestCase):
 
     def test_open_requests_come_from_cos_boards_renderer_given_the_ledgers_board(self):
         found = {"requests": [{"id": "req-1", "status": "pending", "owner": ["chief"], "title": "x" * 99}]}
-        self.assertEqual(side.requests(found, 30), ["chief:", "  req-1 pending " + "x" * 13 + "…"])
-        self.assertEqual(side.requests({"requests": []}, 80), ["no open requests"])
-        self.assertEqual(side.requests(None, 80), ["ledger read failed: requests not shown"])
+        # Whole: the pane's own cut trims each line at a word.
+        self.assertEqual(side.requests(found), ["chief:", "  req-1 pending " + "x" * 99])
+        self.assertEqual(side.requests({"requests": []}), ["no open requests"])
+        self.assertEqual(side.requests(None), ["ledger read failed: requests not shown"])
+
+    def test_after_a_refresh_the_selection_follows_its_item_to_a_new_head_else_stays_at_its_place(self):
+        a, b, c = self.item(1, kind="ready", sha="a" * 40), self.item(2), self.item(3)
+        chosen = side.review_queue.instance(a)
+        self.assertEqual(side.place([b, a, c], chosen, 2), 1)
+        # The same PR at its next head.
+        self.assertEqual(side.place([b, c, dict(a, sha="b" * 40)], chosen, 0), 2)
+        # Gone (decided, skipped): the item at its place, or the last.
+        self.assertEqual(side.place([b, c], chosen, 1), 1)
+        self.assertEqual(side.place([b, c], chosen, 5), 1)
+        self.assertEqual(side.place([], chosen, 1), 0)
+        self.assertEqual(side.place([b, c], None, 1), 1)
 
     def test_a_skip_ends_when_the_item_moves_on_though_it_never_left_the_queue(self):
         # A ready PR skipped at one head, listed again at the next with no refresh in between that missed it.
@@ -302,6 +333,25 @@ class Render(unittest.TestCase):
         mine, *_ = side.refresh("/s/cos-x", passed, ([], {}), reads)
         self.assertEqual([i["id"] for i in mine], ["cos-x:prompt:#1"])
         self.assertTrue(all(r is reads for r, _ in calls))
+
+
+class Key(unittest.TestCase):
+    """side.key reads one key from a pipe: a byte, or an escape sequence whole, never its bytes as keys."""
+
+    def keys(self, data, n):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        os.write(w, data.encode())
+        os.close(w)
+        return [side.key(r) for _ in range(n)]
+
+    def test_an_escape_sequence_is_one_key(self):
+        for seq in ("\x1b[A", "\x1bOB", "\x1b[1;2A", "\x1b[15~"):
+            self.assertEqual(self.keys(seq + "j", 2), [seq, "j"])
+        # Two arrows in one read (a held key) are two keys; a lone ESC and an Alt key are one each.
+        self.assertEqual(self.keys("\x1b[B\x1b[B", 2), ["\x1b[B", "\x1b[B"])
+        self.assertEqual(self.keys("\x1b", 1), ["\x1b"])
+        self.assertEqual(self.keys("\x1bxj", 2), ["\x1bx", "j"])
 
 
 class Pane(unittest.TestCase):
@@ -337,8 +387,9 @@ class Pane(unittest.TestCase):
         (t / "who").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/chief@m", "since": 1}]}))
 
-    def ask(self, text, ledger=None):
-        got = subprocess.run(["ledger", "ask", "-", text, "--to", "human", "--as", "driver"], capture_output=True,
+    def ask(self, text, ledger=None, options=()):
+        got = subprocess.run(["ledger", "ask", "-", text, "--to", "human", "--as", "driver",
+                              *(a for o in options for a in ("--option", o))], capture_output=True,
                              text=True, env=dict(self.env, LEDGER_DIR=str(ledger or self.ledger)))
         self.assertEqual(got.returncode, 0, got.stderr)
 
@@ -425,6 +476,21 @@ class Pane(unittest.TestCase):
         press("q")
         self.assertEqual(p.wait(timeout=10), 0)
 
+    def test_an_escape_sequence_that_is_no_move_decides_nothing_and_leaves_the_selection(self):
+        self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never", "5: ask again"])
+        press, screen, _ = self.side()
+        self.until(lambda: "▶ ? Which port?" in screen())
+        press("j")  # to the ask with options, where a stray 2 or 5 would approve
+        self.until(lambda: "▶ ? Deploy now?" in screen())
+        time.sleep(side.GRACE_S)
+        for name, seq in (("Shift+Up", "\x1b[1;2A"), ("F5", "\x1b[15~")):
+            press(seq)
+            self.until(lambda: f"key ESC{seq[1:]} does nothing here" in screen())
+            self.assertTrue(screen().rsplit("▶", 1)[1].startswith(" ? Deploy now?"), name)
+        press("k")  # a key after them still reads as itself
+        self.until(lambda: screen().rsplit("▶", 1)[1].startswith(" ? Which port?"))
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+
     def test_j_and_the_arrows_move_the_selection_a_key_acts_on_it_and_t_shows_the_to_do(self):
         self.ask("Deploy now?")
         press, screen, _ = self.side()
@@ -436,6 +502,10 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().count("▶ ? Which port?") >= 2)
         press("\x1b[B")
         self.until(lambda: screen().count("▶ ? Deploy now?") >= 2)
+        press("\x1bOA")
+        self.until(lambda: screen().count("▶ ? Which port?") >= 3)
+        press("\x1bOB")
+        self.until(lambda: screen().count("▶ ? Deploy now?") >= 3)
         press("r")
         self.until(lambda: "reason: " in screen())
         press("not today\n")
@@ -444,7 +514,7 @@ class Pane(unittest.TestCase):
         self.assertEqual((decision["item"], decision["verdict"], decision["reason"]),
                          ("cos-x:ask:#2", "reject", "not today"))
         # The item at its place is selected next: the one left.
-        self.until(lambda: screen().count("▶ ? Which port?") >= 3)
+        self.until(lambda: screen().count("▶ ? Which port?") >= 4)
         press("t")
         self.until(lambda: "t close" in screen())
         self.assertIn("no open requests", screen().split("t close")[-1])
