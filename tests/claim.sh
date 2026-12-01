@@ -9,8 +9,10 @@ ingress=
 trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
+# The stub exits when its stdin, a FIFO this shell holds open as fd 9, closes: when this test dies, by SIGKILL too.
 cat >"$tmp/ingress.py" <<'PY'
-import http.server, json, os, sys, time
+import http.server, json, os, sys, threading, time
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
 class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
@@ -32,8 +34,10 @@ print(server.server_port, flush=True)
 server.serve_forever()
 PY
 serve() {
-  python3 "$tmp/ingress.py" "$1" >"$1.port" &
+  rm -f "$tmp/hold" && mkfifo "$tmp/hold"
+  python3 "$tmp/ingress.py" "$1" >"$1.port" <"$tmp/hold" &
   ingress=$!
+  exec 9>"$tmp/hold"
   for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
   export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
 }
