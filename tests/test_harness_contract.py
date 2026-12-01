@@ -205,6 +205,7 @@ class Contract(unittest.TestCase):
         # codex refuses an option given twice, and resumes with a subcommand, a bare one opening its picker.
         for extra, head, model in ((["-m", "gpt-x"], [], ["-m", "gpt-x"]),
                                    (["--resume", "t-1"], ["resume", "t-1"], ["-m", "gpt-6.2-astra"]),
+                                   (["--resume=t-2"], ["resume", "t-2"], ["-m", "gpt-6.2-astra"]),
                                    (["--resume"], ["resume"], ["-m", "gpt-6.2-astra"])):
             with self.subTest(extra):
                 argv, _, _ = self.launch("codex", extra)
@@ -287,6 +288,35 @@ class Contract(unittest.TestCase):
                 self.assertEqual([s["body"]["sub"]["conv"] for s in subs], [f"{kind}:p-1"])
                 self.assertIn(quote(f"o/r {branch}", safe=""), subs[0]["path"])
 
+    def test_each_event_run_twice_at_once_acts_once(self):
+        """A Claude chief runs cos's hooks from its --settings and, where the user's settings carry them too, from
+        those: each event twice at once. A push subscribes once, the guard denies both, a SessionEnd leaves one mark;
+        Stop and a resume are answered once by Restate (tests/test_durable_pr.py's run-twice cases)."""
+        remote, wt = self.root / "remotes" / "github.com" / "O" / "R.git", self.root / "wt2"
+        remote.parent.mkdir(parents=True)
+        for args in (["init", "-q", "--bare", str(remote)], ["init", "-q", "-b", "main", str(wt)],
+                     ["-C", str(wt), "commit", "-q", "--allow-empty", "-m", "init"],
+                     ["-C", str(wt), "remote", "add", "origin", str(remote)],
+                     ["-C", str(wt), "checkout", "-q", "-b", "twice"],
+                     ["-C", str(wt), "push", "-q", "-u", "origin", "twice"]):
+            subprocess.run(["git", *args], check=True, env=self.env, capture_output=True)
+
+        def twice(payload):
+            procs = [subprocess.Popen([*CLI, "claim-hook", "--harness", "claude-code"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, text=True, cwd=self.root, env=self.env) for _ in range(2)]
+            for p in procs:  # both get their input before either is read: they run at once
+                p.stdin.write(json.dumps(payload))
+                p.stdin.close()
+            return [p.communicate(timeout=30)[0] for p in procs]
+        self.server.log.clear()
+        twice(self.payload("claude-code", "PostToolUse", "t-1", wt, "git push -u origin twice"))
+        self.assertEqual(len([r for r in self.server.log if r["path"].startswith("/restate/send/Branch/")]), 1)
+        denies = twice(self.payload("claude-code", "PreToolUse", "t-1", self.root, GATED))
+        self.assertTrue(all(self.denied("claude-code", json.loads(d)) for d in denies), denies)
+        twice(self.payload("claude-code", "SessionEnd", "t-1", self.root))
+        ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
+        self.assertEqual([p.name for p in ended.iterdir()], ["claude-code:t-1"])
+
     def test_session_start_records_a_chief_whose_harness_takes_no_conversation_id_at_launch(self):
         for kind in self.kinds():
             with self.subTest(kind):
@@ -304,9 +334,9 @@ class Contract(unittest.TestCase):
 
     def test_session_end_marks_a_clean_exit_by_its_harness_rule(self):
         ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
-        # Claude Code's /exit is clean; Codex's /quit gives reason other, which a hangup may give too, so a Codex
-        # exit is never marked and its lead stays resumable. agy has no SessionEnd.
-        clean = {"claude-code": True, "codex": False}
+        # Claude Code's /exit is clean. Codex fires SessionEnd (reason other) only on /quit and Ctrl-C twice, never on
+        # SIGTERM, SIGHUP or a closed pane (probe e11), so any Codex SessionEnd is clean. agy has no SessionEnd.
+        clean = {"claude-code": True, "codex": True}
         for kind in self.kinds():
             if not (FIXTURES / kind / "SessionEnd.json").exists():
                 continue

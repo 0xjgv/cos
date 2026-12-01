@@ -43,16 +43,19 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# A command's start: the line's, or after ;, &, | or (.
-STARTS = r"(?:^|[;&|(]\s*)"
+# A command's start, past any blanks: the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
+# next word (then, do, else, exec, env, time, sudo).
+STARTS = r"(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo)\b)\s*"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
 RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
-# gh in run position, after any variable assignments: text that only names `gh pr merge` (a commit message, a grep) runs.
-GH = STARTS + r"(?:\w+=\S*\s+)*(?:command\s+)?(?:\S*/)?gh\s+"
-HUMAN_GATED = (re.compile(GH + r"pr\s+merge\b", re.M),
-               re.compile(GH + r"api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE | re.M),
-               re.compile(GH + r"api\b.*\bmergePullRequest\b", re.M),
+# A merge anywhere in the command, a quoted `bash -c` or an `if` included: this hook is the only merge gate, so text
+# that only names one (a commit message, a grep) is refused too, the safe side.
+# gh's flags may come before pr merge (gh -R o/r pr merge); the scan stops at 300 characters, so a long command costs
+# linear time, not quadratic.
+HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
+               re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
+               re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
                re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))

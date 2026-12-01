@@ -11,7 +11,7 @@ Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;
 `SessionStart` under the chief's process writes the conversation into `chief.json` for Codex and agy and leaves a Claude Code chief's record alone;
-the captured `SessionEnd` of Claude Code (`/exit`) marks a clean exit, and neither Codex's (`/quit`, reason `other`) nor a Claude Code `SessionEnd` with reason `other` does.
+the captured `SessionEnd` of Claude Code (`/exit`) and of Codex (`/quit`, reason `other`, which Codex sends only on a deliberate exit) marks a clean exit, and a Claude Code `SessionEnd` with reason `other` does not.
 Requests,
 fed each harness's per-prompt payload (`UserPromptSubmit`, agy's `PreInvocation` with `invocationNum` 0) under a chief's environment with the source tree's `ledger` on PATH: a human prompt files one request `req-1` holding the text,
 keyed `<kind>:<conversation>:<turn>` (`prompt_id`, `turn_id`, `initialNumSteps`),
@@ -22,3 +22,4 @@ a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument
 a lead (`LEDGER_DIR` without `COS_ROLE=chief`) and a chief without `LEDGER_DIR` file nothing, not even in the git repository of the hook's cwd;
 a `ledger` that hangs ends the hook within 4.5 s with a `timed out` line in the `hook.log` beside the ledger.
 Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface.
+Each event run twice at once, as a Claude chief whose own settings carry cos's hooks beside its `--settings` runs them: a push subscribes once, both guards deny, a `SessionEnd` leaves one mark.

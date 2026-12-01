@@ -98,7 +98,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
 | `cos ack [--ask] <PR url> <reason>` | From the session a WAKE reached, when the wake needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you): answers it (`PR.ack`, keyed `ack:<url>:<conv>:<id>`). The ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the same state does not wake it again, while a new one does. `--ask` also pops you up once with the reason as its question and the session's resume line. The reason is every word after the URL. Exits 1 when this session holds no delivered wake on the PR or restate-server fails, and outside an agent session, where it sends nothing (see Answering without a push) |
-| `cos claim-hook` | A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`), and records a clean end in `.sessions/ended/<conversation>` (its `reason`; a hangup's `other`, from a closed or killed pane, is not clean), which the next `SessionStart` removes, so `cos revive --auto` never resumes it. As a `Stop` hook it records each wake the session leaves unanswered in `.sessions/stops.jsonl` and, with `cos machine --write --stop-gate block` on the orchestrator, refuses that stop once (`Owner.stop`; see Stop gate). See Who gets a WAKE |
+| `cos claim-hook [--harness <kind>]` | On `PreToolUse`, the guard: refuses `gh pr merge`, a merge API call and a production deploy in an agent session (Harnesses). A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`), and records a clean end in `.sessions/ended/<conversation>` (its `reason`; a hangup's `other`, from a closed or killed pane, is not clean), which the next `SessionStart` removes, so `cos revive --auto` never resumes it. As a `Stop` hook it records each wake the session leaves unanswered in `.sessions/stops.jsonl` and, with `cos machine --write --stop-gate block` on the orchestrator, refuses that stop once (`Owner.stop`; see Stop gate). See Who gets a WAKE |
 | `cos board [--live]` | The board (`cos/bin/board.py`): each PR as its `PR` object last read it, in one admin SQL query, and each lead's pane from Rex, no GitHub call and no write; `--live` reads the open tasks' PRs from GitHub instead, and writes nothing. Exits 1 when the ledger read or Rex fails, or when Restate does not answer (one line; `--live` still prints the board) |
 | `cos board --all [--live]` | Every ledger's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), from the same one admin query, no GitHub call and no write; `--live` reads GitHub for each ledger |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners and assignment history. Reads local records and resolves addresses through Reason. Also lists the subscribers of Restate's `PR` objects for the matched PRs (all of them with no target), the owner marked; an admin API that does not answer shows as an `unreachable` error and leaves the exit status alone |
@@ -191,10 +191,11 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
-| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | none: Codex gives `other` on `/quit`, which a hangup may give too | none |
+| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
 Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
+`cos decide` hands the answer to a task-less ask to the live chief of any harness: a Claude Code chief's conversation comes from its session registry, a Codex or agy chief's from `chief.json`.
 Each harness gets `cos/agents/cos.md` (a lead `cos/agents/lead.md`) after its preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see; a Codex chief's tool shells also get `LEDGER_*`, `COS_*` and `REX_*` through `shell_environment_policy.set`, since a `shell_environment_policy.inherit = "core"` would drop them.
 Every hook cos passes runs `cos claim-hook --harness <kind> || true`; a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
@@ -203,10 +204,19 @@ The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2
 The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue", in that harness's reply shape.
 A Claude Code chief therefore no longer holds a merge for your approval in its pane: approve it in `cos queue` or merge on GitHub.
 Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
-`cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings`, beside the hooks of the user's own settings, and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13), its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
+`cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings` (and warns that the lead runs unguarded when rex-agents has no `--settings`),
+beside the hooks of the user's own settings,
+and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13),
+its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard reads a command in run position (after `;`, `&&`, `|`, `(` or variable assignments): a commit message or a grep that only names `gh pr merge` runs.
+The guard refuses `gh pr merge` anywhere in a command, a quoted `bash -c` or a commit message that names it included: it is the only merge gate, so it errs on the safe side (commit such a message with `git commit -F <file>`).
+Merges need the human,
+and the guard never blocks the human's path: it is a hook inside agent sessions,
+so `gh pr merge`,
+the GitHub page,
+`cos decide` and `cos queue --next` run from the human's own shell pass through no hook,
+and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`review_queue.py`'s `AGENT_MARKERS`) while the guard lets their command line run.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex opens a folder it does not trust on its "Trust this folder?"
@@ -644,7 +654,16 @@ The hooks go in `~/.claude/settings.json` (Claude Code skips the `PostToolUse` o
   "Stop": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
 
-It reads the hook's `hook_event_name`, `session_id`, `source`, `stop_hook_active`, `cwd` and `tool_input.command`, never stores the command, prints nothing but a resumed session's missed packets and, in block mode, a `Stop` decision, and exits 0 on every error;
+It reads the hook's `hook_event_name`,
+`session_id`,
+`source`,
+`stop_hook_active`,
+`cwd` and `tool_input.command`,
+never stores the command,
+prints nothing but a resumed session's missed packets,
+in block mode a `Stop` decision,
+and on `PreToolUse` the guard's refusal of a merge or deploy,
+and exits 0 on every error;
 when restate-server fails it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error) to `<state root>/.sessions/hook.log`.
 A Codex session cos did not launch, which runs none of these hooks, subscribes with `cos watch`.
 
@@ -724,8 +743,9 @@ and no clean end recorded (`cos claim-hook`'s `SessionEnd` with any reason but `
 Only a Claude Code session whose config runs `cos claim-hook` on `SessionEnd` and whose transcript was written since `--auto` first ran on the machine (`.sessions/revive-since`) is resumed: one that ended before then,
 or under a config with no hook,
 may have exited cleanly with no record,
-and a Codex session records no clean end,
-so a Codex lead stays down until `cos revive`.
+and a Codex session,
+which records a clean end (any `SessionEnd`, which Codex sends only on `/quit` and Ctrl-C) but whose transcript `--auto` does not read,
+stays down until `cos revive`.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that lead and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
 Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
 A chief is never resumed by `--auto`: a dead chief stays down until you start it.
