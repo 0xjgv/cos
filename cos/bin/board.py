@@ -81,14 +81,15 @@ def cut(text, width):
 def requests_lines(board, width):
     """The open requests on board (ledger board --json, --all or not), grouped by owner: an owner line, then a line
     per request, each at most width columns (a request's title is cut, never its id). [] when none is open."""
-    found = [r for r in board.get("requests") or [] if r["status"] not in ("done", "dropped")]
-    lines = []
-    for owner in sorted({", ".join(r["owner"]) or "-" for r in found}):
+    groups, lines = {}, []
+    for r in board.get("requests") or []:
+        if r["status"] not in ("done", "dropped"):
+            groups.setdefault(", ".join(r["owner"]) or "-", []).append(r)
+    for owner, found in sorted(groups.items()):
         lines.append(cut(owner + ":", width))
         for r in found:
-            if (", ".join(r["owner"]) or "-") == owner:
-                head = f"  {r['id']} {r['status']} "
-                lines.append((head + cut(prstate.one_line(r["title"]), width - len(head))).rstrip())
+            head = f"  {r['id']} {r['status']} "
+            lines.append((head + cut(prstate.one_line(r["title"]), width - len(head))).rstrip())
     return lines
 
 

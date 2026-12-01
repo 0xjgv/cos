@@ -232,7 +232,8 @@ class Board(unittest.TestCase):
             "a, b:", "  req-11 working Two leads",
             "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it",
             "human:", "  req-7 waiting Which port?"])
-        long = {"requests": [{"id": "req-123", "title": "x" * 80, "status": "waiting", "owner": ["cos-a-long-lead-name"]}]}
+        long = {"requests": [{"id": "req-123", "title": "x" * 80, "status": "waiting",
+                              "owner": ["cos-a-long-lead-name"]}]}
         self.assertEqual(board.requests_lines(long, 20), ["cos-a-long-lead-nam…", "  req-123 waiting x…"])
         for width in range(20, 61):
             lines = board.requests_lines(long, width) + board.requests_lines(found, width)
@@ -270,7 +271,8 @@ class Board(unittest.TestCase):
         self.assertEqual((got.returncode, got.stdout.splitlines()), (1, section))
         self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
         every = self.cos("board", "--all", env=env)
-        self.assertEqual((every.returncode, every.stdout.splitlines()), (1, [f"== cos-x ({self.ledger.resolve()})", *section]))
+        self.assertEqual((every.returncode, every.stdout.splitlines()),
+                         (1, [f"== cos-x ({self.ledger.resolve()})", *section]))
         self.assertEqual(self.calls(), "", "no Rex or gh call")
 
     def test_live_reads_github_and_rex_and_writes_nothing(self):
