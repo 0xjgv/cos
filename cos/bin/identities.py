@@ -13,8 +13,21 @@ SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPO
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
                "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
                "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR",
-               "CODEX_THREAD_ID")
-OWNER = re.compile(r"(claude-code|codex):([^\s:]+)")
+               "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
+# Each harness: the variable that carries its conversation id in the session's shell, in the order a caller is
+# found (a Codex or Claude Code session started from an Antigravity shell inherits its id). Its kind is the
+# conversation's prefix, the agent name Reason and rex-agents use.
+HARNESSES = {"codex": "CODEX_THREAD_ID", "claude-code": "CLAUDE_CODE_SESSION_ID",
+             "antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
+OWNER = re.compile(rf"({'|'.join(HARNESSES)}):([^\s:]+)")
+# Set to act as some conversation: Reason finds an Antigravity session's is_me only through them.
+REASON_ENV = ("REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
+
+
+def current(env=None):
+    """The calling conversation, <kind>:<id>, or ''."""
+    env = os.environ if env is None else env
+    return next((f"{kind}:{env[var]}" for kind, var in HARNESSES.items() if env.get(var)), "")
 
 
 def conversation(value):
@@ -29,9 +42,18 @@ def as_conversation(owner, base=None):
     # shortcut: pass the native id until rex-agents has --owner.
     kind, conv = OWNER.fullmatch(owner).groups()
     env = {k: v for k, v in (os.environ if base is None else base).items()
-           if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE")}
-    env["CODEX_THREAD_ID" if kind == "codex" else "CLAUDE_CODE_SESSION_ID"] = conv
+           if k not in (*HARNESSES.values(), *REASON_ENV, "CLAUDECODE")}
+    env[HARNESSES[kind]] = conv
+    if kind == "antigravity":
+        env.update(zip(REASON_ENV, (kind, conv)))
     return env
+
+
+def env_args(owner):
+    """The arguments env(1) takes to run a command as owner, for the Bash scripts."""
+    env = as_conversation(owner, {})
+    return [a for k in (*HARNESSES.values(), *REASON_ENV, "CLAUDECODE") if k not in env for a in ("-u", k)] + \
+        [f"{k}={v}" for k, v in env.items()]
 
 
 def worker_record(owner, name):
@@ -118,6 +140,15 @@ def current_ledger():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["current"]:
+        print(current(), end="")
+        sys.exit(0)
+    if sys.argv[1:2] == ["env"]:
+        if len(sys.argv) != 3 or not conversation(sys.argv[2]):
+            print(f"identities.py env: not a conversation: {sys.argv[2:]}", file=sys.stderr)
+            sys.exit(2)
+        print("\n".join(env_args(sys.argv[2])))
+        sys.exit(0)
     # cos start and cos close have confirmed the launch/pane before invoking this.
     task = json.loads(sys.stdin.read())
     ledger = current_ledger()

@@ -1467,7 +1467,10 @@ class WatchTests(unittest.TestCase):
         self.root = Path(folder.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
+        # An Antigravity shell is is_me only when Reason is told its agent and conversation.
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
+[ -n "$ANTIGRAVITY_CONVERSATION_ID" ] && [ "$REASON_NETWORK_AGENT $REASON_NETWORK_SESSION" != "antigravity $ANTIGRAVITY_CONVERSATION_ID" ] &&
+  { echo '{"person": "me", "sessions": []}'; exit 0; }
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"address": "me/other", "is_me": false}, {"address": "me/fix-login", "is_me": true}]}'""")
         stub(bin_dir, "gh", f'case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; *) exit 1 ;; esac')
@@ -1514,6 +1517,15 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(got.stdout, f"watching {self.URL}: this session gets its wakes\n")
         self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
         self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
+
+    def test_watch_from_an_agy_session_subscribes_its_antigravity_conversation(self):
+        env = dict(self.env, ANTIGRAVITY_CONVERSATION_ID="g-1")
+        del env["CLAUDE_CODE_SESSION_ID"]
+        got = self.run_cos("watch", self.URL, env=env, replies={
+            "get": [(200, {"subscribers": []})], "subscribe": [(200, {"changed": True})]})
+        self.assertEqual(got.returncode, 0, got.stderr)
+        sub = self.server.seen[0][3]["sub"]
+        self.assertEqual((sub["conv"], sub["address"]), ("antigravity:g-1", "me/fix-login"))
 
     def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
         declined = dict(self.ME, status="declined")

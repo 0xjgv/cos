@@ -19,6 +19,7 @@ from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
+from .bin import identities
 from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
@@ -27,7 +28,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py",
+           "restart-stale": "restart.py", "doorbell": "doorbell.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -118,12 +119,14 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
-         ("chief [<claude args>]",), (
+        ("chief", "[--harness agy] [<claude args>]", "open a chief of staff session on this repo's ledger", "w",
+         ("chief [--harness agy] [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
+            "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
+            "the chief's terms as its cos-chief agent, skipping permissions as agx does",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
@@ -226,6 +229,12 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
+        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
+         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
+            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
+            "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
+            "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
+            "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
@@ -540,8 +549,7 @@ def pr(args):
 
 
 def _conv():
-    return (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
-            f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    return identities.current()
 
 
 def _pr(target):
@@ -557,7 +565,8 @@ def watch(args):
     conv, take = _conv(), "--take" in args
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
-        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
+        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20,
+                             env=identities.as_conversation(conv) if conv else None).stdout
         address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
         address = ""

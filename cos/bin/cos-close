@@ -14,10 +14,9 @@ pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktre
 # shortcut: acts as that conversation through its id variable; switch to
 # `rex-agents cleanup --owner` once rex-agents has it.
 as_owner=()
-if [[ $owner =~ ^claude-code:[^[:space:]:]+$ ]]; then
-  as_owner=(env -u CODEX_THREAD_ID "CLAUDE_CODE_SESSION_ID=${owner#claude-code:}")
-elif [[ $owner =~ ^codex:[^[:space:]:]+$ ]]; then
-  as_owner=(env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE "CODEX_THREAD_ID=${owner#codex:}")
+if args=$(python3 "$(dirname "$(realpath "$0")")/identities.py" env "$owner" 2>/dev/null); then
+  IFS=$'\n' read -r -d '' -a as_owner <<<"$args"
+  as_owner=(env "${as_owner[@]}")
 fi
 [[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
 [[ -n ${as_owner[*]-} ]] ||

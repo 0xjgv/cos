@@ -68,3 +68,4 @@ a caller's `GH_TOKEN` or `GITHUB_TOKEN`,
 and `cos-gh`'s own gh when the URL's owner has no login;
 no other task's lesson (this ledger, a sibling one, distill's outcomes) in a fresh or recovered lead's brief or terms,
 and `--recover` rerunning `wt-impl <branch>` from the root first (a stale include copy refreshed, a newer copy, a tracked file and an uncommitted edit kept, the line in `--dry-run`, a failed run one warning).
+An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.

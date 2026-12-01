@@ -16,5 +16,5 @@ the SessionStart hook,
 `ask --key` (an open item reused, conflicts refused, six concurrent processes opening one item),
 an event that is not v3 refused with its line and seq,
 `remind` (open reminders on the board, dropped when the task ends, bad input refused),
-`decide` (a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker refused with nothing written, `show` rendering it),
+`decide` (a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written, `show` rendering it),
 and and `ledger update` pointing at cos.

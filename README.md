@@ -94,7 +94,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 
 | Command | What it does |
 |---|---|
-| `cos chief [<claude args>]` | Launches an interactive chief of staff session: Claude with `cos/agents/cos.md`, `LEDGER_DIR` (`~/.local/state/cos/cos-<repo dir>` when unset), `LEDGER_AS=driver` and `COS_ROLE=chief`. One chief per ledger: it records the chief's processes (pid and start time), conversation, Rex pane and directory in `<ledger>/chief.json`, and refuses a second while that process runs, printing its conversation (as Claude Code's own session record has it, after any `/clear`), Reason address, Rex session and pane and the resume lines. A chief that exited does not block (it prints `cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief. `cos help chief` names the human's override |
+| `cos chief [--harness agy] [<claude args>]` | Launches an interactive chief of staff session: Claude (or agy, [below](#an-agy-chief)) with `cos/agents/cos.md`, `LEDGER_DIR` (`~/.local/state/cos/cos-<repo dir>` when unset), `LEDGER_AS=driver` and `COS_ROLE=chief`. One chief per ledger: it records the chief's processes (pid and start time), conversation, Rex pane and directory in `<ledger>/chief.json`, and refuses a second while that process runs, printing its conversation (as Claude Code's own session record has it, after any `/clear`), Reason address, Rex session and pane and the resume lines. A chief that exited does not block (it prints `cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief. `cos help chief` names the human's override |
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
 | `cos ack [--ask] <PR url> <reason>` | From the session a WAKE reached, when the wake needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you): answers it (`PR.ack`, keyed `ack:<url>:<conv>:<id>`). The ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the same state does not wake it again, while a new one does. `--ask` also pops you up once with the reason as its question and the session's resume line. The reason is every word after the URL. Exits 1 when this session holds no delivered wake on the PR or restate-server fails, and outside an agent session, where it sends nothing (see Answering without a push) |
@@ -145,6 +145,34 @@ launchd keeps `cos serve` running whether or not a chief is live, and nothing in
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 Closing a whole Rex session closes the worker panes it contains.
+
+### An agy chief
+
+`cos chief --harness agy` runs the chief on Antigravity CLI instead of Claude Code; it is experimental, and leads stay on Claude Code or Codex.
+It is what `agx` runs, `agy --dangerously-skip-permissions`, started with the chief's terms: `agy --add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions --settings '{"verbosity": "low"}' [<agy args>]`, never through `agx` or `ses`.
+`agx` gets its xhigh effort and low verbosity from the user's `~/.gemini/antigravity-cli/settings.json`; the chief sets both per session (the model names the effort), and merges `verbosity` into a `--settings` object the caller passes, whose own keys win.
+Each launch rewrites `<ledger>/agy/.agents`: the `cos-chief` agent, whose body is `cos/agents/cos.md` after a short agy preface, and the `cos-chief` plugin, so nothing under `~/.gemini` changes.
+The plugin runs `cos claim-hook` on `SessionStart` (the chief's conversation into `chief.json`, since agy takes no `--session-id`),
+on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue", since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
+and on `Stop` (the WAKE gate).
+Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
+agy hands its tool shells the environment it inherited, so the launch drops every other harness's conversation id; the chief's own is `ANTIGRAVITY_CONVERSATION_ID`, and its tasks' `owner` reads `antigravity:<id>`.
+`cos chief --harness agy --resume <id>` (or `--conversation <id>`) reopens one; `chief.json` records `harness: agy`.
+Its leads belong to it in rex-agents (`driver: antigravity:<id>`, `rex-agents answer` and the permission relay) from rex-agents b89fd4a (#12) on; an older rex-agents gives them to the human, so `cos close` cannot match them.
+Reason hands an Antigravity CLI session its mail (a lead's `DONE:`, a WAKE, a relayed permission prompt) only at its next turn,
+so in Rex the launch starts `cos doorbell` beside agy: every 3 s it asks this machine's Reason whether the chief is idle with unread mail,
+and types `cos: you have mail.` into its prompt,
+only when the prompt is empty,
+checked again before Enter (`restart.type_command`, with Esc and `i` first and Esc before Enter when agy's `editorMode` is `vim`, as the launch's `--settings` or else the user's settings.json says);
+Reason's hook then delivers the mail with that turn.
+It rings again after 60 s while the mail stays unread or a ring found a draft in the prompt, logs to `<ledger>/agy/doorbell.log` and exits with agy.
+Once Reason lists the chief's conversation it does what Claude Code's `SessionStart` resume hook does, which agy has no event for: the PRs the chief watches name its new pane, and a WAKE that came while it was closed reaches it as Reason mail.
+It is a shortcut until Reason pushes to Antigravity CLI sessions, which would retire it; outside Rex nothing rings, and mail waits for the human's next prompt.
+Known gaps: `cos cost` and `cos improve` do not read agy transcripts;
+agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chief, and an exited agy chief stays an active subscriber of the PRs it watched until a wake finds its pane gone;
+a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`;
+the guard fails open: when `cos claim-hook` cannot run at all, agy runs the command, since a guard that failed closed would block every shell command;
+the chief's terms forbid merging either way.
 
 ### Ownership directory
 

@@ -19,8 +19,10 @@ import time
 from pathlib import Path
 
 try:
+    from . import identities
     from .identities import owner_hash
 except ImportError:
+    import identities
     from identities import owner_hash
 
 LEADS_SUFFIX = "-leads"
@@ -305,11 +307,8 @@ def run(ledger, command, execute, owner=None, ignore=None):
 
 
 def caller():
-    """The calling conversation as rex-agents names it: Codex's thread first, then Claude Code's session."""
-    for key, kind in (("CODEX_THREAD_ID", "codex"), ("CLAUDE_CODE_SESSION_ID", "claude-code")):
-        if os.environ.get(key):
-            return f"{kind}:{os.environ[key]}"
-    return ""
+    """The calling conversation as rex-agents names it."""
+    return identities.current()
 
 
 if __name__ == "__main__":

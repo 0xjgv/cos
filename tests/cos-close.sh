@@ -36,7 +36,7 @@ if [ "$1 $2" = "status --all" ]; then
   jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: .[1]}]}' "$STUB/panes"; exit
 fi
 echo "rex-agents $*" >>"$STUB/log"
-me=$(printf '%s' "${CODEX_THREAD_ID:+codex:$CODEX_THREAD_ID}${CLAUDE_CODE_SESSION_ID:+claude-code:$CLAUDE_CODE_SESSION_ID}" |
+me=$(printf '%s' "${CODEX_THREAD_ID:+codex:$CODEX_THREAD_ID}${CLAUDE_CODE_SESSION_ID:+claude-code:$CLAUDE_CODE_SESSION_ID}${ANTIGRAVITY_CONVERSATION_ID:+antigravity:$ANTIGRAVITY_CONVERSATION_ID}" |
   shasum -a 256 | cut -c 1-16)
 [ ! -e "$STUB/cleanup-down" ] || exit 1
 [ -e "$STUB/pane-sticks" ] || { grep -v " $me\$" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"; }
@@ -166,6 +166,12 @@ CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "codex owner" "closed a: $p
 wt-impl rm feat-a in $repo
 ledger set a state=done"
 [[ ! -s $tmp/panes ]] || fail "codex owner: pane left: $(cat "$tmp/panes")"
+task review '.fields.owner = "antigravity:agy-1"'
+echo "lead-a $(hash antigravity:agy-1)" >"$tmp/panes"
+CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "antigravity owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
+wt-impl rm feat-a in $repo
+ledger set a state=done"
+[[ ! -s $tmp/panes ]] || fail "antigravity owner: pane left: $(cat "$tmp/panes")"
 task review 'del(.fields.owner)'
 refuses "no owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 task review '.fields.owner = "chief-1"'

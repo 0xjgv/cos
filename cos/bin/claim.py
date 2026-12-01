@@ -5,6 +5,7 @@ import time
 # the hook took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
+import fcntl
 import hashlib
 import json
 import os
@@ -17,11 +18,11 @@ from urllib.parse import quote
 
 try:
     import ingress
-    from identities import conversation
+    from identities import HARNESSES, conversation
     from prstate import now_iso
 except ImportError:
     from . import ingress
-    from .identities import conversation
+    from .identities import HARNESSES, conversation
     from .prstate import now_iso
 
 FRESH_S = 600
@@ -33,6 +34,20 @@ GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-en
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+# Shell commands only the human runs, which an agy chief's PreToolUse hook denies: under
+# --dangerously-skip-permissions agy runs a command a hook asks about without asking.
+# A command's start: the line's, or after ;, &, | or (.
+STARTS = r"(?:^|[;&|(]\s*)"
+PYTHON = r"python(?:3(?:\.\d+)?)?"
+# A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
+RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
+HUMAN_GATED = (re.compile(r"\bgh\s+pr\s+merge\b"),
+               re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
+               re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
+               re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
+                          re.M),
+               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
+GATED_REASON = "the human merges: cos queue"
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 
 
@@ -239,7 +254,56 @@ def ended(conv):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
 
 
-def stopped(conv):
+def antigravity(hook):
+    """An Antigravity hook payload (camelCase, the conversation in conversationId) in the shape main reads.
+    Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate."""
+    call = hook.get("toolCall") if isinstance(hook.get("toolCall"), dict) else {}
+    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    return {"hook_event_name": hook.get("hookEventName"), "session_id": hook.get("conversationId"),
+            "cwd": hook.get("cwd"), "tool_name": call.get("name"), "tool_input": {"command": args.get("CommandLine")},
+            "stop_hook_active": bool(hook.get("continuationActive"))
+            or hook.get("terminationReason") not in (None, "NO_TOOL_CALL")}
+
+
+def gated(command):
+    return isinstance(command, str) and any(p.search(command) for p in HUMAN_GATED)
+
+
+def ancestors():
+    """This process's ancestors' pids, by ps."""
+    found, pid = set(), os.getppid()
+    while pid > 1 and pid not in found and len(found) < 64:
+        found.add(pid)
+        try:
+            pid = int(subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True,
+                                     timeout=5).stdout.strip() or 0)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            break
+    return found
+
+
+def record_chief(native):
+    """An agy chief's first SessionStart names its conversation in <ledger>/chief.json, as claude's --session-id
+    does at launch, when this hook runs under the chief process the record holds."""
+    ledger = os.environ.get("LEDGER_DIR")
+    if os.environ.get("COS_ROLE") != "chief" or not ledger:
+        return
+    path = Path(ledger) / "chief.json"
+    with open(path.with_name("chief.json.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            rec = json.loads(path.read_text())
+            pids = {p.get("pid") for p in rec["procs"]}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        if rec.get("harness") != "agy" or rec.get("conv") == native or not pids & ancestors():
+            return
+        tmp = path.with_name("chief.json.tmp")
+        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
+        tmp.replace(path)
+
+
+def stopped(conv, decision="block"):
     """Owner.stop names each wake the session leaves unanswered: one stops.jsonl row each, and with its reason the
     stop is refused."""
     got = ingress.call("Owner", conv, "stop", timeout=max(STARTED + STOP_S - time.monotonic(), 0.01))
@@ -254,7 +318,7 @@ def stopped(conv):
             f.write("".join(json.dumps({"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"],
                                         "flags": o["flags"], "blocked": bool(reason)}) + "\n" for o in owed))
     if reason:
-        print(json.dumps({"decision": "block", "reason": reason}))
+        print(json.dumps({"decision": decision, "reason": reason}))
 
 
 def resumed(conv, cwd):
@@ -267,8 +331,18 @@ def resumed(conv, cwd):
 
 def main():
     hook = json.load(sys.stdin)
-    conv = f"claude-code:{hook.get('session_id') or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''}"
+    kind = "antigravity" if "conversationId" in hook else "claude-code"
+    if kind == "antigravity":
+        hook = antigravity(hook)
+    conv = f"{kind}:{hook.get('session_id') or os.environ.get(HARNESSES[kind]) or ''}"
     event = hook.get("hook_event_name")
+    if kind == "antigravity" and event == "PreToolUse":
+        # agy denies a tool on any other answer, {} included.
+        denied = gated(hook["tool_input"]["command"])
+        print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
+        return
+    if kind == "antigravity" and event == "SessionStart" and conversation(conv):
+        record_chief(hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands.
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
@@ -286,13 +360,15 @@ def main():
         if conversation(conv) and wanted:
             try:
                 if event == "Stop":
-                    stopped(conv)
+                    stopped(conv, "continue" if kind == "antigravity" else "block")
                 elif event == "SessionEnd":
                     ended(conv)
                 else:
                     resumed(conv, hook.get("cwd") or os.getcwd())
             except ingress.Error as e:
                 log(f"{conv} {event}: {e}")
+        return
+    if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
         return
     command, cwd = hook["tool_input"]["command"], hook["cwd"]
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
