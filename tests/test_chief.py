@@ -90,7 +90,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual(result.returncode, 0, result.stderr)
         args, got, ledger = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args, ["--add-dir", str(Path(ledger) / "agy"), "--agent", "cos-chief",
-                                "--model", "gemini-4-neon-xhigh", "--dangerously-skip-permissions", "--report"])
+                                "--model", "gemini-4-neon-xhigh", "--dangerously-skip-permissions",
+                                "--settings", '{"verbosity": "low"}', "--report"])
         self.assertEqual(got, {"CLAUDECODE": None, "CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None,
                                "ANTIGRAVITY_CONVERSATION_ID": None, "REASON_NETWORK_AGENT": None,
                                "REASON_NETWORK_SESSION": None, "COS_ROLE": "chief", "LEDGER_AS": "driver",
@@ -158,6 +159,19 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.launched(self.cli("chief", "--harness", "agy", "--report"))
         time.sleep(0.5)
         self.assertFalse(log.exists())
+
+    def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
+        self.stub_agy()
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings",
+                                      '{"trustedWorkspaces": ["/x"], "editorMode": "vim"}'))
+        self.assertEqual(args.count("--settings"), 1)
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]),
+                         {"verbosity": "low", "trustedWorkspaces": ["/x"], "editorMode": "vim"})
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"verbosity": "high"}'))
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"verbosity": "high"})
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", "/s/settings.json"))
+        self.assertEqual(args[-2:], ["--settings", "/s/settings.json"])
+        self.assertEqual(args.count("--settings"), 2)
 
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "codex"], ["--harness"]):

@@ -30,3 +30,4 @@ the record holds `harness: agy`, no conversation for a new chief and no Claude c
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
 An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.
+The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.

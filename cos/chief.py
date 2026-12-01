@@ -15,6 +15,9 @@ PKG = Path(__file__).parent
 HARNESSES = ("claude", "agy")
 AGY_MODEL = "gemini-4-neon-xhigh"
 AGY_AGENT = "cos-chief"
+# What agx gets from the user's global agy settings.json beside its model, set per session so the chief does not
+# depend on that file.
+AGY_SETTINGS = {"verbosity": "low"}
 # agy runs a custom agent's body as its system prompt, from a .agents folder it is given with --add-dir; the
 # frontmatter names the full toolset, since an agent without `tools` gets a read-only few.
 AGY_FRONTMATTER = f"""---
@@ -246,6 +249,28 @@ def agy_folder(ledger, terms):
     return root.parent
 
 
+def agy_settings(args):
+    """args with AGY_SETTINGS: merged into the caller's inline --settings object (its keys win), else in a
+    --settings of their own before the caller's arguments, so a caller's settings file still wins whole (agy keeps
+    the last --settings)."""
+    opts = args[:args.index("--")] if "--" in args else args
+    for i in range(len(opts) - 1, -1, -1):
+        given = opts[i + 1] if opts[i] == "--settings" and i + 1 < len(opts) else \
+            opts[i][len("--settings="):] if opts[i].startswith("--settings=") else None
+        if given is None:
+            continue
+        try:
+            mine = json.loads(given)
+        except ValueError:
+            break
+        if not isinstance(mine, dict):
+            break
+        merged = json.dumps({**AGY_SETTINGS, **mine})
+        return args[:i] + (["--settings", merged] if opts[i] == "--settings" else [f"--settings={merged}"]) \
+            + args[i + (2 if opts[i] == "--settings" else 1):]
+    return ["--settings", json.dumps(AGY_SETTINGS), *args]
+
+
 def doorbell(ledger, env):
     """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
     for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
@@ -330,7 +355,7 @@ def launch(args):
             env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
             env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
             command = ["agy", "--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT, "--model", AGY_MODEL,
-                       "--dangerously-skip-permissions", *args]
+                       "--dangerously-skip-permissions", *agy_settings(args)]
             if os.environ.get("REX_BLOCK") and args[:1] not in ([a] for a in NO_SESSION):
                 doorbell(ledger, env)
             os.execvpe(command[0], command, env)
