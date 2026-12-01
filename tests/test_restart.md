@@ -15,7 +15,7 @@ an unreadable VT capture gets no key;
 a piece of its own text left in the prompt after a failed check is erased with Backspace, also once a short turn that started between the checks ends, and text that is not its own is never erased.
 Restart: `/restart` is typed first, and only when Claude Code refuses it for Remote Control is Remote Control disconnected through its dialog (up to "Disconnect this session", Enter) and `/restart` typed again, landing on the installed version;
 with Remote Control off, `/restart` is typed once;
-a refusal wrapped in a narrow pane is still read;
+the reply is read from the transcript, so a refusal wrapped in a narrow pane (inside a word too) is still read, and so is one that scrolls an identical old one off a full screen;
 once the process runs the installed binary, a refusal its redrawn transcript shows is no reply, and only the registry counts;
 a `/remote-control` an earlier pass left in the prompt is erased before `/restart`;
 a build that answers `Unknown command: /restart` keeps Remote Control connected and its prompt empty;

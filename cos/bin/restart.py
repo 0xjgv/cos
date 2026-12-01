@@ -79,6 +79,13 @@ def vim(pid):
     return False
 
 
+def transcript(pid):
+    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl, or None."""
+    sid = (registry(pid) or {}).get("sessionId")
+    found = [p for home in homes() for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
+    return found[0] if found else None
+
+
 def binary(pid):
     """The versions/<v> the process runs, from lsof, or None."""
     ok, out, _ = effects.run("lsof", "-p", str(pid), "-Fn", timeout=effects.PANE_READ_S)
@@ -310,20 +317,30 @@ def menu(text):
 
 def attempt(s, to):
     """(entered, why, keyed, reply): /restart typed and entered; reply "landed" once the same process runs version to,
-    by lsof and by its own registry, else RC_REFUSAL or UNKNOWN once Claude Code prints it anew, else None."""
+    by lsof and by its own registry, else RC_REFUSAL or UNKNOWN once Claude Code writes it to the session's
+    transcript, else None. The transcript, not the screen: a screen wraps a reply and scrolls an old one off."""
     pane, pid = s["pane"], s["pid"]
     if prompt(pane) == "/remote-control":  # an earlier pass's, left when its session stopped being ready
         erase(pane, pid, "/remote-control")
-    seen = " ".join(screen(pane).split())  # whitespace joined: a narrow pane wraps the reply
+    log = transcript(pid)
+    try:
+        at = log.stat().st_size if log else 0
+    except OSError:
+        log = None
     ok, why, keyed = type_command(pane, pid, "/restart")
     if not ok:
         return False, why, keyed, None
 
     def reply():
-        if binary(pid) == to:  # re-exec'd: its redrawn transcript holds old replies, so only the registry tells
+        if binary(pid) == to:  # re-exec'd: only the registry tells when it is done
             return "landed" if (registry(pid) or {}).get("version") == to else None
-        text = " ".join(screen(pane).split())
-        return next((m for m in (RC_REFUSAL, UNKNOWN) if text.count(m) > seen.count(m)), None)
+        try:
+            with open(log, "rb") as f:
+                f.seek(at)
+                new = f.read().decode("utf-8", "replace")
+        except (OSError, TypeError):
+            return None
+        return next((m for m in (RC_REFUSAL, UNKNOWN) if m in new), None)
     return True, "", True, until(reply, RESTART_S)
 
 

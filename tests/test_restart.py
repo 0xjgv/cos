@@ -35,6 +35,8 @@ class Claude:
         self.mode = "insert"  # vim insert, vim "normal" (2.1.332 draws no label for it), or "plain" (no vim)
         self.has_restart = True  # a build outside the native install root says Unknown command: /restart
         self.width = 170  # a refusal wider than this wraps
+        self.rows = None  # the transcript lines the screen has room for; None: all
+        self.log = None  # its transcript file, which gets each command's reply
         self.history = ["⏺ OK", "", "✻ Brewed for 1s · done 10:18 AM", ""]
         self.ghost = ""  # Claude Code's dim suggestion on an empty prompt
         self.waiting_for = None
@@ -64,7 +66,7 @@ class Claude:
                               *rows, "", "  ↑/↓ to navigate · Enter to select · Esc to close"]) + "\n"
         first, *more = (self.composer or self.ghost).split("\n")
         status = STATUS_LINES[:2] + [STATUS_LINES[2] if self.mode == "insert" else "  ⏵⏵ bypass permissions on"]
-        return "\n".join([*self.history, RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
+        return "\n".join([*self.history[-self.rows if self.rows else 0:], RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
 
     def vt(self):
         """The VT capture: colored rules, and the suggestion drawn dim, as Claude Code 2.1.332 draws them."""
@@ -110,10 +112,19 @@ class Claude:
                 self.dialog, self.cursor = "rc", 2
             elif line == "/restart" and not self.has_restart:
                 self.history.append("⏺ Unknown command: /restart")
+                self.record({"type": "system", "subtype": "informational", "content": "Unknown command: /restart"})
             elif line == "/restart" and self.rc:
-                self.history += [RC_REFUSAL[i:i + self.width] for i in range(0, len(RC_REFUSAL), self.width)]
+                self.history += ["❯ /restart"] + [RC_REFUSAL[i:i + self.width] for i in range(0, len(RC_REFUSAL), self.width)]
+                self.record({"type": "system", "subtype": "local_command",
+                             "content": f"<local-command-stdout>{RC_REFUSAL.split('⎿', 1)[1].strip()}</local-command-stdout>"})
             elif line == "/restart" and self.status == "idle":
                 self.version, self.restarts, self.rc = NEW, self.restarts + 1, True
+
+
+    def record(self, entry):
+        if self.log:
+            with open(self.log, "a") as f:
+                f.write(json.dumps(entry) + "\n")
 
 
 class Base(unittest.TestCase):
@@ -126,6 +137,8 @@ class Base(unittest.TestCase):
         os.environ.pop("LEDGER_DIR", None)
         self.t = 1_000_000.0
         self.c = Claude()
+        self.c.log = self.tmp / "transcript.jsonl"
+        self.c.log.write_text("")
         self.pane = {"name": "lead-a", "owner": "0123456789abcdef", "session": "session:s", "block": "block:b"}
         self.told = []
         patches = [
@@ -140,6 +153,7 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "foreground", lambda pane: self.c.pid),
             mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
             mock.patch.object(restart, "vim", lambda pid: self.c.mode != "plain"),
+            mock.patch.object(restart, "transcript", lambda pid: self.c.log if pid == self.c.pid else None),
             mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
@@ -351,7 +365,19 @@ class Restart(Base):
                                        ("key", "enter"), ("send", "/restart"), ("key", "enter")])
 
     def test_a_refusal_wrapped_in_a_narrow_pane_is_still_read(self):
-        self.c.width = 40
+        for width in (35, 40, 45, 50):  # wrapped inside a word too
+            with self.subTest(width=width):
+                self.c = Claude()
+                self.c.log, self.c.width = self.tmp / f"t{width}.jsonl", width
+                self.c.log.write_text("")
+                ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+                self.assertTrue(ok, why)
+                self.assertEqual(self.c.restarts, 1)
+
+    def test_a_refusal_that_looks_like_the_last_one_on_a_full_screen_is_still_read(self):
+        # The screen has room for one refusal: the new one scrolls the old one off and the screen reads the same.
+        self.c.rows = 1 + len(RC_REFUSAL) // self.c.width + 1
+        self.c.history += ["❯ /restart"] + [RC_REFUSAL]
         ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
         self.assertTrue(ok, why)
         self.assertEqual(self.c.restarts, 1)

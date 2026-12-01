@@ -681,7 +681,7 @@ A vim-mode prompt (`editorMode` in the session's `<config>/settings.json`) gets 
 and a `-- NORMAL --` label there gets none: it draws no label in normal mode,
 where typed letters run as commands (`/remote-control` left `te-control` on a second line).
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
-`/restart` is typed first, with Remote Control as it is.
+`/restart` is typed first, with Remote Control as it is, and Claude Code's reply is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
 Claude Code refuses it while Remote Control is connected ("Can't restart while Remote Control is connected"), and only that refusal gets `/remote-control` and its dialog's "Disconnect this session", then `/restart` again;
 Remote Control reconnects by itself once the session is back, under a new session link, so a claude.ai or phone view of the old link goes stale.
 A Claude Code without `/restart` (one outside its native install root, `${XDG_DATA_HOME:-~/.local/share}/claude/versions`, hides it) answers `Unknown command: /restart`: the pass reports it, keeps Remote Control connected and the prompt empty, and never tries that session again on that version.
