@@ -18,4 +18,10 @@ an event that is not v3 refused with its line and seq,
 `remind` (open reminders on the board, dropped when the task ends, bad input refused),
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
 a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written, `show` rendering it),
-and and `ledger update` pointing at cos.
+and `ledger update` pointing at cos.
+Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
+empty text and a hand-made `req-<n>` ID are refused;
+`--key` returns the request that already has the key, closed or not, with `existing: true`, and six concurrent processes with one key file one;
+`set <task> request=<R>` is refused unless R is another task filed by `ledger request` and the task is no request, `kind=request` is set only by `ledger request` and kept, and a request moves todo to done directly but never to review.
+A request's status is derived, never written: an explicit close stands, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one whose children all dropped or that has none is the chief's, else it is done.
+`ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests` and in a `requests:` block grouped by owner.

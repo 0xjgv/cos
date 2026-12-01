@@ -432,6 +432,150 @@ class Ledger(unittest.TestCase):
         self.assertEqual(sorted(o["existing"] for o in outs), [False] + [True] * 5)
         self.assertEqual([e["kind"] for e in self.log()], ["new", "ask"])
 
+    def request(self, text, *flags):
+        return json.loads(self.run_l("request", "--json", *flags, "--", text).stdout)
+
+    def requests(self):
+        return {r["id"]: r for r in self.json("board", "--all")["requests"]}
+
+    def test_request_files_a_task_holding_its_text(self):
+        self.run_l("new", "x", "X")
+        text = "Fix the login page\nIt 500s after the cookie expires."
+        e = self.request(text)
+        self.assertEqual((e["seq"], e["kind"], e["task"], e["title"], e["lead"]),
+                         (2, "new", "req-2", "Fix the login page", None))
+        t = self.json("show", "req-2")
+        self.assertEqual((t["title"], t["state"], t["lead"], t["fields"]),
+                         ("Fix the login page", "todo", None, {"kind": "request", "from": "human", "text": text}))
+        promise = self.request("-" + "x" * 99, "--promise")
+        self.assertEqual((promise["task"], promise["title"], promise["fields"]["from"]),
+                         ("req-3", "-" + "x" * 79, "chief"))
+        self.assertEqual(self.run_l("request", "--", "\n  Ship it  \nnow").stdout, "req-4 filed: Ship it\n")
+        for empty in ("", "  \n "):
+            r = self.run_l("request", "--json", "--", empty, ok=False)
+            self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "empty_text"))
+        r = self.run_l("new", "req-9", "Mine", "--json", ok=False)
+        self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "bad_id"))
+        self.assertEqual([e["kind"] for e in self.log()], ["new"] * 4)
+
+    def test_request_key_files_one_request(self):
+        first = self.request("Fix it", "--key", "claude-code:s-1:p-1")
+        again = self.request("Fix it again", "--key", "claude-code:s-1:p-1")
+        self.assertEqual((first["task"], first["existing"], again["task"], again["existing"]),
+                         ("req-1", False, "req-1", True))
+        self.assertEqual(self.json("show", "req-1")["fields"]["key"], "claude-code:s-1:p-1")
+        self.assertEqual(self.run_l("request", "--key", "claude-code:s-1:p-1", "--", "Fix it").stdout,
+                         "req-1 exists (key claude-code:s-1:p-1): Fix it\n")
+        self.run_l("set", "req-1", "state=dropped")
+        self.assertEqual(self.request("Fix it", "--key", "claude-code:s-1:p-1")["task"], "req-1")
+        self.assertEqual(self.request("Next", "--key", "claude-code:s-1:p-2")["task"], "req-3")
+        self.assertIn("bad_key", self.run_l("request", "--key", "bad key", "--json", "--", "x", ok=False).stderr)
+        self.assertEqual([e["kind"] for e in self.log()], ["new", "set", "new"])
+        cmd = [*LEDGER, "request", "--key", "k1", "--json", "--", "Same prompt"]
+        ps = [subprocess.Popen(cmd, cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True) for _ in range(6)]
+        outs = [json.loads(p.communicate(timeout=20)[0]) for p in ps]
+        self.assertEqual(({o["task"] for o in outs}, sorted(o["existing"] for o in outs)),
+                         ({"req-4"}, [False] + [True] * 5))
+        self.assertEqual(len(self.log()), 4)
+
+    def test_a_child_links_to_a_request_only(self):
+        self.run_l("new", "x", "X")
+        self.request("Do A")
+        self.request("Do B")
+        for task, pair, want in (("x", "request=nope", "Unknown request: nope"),
+                                 ("x", "request=x", "x is no request"),
+                                 ("req-2", "request=req-2", "req-2 cannot be its own request"),
+                                 ("req-3", "request=req-2", "req-3 is a request"),
+                                 ("x", "kind=request", "kind=request"),
+                                 ("req-2", "kind=solo", "kind=request"),
+                                 ("req-2", "kind=", "kind=request"),
+                                 ("req-2", "state=review", "req-2 is todo; it can move to: active, done, dropped.")):
+            r = self.run_l("set", task, pair, "--json", ok=False)
+            self.assertEqual(r.returncode, 1, pair)
+            self.assertIn(want, json.loads(r.stderr)["message"])
+        self.assertEqual(len(self.log()), 3)
+        self.run_l("set", "x", "request=req-2")
+        self.assertEqual(self.json("show", "x")["fields"], {"request": "req-2"})
+        self.run_l("set", "req-2", "state=done")
+        self.assertEqual(self.json("show", "req-2")["state"], "done")
+
+    def test_request_status_derives_from_its_children(self):
+        def view(rid):
+            r = self.requests()[rid]
+            return r["status"], r["owner"], r["children"]
+        a = self.request("Ship the login fix")["task"]
+        self.assertEqual(view(a), ("pending", "chief", []))
+        self.run_l("ask", a, "Which db?", "--to", "human")
+        self.assertEqual(view(a), ("waiting", "human", ["#2"]))
+        self.run_l("new", "build", "Build it", "--lead", "ana")
+        self.run_l("set", "build", f"request={a}", "state=active")
+        self.assertEqual(view(a), ("waiting", "human", ["build", "#2"]))
+        self.run_l("answer", "2", "postgres", who="human")
+        self.assertEqual(view(a), ("working", "ana", ["build", "#2"]))
+        self.run_l("new", "docs", "Docs")
+        self.run_l("set", "docs", f"request={a}")
+        self.assertEqual(view(a)[:2], ("working", "ana, docs"))
+        self.run_l("set", "docs", "state=dropped")
+        self.assertEqual(view(a)[:2], ("working", "ana"))
+        self.run_l("set", "build", "state=done")
+        self.assertEqual(view(a), ("done", None, ["build", "docs", "#2"]))
+        self.assertEqual(self.json("show", a)["state"], "todo", "auto-done is derived, never written")
+        self.assertNotIn(a, [r["id"] for r in self.json("board")["requests"]])
+        self.run_l("set", a, "state=active", who="human")
+        self.assertEqual(view(a)[:2], ("pending", "chief"))
+        self.run_l("set", a, "state=done")
+        self.assertEqual(view(a)[:2], ("done", None))
+
+        b = self.request("Answered in an ask")["task"]
+        self.run_l("ask", b, "Merge now?", "--to", "human")
+        n = self.log()[-1]["seq"]
+        self.run_l("answer", str(n), "yes", who="human")
+        self.assertEqual(view(b)[:2], ("done", None))
+
+        c = self.request("Dropped work")["task"]
+        self.run_l("new", "try", "Try it", "--lead", "bo")
+        self.run_l("set", "try", f"request={c}", "state=dropped")
+        self.assertEqual(view(c), ("pending", "chief", ["try"]))
+        self.run_l("new", "again", "Again", "--lead", "bo")
+        self.run_l("set", "again", f"request={c}")
+        self.assertEqual(view(c)[:2], ("working", "bo"))
+        self.run_l("ask", c, "Still want it?", "--to", "human")
+        self.run_l("set", c, "state=dropped")
+        self.assertEqual(view(c)[:2], ("dropped", None))
+        self.assertEqual(self.json("inbox", "--all"), [])
+        self.assertEqual(self.json("show", "again")["state"], "todo")
+
+    def test_board_lists_requests_apart_from_tasks(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.request("Fix login")
+        self.request("Write the docs", "--promise")
+        self.request("Done already")
+        self.run_l("set", "x", "request=req-2")
+        self.run_l("ask", "req-3", "Which format?", "--to", "human")
+        self.run_l("set", "req-4", "state=dropped")
+        board = self.json("board")
+        self.assertEqual([t["id"] for t in board["tasks"]], ["x"])
+        self.assertEqual([{k: r[k] for k in ("id", "title", "from", "status", "owner", "children")}
+                          for r in board["requests"]],
+                         [{"id": "req-2", "title": "Fix login", "from": "human", "status": "working", "owner": "ana",
+                           "children": ["x"]},
+                          {"id": "req-3", "title": "Write the docs", "from": "chief", "status": "waiting",
+                           "owner": "human", "children": ["#6"]}])
+        self.assertEqual(set(board["requests"][0]), {"id", "title", "from", "status", "owner", "children", "created",
+                                                     "updated"})
+        self.assertEqual(board["inbox"], {"human": 1})
+        everything = self.json("board", "--all")
+        self.assertEqual(([t["id"] for t in everything["tasks"]], [r["id"] for r in everything["requests"]]),
+                         (["x"], ["req-2", "req-3", "req-4"]))
+        text = self.run_l("board").stdout
+        self.assertIn("requests:\n  ana:\n    req-2      working  Fix login\n"
+                      "  human:\n    req-3      waiting  Write the docs\n", text)
+        self.assertNotIn("req-", text.split("requests:")[0])
+        # cos revive takes an active task with no PR for a lead to resume: a reopened request is none.
+        self.run_l("set", "req-4", "state=active", who="human")
+        self.assertEqual(([t["id"] for t in self.json("board")["tasks"]], self.requests()["req-4"]["status"]),
+                         (["x"], "pending"))
+
     def test_update_points_at_cos(self):
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
         for argv in (("update",), ("update", "v0.6.0")):

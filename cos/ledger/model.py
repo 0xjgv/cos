@@ -10,6 +10,10 @@ FLOW = {
     "dropped": {"todo"},
 }
 ENDED = ("done", "dropped")
+# A request's own states: filed (todo), reopened by the human (active), closed (done, dropped). The rest of its
+# status comes from its children (request_view).
+REQUEST_FLOW = {"todo": {"active", "done", "dropped"}, "active": {"done", "dropped"}, "done": {"active"},
+                "dropped": {"todo", "active"}}
 RECALL_TAGS = ("decision", "lesson", "assumption")
 TAG = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,18}):\s*")
 
@@ -67,7 +71,35 @@ def _apply(s, e):
 
 def _new(s, e, lead):
     s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
-                          "fields": {}, "reminders": [], "created": e["at"], "updated": e["at"]}
+                          "fields": dict(e.get("fields") or {}), "reminders": [], "created": e["at"],
+                          "updated": e["at"]}
+
+
+def is_request(t):
+    return t["fields"].get("kind") == "request"
+
+
+def request_view(s, t):
+    """Request t's status and owner, derived from its children: the tasks whose request field names it and the inbox
+    items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live children work;
+    then a reopened request, or one whose children all dropped or that has none, is the chief's; else it is done."""
+    kids = [c for c in s.tasks.values() if c["fields"].get("request") == t["id"]]
+    items = [i for i in s.items.values() if i["task"] == t["id"]]
+    children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
+    asks = {i["to"] for i in items if i["status"] == "open"}
+    live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}
+    finished = any(c["state"] == "done" for c in kids) or any(i["status"] == "answered" for i in items)
+    if t["state"] in ENDED:
+        status, owner = t["state"], None
+    elif asks:
+        status, owner = "waiting", ", ".join(sorted(asks))
+    elif live:
+        status, owner = "working", ", ".join(sorted(live))
+    elif t["state"] == "active" or not finished:
+        status, owner = "pending", "chief"
+    else:
+        status, owner = "done", None
+    return {"status": status, "owner": owner, "children": children}
 
 
 def _set(s, e, fields):

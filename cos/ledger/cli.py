@@ -21,6 +21,7 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 AGENT_MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
+REQUEST_ID = re.compile(r"^req-[0-9]+$")
 
 
 class Refuse(Exception):
@@ -91,6 +92,7 @@ def mark_seen(store, actor, items):
 
 def cmd_new(store, a):
     need(NAME.match(a.task), "bad_id", "Task IDs are lowercase letters, digits, - and _.")
+    need(not REQUEST_ID.match(a.task), "bad_id", "req-<n> IDs are ledger request's.")
     if a.lead:
         need(NAME.match(a.lead), "bad_name", f"Bad lead name: {a.lead}")
 
@@ -99,6 +101,28 @@ def cmd_new(store, a):
         return {"kind": "new", "task": a.task, "title": a.title, "lead": a.lead}
     e = write(store, a.actor, build)
     return e, f"new {a.task}: {a.title}" + (f" (lead {a.lead})" if a.lead else "")
+
+
+def cmd_request(store, a):
+    need(a.text.strip(), "empty_text", "Request text is empty.")
+    need(a.key is None or KEY.fullmatch(a.key), "bad_key",
+         f"Bad key: {a.key!r}. Keys are 1-128 of A-Z a-z 0-9 . _ : / @ # + = -, starting with a letter or digit.")
+    title, found = a.text.strip().splitlines()[0].strip()[:80], []
+
+    def build(s):
+        if had := [t for t in s.tasks.values() if a.key and model.is_request(t) and t["fields"].get("key") == a.key]:
+            found.append(s.history[had[0]["id"]][0])
+            return None
+        tid = f"req-{s.head + 1}"
+        need(tid not in s.tasks, "task_exists", f"Task {tid} exists.")
+        return {"kind": "new", "task": tid, "title": title, "lead": None,
+                "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
+                           **({"key": a.key} if a.key else {})}}
+    e = write(store, a.actor, build)
+    if found:
+        e = {**found[0], "existing": True}
+        return e, f"{e['task']} exists (key {a.key}): {e['title']}"
+    return ({**e, "existing": False} if a.key else e), f"{e['task']} filed: {e['title']}"
 
 
 def cmd_set(store, a):
@@ -113,9 +137,19 @@ def cmd_set(store, a):
                  f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
             new, old = fields["state"], t["state"]
+            flow = model.REQUEST_FLOW if model.is_request(t) else model.FLOW
             need(new in model.STATES, "bad_state", f"States: {', '.join(model.STATES)}.")
-            need(new == old or new in model.FLOW[old], "bad_transition",
-                 f"{a.task} is {old}; it can move to: {', '.join(sorted(model.FLOW[old]))}.")
+            need(new == old or new in flow[old], "bad_transition",
+                 f"{a.task} is {old}; it can move to: {', '.join(sorted(flow[old]))}.")
+        if "kind" in fields:
+            need((fields["kind"] == "request") == model.is_request(t), "bad_kind",
+                 "Only ledger request sets kind=request, and a request keeps it.")
+        req = fields.get("request")
+        if req:
+            need(req in s.tasks, "bad_request", f"Unknown request: {req}.")
+            need(model.is_request(s.tasks[req]), "bad_request", f"{req} is no request; ledger request files one.")
+            need(req != a.task, "bad_request", f"{a.task} cannot be its own request.")
+            need(not model.is_request(t), "bad_request", f"{a.task} is a request; a request links to no other.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
@@ -230,14 +264,22 @@ def cmd_inbox(store, a):
 
 def cmd_board(store, a):
     s, events, _ = load(store)
-    tasks = [t for t in s.tasks.values() if a.all or t["state"] not in model.ENDED]
+    # Requests stay out of tasks, which every reader of the board takes for leads' work.
+    tasks = [t for t in s.tasks.values() if not model.is_request(t) and (a.all or t["state"] not in model.ENDED)]
     rows = [{**t, "asks": sum(1 for i in s.inbox() if i["task"] == t["id"])} for t in tasks]
     counts = Counter(i["to"] for i in s.inbox())
+    requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **model.request_view(s, t),
+                 "created": t["created"], "updated": t["updated"]} for t in s.tasks.values() if model.is_request(t)]
+    requests = [r for r in requests if a.all or r["status"] not in model.ENDED]
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
     lines += [f"{r['id']:<24} {r['state']:<8} {r['lead'] or '-':<16} {r['asks']:<4} {r['updated']:<20} {r['title']}"
               for r in rows]
     lines.append("inbox: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "empty"))
-    data = {"tasks": rows, "inbox": counts, "head": s.head}
+    lines.append("requests:" + ("" if requests else " none"))
+    for owner in sorted({r["owner"] or "-" for r in requests}):
+        lines.append(f"  {owner}:")
+        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}" for r in requests if (r["owner"] or "-") == owner]
+    data = {"tasks": rows, "requests": requests, "inbox": counts, "head": s.head}
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
                                            if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
@@ -405,6 +447,9 @@ def parser():
     def A(*names, **kw):
         return names, kw
     add("new", cmd_new, "add a task", A("task"), A("title"), A("--lead"))
+    add("request", cmd_request, "file a human's request (or with --promise the chief's own) as task req-<seq>",
+        A("text", help="its text, after --"), A("--promise", action="store_true", help="a promise the chief made"),
+        A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
         A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
           help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
