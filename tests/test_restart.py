@@ -122,6 +122,7 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "rex_send", lambda pane, text: self.c.send(text)),
             mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
             mock.patch.object(restart, "foreground", lambda pane: self.c.pid),
+            mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
             mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
@@ -308,6 +309,13 @@ class Restart(Base):
         self.c.screen = lambda: real().replace("  ❯ Continue", "  > Continue")
         ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
         self.assertEqual((ok, self.c.dialog, self.c.keys[-1]), (False, None, ("key", "escape")))
+
+    def test_a_registry_on_the_new_version_with_lsof_on_the_old_is_no_success(self):
+        self.c.rc = False
+        with mock.patch.object(restart, "binary", lambda pid: OLD):
+            ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertFalse(ok)
+        self.assertIn(NEW, why)
 
     def test_a_restart_that_does_not_show_the_installed_version_fails(self):
         self.c.rc = False

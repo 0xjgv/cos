@@ -62,6 +62,13 @@ def registry(pid, config=None):
     return None
 
 
+def binary(pid):
+    """The versions/<v> the process runs, from lsof, or None."""
+    ok, out, _ = effects.run("lsof", "-p", str(pid), "-Fn", timeout=effects.PANE_READ_S)
+    found = {line.rsplit("/", 1)[1] for line in out.splitlines() if ok and "/claude/versions/" in line}
+    return found.pop() if len(found) == 1 else None
+
+
 def rex(pane, *args):
     return effects.run("rex", "--autostart=false", *args[:1], "-s", pane["session"], "-b", pane["block"], *args[1:],
                        timeout=effects.PANE_READ_S)
@@ -261,7 +268,8 @@ def menu(text):
 
 
 def restart(s, to):
-    """(ok, why, keyed): Remote Control off if on, then /restart; ok once the same process reports version to."""
+    """(ok, why, keyed): Remote Control off if on, then /restart; ok once the same process runs version to, by lsof
+    and by its own registry."""
     rc_keyed = False
     if s["rc"]:
         ok, why, rc_keyed = disconnect(s)
@@ -270,7 +278,7 @@ def restart(s, to):
     ok, why, keyed = type_command(s["pane"], s["pid"], "/restart")
     if not ok:
         return False, why, keyed or rc_keyed
-    if until(lambda: (registry(s["pid"]) or {}).get("version") == to, RESTART_S):
+    if until(lambda: (registry(s["pid"]) or {}).get("version") == to and binary(s["pid"]) == to, RESTART_S):
         return True, "", True
     line = next((l.strip() for l in screen(s["pane"]).splitlines() if "restart" in l.lower() and "⎿" in l), "")
     return False, f"still not on {to} after {RESTART_S} s" + (f": {line}" if line else ""), True

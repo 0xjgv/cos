@@ -663,7 +663,15 @@ A session is a rex-agents worker pane running Claude Code (leads, role workers, 
 Its version and state come from Claude Code's own registry, `<config>/sessions/<pid>.json` under `CLAUDE_CONFIG_DIR`, `COS_LEAD_CONFIG` or `~/.claude`, for the pid in the pane's foreground (`rex block call ... process`), compared with the version `~/.local/bin/claude` links to.
 A worker is restarted only when that registry says `idle` and has said so for 2 minutes (an entry with no time waits); `busy` (mid-turn), `shell` (a background shell or Monitor runs) and `waiting` (a question or permission prompt open) wait, and each pass says why.
 Rex's pane state is not used: it reads `working` for as long as a background shell runs after the turn ended.
-The restart is Claude Code's `/restart`, typed into the session's prompt: the same pid and pane, `--resume` of the same conversation on the installed binary, with its model, effort, permission mode, settings, appended system prompt and disallowed tools.
+The restart is Claude Code's `/restart`,
+typed into the session's prompt,
+and counts only once lsof and the registry both show the installed version on the same pid: the same pid and pane,
+`--resume` of the same conversation on the installed binary,
+with its model,
+effort,
+permission mode,
+settings,
+appended system prompt and disallowed tools.
 It fires no `SessionEnd`, so cos records no clean exit, `PR.session` never sees the session go offline, and `cos revive` sees it live throughout.
 Keys typed into an open dialog answer it (Enter approves a permission prompt, Esc cancels the tool call and the turn), so `/restart` is typed only after an idle check and entered only after a second one finds the session still idle with exactly `/restart` on its prompt;
 anything else gets no further key, and the next pass enters the text it left.
@@ -676,6 +684,7 @@ Each try is written to `<state root>/.sessions/restarts.json` before any key is 
 A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record goes once it is current or gone.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
+Known limit: that timeout also marks the restarted lead, still running, offline (`no ack`), so it gets no further wakes until it pushes or acks, and the pop-up asks you to reopen a session that is live.
 Known gap: a restart keeps the appended system prompt the session launched with, so it does not pick up new lead terms, a new profile or a new plugin version they name;
 a lead launched before an update of cos or pstack still runs the old terms after a restart (the terms a fresh `cos start` would write can be compared with the rex-agents record's to find them).
 Refreshing them takes a relaunch with re-rendered terms, which neither `/restart` nor `rex-agents resume` does yet.
