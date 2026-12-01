@@ -13,6 +13,7 @@ harness,
 permission (from the recorded worker, whatever the harness field says: `bypassPermissions` for a Claude one with none or a cleared one, null for a Codex one or none),
 PR counts,
 nulls when `gh` fails),
+a request (`kind: request` on its `new` event) closed by hand left out,
 and each lesson's outcome from `distill/outcomes.jsonl` (default `watching`, cause null, count 1;
 a cause's distinct tasks across ledgers and newest lesson;
 the last row per lesson wins;
