@@ -16,6 +16,7 @@ no Reason address for the lead or its chief sends the pop-up at once;
 a failed pop-up is sent again the next tick, and only once it goes.
 Cleared on progress: after a nudge wakes the lead, its next idle spell goes to its chief, not the lead; a lead that keeps writing after its chief was told gets no pop-up.
 Scope: an open ask from the lead suppresses it and another lead's does not;
+so does an open item on its task or to it (its question the chief passed on, a decision not yet delivered, an ask to it), and another task's does not;
 a task with a `pr`, a `wait_for`, or not `active` is out;
 so is a lead that exited cleanly or has no pane;
 out of scope clears the incident, and a task that ended drops its record;

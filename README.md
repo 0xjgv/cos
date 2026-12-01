@@ -832,7 +832,8 @@ Refreshing them takes a relaunch with re-rendered terms, which neither `/restart
 
 **Lead watchdog.** `cos watchdog --auto` chases a lead with no PR that has gone quiet: first one nudge to the lead, then a Reason message to its chief, then a pop-up to you.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
-It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open ask from it in the inbox (an open ask means it waits on someone), whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
+It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open inbox item on its task, from it or to it, whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
+Such an item means the lead waits on someone: an ask it filed, its question its chief passed on to you, or an answer not yet delivered.
 A Claude Code lead is read from Claude Code's registry for the pid in its pane's foreground, as Stale sessions reads it, with its transcript and its subagents' transcripts (`<config>/projects/<dir>/<sessionId>/subagents/*.jsonl`); a Codex or agy lead from its Rex pane's status records.
 Three kinds of quiet open an incident: `idle` for 4 minutes, counted from the registry's last status change or the last transcript write (a Rex pane idle or done), nudges the lead;
 `waiting` for 150 seconds (a permission prompt; a Rex pane blocked) goes to its chief, the prompt in the message;

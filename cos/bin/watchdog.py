@@ -4,12 +4,12 @@
   cos watchdog          each watched lead's observation and what --auto would do; it writes and sends nothing
   cos watchdog --auto   act on it, as `cos serve` does each minute unless machine.json's auto_watchdog is off
 
-It watches a lead whose task is active with no pr and no wait_for, with no open ask from it in the ledger's inbox (it
-waits on someone), whose conversation is known and has not exited cleanly, and that one live pane its owner runs. A
-Claude Code lead is read from its session registry, transcript and subagent transcripts; another from its Rex pane's
-status records. RULES says when each kind of quiet opens an incident and whom it tells first; LADDER says who is told
-next when a rung cannot be reached, or when the lead makes no progress ANSWER_S after one was. One incident per task
-and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its record.
+It watches a lead whose task is active with no pr and no wait_for, with no open item in the ledger's inbox on its
+task, from it or to it (it waits on someone), whose conversation is known and has not exited cleanly, and that one live
+pane its owner runs. A Claude Code lead is read from its session registry, transcript and subagent transcripts; another
+from its Rex pane's status records. RULES says when each kind of quiet opens an incident and whom it tells first;
+LADDER says who is told next when a rung cannot be reached, or when the lead makes no progress ANSWER_S after one was.
+One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its record.
 """
 import json
 import os
@@ -96,10 +96,13 @@ def observe(conv, pane, t0):
     return claude(pane) if OWNER.fullmatch(conv)[1] == "claude-code" else rex_lead(pane, t0)
 
 
-def scope(t, live, asking):
-    """(the lead's conversation, its one pane) while the watchdog covers it, else (None, None)."""
-    f, lead = t.get("fields") or {}, t.get("lead") or t.get("id")
-    if t.get("state") != "active" or f.get("pr") or f.get("wait_for") or {t.get("id"), lead} & asking:
+def scope(t, live, items):
+    """(the lead's conversation, its one pane) while the watchdog covers it, else (None, None). An open inbox item on
+    its task, from it or to it means it waits on someone: an ask it filed, its question its chief passed on, or an
+    answer not yet delivered."""
+    f, names = t.get("fields") or {}, {t.get("id"), t.get("lead") or t.get("id")}
+    if t.get("state") != "active" or f.get("pr") or f.get("wait_for") \
+            or any(i.get("task") == t.get("id") or {i.get("from"), i.get("to")} & names for i in items):
         return None, None
     conv = effects.lead_conversation(t)
     mine = effects.lead_panes(t, live)[1] if conv and not end_mark(conv).exists() else []
@@ -173,14 +176,14 @@ def watch(ledger, live, recs, save, auto):
     if board is None or inbox is None:
         print(f"{label}: ledger read failed")
         return
-    asking = {i["from"] for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("from")}
+    items = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open"]
     t0, kept = now(), set()
     for t in board["tasks"]:
         if t.get("state") in ("done", "dropped"):
             continue
         key = f"{label}/{t.get('id')}"
         kept.add(key)
-        conv, pane = scope(t, live, asking)
+        conv, pane = scope(t, live, items)
         r = recs.get(key)
         if r and conv and r.get("gen") != conv:  # a new conversation starts fresh
             del recs[key]

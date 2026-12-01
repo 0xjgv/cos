@@ -304,6 +304,19 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual(self.to(), [LEAD_AT], "another lead's ask is not this one's")
 
+    def test_an_open_item_on_the_lead_task_or_to_the_lead_suppresses_it(self):
+        self.claude("idle", 30 * MIN)
+        for ask in ({"actor": "driver", "task": "a", "to": "human", "text": "a asks: which port?"},  # its chief passed it on
+                    {"actor": "human", "task": "a", "to": "a", "text": "approve"},  # a decision not yet delivered
+                    {"actor": "driver", "task": None, "to": "a", "text": "which port?"}):
+            with self.subTest(ask):
+                self.ledger(("a", {}), asks=[ask])
+                self.tick(MIN)
+                self.assertEqual(self.sent(), [])
+        self.ledger(("a", {}), ("b", {}), asks=[{"actor": "driver", "task": "b", "to": "human", "text": "b asks"}])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT], "another task's item is not this lead's")
+
     def test_a_task_with_a_pr_a_wait_for_or_not_active_is_out_of_scope(self):
         self.claude("idle", 30 * MIN)
         for fields in ({"pr": "https://github.com/o/r/pull/7"}, {"wait_for": "b"}, {"state": "blocked", "wait_for": "b"},
