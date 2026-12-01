@@ -184,7 +184,7 @@ def check(ledger, conv):
         old = [c for c in (rec.get("conv"), rec.get("previous")) if c]
         print(f"cos chief: {ledger.name}'s last chief has exited; "
               + ("; ".join(f"`{reopen(c)}`" for c in old) + " reopens it" if old else
-                 f"its conversation was not recorded, `{'agy --resume' if agy else 'claude --resume'}` lists it")
+                 f"its conversation was not recorded, `{'agy conversations list' if agy else 'claude --resume'}` lists it")
               + ". Starting a new chief.",
               file=sys.stderr)
         return None
@@ -218,7 +218,10 @@ def reason_for_agy():
         config = Path(home) / ".gemini" / "config"
         config.mkdir(parents=True)
         try:
-            subprocess.run([reason, "setup", "--no-service"], env=dict(os.environ, HOME=home), timeout=60,
+            # Only PATH and the temporary HOME: CLAUDE_CONFIG_DIR, CODEX_HOME and the like would point setup at
+            # the user's own config.
+            subprocess.run([reason, "setup", "--no-service"], env={"PATH": os.environ.get("PATH", ""), "HOME": home},
+                           timeout=60,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             servers = json.loads((config / "mcp_config.json").read_text())["mcpServers"]
             hooks = json.loads((config / "hooks.json").read_text())
@@ -284,9 +287,9 @@ def doorbell(ledger, env):
         os.dup2(null, 0)
         os.dup2(log, 1)
         os.dup2(log, 2)
-        os.execve(sys.executable, [sys.executable, "-m", "cos.cli", "doorbell", str(ledger), str(agy),
-                                   os.environ["REX_BLOCK"], *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])],
-                  env)
+        # cos from PATH, never the cos package of the directory the chief runs in.
+        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(agy), os.environ["REX_BLOCK"],
+                           *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])], env)
     finally:
         os._exit(1)
 
@@ -354,9 +357,10 @@ def launch(args):
             # agy hands its tool shells what it inherited: another harness's id there would name the wrong caller.
             env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
             env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
-            command = ["agy", "--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT, "--model", AGY_MODEL,
-                       "--dangerously-skip-permissions", *agy_settings(args)]
-            if os.environ.get("REX_BLOCK") and args[:1] not in ([a] for a in NO_SESSION):
+            session = args[:1] not in ([a] for a in NO_SESSION)
+            folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []
+            command = ["agy", *folder, "--model", AGY_MODEL, "--dangerously-skip-permissions", *agy_settings(args)]
+            if os.environ.get("REX_BLOCK") and session:
                 doorbell(ledger, env)
             os.execvpe(command[0], command, env)
         settings = {"outputStyle": "Concise", "advisorModel": "off"}

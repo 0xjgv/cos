@@ -47,3 +47,5 @@ a payload with no tool call included,
 sending nothing (a Claude Code `PreToolUse` prints nothing);
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues or the human canceled sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
+The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`, `;` or `(`, run by `python3.12`, `uv run --with x` or directly as `./scripts/deploy_web.py`, and lets `cat`, `git log --` and `echo` of those names run;
+a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.

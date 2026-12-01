@@ -5,13 +5,17 @@ its next invocation, so a lead's DONE, a WAKE or a relayed permission prompt wou
 When Reason holds unread mail for the chief while it is idle, the doorbell types one line into its empty composer
 (restart.type_command, which checks idle and an empty prompt before typing and again before Enter); Reason's
 PreInvocation hook then delivers the mail with that turn."""
+import io
 import json
 import os
 import sys
 import time
+from contextlib import redirect_stdout
 from pathlib import Path
 
+import claim
 import effects
+import ingress
 import restart
 
 LINE = "cos: you have mail."
@@ -65,15 +69,33 @@ def conversation(ledger):
     return f"antigravity:{conv}" if isinstance(conv, str) and conv else None
 
 
+def rejoin(conv):
+    """What Claude Code's SessionStart resume hook does, which agy has no event for: the chief's PR subscriptions name
+    this pane (claim.resumed), and a WAKE that came while it was closed reaches it as Reason mail, to ring for."""
+    out = io.StringIO()
+    try:
+        with redirect_stdout(out):
+            claim.resumed(conv, os.getcwd())
+    except ingress.Error as e:
+        print(f"{conv}: rejoin: {e}", flush=True)
+    address = effects.conversation_address(conv) if out.getvalue() else None
+    if isinstance(address, str) and address:
+        effects.run(effects.REASON, "send", address, out.getvalue(), timeout=60)
+
+
 def main(ledger, pid, pane):
-    rang = None
+    rang, joined = None, None
     while alive(pid):
         conv = conversation(ledger)
+        if conv and conv != joined:
+            rejoin(conv)
+            joined = conv
         s = me(conv) if conv else None
         if s and (s.get("unread") or 0) > 0 and s.get("status") == "idle" and (rang is None or now() - rang >= AGAIN_S):
             ok, why, _ = ring(pane, conv)
             print(f"{time.strftime('%FT%TZ', time.gmtime())} {conv}: {'rang' if ok else 'no ring: ' + why}", flush=True)
-            rang = now() if ok else rang
+            # A ring that failed (a draft in the prompt, a turn starting) waits as long as an unanswered one.
+            rang = now()
         elif s and not s.get("unread"):
             rang = None
         sleep(STEP_S)

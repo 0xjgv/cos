@@ -36,12 +36,17 @@ PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which an agy chief's PreToolUse hook denies: under
 # --dangerously-skip-permissions agy runs a command a hook asks about without asking.
+# A command's start: the line's, or after ;, &, | or (.
+STARTS = r"(?:^|[;&|(]\s*)"
+PYTHON = r"python(?:3(?:\.\d+)?)?"
+# A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
+RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
 HUMAN_GATED = (re.compile(r"\bgh\s+pr\s+merge\b"),
                re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
                re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
-               re.compile(r"(?:^|\s)(?:python3?|uv\s+run)(?:\s+-\S+)*\s+(?:python3?\s+(?:-\S+\s+)*)?(?:\S*/)?"
-                          r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b"),
-               re.compile(r"^(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b"))
+               re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
+                          re.M),
+               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
 GATED_REASON = "the human merges: cos queue"
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 
@@ -291,10 +296,10 @@ def record_chief(native):
             pids = {p.get("pid") for p in rec["procs"]}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return
-        if rec.get("conv") == native or not pids & ancestors():
+        if rec.get("harness") != "agy" or rec.get("conv") == native or not pids & ancestors():
             return
         tmp = path.with_name("chief.json.tmp")
-        tmp.write_text(json.dumps(dict(rec, conv=native)))
+        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
         tmp.replace(path)
 
 

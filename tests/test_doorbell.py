@@ -74,6 +74,7 @@ class Base(unittest.TestCase):
             mock.patch.object(doorbell, "me", lambda conv: self.a.who() if conv == "antigravity:g-1" else None),
             mock.patch.object(doorbell, "vim", lambda: self.a.vim),
             mock.patch.object(doorbell, "now", lambda: self.t),
+            mock.patch.object(doorbell, "rejoin", lambda conv: None),
         ]
         for p in patches:
             p.start()
@@ -81,6 +82,19 @@ class Base(unittest.TestCase):
 
     def ring(self):
         return doorbell.ring(self.pane, "antigravity:g-1")
+
+    def setUp_without_rejoin(self):
+        """setUp's fakes but the real rejoin, for the test of it."""
+        for name, fake in (("sleep", lambda s: setattr(self, "t", self.t + s)), ("screen", lambda pane: self.a.screen()),
+                           ("vt", lambda pane: self.a.screen()), ("rex_send", lambda pane, text: self.a.send(text)),
+                           ("rex_key", lambda pane, key: self.a.key(key))):
+            p = mock.patch.object(restart, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        for name, fake in (("me", lambda conv: self.a.who()), ("vim", lambda: self.a.vim), ("now", lambda: self.t)):
+            p = mock.patch.object(doorbell, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
 
 
 class Ring(Base):
@@ -145,6 +159,28 @@ class Loop(Base):
         self.a.key = lambda name: self.a.keys.append(("key", name))  # the turn never reads its mail
         self.run_loop(int(doorbell.AGAIN_S / doorbell.STEP_S) + 2)
         self.assertEqual(self.a.keys.count(("key", "enter")), 2)
+
+    def test_a_failed_ring_waits_as_long_as_an_unanswered_one(self):
+        self.a.composer = "half a thought"
+        with mock.patch.object(doorbell, "ring", wraps=doorbell.ring) as ring:
+            self.run_loop(int(doorbell.AGAIN_S / doorbell.STEP_S) + 2)
+        self.assertEqual(ring.call_count, 2)
+
+    def test_the_chief_rejoins_its_prs_once_and_a_missed_wake_comes_as_mail(self):
+        mock.patch.stopall()
+        self.setUp_without_rejoin()
+        calls, sent = [], []
+
+        def resumed(conv, cwd):
+            calls.append(conv)
+            print("cos: a WAKE for https://github.com/o/r/pull/1 came while this session was closed:\nWAKE ci-failed")
+        with mock.patch.object(doorbell.claim, "resumed", resumed), \
+                mock.patch.object(doorbell.effects, "conversation_address", lambda conv, timeout=60: "me/chief"), \
+                mock.patch.object(doorbell.effects, "run", lambda *a, **k: (sent.append(a), (True, "", ""))[1]):
+            self.run_loop(4)
+        self.assertEqual(calls, ["antigravity:g-1"])
+        self.assertEqual([a[1:3] for a in sent], [("send", "me/chief")])
+        self.assertIn("WAKE ci-failed", sent[0][3])
 
     def test_no_mail_or_no_conversation_yet_rings_nothing(self):
         self.a.unread = 0

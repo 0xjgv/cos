@@ -4,3 +4,4 @@ in vim mode (`editorMode: vim`) Esc and `i` come first and Esc before Enter, and
 a half-typed human prompt (vim or not), a busy chief or no prompt on screen gets no key;
 a turn starting or a human typing between the two checks gets no Enter;
 the loop rings once for mail the turn reads, again only after `AGAIN_S` for mail left unread, and never with no mail or no recorded conversation.
+A failed ring waits `AGAIN_S` too; the first conversation the loop sees rejoins its PRs once (`claim.resumed`), and a WAKE it prints comes to the chief as Reason mail.

@@ -62,7 +62,9 @@ print(json.dumps([sys.argv[1:], {{k: os.environ.get(k) for k in keys}}, os.envir
         self.script("reason-network", f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
-open({str(self.root / "reason.log")!r}, "a").write(" ".join(sys.argv[1:]) + " HOME=" + os.environ["HOME"] + "\\n")
+open({str(self.root / "reason.log")!r}, "a").write(" ".join(sys.argv[1:]) + " HOME=" + os.environ["HOME"]
+    + "".join(f" {{k}}=" + os.environ[k] for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME") if k in os.environ)
+    + "\\n")
 if sys.argv[1:] == ["setup", "--no-service"]:
     config = Path(os.environ["HOME"]) / ".gemini" / "config"
     if config.is_dir():
@@ -111,7 +113,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
 
     def test_an_agy_chief_takes_reasons_antigravity_setup_from_reason_unless_the_user_has_it(self):
         self.stub_agy()
-        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(
+            self.env, CODEX_HOME=str(self.root / "codex"), XDG_CONFIG_HOME=str(self.root / "xdg"))))
         _, hooks, mcp = self.agy_files()
         self.assertEqual(mcp, {"mcpServers": {"reason-network": {"command": "/r/reason-network", "args": ["mcp"],
                                                                  "env": {"REASON_NETWORK_AGENT": "antigravity"}}}})
@@ -119,6 +122,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         setup = (self.root / "reason.log").read_text().splitlines()
         self.assertEqual(len(setup), 1)
         self.assertTrue(setup[0].startswith("setup --no-service HOME=") and str(self.root / "home") not in setup[0], setup)
+        for var in ("CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "XDG_CONFIG_HOME="):
+            self.assertNotIn(var, setup[0])
         mine = self.root / "home" / ".gemini" / "config"
         mine.mkdir(parents=True)
         (mine / "mcp_config.json").write_text(json.dumps({"mcpServers": {"reason-network": {"command": "x"}}}))
@@ -149,10 +154,12 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
         self.stub_agy()
         log = self.root / "ledger" / "agy" / "doorbell.log"
+        self.script("cos", f"#!/bin/sh\necho \"cos from PATH: $*\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
         self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
+        self.assertIn(f"cos from PATH: doorbell {os.path.realpath(self.root / 'ledger')} {pid} block:first", log.read_text())
         found = lambda: subprocess.run(["pgrep", "-f", f"doorbell.py {self.root / 'ledger'}"], capture_output=True).stdout
         self.wait_for(lambda: not found())
         log.unlink()
@@ -172,6 +179,13 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", "/s/settings.json"))
         self.assertEqual(args[-2:], ["--settings", "/s/settings.json"])
         self.assertEqual(args.count("--settings"), 2)
+
+    def test_an_exited_agy_chief_with_no_conversation_names_agys_list(self):
+        self.stub_agy()
+        self.record(live=False, conv=None, harness="agy", config=None)
+        result = self.cli("chief", "--harness", "agy", "--report")
+        self.launched(result)
+        self.assertIn("`agy conversations list` lists it", result.stderr)
 
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "codex"], ["--harness"]):
