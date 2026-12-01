@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
+import board  # noqa: E402
 import prstate  # noqa: E402
 
 ME = "claude-code:me"
@@ -86,7 +87,7 @@ class Board(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
-                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
+                        COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}", COLUMNS="80")
         self.ledger = self.make("cos-x", [
             ("a", {"pr": URL.format(1), "branch": "b1"}), ("b", {"pr": URL.format(2), "branch": "b2"}),
             ("c", {}), ("d", {}), ("e", {"pr": URL.format(5)}), ("g", {}), ("m", {"pr": URL.format(7)}),
@@ -206,10 +207,71 @@ class Board(unittest.TestCase):
     def test_an_unreachable_restate_is_one_line_and_exit_1(self):
         self.admin.shutdown()
         self.admin.server_close()
-        for args in (("board",), ("board", "--all")):
+        for args, out in ((("board",), ""), (("board", "--all"), f"== cos-x ({self.ledger.resolve()})\n")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
-            self.assertEqual((got.returncode, got.stdout), (1, ""), args)
+            self.assertEqual((got.returncode, got.stdout), (1, out), args)
             self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: POST \S+/query: [^\n]*\n\Z")
+
+    def run_ledger(self, verb, *argv):
+        got = subprocess.run(["ledger", verb, "--json", *argv], capture_output=True, text=True,
+                             env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        return json.loads(got.stdout)
+
+    def test_requests_lines_group_the_open_requests_by_owner_within_width(self):
+        found = {"tasks": [], "requests": [
+            {"id": "req-3", "title": "Fix the login page", "status": "working", "owner": ["a"]},
+            {"id": "req-5", "title": "Write the docs", "status": "pending", "owner": ["chief"]},
+            {"id": "req-7", "title": "Which port?", "status": "waiting", "owner": ["human"]},
+            {"id": "req-8", "title": "Ship \x1b[31mit\x1b[0m", "status": "pending", "owner": ["chief"]},
+            {"id": "req-9", "title": "Closed", "status": "done", "owner": []},
+            {"id": "req-10", "title": "Dropped", "status": "dropped", "owner": []},
+            {"id": "req-11", "title": "Two leads", "status": "working", "owner": ["a", "b"]}]}
+        self.assertEqual(board.requests_lines(found, 60), [
+            "a:", "  req-3 working Fix the login page",
+            "a, b:", "  req-11 working Two leads",
+            "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it",
+            "human:", "  req-7 waiting Which port?"])
+        long = {"requests": [{"id": "req-123", "title": "x" * 80, "status": "waiting", "owner": ["cos-a-long-lead-name"]}]}
+        self.assertEqual(board.requests_lines(long, 20), ["cos-a-long-lead-nam…", "  req-123 waiting x…"])
+        for width in range(20, 61):
+            lines = board.requests_lines(long, width) + board.requests_lines(found, width)
+            self.assertEqual([len(line) <= width for line in lines], [True] * len(lines), width)
+            self.assertIn("  req-123 waiting ", lines[1])
+        self.assertEqual(board.requests_lines({"tasks": [], "requests": found["requests"][4:6]}, 60), [])
+        self.assertEqual(board.requests_lines({"tasks": []}, 60), [], "a ledger with no requests key")
+
+    def test_the_requests_print_last_from_the_ledger_even_when_restate_or_rex_does_not_answer(self):
+        self.restate()
+        fix = self.run_ledger("request", "--", "Fix the login page\nIt 500s after the cookie expires.")["task"]
+        self.run_ledger("set", "a", f"request={fix}")
+        docs = self.run_ledger("request", "--promise", "--", "Write the docs for the login fix once it merges")["task"]
+        self.run_ledger("set", self.run_ledger("request", "--", "Done already")["task"], "state=done")
+        section = ["requests:", "  a:", f"    {fix} working Fix the login page",
+                   "  chief:", f"    {docs} pending Write the docs for the login f…"]
+        env = {"LEDGER_DIR": str(self.ledger), "COLUMNS": "50"}
+        got = self.cos("board", env=env)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertEqual(lines[-5:], section)
+        self.assertEqual(lines[-6], f"  f [#6 PR 6]({URL.format(6)}) merged", "after the other groups")
+        every = self.cos("board", "--all", env=env)
+        self.assertEqual(every.stdout.splitlines()[-5:], section)
+        # Rex does not answer: the requests, the line and exit 1.
+        (self.tmp / "workers.json").unlink()
+        got = self.cos("board", env=env)
+        self.assertEqual((got.returncode, got.stdout.splitlines(), got.stderr),
+                         (1, section, "cos board: Rex read failed\n"))
+        # Restate does not answer: the requests from the ledger alone, no Rex call, the line and exit 1.
+        self.admin.shutdown()
+        self.admin.server_close()
+        (self.tmp / "calls").unlink()
+        got = self.cos("board", env=env)
+        self.assertEqual((got.returncode, got.stdout.splitlines()), (1, section))
+        self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
+        every = self.cos("board", "--all", env=env)
+        self.assertEqual((every.returncode, every.stdout.splitlines()), (1, [f"== cos-x ({self.ledger.resolve()})", *section]))
+        self.assertEqual(self.calls(), "", "no Rex or gh call")
 
     def test_live_reads_github_and_rex_and_writes_nothing(self):
         self.restate()

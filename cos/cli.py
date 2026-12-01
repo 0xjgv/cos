@@ -180,8 +180,9 @@ HELP = (
     ("OBSERVE", (
         ("board", "[--live] [--all]", "print the board from Restate's last reads", "rL",
          ("board [--live] [--all]",), (
-            "no GitHub or Rex call: each PR and lead pane as Restate last read it; exits 1 when Restate does not "
-            "answer",
+            "no GitHub call: each PR as Restate last read it, each lead's pane from Rex; exits 1 when Restate or "
+            "Rex does not answer",
+            "last, the ledger's open requests by owner, printed even when Restate or Rex does not answer",
             "`--live` reads GitHub and Rex now instead, and writes nothing",
             "`--all` prints one board section per ledger and needs no LEDGER_DIR")),
         ("queue", "[--json] [--serve]", "what needs you across every ledger, ranked", "r",

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """cos board: each open task's line, grouped under needs the human, leads working and quiet, then what changed in
-the last 24h.
+the last 24h, then the open requests.
 
   cos board [--live] [--all]
 
 It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
 pane) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
-(PR.last). No gh call and no write; when Restate does not answer it prints one line and exits 1. --live reads the
+(PR.last); the requests, grouped by owner, come from the ledger alone. No gh call and no write;
+when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
 open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
 exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
 section each.
@@ -16,6 +17,7 @@ The Restate readers cos queue and cos watches share live here too.
 Runs under the system python3 (3.9); stdlib only.
 """
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -70,13 +72,43 @@ def ago(at):
     return f"{prstate.ago(time.time() - at)} ago" if at is not None else "never"
 
 
+def cut(text, width):
+    if len(text) <= width:
+        return text
+    return text[:width - 1] + "…" if width > 0 else ""
+
+
+def requests_lines(board, width):
+    """The open requests on board (ledger board --json, --all or not), grouped by owner: an owner line, then a line
+    per request, each at most width columns (a request's title is cut, never its id). [] when none is open."""
+    found = [r for r in board.get("requests") or [] if r["status"] not in ("done", "dropped")]
+    lines = []
+    for owner in sorted({", ".join(r["owner"]) or "-" for r in found}):
+        lines.append(cut(owner + ":", width))
+        for r in found:
+            if (", ".join(r["owner"]) or "-") == owner:
+                head = f"  {r['id']} {r['status']} "
+                lines.append((head + cut(prstate.one_line(r["title"]), width - len(head))).rstrip())
+    return lines
+
+
 def show(ledger, objects, live, one_line):
-    """One ledger's board; objects is the Restate read (None when it failed, which only --live goes on without)."""
+    """One ledger's board, then its open requests; objects is the Restate read (None when it failed: then only --live
+    prints the tasks)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     board = effects.read_board(env)
     if board is None:
         print("cos board: ledger read failed", file=sys.stderr)
         return 1
+    status = show_tasks(board, env, objects, live, one_line) if live or objects is not None else 1
+    asked = requests_lines(board, shutil.get_terminal_size().columns - 2)
+    if asked:
+        print("\n".join(["requests:"] + ["  " + line for line in asked]))
+    return status
+
+
+def show_tasks(board, env, objects, live, one_line):
+    """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
     rows = effects.open_rows(board)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
@@ -145,9 +177,6 @@ def main(argv):
         problem = None
     except ingress.Error as exc:
         objects, problem = None, f"restate: unreachable: {exc}"
-        if not live:
-            print(f"cos board: {problem}", file=sys.stderr)
-            return 1
     status, sep = 0, ""
     for ledger in found:
         if every:

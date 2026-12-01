@@ -10,6 +10,11 @@ no mark from a session's `Owner` holding a wake on the same PR,
 one `SELECT`,
 no `gh` call and no write;
 `--all` (a section per ledger from one query, `no open tasks`, `no ledgers under`);
-an unreachable admin API one line and exit 1;
+an unreachable admin API one line and exit 1 (with `--all`, each ledger's heading);
+the open requests last (`board.requests_lines`: an owner line per owner, then `req-<n> <status> <title>`, done and dropped ones left out, none when none is open, every line within the width, a title cut and its escape codes dropped, never an ID),
+at the terminal's width,
+from the ledger alone: with Restate or Rex down they still print,
+before the one line and exit 1,
+and with Restate down no Rex call;
 `--live` (one GraphQL call, Rex's panes, an ended task still from Restate, nothing written; with Restate down the board, one line and exit 1);
 bad usage and no `LEDGER_DIR` refused.
