@@ -845,7 +845,7 @@ The chief is each conversation `cos queue` sends a chief its answers at: a Claud
 After the pop-up nothing more goes until the incident clears; a pop-up that fails is sent again each minute.
 Progress, the condition gone, clears the incident.
 A lead gets one nudge per conversation: when it goes idle again after its nudge, its chief hears first.
-A new conversation for the task starts over, and a pane or registry that cannot be read decides nothing and keeps the incident as it was.
+A new conversation for the task starts over, and a pane or registry that cannot be read, or that runs another session than the task names (after a `/clear`, or a fresh `claude` in that pane), decides nothing and keeps the incident as it was.
 `cos watchdog` alone prints each watched lead's state, for how long, and what `--auto` would do; it writes and sends nothing.
 `<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, and its open incident; a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended drops its record.
 The thresholds come from one measured Claude Code 2.1.333 session: its registry read `busy` while a background subagent ran and `shell` while a background shell ran, never `idle`, so idle is real idle;

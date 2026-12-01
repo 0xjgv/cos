@@ -56,12 +56,13 @@ def mtime(path):
         return None
 
 
-def claude(pane):
-    """(kind, since, evidence) of a Claude Code lead from Claude Code's registry, transcript and subagent transcripts,
-    or None when its pane runs no Claude Code with a registry entry: not ours, as revive handles a dead pane."""
+def claude(conv, pane):
+    """(kind, since, evidence) of the Claude Code lead conv from Claude Code's registry, transcript and subagent
+    transcripts, or None when its pane runs no Claude Code with a registry entry (not ours, as revive handles a dead
+    pane) or runs another session than conv (a /clear, or a fresh claude there), whose state says nothing of conv."""
     pid = restart.foreground(pane)
     reg = restart.registry(pid) if pid else None
-    if not reg:
+    if not reg or f"claude-code:{reg['sessionId']}" != conv:
         return None
     status, changed = reg.get("status"), (reg.get("statusUpdatedAt") or 0) / 1000 or None
     log = restart.transcript(pid)
@@ -96,7 +97,7 @@ def rex_lead(pane, t0):
 
 
 def observe(conv, pane, t0):
-    return claude(pane) if OWNER.fullmatch(conv)[1] == "claude-code" else rex_lead(pane, t0)
+    return claude(conv, pane) if OWNER.fullmatch(conv)[1] == "claude-code" else rex_lead(pane, t0)
 
 
 def scope(t, live, items):

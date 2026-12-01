@@ -224,6 +224,7 @@ class Watchdog(unittest.TestCase):
         new = "2ead2ead-2222-4333-8444-555555555555"
         self.ledger(("a", {"lead_conversation": f"claude-code:{new}"}))
         self.online(new, "me/lead-a2@m")
+        self.claude("idle", 5 * MIN, sid=new)
         self.tick(MIN)
         self.assertEqual(self.to(), [LEAD_AT, "me/lead-a2@m"], "the new conversation gets its own nudge")
 
@@ -385,6 +386,14 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.record()["cos-x/a"]["incident"]["rung"], "chief")
         self.tick(14 * MIN)
         self.assertEqual(self.to(), [CHIEF_AT], "no decision while it cannot be read")
+
+    def test_another_session_in_the_lead_pane_decides_nothing(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        self.claude("idle", 30 * MIN, sid="c1ea2ed0-2222-4333-8444-555555555555")  # a /clear, or a fresh claude
+        self.tick(15 * MIN)
+        self.assertEqual(self.to(), [CHIEF_AT], "the task's lead is not the session in its pane")
+        self.assertEqual(self.record()["cos-x/a"]["incident"]["kind"], "quiet")
 
     # Other harnesses, from Rex.
 

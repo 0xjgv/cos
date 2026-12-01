@@ -22,6 +22,6 @@ so does an open item on its task or to it (its question the chief passed on, a d
 a task with a `pr`, a `wait_for`, or not `active` is out;
 so is a lead that exited cleanly or has no pane;
 out of scope clears the incident, and a task that ended drops its record;
-an unreadable pane keeps its incident and decides nothing.
+an unreadable pane keeps its incident and decides nothing, and so does another session in the lead's pane (a `/clear`, a fresh `claude`).
 A Codex lead is read from its Rex pane: idle nudges it, blocked and a stale working pane go to its chief, and a child record's update is progress.
 `cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and writes and sends nothing; bad usage is refused.
