@@ -84,6 +84,14 @@ class AuditTests(unittest.TestCase):
             got = self.audit(*args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
 
+    def test_agent_after_needs_a_timestamp_and_good_usage(self):
+        got = self.audit("--agent-after", "0", str(self.main))
+        self.assertEqual((got.returncode, got.stdout), (1, f"none in {self.main}\n"), got.stderr)
+        for args in (("--agent-after", "x", str(self.main)), ("--agent-after", "0"),
+                     ("--agent-after", "0", str(self.tmp / "gone.jsonl"))):
+            got = self.audit(*args)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), args)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,19 @@ done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit
 jq -e '.review | type == "array" and length >= 1 and length <= 3
   and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+# The brief check (lead terms, Verification and review scope): a fresh-context Agent call after the evidence SHA was
+# committed, read from the lead's Claude Code transcript when it is on this machine.
+check="unverified: brief check: $sha is not a commit in $wt"
+if committed=$(TZ=UTC git -C "$wt" log -1 --format='%ct %cd' --date=format-local:%Y-%m-%dT%H:%M:%SZ "$sha" 2>/dev/null) && [[ -n $committed ]]; then
+  agent=$(python3 "$(dirname "$(realpath "$0")")/audit.py" --agent-after "${committed%% *}" "$id" 2>/dev/null)
+  case $? in
+    0) check="brief check: $agent" ;;
+    1) problem "brief check: no fresh-context Agent call ${agent#none } after $sha was committed (${committed#* })" ;;
+    *) check="unverified: brief check: no Claude Code transcript of $id's lead on this machine" ;;
+  esac
+fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
+echo "$check"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"
