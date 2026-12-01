@@ -159,12 +159,74 @@ class Launch(Case):
         argv, _ = self.placed(FakeRex(view("grid-1"), shown=lambda block: False))
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
-    def test_an_unsized_playground_never_takes_the_callers_window_size(self):
-        # The caller's tab may be another size than the playground's: only the playground's own panes count.
+    def caller_sized(self, playground="grid-1", screen=(218, 71), shown=lambda block: True, here=True):
+        """A playground no client has shown, beside the chief's own tab of screen cells; here: REX_BLOCK names it."""
+        chief, v = chief_view(), view(playground)
+        unshown = {b["block_id"] for b in blocks(v)}
+        env = {"REX_BLOCK": blocks(chief)[0]["block_id"]} if here else {}
+        with mock.patch.dict(os.environ, env):
+            return self.placed(FakeRex(chief, v, screen=screen, shown=lambda b: b not in unshown and shown(b)))
+
+    def test_an_unsized_playground_takes_the_size_of_the_callers_tab(self):
+        # The human views the playground in the caller's Rex window: 218x71 holds two leads of 108 side by side.
+        argv, anchor = self.caller_sized()
+        self.assertEqual(argv[2:4], ["--with", "l1"])
+        self.assertEqual(anchor, blocks(view("grid-1"))[0]["block_id"])
+
+    def test_an_unsized_playground_with_no_caller_pane_takes_a_new_tab(self):
+        argv, _ = self.caller_sized(here=False)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_an_unsized_playground_with_too_small_a_caller_tab_takes_a_new_tab(self):
+        argv, _ = self.caller_sized(screen=(150, 40))  # two columns of 74
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_a_caller_tab_with_one_pane_sized_takes_a_new_tab(self):
+        # A client showing one pane of the chief's 218x71 tab alone (zoomed) sizes it 218x71; scaled by its half
+        # share, as if the tab were 438x71, two leads would fit. Only a tab a client sized in every pane counts.
+        zoomed = blocks(chief_view())[0]["block_id"]
+        argv, _ = self.caller_sized(screen=(438, 71), shown=lambda b: b == zoomed)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_a_caller_tab_no_client_sized_or_read_in_part_takes_a_new_tab(self):
+        argv, _ = self.caller_sized(shown=lambda block: False)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
         chief = chief_view()
-        playground = {b["block_id"] for b in blocks(view("grid-2"))}
+        fake = FakeRex(chief, view("grid-1"), screen=(218, 71), shown=lambda b: b in {x["block_id"] for x in blocks(chief)})
+
+        def flaky(*args, **kw):
+            if args[-1] == "size" and blocks(chief)[1]["block_id"] in args:
+                raise leadpane.Error("rex block call timed out")
+            return fake(*args, **kw)
         with mock.patch.dict(os.environ, {"REX_BLOCK": blocks(chief)[0]["block_id"]}):
-            argv, _ = self.placed(FakeRex(chief, view("grid-2"), shown=lambda b: b not in playground))
+            argv, _ = self.placed(flaky)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+        def unreadable(*args, **kw):
+            if args[:2] == ("session", "inspect") and args[2] == blocks(chief)[0]["block_id"]:
+                raise leadpane.Error("rex session inspect timed out")
+            return fake(*args, **kw)
+        with mock.patch.dict(os.environ, {"REX_BLOCK": blocks(chief)[0]["block_id"]}):
+            argv, _ = self.placed(unreadable)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+        def playground_fails(*args, **kw):  # a playground tab read in part is never sized by the caller's tab
+            if args[-1] == "size" and blocks(view("grid-1"))[0]["block_id"] in args:
+                raise leadpane.Error("rex block call timed out")
+            return fake(*args, **kw)
+        with mock.patch.dict(os.environ, {"REX_BLOCK": blocks(chief)[0]["block_id"]}):
+            argv, _ = self.placed(playground_fails)
+        self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
+
+    def test_a_playground_size_comes_before_the_callers(self):
+        # A playground tab a client sized at 120x40 holds no second column, whatever the caller's tab.
+        v = view("two-tabs")
+        second = {b["block_id"] for b in v["windows"][1]["layers"][0]["blocks"]}
+        chief = chief_view()
+        fake = FakeRex(chief, v, screen=lambda b: (120, 40) if b in second else (281, 71),
+                       shown=lambda b: b in second or b in {x["block_id"] for x in blocks(chief)})
+        with mock.patch.dict(os.environ, {"REX_BLOCK": blocks(chief)[0]["block_id"]}):
+            argv, _ = self.placed(fake)
         self.assertEqual(argv[2:4], ["--new-session", "pg-leads"])
 
     def test_a_pane_rex_cannot_size_is_skipped_and_a_bad_layout_is_an_error(self):

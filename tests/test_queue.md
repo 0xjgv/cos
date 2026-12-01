@@ -4,10 +4,15 @@ no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
 a `cos watch` PR's `watch:ready:<o/r#n>` item from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
 listed while its `PR` object holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it);
-`cos decide` for each kind and verdict (an ask answered,
+`cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason, its option's text named, a gone lead's resume text, and a task-less ask's live chief, found from `chief.json` and Claude Code's registry;
+with no live chief the driver's inbox item and exit 1;
+a ready PR's approve and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
+the delivery item filed in the decide write closed once sent,
+one left by a crash between the record and the send delivered once by the next run,
+and an earlier build's heartbeat `decision:` item left alone,
 a ready PR approved with its URL and never merged,
 a reject reaching a live lead over Reason or a gone lead in its resume text,
-never a gone lead whose PR merged meanwhile or that exited cleanly,
+never a gone lead whose PR merged meanwhile (its item closed undelivered, saying so) or that exited cleanly,
 and to a gone pane's session running elsewhere over Reason,
 never reopening it when that send fails,
 a lead with a malformed `lead_conversation` left an inbox item,
@@ -20,5 +25,7 @@ a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<s
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and each agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written;
-`cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, and recording a good one.
+`cos queue --next` showing one item in full with the asker's pick, a reason typed on a skipped item left with it, Enter taking it, `a`, `r` with its asked reason, `s` and `q`, then the next item, a rerun starting at the first open item, a ready PR merged only after `y`, and refusing inside an agent;
+`cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, and recording a good one, its option's answer sent to the lead.
+`keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

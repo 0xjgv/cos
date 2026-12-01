@@ -631,7 +631,7 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_cos_machine_records_its_person_the_orchestrator_notify_and_stop_gate_and_a_later_write_keeps_them(self):
+    def test_cos_machine_records_its_person_the_orchestrator_notify_stop_gate_and_auto_parts_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
@@ -639,7 +639,7 @@ class Deliver(unittest.TestCase):
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
-                "stop_gate": None}
+                "stop_gate": None, "auto_revive": None, "auto_restart": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -654,12 +654,22 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()), (0, dict(want, notify="tablet")))
         self.assertEqual((run("--write", "--stop-gate", "off").returncode, written()),
                          (0, dict(want, notify="tablet", stop_gate="off")))
+        self.assertEqual(run("--write", "--auto-revive", "off", "--auto-restart", "on").returncode, 0)
+        want.update(notify="tablet", stop_gate="off", auto_revive="off", auto_restart="on")
+        self.assertEqual(written(), want)
+        self.assertEqual((run("--write", "--auto-restart", "off").returncode, written()),
+                         (0, dict(want, auto_restart="off")))
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
-                     ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"]):
+                     ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
+                     ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
+                     ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"]):
             self.assertEqual(run(*args).returncode, 2, args)
-        self.assertEqual(written()["stop_gate"], "off", "a refused write changes nothing")
+        self.assertEqual(written(), dict(want, auto_restart="off"), "a refused write changes nothing")
+        self.world({})
+        self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
+                         (0, dict(want, auto_restart="on")), "with Reason down a write keeps the recorded identity")
 
 
 if __name__ == "__main__":

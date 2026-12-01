@@ -10,6 +10,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import reaper
+
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
 URL = "https://github.com/o/r/pull/{}"
@@ -306,9 +308,12 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#4"]["watch"][0]["status"], "live", "a subscriber's session is read from Reason")
 
     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
+        group = reaper.start()
+        self.addCleanup(reaper.stop, group)
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
                                    "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
+                                  stdin=subprocess.DEVNULL, process_group=group.pid)
         self.addCleanup(server.stderr.close)
         self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait)

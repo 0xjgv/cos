@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos.bin import ingress
 from cos.bin.ingress import lit
+import reaper
 
 # rex and rex-agents too: the endpoint's effects open, read and resume real panes otherwise. On 2026-11-28 a run
 # over a copied ledger resumed a real lead through the unstubbed rex-agents.
@@ -215,9 +216,9 @@ class Harness:
                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
                         **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
+        self.procs, self.reaper = [], reaper.start()
         self.patch = mock.patch.dict(os.environ, self.urls)
         self.patch.start()
-        self.procs = []
         try:
             self.server = self.spawn("restate", ["restate-server", "--no-logo"], dict(
                 self.env, RESTATE_NODE_NAME="cos", RESTATE_BASE_DIR=str(self.dir / "restate"), RESTATE_LISTEN_MODE="tcp",
@@ -233,7 +234,7 @@ class Harness:
     def spawn(self, name, argv, env, cwd=None):
         log = (self.dir / f"{name}.log").open("ab")
         proc = subprocess.Popen(argv, env=env, cwd=cwd or self.dir, stdout=log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, process_group=self.reaper.pid)
         log.close()
         self.procs.append(proc)
         return proc
@@ -308,6 +309,7 @@ class Harness:
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+        reaper.stop(self.reaper)
         self.patch.stop()
         shutil.rmtree(self.dir, ignore_errors=True)
 
