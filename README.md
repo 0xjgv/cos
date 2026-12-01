@@ -839,8 +839,9 @@ Three kinds of quiet open an incident: `idle` for 4 minutes, counted from the re
 `waiting` for 150 seconds (a permission prompt; a Rex pane blocked) goes to its chief, the prompt in the message;
 and `quiet` for `COS_HUNG_MIN` minutes (30), a lead reading `busy` or `shell` with no status change, transcript or subagent write (a Rex pane working with no status update, the board's hung), goes to its chief with that evidence.
 A message counts as delivered only when the session has a live Reason address and `reason-network send` exits 0 without `queued:` in its output: a send to an offline session exits 0 too but is only queued, so the next rung gets it in the same pass.
+When Reason cannot be read or `reason-network send` fails, whether it arrived is unknown: the next minute tries the same rung again, and the next rung hears nothing yet.
 Fifteen minutes after a delivery with no progress, the next rung gets it: the lead's chief, then you as a pop-up (`reason-network send --notify` to `machine.json`'s notify person, else this machine's).
-The chief is each conversation `cos queue` sends a chief its answers at: a Claude Code chief's from its registry, a Codex or agy chief's from `chief.json`.
+The chief is each conversation `cos queue` sends a chief its answers at: a Claude Code chief's from its registry, a Codex or agy chief's from `chief.json`, and it is unreachable only when each of them is.
 After the pop-up nothing more goes until the incident clears; a pop-up that fails is sent again each minute.
 Progress, the condition gone, clears the incident.
 A lead gets one nudge per conversation: when it goes idle again after its nudge, its chief hears first.

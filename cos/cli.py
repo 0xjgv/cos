@@ -296,7 +296,8 @@ HELP = (
             "idle 4 minutes nudges the lead once; waiting on a prompt 150 s, or busy or shell with no status change, "
             "transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
             "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
-            "send queued for an offline session is not a delivery",
+            "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
+            "minute",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-watchdog off`, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
     )),

@@ -13,7 +13,9 @@ One incident per task and conversation: a second tick sends nothing again, and a
 The 15-minute timer starts on confirmed delivery: delivered 14 minutes ago sends nothing, 15 goes to the next rung, and a delivered pop-up is the last word;
 a `queued:` send is not delivery and the chief gets it in the same tick;
 no Reason address for the lead or its chief sends the pop-up at once;
-a failed pop-up is sent again the next tick, and only once it goes.
+a failed pop-up is sent again the next tick, and only once it goes;
+a lead whose Reason address cannot be read, or whose send fails, tells no one else and is tried again the next tick, its 15 minutes counted from the delivery;
+a chief whose address cannot be read keeps the chief rung, with no pop-up.
 Cleared on progress: after a nudge wakes the lead, its next idle spell goes to its chief, not the lead; a lead that keeps writing after its chief was told gets no pop-up.
 Scope: an open ask from the lead suppresses it and another lead's does not;
 so does an open item on its task or to it (its question the chief passed on, a decision not yet delivered, an ask to it), and another task's does not;

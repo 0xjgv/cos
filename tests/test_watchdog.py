@@ -26,11 +26,13 @@ LEAD = f"claude-code:{SID}"
 PID = 4242
 LEAD_AT, CHIEF_AT, HUMAN = "me/lead-a@m", "me/chief@m", "notify:the-human"
 MIN = 60
-# Reason: who answers per conversation (who-<native id>), send logs "<to>\t<text>" and says queued for an address
-# listed in queued, else accepted; --notify fails while popup-fails exists.
+# Reason: who answers per conversation (who-<native id>) and fails for a native id listed in who-fails; send logs
+# "<to>\t<text>", fails for an address listed in send-fails, and says queued for one listed in queued, else accepted;
+# --notify fails while popup-fails exists.
 REASON = r"""#!/bin/sh
 case "$1" in
-  who) f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
+  who) grep -qxF "$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID" {t}/who-fails 2>/dev/null && exit 1
+       f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
        if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
   send) if [ "$2" = --notify ]; then
           printf 'notify:%s\t%s\n' "$3" "$4" >>{t}/sent
@@ -38,6 +40,7 @@ case "$1" in
           echo "→ $3: notified"; exit 0
         fi
         printf '%s\t%s\n' "$2" "$3" >>{t}/sent
+        grep -qxF "$2" {t}/send-fails 2>/dev/null && exit 1
         if grep -qxF "$2" {t}/queued 2>/dev/null; then
           echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
         else
@@ -271,6 +274,33 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual(self.to(), [CHIEF_AT, HUMAN, HUMAN])
 
+    def test_a_reason_failure_keeps_its_rung_and_is_tried_again_next_tick(self):
+        self.claude("idle", 5 * MIN)
+        (self.tmp / "who-fails").write_text(SID + "\n")
+        self.tick()
+        self.assertEqual(self.sent(), [], "the lead's address cannot be read: its chief and the human are not told")
+        (self.tmp / "who-fails").unlink()
+        (self.tmp / "send-fails").write_text(LEAD_AT + "\n")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT], "the send failed: the lead's still")
+        (self.tmp / "send-fails").unlink()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT])
+        self.tick(14 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT], "the 15 minutes count from the delivery")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT, CHIEF_AT])
+
+    def test_a_chief_that_cannot_be_read_keeps_the_chief_rung(self):
+        (self.tmp / "queued").write_text(LEAD_AT + "\n")
+        (self.tmp / "who-fails").write_text("chief-1\n")
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [LEAD_AT], "the lead is queued and its chief cannot be read: no pop-up")
+        (self.tmp / "who-fails").unlink()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
+
     # Cleared on progress.
 
     def test_progress_clears_the_incident_and_an_idle_lead_after_its_nudge_goes_to_its_chief(self):
@@ -306,7 +336,7 @@ class Watchdog(unittest.TestCase):
 
     def test_an_open_item_on_the_lead_task_or_to_the_lead_suppresses_it(self):
         self.claude("idle", 30 * MIN)
-        for ask in ({"actor": "driver", "task": "a", "to": "human", "text": "a asks: which port?"},  # its chief passed it on
+        for ask in ({"actor": "driver", "task": "a", "to": "human", "text": "a: which port?"},  # its chief passed it on
                     {"actor": "human", "task": "a", "to": "a", "text": "approve"},  # a decision not yet delivered
                     {"actor": "driver", "task": None, "to": "a", "text": "which port?"}):
             with self.subTest(ask):

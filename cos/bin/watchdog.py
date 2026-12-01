@@ -9,7 +9,8 @@ task, from it or to it (it waits on someone), whose conversation is known and ha
 pane its owner runs. A Claude Code lead is read from its session registry, transcript and subagent transcripts; another
 from its Rex pane's status records. RULES says when each kind of quiet opens an incident and whom it tells first;
 LADDER says who is told next when a rung cannot be reached, or when the lead makes no progress ANSWER_S after one was.
-One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its record.
+One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its
+record.
 """
 import json
 import os
@@ -40,6 +41,8 @@ TEXT = {
     "human": ("cos: lead {key}, active with no PR, {evidence} for {age}, and neither it nor its chief has moved it. "
               "Look at it."),
 }
+SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
+        "unknown": "its {} unknown, tried again next pass"}
 
 
 def now():
@@ -123,8 +126,8 @@ def next_rung(r, kind, t0):
 
 
 def act(r, kind, evidence, t0, tell):
-    """Opens or carries r's incident of kind and tells its rung through tell(rung), down the ladder while one is not
-    reached; each (rung, reached) tried."""
+    """Opens or carries r's incident of kind and tells its rung through tell(rung), down the ladder while one is
+    unreachable; each (rung, delivered | unreachable | unknown) tried. An unknown rung is tried again next pass."""
     rung = next_rung(r, kind, t0)
     if not r["incident"] or r["incident"]["kind"] != kind:
         r["incident"] = {"kind": kind, "rung": rung, "opened": t0, "delivered": None, "evidence": evidence}
@@ -133,29 +136,39 @@ def act(r, kind, evidence, t0, tell):
     tried = []
     for rung in LADDER[LADDER.index(rung):] if rung else ():
         inc["rung"] = rung
-        inc["delivered"] = t0 if tell(rung) else None
-        tried.append((rung, bool(inc["delivered"])))
-        if inc["delivered"]:
+        got = tell(rung)
+        inc["delivered"] = t0 if got == "delivered" else None
+        tried.append((rung, got))
+        if got == "delivered":
             r["nudged"] = r["nudged"] or rung == "lead"
+        if got != "unreachable":
             break
     return tried
 
 
 def send(conv, text):
-    """Whether text reached conv's session: Reason took it for a live address, not queued for one offline."""
+    """delivered when Reason took text for conv's live address; unreachable with no live address, or queued for one
+    offline; unknown when Reason cannot be read or its send fails."""
     address = effects.conversation_address(conv)
+    if address is effects.READ_FAILED:
+        return "unknown"
     if not isinstance(address, str) or not address:
-        return False
+        return "unreachable"
     ok, out, _ = effects.run(effects.REASON, "send", address, text, timeout=60)
-    return ok and "queued:" not in out
+    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
 
 
 def tell(rung, ledger, conv, text):
     if rung == "lead":
         return send(conv, text)
-    if rung == "chief":
-        return any(send(c, text) for c in dict.fromkeys(review_queue.chief_conversations(ledger)))
-    return revive.popup(text)
+    if rung == "chief":  # unreachable only when each of its conversations is
+        got = set()
+        for c in dict.fromkeys(review_queue.chief_conversations(ledger)):
+            got.add(send(c, text))
+            if "delivered" in got:
+                return "delivered"
+        return "unknown" if "unknown" in got else "unreachable"
+    return "delivered" if revive.popup(text) else "unreachable"
 
 
 def plan(r, kind, t0):
@@ -210,8 +223,7 @@ def watch(ledger, live, recs, save, auto):
                     lambda rung: tell(rung, ledger, conv, TEXT[rung].format(key=key, evidence=evidence, age=age)))
         if tried:
             save()  # shortcut: a death between a send and this write repeats that send once
-            print(f"{key}: {due} {age}: "
-                  + "; ".join(f"told its {rung}" if ok else f"its {rung} not reached" for rung, ok in tried))
+            print(f"{key}: {due} {age}: " + "; ".join(SAID[got].format(rung) for rung, got in tried))
     for key in [k for k in recs if k.rpartition("/")[0] == label and k not in kept]:
         del recs[key]
 
