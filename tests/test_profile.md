@@ -1,6 +1,7 @@
 `tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts, dx-go's errors),
 a user profile winning a name clash,
 and the settings from `skills` (every other found skill off, `agent-browser` and `teammates` kept),
+`skills_on` (each name on, alone and over the `skills` list, the packaged `poteto`'s four wrapper skills),
 `plugins` (true or false per installed plugin) and `memory` (default and override),
 `permission_mode` (the key's value,
 empty when absent,
