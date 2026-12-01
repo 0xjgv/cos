@@ -27,6 +27,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
+           "restart-stale": "restart.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -93,7 +94,8 @@ HELP = (
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
             "a minute after start and every 15 minutes, `cos revive --auto` each minute with COS_AUTO_REVIVE=1, and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor and, with COS_AUTO_REVIVE=1, `cos revive --auto`",
+            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` with COS_AUTO_REVIVE=1 "
+            "and `cos restart-stale --auto` with COS_AUTO_RESTART=1",
             "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
@@ -240,6 +242,13 @@ HELP = (
             "elsewhere",
             "`--auto`, which `cos serve` runs each minute only with COS_AUTO_REVIVE=1, reopens a no-PR lead that died "
             "uncleanly, with backoff and one pop-up")),
+        ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
+         "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
+            "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "
+            "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
+            "Remote Control is disconnected first and reconnects by itself, under a new link",
+            "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
+            "`--auto`, which `cos serve` runs each minute only with COS_AUTO_RESTART=1, stops after 3 tries per version")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
