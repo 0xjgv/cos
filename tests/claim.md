@@ -47,7 +47,7 @@ The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
-denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, a commit message that names it included),
+denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, after gh's `-R` or `--repo=`, a commit message that names it included),
 and lets `cat`,
 `git log --` and `echo` of the deploy names a `grep` of `mergePullRequest`,
 and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;

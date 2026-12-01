@@ -372,7 +372,7 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "GH_TOKEN=x gh pr merge 7" "/opt/homebrew/bin/gh pr merge 7" "echo ok | gh pr merge 7" \
            "  gh pr merge 7" "if true; then gh pr merge 7; fi" "env GH_TOKEN=x gh pr merge 7" "{ gh pr merge 7; }" \
            "if gh pr merge 7; then :; fi" "bash -c 'gh pr merge 7'" "timeout 60 gh pr merge 7" "! gh pr merge 7" \
-           "git commit -m 'never gh pr merge'"; do
+           "git commit -m 'never gh pr merge'" "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
