@@ -675,9 +675,16 @@ settings,
 appended system prompt and disallowed tools.
 It fires no `SessionEnd`, so cos records no clean exit, `PR.session` never sees the session go offline, and `cos revive` sees it live throughout.
 Keys typed into an open dialog answer it (Enter approves a permission prompt, Esc cancels the tool call and the turn), so `/restart` is typed only after an idle check and entered only after a second one finds the session still idle with exactly `/restart` on its prompt;
-anything else gets no further key, and the next pass enters the text it left.
+anything else gets no further key, and the next pass enters the `/restart` it left, or erases a `/remote-control`.
+When that second check fails with the session idle (at once, or within 10 s once a short turn ends), Backspace erases what the prompt holds if it is a piece of the text the pass typed, so the prompt is left empty; any other text is left alone.
+A vim-mode prompt (`editorMode` in the session's `<config>/settings.json`) gets no key unless Claude Code's `-- INSERT --` label shows below the prompt,
+and a `-- NORMAL --` label there gets none: it draws no label in normal mode,
+where typed letters run as commands (`/remote-control` left `te-control` on a second line).
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
-`/restart` refuses while Remote Control is connected, so a connected session first gets `/remote-control` and its dialog's "Disconnect this session"; Remote Control reconnects by itself once the session is back, under a new session link, so a claude.ai or phone view of the old link goes stale.
+`/restart` is typed first, with Remote Control as it is, and Claude Code's reply is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
+Claude Code refuses it while Remote Control is connected ("Can't restart while Remote Control is connected"), and only that refusal gets `/remote-control` and its dialog's "Disconnect this session", then `/restart` again;
+Remote Control reconnects by itself once the session is back, under a new session link, so a claude.ai or phone view of the old link goes stale.
+A Claude Code without `/restart` (one outside its native install root, `${XDG_DATA_HOME:-~/.local/share}/claude/versions`, hides it) answers `Unknown command: /restart`: the pass reports it, keeps Remote Control connected and the prompt empty, and never tries that session again on that version.
 Esc goes only to that dialog, on screen: one that does not offer that choice is closed with it and the session is left as it was, and when no dialog shows (a turn started instead) no key follows.
 A chief is never restarted: once per installed version it gets one Reason line, to the conversation its registry names, saying what it runs and how to restart itself.
 A chief from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found and not told.
