@@ -1,0 +1,1 @@
+The chief prompt (`cos/agents/cos.md`) now compares the files each lead's plan touches before a start, and orders overlapping leads with `after=` or `wait_for=`, or folds them into one lead, since parallel leads on shared files cost merge rounds.
