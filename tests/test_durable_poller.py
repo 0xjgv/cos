@@ -110,7 +110,8 @@ class PollerTests(unittest.TestCase):
         self.assertEqual(self.slots("loop"), stopped)
         self.watch("loop", url("loop", 1))
         wait_until(lambda: self.slots("loop")[-1] > stopped[-1] and self.ticked("loop", len(stopped) + 1))
-        self.assertEqual(self.slots("loop"), list(range(1, len(self.slots("loop")) + 1)))
+        slots = self.slots("loop")  # one read: the loop keeps ticking
+        self.assertEqual(slots, list(range(1, len(slots) + 1)))
 
     def test_a_tick_observes_each_pr_once_per_slot_with_its_state(self):
         prs = {1: node("obs", 1, sha="s1", mergeable="CONFLICTING"), 2: node("obs", 2, state="MERGED")}
