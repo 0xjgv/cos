@@ -152,6 +152,12 @@ class Render(unittest.TestCase):
             self.assertEqual(self.render([self.item(9), i], sel=1)[0], want)
         self.assertEqual(self.render([])[0], "Nothing needs you")
 
+    def test_a_title_cut_to_the_width_leaves_the_whole_question_in_the_detail(self):
+        long = "Should the deploy run tonight once every check on the release branch is green and the on-call has said yes"
+        lines = self.render([self.item(1, ask=long, text=long)], size=(72, 40))
+        detail = " ".join(lines[lines.index("─" * 72) + 2:])
+        self.assertIn("on-call has said yes", detail)
+
     def test_it_lists_this_ledgers_items_counts_other_ledgers_and_shows_the_selected_one_in_full(self):
         ready = self.item(184, kind="ready", task="g", pr=PR + "184", sha="1" * 40,
                           ask="merge #184 Harness fixes (review APPROVED, checks SUCCESS)",

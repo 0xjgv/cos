@@ -158,8 +158,9 @@ def detail(i, width):
     meta = [i["id"], f"task {i['task'] or '-'}", f"PR {i['pr'] or '-'}"]
     meta += ([f"{st['status']}: {st['detail']}"] if st else []) + ([review_queue.stat(i["diff"])] if i["diff"] else [])
     head, text = title(i["ask"]), i.get("text") or i["ask"]
-    # The text goes on from its title, so it does not show the title twice.
-    rest = text[len(head):].lstrip() if text.startswith(head) else text
+    # The text goes on from its title, so it does not show the title twice; a title cut to the width keeps the
+    # whole text below it.
+    rest = text[len(head):].lstrip() if text.startswith(head) and len(head) <= width else text
     lines = [cut(head, width)] + wrap(" · ".join(meta), width) + (wrap(rest, width) if rest else [])
     for n, o in enumerate((i.get("options") or [])[:9], 1):
         first = " 1 ★ " if n == 1 else f" {n} "

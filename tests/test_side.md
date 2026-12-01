@@ -10,7 +10,7 @@ a task too wide for the row cut to leave the title 10 columns;
 a long list windowed around the selection with a `+N more` row;
 on a pane of 5, 6 or 8 rows (two problems at 8) the selected third row drawn;
 the line counting other ledgers' items;
-the selected item in full below the list (its short title, id, task, PR, status and diff, whole text, options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
+the selected item in full below the list (its short title, id, task, PR, status and diff, whole text (all of it when the title is cut to the width), options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
 the to-do section folded to one line counting each owner's requests, or the line it shows when there are none, and opened in place of the detail;
 the key help on the last row;
 never wider or taller than the terminal;
