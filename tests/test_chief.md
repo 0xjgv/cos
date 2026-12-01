@@ -23,6 +23,11 @@ a failed launch restores the record;
 a malformed record does not block;
 `--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
 and the human's override starts a second chief that joins the live one's record.
+In Rex (a stub `rex` that logs each call), `cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and records that pane, not the side pane;
+`--no-side` before `--` opens none and is not passed on, while one after `--` is;
+outside Rex, or with `--help` first, none opens;
+a Rex that cannot open it costs a warning and the chief starts;
+an agy chief's doorbell rings the chief's pane, never the side pane.
 `cos chief --harness agy` runs agy (a stub) with `--add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions` before the caller's arguments,
 and no `CLAUDECODE`,
 `CLAUDE_CODE_SESSION_ID`,

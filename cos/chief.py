@@ -339,6 +339,17 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
+def open_side(ledger):
+    """`cos side` beside this chief's Rex pane, a third of its tab (README's Side pane); Rex failing costs a warning,
+    never the chief."""
+    sys.path.insert(0, str(PKG / "bin"))
+    try:
+        import side
+        side.open_pane(str(ledger), os.environ["REX_BLOCK"])
+    except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
+        print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
+
+
 def codex_command(args, conv, prompt, env, dirs):
     """codex for a chief, all per session: the terms as developer instructions, cos's hook on each event it reads
     (trusted without a prompt, as a hooks.json Codex reviewed would be), the role and ledger in its tool shells, and
@@ -383,6 +394,10 @@ def launch(args):
         if harness not in KINDS:
             print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
+    args = list(args)
+    with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
+    if not with_side:
+        args.remove("--no-side")
     try:
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
@@ -436,6 +451,8 @@ def launch(args):
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     **({"harness": harness} if harness != "claude" else {})})
+            if with_side and os.environ.get("REX_BLOCK"):
+                open_side(ledger)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")

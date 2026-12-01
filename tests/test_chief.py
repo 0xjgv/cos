@@ -31,6 +31,16 @@ class ChiefTests(unittest.TestCase):
         self.env.pop("LEDGER_AS", None)
         self.env.pop("COS_CHIEF_FORCE", None)
         self.stub_reason()
+        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:side.
+        self.script("rex", f"""#!{sys.executable}
+import json, sys
+open({str(self.root / "rex.log")!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+if "inspect" in sys.argv:
+    print(json.dumps({{"session_id": "session:chief-tests", "windows": [{{"window_id": "window:1", "layers": [
+        {{"blocks": [{{"block_id": "block:first", "label": "chief"}}]}}]}}]}}))
+elif "split" in sys.argv:
+    print(json.dumps({{"block_ids": ["block:side"]}}))
+""")
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -177,6 +187,10 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
+        # The side pane opened beside the chief is never the doorbell's: it rings the pane the chief runs in.
+        split, = self.splits()
+        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        self.assertNotIn("block:side", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
         log.unlink()
@@ -188,6 +202,31 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                                env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "editor=vim" in log.read_text())
         self.wait_for(lambda: not found())
+
+    def splits(self):
+        log = self.root / "rex.log"
+        return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
+
+    def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
+        args = self.launched(self.cli("chief", "--report"))
+        split, = self.splits()
+        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        self.assertEqual(split[-3:], ["cos", "side", str((self.root / "ledger").resolve())])
+        self.assertEqual(self.recorded()["pane"], "block:first")
+        self.assertNotIn("--no-side", args)
+        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side"))
+        self.assertEqual(len(self.splits()), 1)
+        self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
+        # Outside Rex, or --help first: no pane.
+        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report")
+        self.assertEqual(len(self.splits()), 1)
+
+    def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
+        self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
+        result = self.cli("chief", "--report")
+        self.launched(result)
+        self.assertIn("cos chief: warning: no side pane: ", result.stderr)
 
     def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
         self.stub_agy()
