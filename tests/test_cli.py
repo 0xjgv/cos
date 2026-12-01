@@ -637,13 +637,14 @@ class DoctorTests(unittest.TestCase):
             "sessions there; README's hooks block lists them"])
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
-        hosts = {"hosts": {"github.com": [{"login": "alice", "state": "success"}, {"login": "bob", "state": "error"}]}}
+        hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
+                           "ghe.example": [{"login": "alice", "state": "success"}]}}
         stub(self.bin, "gh", f"case \"$*\" in *--json*) echo '{json.dumps(hosts)}' ;; *) exit 1 ;; esac")
         got = self.doctor()
         self.assertIn("gh accounts: alice, bob\n", got.stdout)
         self.assertEqual(self.problems(got), [
-            "PROBLEM gh account bob: gh reports its login as error; `gh auth status` says why, and `gh auth login` "
-            "renews a dead token"], got.stdout)
+            "PROBLEM gh account alice on github.com: gh reports its login as error; `gh auth status` says why, and "
+            "`gh auth login` renews a dead token"], got.stdout)
 
     def test_claude_code_off_reason_network_is_a_problem(self):
         # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.

@@ -7,7 +7,7 @@
 `cos prompt`,
 `cos profiles` (each packaged and user profile with its harness and when to use it, a user profile winning a clash, a missing description reported, `--json`),
 `cos profile` refusing an unknown `permission_mode` before it launches anything,
-`cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem while the others still list;
+`cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem naming its host, though the same login succeeds on another host, while the others still list;
 a user profile that fails to resolve a problem, a packaged one an `unavailable here` line, one `COS_DEFAULT_PROFILE` names that fails or does not exist a problem naming the refused `cos start`, and `default` none;
 a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;

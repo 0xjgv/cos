@@ -1048,13 +1048,14 @@ def doctor(args):
     # any login failed; drop the fallback once every machine's gh has --json.
     try:
         hosts = json.loads(_output("gh", "auth", "status", "--json", "hosts"))["hosts"]
-        logins = {a["login"]: a.get("state") for found in hosts.values() for a in found}
+        logins = [(host, a["login"], a.get("state")) for host, found in hosts.items() for a in found]
     except (TypeError, ValueError, KeyError, AttributeError):
-        logins = dict.fromkeys(re.findall(r"account (\S+)", _output("gh", "auth", "status") or ""), "success")
-    line(f"gh accounts: {', '.join(logins)}" if logins else "gh accounts: none logged in", problem=not logins)
-    for account, state in logins.items():
+        logins = [("", name, "success") for name in re.findall(r"account (\S+)", _output("gh", "auth", "status") or "")]
+    accounts = list(dict.fromkeys(account for _, account, _ in logins))
+    line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
+    for host, account, state in logins:
         if state != "success":
-            line(f"gh account {account}: gh reports its login as {state}; `gh auth status` says why, and "
+            line(f"gh account {account} on {host}: gh reports its login as {state}; `gh auth status` says why, and "
                  "`gh auth login` renews a dead token", problem=True)
     if shutil.which("launchctl"):
         for label, _ in JOBS["orchestrator" if orchestrator else "other"]:
