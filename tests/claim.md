@@ -38,3 +38,12 @@ a reply owing two wakes with no reason writing one `blocked: false` row each and
 a reply owing nothing writing and printing nothing;
 `stop_hook_active: true` and a bad session id sending and writing nothing;
 a hanging call ending the hook within 2.0 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
+Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
+`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`,
+a `gh api` PUT to `pulls/<n>/merge`,
+`mergePullRequest` and the deploy scripts,
+and `{"decision": "allow"}` for anything else,
+a payload with no tool call included,
+sending nothing (a Claude Code `PreToolUse` prints nothing);
+`Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues or the human canceled sends nothing;
+`SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.

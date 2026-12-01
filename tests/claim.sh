@@ -330,4 +330,68 @@ session "Stop, restate-server down" "$(payload s-1)" ""
   sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
   sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
   fail "Stop with restate-server slow, refusing or down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+
+# Antigravity (agy) payloads: camelCase, the conversation in conversationId, the shell command in toolCall.args.
+log=$tmp/agy.log
+export COS_STATE=$tmp/agy-state
+mkdir -p "$COS_STATE"
+echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$COS_STATE/machine.json"
+jq -n --arg r "$reason" '{("/restate/call/Owner/" + ("antigravity:g-1" | @uri) + "/stop"):
+  {owed: [{pr: "https://github.com/o/r/pull/1", key: "k1", flags: ["ci-failed"]}], reason: $r}}' >"$log.replies"
+serve "$log"
+agy() { # agy <event> <conversation> <cwd> [<tool> <command> | <extra JSON fields>]
+  if [[ $1 == *ToolUse ]]; then
+    jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --arg t "$4" --arg cmd "$5" \
+      '{hookEventName: $e, conversationId: $s, cwd: $c, workspacePaths: [$c], stepIdx: 3,
+        toolCall: {id: "t1", name: $t, args: {CommandLine: $cmd, WaitMsBeforeAsync: 5000}}}'
+  else
+    local extra=${4:-'{}'}
+    jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --argjson x "$extra" '{hookEventName: $e, conversationId: $s, cwd: $c} + $x'
+  fi
+}
+git -C "$tmp/wt" commit -q --allow-empty -m agy
+(cd "$tmp/wt" && git push -q origin "$branch" 2>/dev/null)
+session "agy push" "$(agy PostToolUse g-1 "$tmp/wt" run_command "git push origin $branch")" ""
+[[ $(grep -c . "$log") == 1 ]] && jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
+  '.path == "/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe" and .body.sub.conv == "antigravity:g-1"
+   and .body.sub.push.sha == $sha and .body.sub.via == "push"' "$log" >/dev/null || fail "agy push: sent $(cat "$log")"
+: >"$log"
+session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
+[[ ! -s $log ]] || fail "agy: a push named outside run_command sent $(cat "$log")"
+deny='{"decision": "deny", "reason": "the human merges: cos queue"}'
+allow='{"decision": "allow"}'
+for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
+           "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
+           "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh"; do
+  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
+done
+for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py"; do
+  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
+done
+session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
+session "claude PreToolUse stays silent" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' ""
+[[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
+session "agy Stop with a reason" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false}')" \
+  "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
+[[ $(grep -c . "$log") == 1 ]] && jq -e '.path == "/restate/call/Owner/antigravity%3Ag-1/stop"' "$log" >/dev/null ||
+  fail "agy Stop: sent $(cat "$log")"
+: >"$log"
+session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""
+session "agy Stop canceled by the human" "$(agy Stop g-1 /w '{"terminationReason": "USER_CANCELED", "continuationActive": false}')" ""
+[[ ! -s $log ]] || fail "agy Stop that continues or was canceled sent $(cat "$log")"
+# An agy chief's first SessionStart names its conversation in chief.json: agy has no --session-id to set it at launch.
+mkdir -p "$tmp/agy-ledger"
+chief() { jq -nc --argjson pid "$1" '{procs: [{pid: $pid, start: "x"}], conv: null, previous: "old", pane: "block:c",
+                                       session: "s", cwd: "/w", config: null, harness: "agy"}' >"$tmp/agy-ledger/chief.json"; }
+chief 1
+LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, another chief's record" "$(agy SessionStart g-1 /w)" ""
+[[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart named a chief it does not descend from"
+chief $$
+LEDGER_DIR=$tmp/agy-ledger session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
+[[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart outside a chief named the conversation"
+LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, the chief" "$(agy SessionStart g-1 /w)" ""
+jq -e '.conv == "g-1" and .previous == "old" and .procs[0].pid > 1' "$tmp/agy-ledger/chief.json" >/dev/null ||
+  fail "agy SessionStart: chief.json $(cat "$tmp/agy-ledger/chief.json")"
+[[ ! -s $log ]] || fail "agy SessionStart sent $(cat "$log")"
+kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"
