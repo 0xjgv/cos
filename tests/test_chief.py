@@ -208,6 +208,41 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.launched(result)
         self.assertIn("`agy conversations list` lists it", result.stderr)
 
+    def test_a_chief_on_another_harness_keeps_its_own_ledger(self):
+        """With no LEDGER_DIR, cos-<repo> is the ledger of the harness that recorded it first, live or not; a chief on
+        another harness takes cos-<repo>.<harness>, and a second chief on the first's harness is refused."""
+        self.stub_agy()
+        state = self.root / "state"
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        env["COS_STATE"] = str(state)
+        for name in ("myrepo", "other"):
+            subprocess.run(["git", "init", "-q", self.root / name], check=True)
+
+        def chief(repo, *args):
+            done = subprocess.run([*CLI, "chief", *args, "--report"], env=env, cwd=self.root / repo,
+                                  capture_output=True, text=True, timeout=8)
+            got = json.loads(done.stdout.splitlines()[-1]) if done.returncode == 0 else None
+            return done, got and Path(got[2] if "--harness" in args else got[1])
+
+        first = subprocess.Popen([*CLI, "chief", "--hold", "--session-id", "held"], env=env, cwd=self.root / "myrepo",
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(self.stop, first)
+        self.wait_for(lambda: (state / "cos-myrepo" / "ready").is_file() or first.poll() is not None)
+        self.assertIsNone(first.poll())
+        done, ledger = chief("myrepo", "--harness", "agy")
+        self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
+        self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
+        self.assertEqual(json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())["harness"], "agy")
+        done, _ = chief("myrepo")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cos-myrepo already has a live chief", done.stderr)
+        first.communicate("\n", timeout=5)
+        # Its chief gone, cos-myrepo stays the first harness's: the tasks it holds wait for that chief.
+        self.assertEqual(chief("myrepo", "--harness", "agy")[1], state.resolve() / "cos-myrepo.agy")
+        self.assertEqual(chief("myrepo")[1], state.resolve() / "cos-myrepo")
+        self.assertEqual(chief("other", "--harness", "agy")[1], state.resolve() / "cos-other")
+        self.assertEqual(chief("other")[1], state.resolve() / "cos-other.claude")
+
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "codex"], ["--harness"]):
             result = self.cli("chief", *args)

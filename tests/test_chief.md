@@ -33,3 +33,11 @@ An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging t
 The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.
 Reason's setup runs with only PATH and the temporary HOME, no `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`; the doorbell is `cos` from PATH; and an exited agy chief with no recorded conversation names `agy conversations list`.
 A `--settings` object naming `editorMode` hands that mode to the doorbell as `COS_AGY_EDITOR`.
+With no `LEDGER_DIR` and `COS_STATE` set,
+`cos-<repo dir>` is the ledger of the harness that recorded it first: while a Claude chief holds it,
+an agy chief starts on `cos-<repo dir>.agy`,
+saying so,
+and records `harness: agy` there,
+a second Claude chief is refused,
+and once the Claude chief exits each harness keeps its ledger;
+in a repo an agy chief recorded first, a Claude chief takes `cos-<repo dir>.claude`.

@@ -53,7 +53,9 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
-  board) [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+  board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
+         [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
+         [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
   inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
@@ -253,6 +255,30 @@ COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole numb
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
 rm "$tmp/query.json"
 rm "$tmp/board"
+
+# A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
+# the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.
+holds() { jq -n --arg id "$1" --arg s "$2" --arg r "$3" --arg b "$4" '{tasks: [{id: $id, lead: $id, state: $s, fields: {repo: $r, branch: $b}}]}'; }
+holds b active "$repo" feat-a >"$tmp/board.cos-sibling"
+refuses "branch held in another ledger" \
+  "cos-start: branch feat-a of $repo is held by open task b in ledger $tmp/state/cos-sibling: two leads would share one worktree; pick another branch, or end b first" \
+  a "${ok_args[@]}"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "branch held: changed state"
+touch "$tmp/board-down.cos-sibling"
+rm "$tmp/board.cos-sibling"
+refuses "a ledger unread" \
+  "cos-start: a ledger's board cannot be read, so whether another task holds branch feat-a of $repo is unknown: $tmp/state/cos-sibling" \
+  a "${ok_args[@]}"
+rm "$tmp/board-down.cos-sibling"
+for free in "b done $repo feat-a" "b active $tmp/elsewhere feat-a" "b active $repo feat-b"; do
+  read -r id s r b <<<"$free"
+  holds "$id" "$s" "$r" "$b" >"$tmp/board.cos-sibling"
+  "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "free branch ($free): $(cat "$tmp/err")"
+done
+rm "$tmp/board.cos-sibling"
+holds a active "$repo" feat-a >"$tmp/board.cos-chief"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "its own task holds the branch: $(cat "$tmp/err")"
+rm "$tmp/board.cos-chief"
 
 chief_tab() { jq -n --argjson extra "${1:-[]}" '
   def col: if length == 1 then {block_id: .[0].block_id}

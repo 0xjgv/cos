@@ -258,6 +258,24 @@ def resume_lead(ledger, t, text, conv, timeout=None):
 READ_FAILED = object()
 
 
+def branch_holder(repo, branch, ledger, task):
+    """(ledger, task id) of an open task, in any ledger (another chief's included), that holds branch of repo, other
+    than task in ledger; None when none does; READ_FAILED, with the ledger, when a ledger's board cannot be read."""
+    unread = None
+    for other in ledgers()[1]:
+        board = read_board(dict(os.environ, LEDGER_DIR=other))
+        if board is None:
+            unread = unread or other
+            continue
+        for t in board["tasks"]:
+            f = t.get("fields") or {}
+            if t.get("state") not in ("done", "dropped") and f.get("branch") == branch and f.get("repo") \
+                    and os.path.realpath(f["repo"]) == os.path.realpath(repo) \
+                    and (os.path.realpath(other), t.get("id")) != (os.path.realpath(ledger), task):
+                return other, t["id"]
+    return (READ_FAILED, unread) if unread else None
+
+
 def lead_pr(t, timeout=30):
     """(url, state) of the lead's PR: its recorded pr, else the one GitHub has from its repository's branch, open or
     ended at a commit its worktree holds (the pushed head or an ancestor of HEAD; a tracking ref pruned after a merge
@@ -371,6 +389,13 @@ def packet(s, ci=None):
                 + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["holder"]:
+        # cos start: `holder <repo> <branch> <task>` prints the task in LEDGER_DIR or another ledger that holds the
+        # branch and exits 1, prints the unread ledger and exits 2, or exits 0.
+        held = branch_holder(sys.argv[2], sys.argv[3], os.environ["LEDGER_DIR"], sys.argv[4])
+        if held:
+            print(held[1] if held[0] is READ_FAILED else f"{held[1]} in ledger {held[0]}")
+        sys.exit(0 if not held else 2 if held[0] is READ_FAILED else 1)
     # cos start --recover: the task's JSON on stdin; `pr` (before the refresh and a relaunch) asks pr_refusal(),
     # `resume` refusal(), not counting a clean exit for a lead with no rex-agents record (its relaunch is a new
     # conversation). Prints why its lead must not come back and exits 1 (failed) or 2 (unknown), or exits 0.

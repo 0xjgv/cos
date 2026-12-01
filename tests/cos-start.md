@@ -8,7 +8,9 @@ or when the tab holds another pane,
 a 64-character ledger's leads label cut to 64;
 `--recover`'s resume placed by the same flags (`--new-session <ledger>-leads`, then `--with` a lead in a tab with room) and no rex-agents record written;
 `--dry-run` running no `rex`;
-`cos start` refusals before any change (`COS_QUEUE_MAX` PRs waiting on the human in `cos queue`, read from a stub admin `/query`, named with the rerun line, `--dry-run` too, and a bad cap, included),
+`cos start` refusals before any change (`COS_QUEUE_MAX` PRs waiting on the human in `cos queue`, read from a stub admin `/query`, named with the rerun line, `--dry-run` too, and a bad cap, included;
+an open task in another ledger of the repo that holds the branch, named with its ledger, and a ledger whose board cannot be read;
+while a done task, another repo's task, another branch and the task itself on rerun leave the start free),
 `--dry-run` matching a real start (5 commands),
 nothing sent to a stub ingress by a start or `--dry-run`,
 a failed launch rerun to one task,

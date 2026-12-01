@@ -128,6 +128,8 @@ HELP = (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
+            "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "
+            "this one takes cos-<repo dir>.<harness>",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
             "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
             "the chief's terms as its cos-chief agent, skipping permissions as agx does",

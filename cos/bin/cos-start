@@ -149,6 +149,11 @@ cos-start: hold $lead until one merges or closes, then rerun: $(q "${invoked_as[
   else
     echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
   fi
+  # wt-impl reuses a branch's worktree, so a branch an open task holds, in any ledger, is that task's alone.
+  holder=$(python3 "$pkg/bin/effects.py" holder "$repo" "$branch" "$lead") || case $? in
+    1) die "branch $branch of $repo is held by open task $holder: two leads would share one worktree; pick another branch, or end ${holder%% in ledger *} first" ;;
+    *) die "a ledger's board cannot be read, so whether another task holds branch $branch of $repo is unknown: $holder" ;;
+  esac
 fi
 
 set_sysprompt() {
