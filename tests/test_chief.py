@@ -50,6 +50,106 @@ print("ready", flush=True)
 sys.stdin.readline()
 """)
 
+    def stub_agy(self):
+        """agy prints its argv, the identity and role variables it got, and the ledger; reason-network setup writes
+        the Antigravity MCP server and hooks under the HOME it runs with, as Reason's does."""
+        self.script("agy", f"""#!{sys.executable}
+import json, os, sys
+keys = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
+        "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION", "COS_ROLE", "LEDGER_AS", "COS_PROFILE")
+print(json.dumps([sys.argv[1:], {{k: os.environ.get(k) for k in keys}}, os.environ["LEDGER_DIR"]]))
+""")
+        self.script("reason-network", f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+open({str(self.root / "reason.log")!r}, "a").write(" ".join(sys.argv[1:]) + " HOME=" + os.environ["HOME"] + "\\n")
+if sys.argv[1:] == ["setup", "--no-service"]:
+    config = Path(os.environ["HOME"]) / ".gemini" / "config"
+    if config.is_dir():
+        (config / "mcp_config.json").write_text(json.dumps({{"mcpServers": {{"reason-network": {{
+            "command": "/r/reason-network", "args": ["mcp"], "env": {{"REASON_NETWORK_AGENT": "antigravity"}}}}}}}}))
+        (config / "hooks.json").write_text(json.dumps({{"reason-network": {{"enabled": True,
+            "Stop": [{{"type": "command", "command": "/r/reason-network hook antigravity stop", "timeout": 15}}]}}}}))
+""")
+        self.env.update(REASON_NETWORK=str(self.bin / "reason-network"), HOME=str(self.root / "home"))
+        (self.root / "home").mkdir(exist_ok=True)
+
+    def agy_files(self):
+        base = self.root / "ledger" / "agy" / ".agents"
+        plugin = base / "plugins" / "cos-chief"
+        read = lambda f: json.loads((plugin / f).read_text()) if (plugin / f).exists() else None
+        return (base / "agents" / "cos-chief.md").read_text(), read("hooks.json"), read("mcp_config.json")
+
+    def test_an_agy_chief_runs_agy_with_its_agent_and_skips_permissions_with_no_inherited_identity(self):
+        self.stub_agy()
+        env = dict(self.env, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer", CODEX_THREAD_ID="t",
+                   ANTIGRAVITY_CONVERSATION_ID="g-0", REASON_NETWORK_AGENT="claude-code", REASON_NETWORK_SESSION="outer",
+                   COS_PROFILE="p")
+        result = self.cli("chief", "--harness", "agy", "--report", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args, got, ledger = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual(args, ["--add-dir", str(Path(ledger) / "agy"), "--agent", "cos-chief",
+                                "--model", "gemini-4-neon-xhigh", "--dangerously-skip-permissions", "--report"])
+        self.assertEqual(got, {"CLAUDECODE": None, "CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None,
+                               "ANTIGRAVITY_CONVERSATION_ID": None, "REASON_NETWORK_AGENT": None,
+                               "REASON_NETWORK_SESSION": None, "COS_ROLE": "chief", "LEDGER_AS": "driver",
+                               "COS_PROFILE": None})
+        agent, hooks, mcp = self.agy_files()
+        self.assertTrue(agent.startswith("---\nname: cos-chief\n"), agent[:200])
+        self.assertIn("mainAgent: true", agent)
+        self.assertIn("# Chief of staff", agent)
+        self.assertIn("antigravity:$ANTIGRAVITY_CONVERSATION_ID", agent)
+        cos_hooks = hooks["cos"]
+        self.assertEqual({e: [h["command"] for g in cos_hooks[e] for h in g.get("hooks", [g])] for e in cos_hooks},
+                         {e: ["cos claim-hook || true"] for e in ("SessionStart", "PreToolUse", "PostToolUse", "Stop")})
+        self.assertEqual([g["matcher"] for e in ("PreToolUse", "PostToolUse") for g in cos_hooks[e]],
+                         ["run_command", "run_command"])
+        rec = self.recorded()
+        self.assertEqual((rec["harness"], rec["conv"], rec["config"]), ("agy", None, None))
+
+    def test_an_agy_chief_takes_reasons_antigravity_setup_from_reason_unless_the_user_has_it(self):
+        self.stub_agy()
+        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        _, hooks, mcp = self.agy_files()
+        self.assertEqual(mcp, {"mcpServers": {"reason-network": {"command": "/r/reason-network", "args": ["mcp"],
+                                                                 "env": {"REASON_NETWORK_AGENT": "antigravity"}}}})
+        self.assertEqual(hooks["reason-network"]["Stop"][0]["command"], "/r/reason-network hook antigravity stop")
+        setup = (self.root / "reason.log").read_text().splitlines()
+        self.assertEqual(len(setup), 1)
+        self.assertTrue(setup[0].startswith("setup --no-service HOME=") and str(self.root / "home") not in setup[0], setup)
+        mine = self.root / "home" / ".gemini" / "config"
+        mine.mkdir(parents=True)
+        (mine / "mcp_config.json").write_text(json.dumps({"mcpServers": {"reason-network": {"command": "x"}}}))
+        (self.root / "reason.log").unlink()
+        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        _, hooks, mcp = self.agy_files()
+        self.assertEqual((mcp, sorted(hooks)), (None, ["cos"]))
+        self.assertFalse((self.root / "reason.log").exists())
+
+    def test_an_agy_chief_records_the_conversation_it_resumes(self):
+        self.stub_agy()
+        for flag in ("--resume", "--conversation", "-r"):
+            args = self.launched(self.cli("chief", "--harness", "agy", "--report", flag, "g-1"))
+            self.assertEqual(args[-2:], [flag, "g-1"])
+            self.assertEqual(self.recorded()["conv"], "g-1")
+
+    def test_a_live_agy_chief_refuses_another_and_names_its_resume(self):
+        self.stub_agy()
+        self.record(conv="g-1", harness="agy", config=None)
+        result = self.cli("chief", "--harness", "agy", "--report")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conversation g-1", result.stderr)
+        self.assertIn("cos chief --harness agy --resume g-1", result.stderr)
+        self.assertIn("plain agy: cd ", result.stderr)
+        self.assertIn("agy --conversation g-1", result.stderr)
+        self.assertNotIn("CLAUDE_CONFIG_DIR", result.stderr)
+
+    def test_an_unknown_harness_is_refused(self):
+        for args in (["--harness", "codex"], ["--harness"]):
+            result = self.cli("chief", *args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("--harness takes claude or agy", result.stderr)
+
     def script(self, name, source):
         path = self.bin / name
         path.write_text(source)

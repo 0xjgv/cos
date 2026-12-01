@@ -17,3 +17,15 @@ a failed launch restores the record;
 a malformed record does not block;
 `--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
 and the human's override starts a second chief that joins the live one's record.
+`cos chief --harness agy` runs agy (a stub) with `--add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions` before the caller's arguments,
+and no `CLAUDECODE`,
+`CLAUDE_CODE_SESSION_ID`,
+`CODEX_THREAD_ID`,
+`ANTIGRAVITY_CONVERSATION_ID`,
+`REASON_NETWORK_AGENT`,
+`REASON_NETWORK_SESSION` or `COS_PROFILE` in its environment;
+`<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook || true` on `SessionStart`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
+Reason's MCP server and hooks come from a stub `reason-network setup --no-service` run under a temporary HOME, and are left out, with no setup run, when the user's `~/.gemini/config/mcp_config.json` already has `reason-network`;
+the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
+a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
+and `--harness` with anything but claude or agy exits 2.
