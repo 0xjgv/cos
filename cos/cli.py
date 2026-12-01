@@ -28,7 +28,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py"}
+           "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -229,6 +229,12 @@ HELP = (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "on a pass it prints the places to review first and what the lead left unproven",
             "the task needs the fields pr, worktree and evidence")),
+        ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
+         "rL", ("audit <task | transcript.jsonl> <skill>...",), (
+            "per skill, each signal and its file:line: a Skill call, a read of its SKILL.md, or an Agent call to the "
+            "agent it spawns (comment-sicko for no-comments); else `none`",
+            "a signal shows what the session did, not that it followed the skill",
+            "exits 1 when a named skill has no signal, 2 when the transcript is not on this machine")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree",
             "safe to run again after a close that failed halfway")),
