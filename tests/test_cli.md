@@ -7,7 +7,12 @@
 `cos prompt`,
 `cos profiles` (each packaged and user profile with its harness and when to use it, a user profile winning a clash, a missing description reported, `--json`),
 `cos profile` refusing an unknown `permission_mode` before it launches anything,
-`cos doctor` (this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
+`cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem naming its host, though the same login succeeds on another host, while the others still list;
+a user profile that fails to resolve a problem, a packaged one an `unavailable here` line, one `COS_DEFAULT_PROFILE` names that fails or does not exist a problem naming the refused `cos start`, and `default` none;
+a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
+`rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
+a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;
+this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
 a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
 for a LaunchDaemon,
@@ -42,7 +47,7 @@ one `reason-network send --notify` per problem to `machine.json`'s notify person
 else to `who`'s: a problem that persists not sent again,
 one that cleared and came back sent again,
 a failed send or `who` sent again next run;
-only `.doctor-alerted.json` written, no `gh` or `launchctl` call),
+only `.doctor-alerted.json` written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),
 `cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server and `cos serve` jobs,
 every other machine's `cos serve --host-only` alone,
@@ -103,3 +108,4 @@ at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and 
 an admin API that does not answer restarting with no drain after the cap;
 and on another machine no read at all.
 One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.
+`cos watch` from an agy session subscribes `antigravity:<id>` with the address Reason gives it when told its agent and conversation.

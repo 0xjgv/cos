@@ -5,19 +5,50 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
+from .bin.identities import REASON_ENV, SESSION_ENV
+
 PKG = Path(__file__).parent
+HARNESSES = ("claude", "agy")
+AGY_MODEL = "gemini-4-neon-xhigh"
+AGY_AGENT = "cos-chief"
+# What agx gets from the user's global agy settings.json beside its model, set per session so the chief does not
+# depend on that file.
+AGY_SETTINGS = {"verbosity": "low"}
+# Reason registers an agy session only at a turn (its SessionStart hook does not fire on a resume), so a resumed
+# chief would stay off Reason, and its mail unrung, until the human's next prompt: it opens with this one.
+AGY_RESUMED = "cos: this chief resumed; read the mail Reason hands you and your ledger inbox."
+PROMPTING = ("-i", "--prompt-interactive", "-p", "--print", "--prompt")
+# agy runs a custom agent's body as its system prompt, from a .agents folder it is given with --add-dir; the
+# frontmatter names the full toolset, since an agent without `tools` gets a read-only few.
+AGY_FRONTMATTER = f"""---
+name: {AGY_AGENT}
+description: The chief of staff for one cos ledger.
+mainAgent: true
+subagent: false
+tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]
+---
+
+You run on Antigravity CLI (agy). Where these terms name a Reason Network tool (list_team, send_message, ask_user,
+message_status), call it with call_mcp_tool on the reason-network server (`{AGY_AGENT}_reason-network` when this
+chief's plugin supplies it). Your conversation is antigravity:$ANTIGRAVITY_CONVERSATION_ID: use it where the terms
+say claude-code:$CLAUDE_CODE_SESSION_ID. Reason hands you mail only when you take a turn: a line `cos: you have
+mail.` typed into your prompt is cos's doorbell; read the mail it brings and act on it.
+
+"""
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
 NO_SESSION = {"-h", "--help", "-v", "--version"}
 # Flags that make claude return while its session runs on: the pid cos chief records would not be the chief's.
 BACKGROUND = {"--bg", "--background"}
 
 
-def conversation(args):
+def conversation(args, harness="claude"):
     """(the conversation claude resumes or starts as, None when claude picks it; args, with --session-id added
-    when claude makes a new conversation)."""
+    when claude makes a new conversation). agy takes no conversation id for a new one: its SessionStart hook
+    records it (cos claim-hook)."""
     # claude reads no option after `--`.
     opts = args[:args.index("--")] if "--" in args else args
 
@@ -32,6 +63,8 @@ def conversation(args):
                     nxt = opts[i + 1] if i + 1 < len(opts) else ""
                     found = "" if not nxt or nxt.startswith("-") else nxt
         return found
+    if harness == "agy":
+        return value(["--conversation", "--resume", "-r"]) or None, args
     given = value(["--session-id"])
     if given:
         return given, args
@@ -67,7 +100,7 @@ def recorded(ledger):
     ok = isinstance(procs, list) and procs and all(
         isinstance(p, dict) and isinstance(p.get("pid"), int) and isinstance(p.get("start"), str) for p in procs) \
         and all(isinstance(rec.get(k), (str, type(None)))
-                for k in ("conv", "pane", "session", "cwd", "config", "previous"))
+                for k in ("conv", "pane", "session", "cwd", "config", "previous", "harness"))
     return rec if ok else None
 
 
@@ -82,7 +115,7 @@ def alive(rec):
 def current(rec, procs):
     """(the live chief's conversation, whether Claude Code's own record of its pid named it): that record follows
     /clear; without it, the recorded conversation, which may be a --resume search term."""
-    for p in procs:
+    for p in procs if rec.get("harness") != "agy" else ():
         config = Path(p.get("config") or rec.get("config") or Path.home() / ".claude")
         try:
             mine = json.loads((config / "sessions" / f"{p['pid']}.json").read_text())
@@ -93,12 +126,12 @@ def current(rec, procs):
     return rec.get("conv"), False
 
 
-def reason_address(conv):
+def reason_address(conv, harness):
     if not (conv and re.fullmatch(r"[^\s:]+", conv)):
         return None
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    address = effects.conversation_address(f"claude-code:{conv}", timeout=5)
+    address = effects.conversation_address(f"{'antigravity' if harness == 'agy' else 'claude-code'}:{conv}", timeout=5)
     return None if address is effects.READ_FAILED else address
 
 
@@ -142,9 +175,11 @@ def check(ledger, conv):
     if rec is None:
         return None
     procs = alive(rec)
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") else ""
+    agy = rec.get("harness") == "agy"
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and not agy else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
-    reopen = lambda c: f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief --resume {shlex.quote(c)}"
+    reopen = lambda c: (f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief "
+                        f"{'--harness agy ' if agy else ''}--resume {shlex.quote(c)}")
     if procs is None:
         print(f"cos chief: warning: cannot read whether {ledger.name}'s chief runs; starting anyway, unrecorded",
               file=sys.stderr)
@@ -153,7 +188,8 @@ def check(ledger, conv):
         old = [c for c in (rec.get("conv"), rec.get("previous")) if c]
         print(f"cos chief: {ledger.name}'s last chief has exited; "
               + ("; ".join(f"`{reopen(c)}`" for c in old) + " reopens it" if old else
-                 "its conversation was not recorded, `claude --resume` lists it") + ". Starting a new chief.",
+                 f"its conversation was not recorded, `{'agy conversations list' if agy else 'claude --resume'}` lists it")
+              + ". Starting a new chief.",
               file=sys.stderr)
         return None
     live, native = current(rec, procs)
@@ -165,12 +201,125 @@ def check(ledger, conv):
     where = f"launched in Rex session {first.get('session') or '(none)'}, pane {first.get('pane') or '(none)'}"
     pids = ", ".join(str(p["pid"]) for p in procs)
     return (f"cos chief: {ledger.name} already has a live chief: pid {pids}, conversation {live or '(unknown)'}\n"
-            f"  Reason: {reason_address(live) or '(not listed)'}\n  {where}\n"
+            f"  Reason: {reason_address(live, rec.get('harness')) or '(not listed)'}\n  {where}\n"
             + (f"  reopen it elsewhere once it exits: {reopen(live)}\n"
-               f"  (plain claude: {cd} && {home}claude --resume {shlex.quote(live)})" if live else ""))
+               + (f"  (plain agy: {cd} && agy --conversation {shlex.quote(live)})" if agy else
+                  f"  (plain claude: {cd} && {home}claude --resume {shlex.quote(live)})") if live else ""))
+
+
+def reason_for_agy():
+    """(Reason's Antigravity MCP servers, its hooks) as `reason-network setup` writes them now, run under a
+    temporary HOME so nothing of the user's changes; ({}, {}) when the user's own agy config already runs Reason,
+    or when setup fails (with a warning)."""
+    try:
+        mine = json.loads((Path.home() / ".gemini/config/mcp_config.json").read_text())
+        if "reason-network" in (mine.get("mcpServers") or {}):
+            return {}, {}
+    except (OSError, ValueError, AttributeError):
+        pass
+    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
+    with tempfile.TemporaryDirectory(prefix="cos-agy-reason-") as home:
+        config = Path(home) / ".gemini" / "config"
+        config.mkdir(parents=True)
+        try:
+            # Only PATH and the temporary HOME: CLAUDE_CONFIG_DIR, CODEX_HOME and the like would point setup at
+            # the user's own config.
+            subprocess.run([reason, "setup", "--no-service"], env={"PATH": os.environ.get("PATH", ""), "HOME": home},
+                           timeout=60,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            servers = json.loads((config / "mcp_config.json").read_text())["mcpServers"]
+            hooks = json.loads((config / "hooks.json").read_text())
+            return {"reason-network": servers["reason-network"]}, {"reason-network": hooks["reason-network"]}
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            print(f"cos chief: warning: no Reason Network for this agy chief: {reason} setup: {exc}", file=sys.stderr)
+            return {}, {}
+
+
+def agy_folder(ledger, terms):
+    """<ledger>/agy, the folder agy gets with --add-dir: the cos-chief agent (these terms) and the cos-chief plugin
+    (Reason's MCP server and hooks, and cos claim-hook on each event it reads), rewritten at each launch."""
+    root = ledger / "agy" / ".agents"
+    plugin = root / "plugins" / AGY_AGENT
+    (root / "agents").mkdir(parents=True, exist_ok=True)
+    plugin.mkdir(parents=True, exist_ok=True)
+    (root / "agents" / f"{AGY_AGENT}.md").write_text(AGY_FRONTMATTER + terms + "\n")
+    servers, reason_hooks = reason_for_agy()
+    # `|| true`: agy blocks every shell command when a PreToolUse hook fails, and runs it on empty output.
+    hook = {"command": "cos claim-hook || true"}
+    on_shell = [{"matcher": "run_command", "hooks": [hook]}]
+    hooks = {"cos": {"SessionStart": [hook], "PreToolUse": on_shell, "PostToolUse": on_shell, "Stop": [hook]},
+             **reason_hooks}
+    (plugin / "plugin.json").write_text(json.dumps({"name": AGY_AGENT, "description": "cos chief hooks and Reason"}))
+    (plugin / "hooks.json").write_text(json.dumps(hooks, indent=1))
+    mcp = plugin / "mcp_config.json"
+    mcp.write_text(json.dumps({"mcpServers": servers}, indent=1)) if servers else mcp.unlink(missing_ok=True)
+    return root.parent
+
+
+def agy_settings(args):
+    """args with AGY_SETTINGS: merged into the caller's inline --settings object (its keys win), else in a
+    --settings of their own before the caller's arguments, so a caller's settings file still wins whole (agy keeps
+    the last --settings)."""
+    opts = args[:args.index("--")] if "--" in args else args
+    for i in range(len(opts) - 1, -1, -1):
+        given = opts[i + 1] if opts[i] == "--settings" and i + 1 < len(opts) else \
+            opts[i][len("--settings="):] if opts[i].startswith("--settings=") else None
+        if given is None:
+            continue
+        try:
+            mine = json.loads(given)
+        except ValueError:
+            break
+        if not isinstance(mine, dict):
+            break
+        merged = json.dumps({**AGY_SETTINGS, **mine})
+        return args[:i] + (["--settings", merged] if opts[i] == "--settings" else [f"--settings={merged}"]) \
+            + args[i + (2 if opts[i] == "--settings" else 1):]
+    return ["--settings", json.dumps(AGY_SETTINGS), *args]
+
+
+def editor_mode(args):
+    """The editorMode agy's last --settings names (an inline object or a file), or None."""
+    opts = args[:args.index("--")] if "--" in args else args
+    given = [opts[i + 1] for i, a in enumerate(opts[:-1]) if a == "--settings"] + \
+        [a[len("--settings="):] for a in opts if a.startswith("--settings=")]
+    for value in reversed(given):
+        try:
+            mine = json.loads(value if value.lstrip().startswith("{") else Path(value).read_text())
+        except (OSError, ValueError):
+            continue
+        return mine.get("editorMode") if isinstance(mine, dict) else None
+    return None
+
+
+def doorbell(ledger, env):
+    """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
+    for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
+    agy = os.getpid()
+    if os.fork():
+        return
+    try:
+        os.setsid()
+        log = os.open(ledger / "agy" / "doorbell.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.dup2(log, 1)
+        os.dup2(log, 2)
+        # cos from PATH, never the cos package of the directory the chief runs in.
+        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(agy), os.environ["REX_BLOCK"],
+                           *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])], env)
+    finally:
+        os._exit(1)
 
 
 def launch(args):
+    harness = "claude"
+    if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
+        harness, args = (args[1] if len(args) > 1 else "", args[2:]) if args[0] == "--harness" else \
+            (args[0].split("=", 1)[1], args[1:])
+        if harness not in HARNESSES:
+            print("cos chief: --harness takes claude or agy", file=sys.stderr)
+            return 2
     try:
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
@@ -193,7 +342,7 @@ def launch(args):
             if BACKGROUND & set(args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
-            conv, args = conversation(list(args))
+            conv, args = conversation(list(args), harness)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
@@ -206,7 +355,7 @@ def launch(args):
                 # Forced past a live chief: its record stays and holds this process too, so the ledger stays
                 # held until both exit.
                 verdict = "join" if recorded(ledger) else None
-            config = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+            config = None if harness == "agy" else os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
             me = {"pid": os.getpid(), "start": started(os.getpid()) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
@@ -220,7 +369,23 @@ def launch(args):
                 write(ledger, {
                     "procs": [me], "conv": conv,
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
-                    "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config})
+                    "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
+                    **({"harness": harness} if harness == "agy" else {})})
+        if harness == "agy":
+            # agy hands its tool shells what it inherited: another harness's id there would name the wrong caller.
+            env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
+            env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
+            session = args[:1] not in ([a] for a in NO_SESSION)
+            folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []
+            opts = args[:args.index("--")] if "--" in args else args
+            first = ["-i", AGY_RESUMED] if conv and session and not any(
+                a in PROMPTING or a.startswith(tuple(f"{p}=" for p in PROMPTING)) for a in opts) else []
+            command = ["agy", *folder, "--model", AGY_MODEL, "--dangerously-skip-permissions", *agy_settings(args),
+                       *first]
+            if os.environ.get("REX_BLOCK") and session:
+                mode = editor_mode(command)
+                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
+            os.execvpe(command[0], command, env)
         settings = {"outputStyle": "Concise", "advisorModel": "off"}
         command = ["claude", "--model", "opus", "--name", name, *args, "--settings", json.dumps(settings),
                    "--append-system-prompt", prompt, "--dangerously-skip-permissions"]

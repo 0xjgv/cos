@@ -19,6 +19,7 @@ from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
+from .bin import identities
 from .bin.identities import conversation
 from .chief import launch as launch_chief
 from .directory import main as directory
@@ -27,7 +28,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py",
+           "restart-stale": "restart.py", "doorbell": "doorbell.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -118,12 +119,14 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger", "w",
-         ("chief [<claude args>]",), (
+        ("chief", "[--harness agy] [<claude args>]", "open a chief of staff session on this repo's ledger", "w",
+         ("chief [--harness agy] [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset) for its session",
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
+            "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
+            "the chief's terms as its cos-chief agent, skipping permissions as agx does",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
@@ -226,6 +229,12 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
+        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
+         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
+            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
+            "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
+            "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
+            "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
@@ -540,8 +549,7 @@ def pr(args):
 
 
 def _conv():
-    return (f"codex:{os.environ['CODEX_THREAD_ID']}" if os.environ.get("CODEX_THREAD_ID") else
-            f"claude-code:{os.environ['CLAUDE_CODE_SESSION_ID']}" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "")
+    return identities.current()
 
 
 def _pr(target):
@@ -557,7 +565,8 @@ def watch(args):
     conv, take = _conv(), "--take" in args
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
-        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20).stdout
+        who = subprocess.run([str(reason), "who", "--json"], capture_output=True, text=True, timeout=20,
+                             env=identities.as_conversation(conv) if conv else None).stdout
         address = next(s["address"] for s in json.loads(who)["sessions"] if s.get("is_me"))
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, StopIteration):
         address = ""
@@ -941,6 +950,73 @@ def _launchd_domain(label):
     return None
 
 
+CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
+
+
+def _launch_lines():
+    """(text, problem) per line on what a lead launch needs: its profiles, rex-agents and the claim hooks."""
+    out, resolved = [], []
+    default = os.environ.get("COS_DEFAULT_PROFILE", "")  # as cos start reads it: `default` is the plain lead
+    default = "" if default == "default" else default
+    user = {entry["name"]: entry["user"] for entry in profile_config.listing()}
+    skills = profile_config.config_dir() / "skills"
+    for name in sorted(user.keys() | {default} - {""}):
+        try:
+            spec = profile_config.resolve(name)
+        except (profile_config.Error, OSError, ValueError) as e:
+            text = str(e) if str(e).startswith(f"profile {name}") else f"profile {name}: {e}"
+            if name == default:
+                out.append((f"{text}; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses", True))
+            else:
+                out.append((text if user[name] else f"{text} (unavailable here)", user[name]))
+            continue
+        resolved.append(name)
+        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+        if missing:
+            out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+    if resolved:
+        out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
+
+    if not shutil.which("rex-agents"):
+        out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
+    else:
+        launch = _output("rex-agents", "launch", "--help") or ""
+        lacks = {"--settings": "a lead keeps its own memory, skills and plugins, not its profile's",
+                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
+                                                "with inline files refuses to start"}
+        gaps = [flag for flag in lacks if flag not in launch]
+        out += [(f"rex-agents launch lacks {flag}: {lacks[flag]}; update rex-agents", True) for flag in gaps]
+        if not gaps:
+            out.append((f"rex-agents launch: {', '.join(lacks)}", False))
+
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    lead = os.environ.get("COS_LEAD_CONFIG")
+    for config in [home] + ([Path(lead)] if lead and Path(lead) != home else []):
+        if not config.is_dir():
+            continue
+        settings = config / "settings.json"
+        try:
+            hooks = json.loads(settings.read_text()).get("hooks") or {}
+        except (OSError, ValueError, AttributeError):
+            hooks = {}
+        # shortcut: a match anywhere in the event's entries counts; parse the hook entries if a near miss shows up.
+        missing = [event for event in CLAIM_HOOK_EVENTS
+                   if not isinstance(hooks, dict) or "cos claim-hook" not in json.dumps(hooks.get(event))]
+        if not missing:
+            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS)}", False))
+            continue
+        if missing == ["Stop"] and _machine().get("stop_gate") != "block":
+            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS[:3])}; none on Stop, so the stop gate "
+                        "and `cos cost`'s stop rows miss sessions there", False))
+            continue
+        then = "a push from a session there subscribes it to nothing" if "PostToolUse" in missing else \
+            "cos does not see them from sessions there"
+        out.append((f"claim hooks {settings}: no `cos claim-hook` on {', '.join(missing)}, so {then}; README's hooks "
+                    "block lists them", True))
+    return out
+
+
 def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
@@ -977,9 +1053,19 @@ def doctor(args):
         if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
             print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
 
-    gh = _output("gh", "auth", "status") or ""
-    accounts = re.findall(r"account (\S+)", gh)
+    # shortcut: a gh too old for --json falls back to the text, which exits 1, and so reads as no accounts, when
+    # any login failed; drop the fallback once every machine's gh has --json.
+    try:
+        hosts = json.loads(_output("gh", "auth", "status", "--json", "hosts"))["hosts"]
+        logins = [(host, a["login"], a.get("state")) for host, found in hosts.items() for a in found]
+    except (TypeError, ValueError, KeyError, AttributeError):
+        logins = [("", name, "success") for name in re.findall(r"account (\S+)", _output("gh", "auth", "status") or "")]
+    accounts = list(dict.fromkeys(account for _, account, _ in logins))
     line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
+    for host, account, state in logins:
+        if state != "success":
+            line(f"gh account {account} on {host}: gh reports its login as {state}; `gh auth status` says why, and "
+                 "`gh auth login` renews a dead token", problem=True)
     if shutil.which("launchctl"):
         for label, _ in JOBS["orchestrator" if orchestrator else "other"]:
             domain = _launchd_domain(label)
@@ -1024,6 +1110,8 @@ def doctor(args):
         line(f"claude code {claude}: on Reason Network" if on else
              f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
              "run `reason-network setup` from this shell", problem=not on)
+    for text, problem in _launch_lines():
+        line(text, problem)
     for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
         line(text, problem=True)
 

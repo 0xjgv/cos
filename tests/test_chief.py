@@ -50,6 +50,163 @@ print("ready", flush=True)
 sys.stdin.readline()
 """)
 
+    def stub_agy(self):
+        """agy prints its argv, the identity and role variables it got, and the ledger; reason-network setup writes
+        the Antigravity MCP server and hooks under the HOME it runs with, as Reason's does."""
+        self.script("agy", f"""#!{sys.executable}
+import json, os, sys
+keys = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
+        "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION", "COS_ROLE", "LEDGER_AS", "COS_PROFILE")
+print(json.dumps([sys.argv[1:], {{k: os.environ.get(k) for k in keys}}, os.environ["LEDGER_DIR"]]))
+""")
+        self.script("reason-network", f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+open({str(self.root / "reason.log")!r}, "a").write(" ".join(sys.argv[1:]) + " HOME=" + os.environ["HOME"]
+    + "".join(f" {{k}}=" + os.environ[k] for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME") if k in os.environ)
+    + "\\n")
+if sys.argv[1:] == ["setup", "--no-service"]:
+    config = Path(os.environ["HOME"]) / ".gemini" / "config"
+    if config.is_dir():
+        (config / "mcp_config.json").write_text(json.dumps({{"mcpServers": {{"reason-network": {{
+            "command": "/r/reason-network", "args": ["mcp"], "env": {{"REASON_NETWORK_AGENT": "antigravity"}}}}}}}}))
+        (config / "hooks.json").write_text(json.dumps({{"reason-network": {{"enabled": True,
+            "Stop": [{{"type": "command", "command": "/r/reason-network hook antigravity stop", "timeout": 15}}]}}}}))
+""")
+        # No Rex pane, so no doorbell outlives a test; the doorbell's own test sets one.
+        self.env.update(REASON_NETWORK=str(self.bin / "reason-network"), HOME=str(self.root / "home"), REX_BLOCK="")
+        (self.root / "home").mkdir(exist_ok=True)
+
+    def agy_files(self):
+        base = self.root / "ledger" / "agy" / ".agents"
+        plugin = base / "plugins" / "cos-chief"
+        read = lambda f: json.loads((plugin / f).read_text()) if (plugin / f).exists() else None
+        return (base / "agents" / "cos-chief.md").read_text(), read("hooks.json"), read("mcp_config.json")
+
+    def test_an_agy_chief_runs_agy_with_its_agent_and_skips_permissions_with_no_inherited_identity(self):
+        self.stub_agy()
+        env = dict(self.env, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer", CODEX_THREAD_ID="t",
+                   ANTIGRAVITY_CONVERSATION_ID="g-0", REASON_NETWORK_AGENT="claude-code", REASON_NETWORK_SESSION="outer",
+                   COS_PROFILE="p")
+        result = self.cli("chief", "--harness", "agy", "--report", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args, got, ledger = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual(args, ["--add-dir", str(Path(ledger) / "agy"), "--agent", "cos-chief",
+                                "--model", "gemini-4-neon-xhigh", "--dangerously-skip-permissions",
+                                "--settings", '{"verbosity": "low"}', "--report"])
+        self.assertEqual(got, {"CLAUDECODE": None, "CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None,
+                               "ANTIGRAVITY_CONVERSATION_ID": None, "REASON_NETWORK_AGENT": None,
+                               "REASON_NETWORK_SESSION": None, "COS_ROLE": "chief", "LEDGER_AS": "driver",
+                               "COS_PROFILE": None})
+        agent, hooks, mcp = self.agy_files()
+        self.assertTrue(agent.startswith("---\nname: cos-chief\n"), agent[:200])
+        self.assertIn("mainAgent: true", agent)
+        self.assertIn("# Chief of staff", agent)
+        self.assertIn("antigravity:$ANTIGRAVITY_CONVERSATION_ID", agent)
+        cos_hooks = hooks["cos"]
+        self.assertEqual({e: [h["command"] for g in cos_hooks[e] for h in g.get("hooks", [g])] for e in cos_hooks},
+                         {e: ["cos claim-hook || true"] for e in ("SessionStart", "PreToolUse", "PostToolUse", "Stop")})
+        self.assertEqual([g["matcher"] for e in ("PreToolUse", "PostToolUse") for g in cos_hooks[e]],
+                         ["run_command", "run_command"])
+        rec = self.recorded()
+        self.assertEqual((rec["harness"], rec["conv"], rec["config"]), ("agy", None, None))
+
+    def test_an_agy_chief_takes_reasons_antigravity_setup_from_reason_unless_the_user_has_it(self):
+        self.stub_agy()
+        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(
+            self.env, CODEX_HOME=str(self.root / "codex"), XDG_CONFIG_HOME=str(self.root / "xdg"))))
+        _, hooks, mcp = self.agy_files()
+        self.assertEqual(mcp, {"mcpServers": {"reason-network": {"command": "/r/reason-network", "args": ["mcp"],
+                                                                 "env": {"REASON_NETWORK_AGENT": "antigravity"}}}})
+        self.assertEqual(hooks["reason-network"]["Stop"][0]["command"], "/r/reason-network hook antigravity stop")
+        setup = (self.root / "reason.log").read_text().splitlines()
+        self.assertEqual(len(setup), 1)
+        self.assertTrue(setup[0].startswith("setup --no-service HOME=") and str(self.root / "home") not in setup[0], setup)
+        for var in ("CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "XDG_CONFIG_HOME="):
+            self.assertNotIn(var, setup[0])
+        mine = self.root / "home" / ".gemini" / "config"
+        mine.mkdir(parents=True)
+        (mine / "mcp_config.json").write_text(json.dumps({"mcpServers": {"reason-network": {"command": "x"}}}))
+        (self.root / "reason.log").unlink()
+        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        _, hooks, mcp = self.agy_files()
+        self.assertEqual((mcp, sorted(hooks)), (None, ["cos"]))
+        self.assertFalse((self.root / "reason.log").exists())
+
+    def test_an_agy_chief_records_the_conversation_it_resumes(self):
+        self.stub_agy()
+        for flag in ("--resume", "--conversation", "-r"):
+            args = self.launched(self.cli("chief", "--harness", "agy", "--report", flag, "g-1"))
+            self.assertEqual(args[args.index(flag) + 1], "g-1")
+            self.assertEqual(self.recorded()["conv"], "g-1")
+
+    def test_a_resumed_agy_chief_opens_with_a_turn_so_reason_lists_it(self):
+        self.stub_agy()
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--resume", "g-1"))
+        self.assertEqual(args[-2:], ["-i", "cos: this chief resumed; read the mail Reason hands you and your ledger inbox."])
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--resume", "g-1", "-i", "mine"))
+        self.assertEqual(args.count("-i"), 1)
+        self.assertNotIn("-i", self.launched(self.cli("chief", "--harness", "agy", "--report")))
+
+    def test_a_live_agy_chief_refuses_another_and_names_its_resume(self):
+        self.stub_agy()
+        self.record(conv="g-1", harness="agy", config=None)
+        result = self.cli("chief", "--harness", "agy", "--report")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conversation g-1", result.stderr)
+        self.assertIn("cos chief --harness agy --resume g-1", result.stderr)
+        self.assertIn("plain agy: cd ", result.stderr)
+        self.assertIn("agy --conversation g-1", result.stderr)
+        self.assertNotIn("CLAUDE_CONFIG_DIR", result.stderr)
+
+    def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
+        self.stub_agy()
+        log = self.root / "ledger" / "agy" / "doorbell.log"
+        self.script("cos", f"#!/bin/sh\necho \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
+        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
+        self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
+        pid = self.recorded()["procs"][0]["pid"]
+        self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
+        self.assertIn(f"cos from PATH: doorbell {os.path.realpath(self.root / 'ledger')} {pid} block:first", log.read_text())
+        self.assertIn("editor=\n", log.read_text())
+        found = lambda: subprocess.run(["pgrep", "-f", f"doorbell.py {self.root / 'ledger'}"], capture_output=True).stdout
+        self.wait_for(lambda: not found())
+        log.unlink()
+        self.launched(self.cli("chief", "--harness", "agy", "--report"))
+        time.sleep(0.5)
+        self.assertFalse(log.exists())
+        # The editor mode a per-session --settings names reaches the doorbell, since it types vim keys by it.
+        self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"editorMode": "vim"}',
+                               env=dict(self.env, REX_BLOCK="block:first")))
+        self.wait_for(lambda: log.is_file() and "editor=vim" in log.read_text())
+        self.wait_for(lambda: not found())
+
+    def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
+        self.stub_agy()
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings",
+                                      '{"trustedWorkspaces": ["/x"], "editorMode": "vim"}'))
+        self.assertEqual(args.count("--settings"), 1)
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]),
+                         {"verbosity": "low", "trustedWorkspaces": ["/x"], "editorMode": "vim"})
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"verbosity": "high"}'))
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"verbosity": "high"})
+        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", "/s/settings.json"))
+        self.assertEqual(args[-2:], ["--settings", "/s/settings.json"])
+        self.assertEqual(args.count("--settings"), 2)
+
+    def test_an_exited_agy_chief_with_no_conversation_names_agys_list(self):
+        self.stub_agy()
+        self.record(live=False, conv=None, harness="agy", config=None)
+        result = self.cli("chief", "--harness", "agy", "--report")
+        self.launched(result)
+        self.assertIn("`agy conversations list` lists it", result.stderr)
+
+    def test_an_unknown_harness_is_refused(self):
+        for args in (["--harness", "codex"], ["--harness"]):
+            result = self.cli("chief", *args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("--harness takes claude or agy", result.stderr)
+
     def script(self, name, source):
         path = self.bin / name
         path.write_text(source)

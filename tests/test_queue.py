@@ -89,7 +89,8 @@ class Queue(unittest.TestCase):
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) [ -e {t}/send-fails ] && exit 1; shift; echo "$*" >>{t}/sent ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
+            "ANTIGRAVITY_CONVERSATION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
                         REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN=restate,
                         COS_RESTATE_INGRESS=restate)
@@ -522,7 +523,8 @@ class Queue(unittest.TestCase):
     def test_decide_refuses_inside_an_agent(self):
         before, clean = len(self.log()), self.env
         for key, who in (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                         ("CODEX_THREAD_ID", "a Codex session")):
+                         ("CODEX_THREAD_ID", "a Codex session"),
+                         ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session")):
             self.env = dict(clean, **{key: "x"})
             out = self.decide("cos-x:ask:#13", "approve", code=3)
             self.assertIn(f"only the human decides, and {key} is set ({who}); nothing recorded", out)

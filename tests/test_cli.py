@@ -522,8 +522,13 @@ class DoctorTests(unittest.TestCase):
         self.replies["/restate/call/Cos/version"] = {"version": __version__, "commit": __commit__}
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home), COS_STATE=str(self.state),
                         COS_RESTATE_ADMIN=self.up, COS_RESTATE_INGRESS=self.up)
-        self.env.pop("REASON_NETWORK", None)
-        self.env.pop("CLAUDE_CONFIG_DIR", None)
+        for key in ("REASON_NETWORK", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "COS_DEFAULT_PROFILE", "XDG_CONFIG_HOME",
+                    "CODEX_HOME"):
+            self.env.pop(key, None)
+        # A lead launch's tools log each call: --alert must make none.
+        stub(self.bin, "rex-agents", f'echo "$*" >>"{self.logs}/rex-agents.log"\n'
+                                     'echo "  --settings <json>  --append-system-prompt-file <file>"')
+        stub(self.bin, "codex", f'echo "$*" >>"{self.logs}/codex.log"; exit 1')
 
     def doctor(self, *args):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
@@ -547,15 +552,104 @@ class DoctorTests(unittest.TestCase):
         for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
                      "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.cos: loaded",
                      f"restate-server: {self.bin}/restate-server", f"restate admin {self.env['COS_RESTATE_ADMIN']}: up",
-                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos"):
+                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos", "profiles: humanlayer resolve",
+                     "pstack@cursor-plugins (unavailable here)\n", "rex-agents launch: --settings, --append-system-prompt-file"):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
 
+    def test_a_broken_user_or_default_profile_is_a_problem_and_a_packaged_one_is_not(self):
+        profiles, config = self.home / ".config/cos/profiles", self.dir / "lead-config"
+        for name, head in (("good", "skills_on: how, why, gone\n"), ("bad", "harness: nope:x\n")):
+            (profiles / name).mkdir(parents=True)
+            (profiles / name / "PROFILE.md").write_text(f"---\n{head}---\n- Work.\n")
+        (config / "skills/how").mkdir(parents=True)
+        (config / "skills/how/SKILL.md").touch()
+        (self.dir / "why").mkdir()
+        (self.dir / "why/SKILL.md").touch()
+        (config / "skills/why").symlink_to(self.dir / "why")
+        self.claim_hooks(config)
+        self.env["COS_LEAD_CONFIG"] = str(config)
+        got = self.doctor()
+        self.assertEqual((got.returncode, self.problems(got)), (1, [
+            "PROBLEM profile bad: unknown harness 'nope'. Use one of: claude, codex"]), got.stdout)
+        for want in ("profiles: good, humanlayer resolve",
+                     f"profile good: skills_on names no skill in {config}/skills: gone",
+                     "profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install "
+                     "pstack@cursor-plugins (unavailable here)\n"):
+            self.assertIn(want, got.stdout)
+        self.assertRegex(got.stdout, r"(?m)^profile poteto-sol: cannot read installed plugins.* \(unavailable here\)$")
+        refuses = "; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses"
+        for default, want in (("poteto", "PROBLEM profile poteto needs the Claude Code plugin pstack@cursor-plugins: "
+                                         "claude plugin install pstack@cursor-plugins" + refuses),
+                              ("gone", "PROBLEM profile gone: no profile 'gone': cos profiles lists them" + refuses)):
+            self.env["COS_DEFAULT_PROFILE"] = default
+            self.assertEqual(self.problems(self.doctor())[1:], [want], default)
+        self.env["COS_DEFAULT_PROFILE"] = "default"
+        self.assertEqual(len(self.problems(self.doctor())), 1)
+
+    def test_a_missing_or_old_rex_agents_is_a_problem(self):
+        stub(self.bin, "rex-agents", 'echo "  --model <m>"')
+        self.assertEqual(self.problems(self.doctor()), [
+            "PROBLEM rex-agents launch lacks --settings: a lead keeps its own memory, skills and plugins, not its "
+            "profile's; update rex-agents",
+            "PROBLEM rex-agents launch lacks --append-system-prompt-file: a lead's terms go at the end of its brief, "
+            "and a Codex profile with inline files refuses to start; update rex-agents"])
+        (self.bin / "rex-agents").unlink()
+        self.assertEqual(self.problems(self.doctor()),
+                         ["PROBLEM rex-agents: not on PATH, so `cos start` cannot launch a lead"])
+
+    def claim_hooks(self, config, *events):
+        events = events or ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
+        config.mkdir(parents=True, exist_ok=True)
+        hook = [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]
+        (config / "settings.json").write_text(json.dumps({"hooks": {event: hook for event in events}}))
+
+    def test_a_claude_config_without_the_claim_hooks_is_a_problem(self):
+        mine, leads = self.dir / "claude", self.dir / "leads"
+        self.claim_hooks(mine, "PostToolUse", "SessionStart")
+        self.env.update(CLAUDE_CONFIG_DIR=str(mine), COS_LEAD_CONFIG=str(self.dir / "none"))
+        got = self.doctor()
+        self.assertEqual(self.problems(got), [
+            f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on SessionEnd, Stop, so cos does not see "
+            "them from sessions there; README's hooks block lists them"], got.stdout)
+        self.assertNotIn(str(self.dir / "none"), got.stdout)
+        self.claim_hooks(mine)
+        leads.mkdir()
+        self.env["COS_LEAD_CONFIG"] = str(leads)
+        got = self.doctor()
+        self.assertIn(f"claim hooks {mine}/settings.json: PostToolUse, SessionStart, SessionEnd, Stop\n", got.stdout)
+        self.assertEqual([p.split(":")[0] for p in self.problems(got)], [f"PROBLEM claim hooks {leads}/settings.json"])
+        self.assertIn("no `cos claim-hook` on PostToolUse, SessionStart, SessionEnd, Stop, so a push from a session "
+                      "there subscribes it to nothing", got.stdout)
+
+    def test_a_missing_stop_hook_is_a_problem_only_under_a_block_stop_gate(self):
+        mine = self.dir / "claude"
+        self.claim_hooks(mine, "PostToolUse", "SessionStart", "SessionEnd")
+        self.env["CLAUDE_CONFIG_DIR"] = str(mine)
+        got = self.doctor()
+        self.assertEqual(self.problems(got), [], got.stdout)
+        self.assertIn(f"claim hooks {mine}/settings.json: PostToolUse, SessionStart, SessionEnd; none on Stop, so the "
+                      "stop gate and `cos cost`'s stop rows miss sessions there\n", got.stdout)
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "stop_gate": "block"}')
+        self.assertEqual(self.problems(self.doctor()), [
+            f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on Stop, so cos does not see them from "
+            "sessions there; README's hooks block lists them"])
+
+    def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
+        hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
+                           "ghe.example": [{"login": "alice", "state": "success"}]}}
+        stub(self.bin, "gh", f"case \"$*\" in *--json*) echo '{json.dumps(hosts)}' ;; *) exit 1 ;; esac")
+        got = self.doctor()
+        self.assertIn("gh accounts: alice, bob\n", got.stdout)
+        self.assertEqual(self.problems(got), [
+            "PROBLEM gh account alice on github.com: gh reports its login as error; `gh auth status` says why, and "
+            "`gh auth login` renews a dead token"], got.stdout)
+
     def test_claude_code_off_reason_network_is_a_problem(self):
         # A session whose config has no reason-network MCP server has no Reason address, so no WAKE reaches it.
         config = self.dir / "claude-work"
-        config.mkdir()
+        self.claim_hooks(config)
         (config / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
         self.env["CLAUDE_CONFIG_DIR"] = str(config)
         got = self.doctor()
@@ -1373,7 +1467,10 @@ class WatchTests(unittest.TestCase):
         self.root = Path(folder.name)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
+        # An Antigravity shell is is_me only when Reason is told its agent and conversation.
         self.reason = stub(bin_dir, "reason-network", """echo 'reason-network: a newer version is out' >&2
+[ -n "$ANTIGRAVITY_CONVERSATION_ID" ] && [ "$REASON_NETWORK_AGENT $REASON_NETWORK_SESSION" != "antigravity $ANTIGRAVITY_CONVERSATION_ID" ] &&
+  { echo '{"person": "me", "sessions": []}'; exit 0; }
 [ "$1 $2" = "who --json" ] && echo '{"person": "me",
   "sessions": [{"address": "me/other", "is_me": false}, {"address": "me/fix-login", "is_me": true}]}'""")
         stub(bin_dir, "gh", f'case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; *) exit 1 ;; esac')
@@ -1420,6 +1517,15 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(got.stdout, f"watching {self.URL}: this session gets its wakes\n")
         self.key(0, f"watch:{self.URL}:claude-code:conv-1:true")
         self.assertEqual(self.server.seen[0][3], {"sub": sub, "take": True})
+
+    def test_watch_from_an_agy_session_subscribes_its_antigravity_conversation(self):
+        env = dict(self.env, ANTIGRAVITY_CONVERSATION_ID="g-1")
+        del env["CLAUDE_CODE_SESSION_ID"]
+        got = self.run_cos("watch", self.URL, env=env, replies={
+            "get": [(200, {"subscribers": []})], "subscribe": [(200, {"changed": True})]})
+        self.assertEqual(got.returncode, 0, got.stderr)
+        sub = self.server.seen[0][3]["sub"]
+        self.assertEqual((sub["conv"], sub["address"]), ("antigravity:g-1", "me/fix-login"))
 
     def test_watch_refuses_a_session_that_declined_and_exits_1_when_restate_fails(self):
         declined = dict(self.ME, status="declined")

@@ -57,7 +57,7 @@ item is open, so two runs never both send it; a run that dies between a send and
 again on the next run.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
-inside an agent (LEDGER_AS, CLAUDECODE or CODEX_THREAD_ID set) and write nothing;
+inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID set) and write nothing;
 cos queue reads for anyone.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the asker's pick first)
@@ -104,7 +104,7 @@ TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                 ("CODEX_THREAD_ID", "a Codex session"))
+                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"))
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 

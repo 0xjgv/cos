@@ -17,5 +17,5 @@ the SessionStart hook,
 an event that is not v3 refused with its line and seq,
 `remind` (open reminders on the board, dropped when the task ends, bad input refused),
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
-a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker refused with nothing written, `show` rendering it),
+a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written, `show` rendering it),
 and and `ledger update` pointing at cos.

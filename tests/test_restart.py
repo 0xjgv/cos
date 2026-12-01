@@ -20,6 +20,8 @@ REAL_REGISTRY = restart.registry
 OLD, NEW = "2.1.332", "2.1.333"
 RULE = "─" * 58 + " lead-a ─"
 STATUS_LINES = ["─" * 80, "  Haiku 5.5 (low) cos [feat/x] 5306168  personal", "  -- INSERT -- ⏵⏵ bypass permissions on"]
+RC_REFUSAL = ("  ⎿  Can't restart while Remote Control is connected. To use the installed version, exit and start Claude "
+              "Code again, then run /resume.")
 
 
 class Claude:
@@ -30,6 +32,12 @@ class Claude:
         self.pid, self.status, self.rc, self.version, self.sid = pid, status, rc, version, sid
         self.idle_since = 1_000_000.0 - idle_s
         self.composer, self.dialog, self.cursor = "", None, 2
+        self.mode = "insert"  # vim insert, vim "normal" (2.1.332 draws no label for it), or "plain" (no vim)
+        self.has_restart = True  # a build outside the native install root says Unknown command: /restart
+        self.width = 170  # a refusal wider than this wraps
+        self.rows = None  # the transcript lines the screen has room for; None: all
+        self.log = None  # its transcript file, which gets each command's reply
+        self.history = ["⏺ OK", "", "✻ Brewed for 1s · done 10:18 AM", ""]
         self.ghost = ""  # Claude Code's dim suggestion on an empty prompt
         self.waiting_for = None
         self.keys = []
@@ -56,8 +64,9 @@ class Claude:
             rows = [("  ❯ " if i == self.cursor else "    ") + t for i, t in enumerate(items)]
             return "\n".join(["▔" * 80, "  Remote Control", "", "  This session is available in the Claude app.", "",
                               *rows, "", "  ↑/↓ to navigate · Enter to select · Esc to close"]) + "\n"
-        return "\n".join(["⏺ OK", "", "✻ Brewed for 1s · done 10:18 AM", "", RULE, "❯\xa0" + (self.composer or self.ghost),
-                          *STATUS_LINES]) + "\n"
+        first, *more = (self.composer or self.ghost).split("\n")
+        status = STATUS_LINES[:2] + [STATUS_LINES[2] if self.mode == "insert" else "  ⏵⏵ bypass permissions on"]
+        return "\n".join([*self.history[-self.rows if self.rows else 0:], RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
 
     def vt(self):
         """The VT capture: colored rules, and the suggestion drawn dim, as Claude Code 2.1.332 draws them."""
@@ -72,6 +81,9 @@ class Claude:
     def send(self, text):
         self.keys.append(("send", text))
         if self.dialog is None and self.status in ("idle", "busy", "shell"):
+            if self.mode == "normal":  # each key a vim command: o opens a line below in insert mode, the rest is lost
+                text = "\n" + text.split("o", 1)[1] if "o" in text else ""
+                self.mode = "insert" if text else "normal"
             self.composer += text
             self.ghost = ""
         if self.after_type:
@@ -92,12 +104,27 @@ class Claude:
         if self.dialog == "permission":
             self.dialog, self.status = None, "idle"  # Enter approves, Esc cancels: either answers it
             return
+        if name == "backspace" and self.mode != "normal":
+            self.composer = self.composer[:-1]
         if name == "enter":
             line, self.composer = self.composer, ""
             if line == "/remote-control" and self.rc:
                 self.dialog, self.cursor = "rc", 2
-            elif line == "/restart" and self.status == "idle" and not self.rc:
+            elif line == "/restart" and not self.has_restart:
+                self.history.append("⏺ Unknown command: /restart")
+                self.record({"type": "system", "subtype": "informational", "content": "Unknown command: /restart"})
+            elif line == "/restart" and self.rc:
+                self.history += ["❯ /restart"] + [RC_REFUSAL[i:i + self.width] for i in range(0, len(RC_REFUSAL), self.width)]
+                self.record({"type": "system", "subtype": "local_command",
+                             "content": f"<local-command-stdout>{RC_REFUSAL.split('⎿', 1)[1].strip()}</local-command-stdout>"})
+            elif line == "/restart" and self.status == "idle":
                 self.version, self.restarts, self.rc = NEW, self.restarts + 1, True
+
+
+    def record(self, entry):
+        if self.log:
+            with open(self.log, "a") as f:
+                f.write(json.dumps(entry) + "\n")
 
 
 class Base(unittest.TestCase):
@@ -110,6 +137,8 @@ class Base(unittest.TestCase):
         os.environ.pop("LEDGER_DIR", None)
         self.t = 1_000_000.0
         self.c = Claude()
+        self.c.log = self.tmp / "transcript.jsonl"
+        self.c.log.write_text("")
         self.pane = {"name": "lead-a", "owner": "0123456789abcdef", "session": "session:s", "block": "block:b"}
         self.told = []
         patches = [
@@ -123,6 +152,8 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
             mock.patch.object(restart, "foreground", lambda pane: self.c.pid),
             mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
+            mock.patch.object(restart, "vim", lambda pid: self.c.mode != "plain"),
+            mock.patch.object(restart, "transcript", lambda pid: self.c.log if pid == self.c.pid else None),
             mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
@@ -269,6 +300,59 @@ class Typing(Base):
             self.assertFalse(restart.type_command(self.pane, self.c.pid, "/restart")[0])
         self.assertEqual(self.c.keys, [])
 
+    def test_vim_normal_mode_as_claude_draws_it_with_no_label_gets_no_key(self):
+        # Fault B: typed in normal mode, /remote-control left te-control on a second line (2026-12-01).
+        self.c.mode = "normal"
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/remote-control")
+        self.assertEqual((ok, keyed, self.c.keys, self.c.composer), (False, False, [], ""))
+        self.assertIn("vim normal mode", why)
+
+    def test_an_insert_label_in_the_transcript_is_not_the_mode(self):
+        self.c.mode = "normal"
+        self.c.history.append("  -- INSERT -- ⏵⏵ bypass permissions on  (a capture quoted in a reply)")
+        self.assertFalse(restart.type_command(self.pane, self.c.pid, "/remote-control")[0])
+        self.assertEqual(self.c.keys, [])
+
+    def test_a_normal_label_gets_no_key_even_without_vim_settings(self):
+        self.c.mode = "plain"
+        screen = self.c.screen().replace("⏵⏵ bypass permissions on", "-- NORMAL -- ⏵⏵ bypass permissions on")
+        with mock.patch.object(restart, "screen", lambda pane: screen):
+            self.assertFalse(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [])
+
+    def test_a_prompt_without_vim_needs_no_insert_label(self):
+        self.c.mode, self.c.rc = "plain", False
+        self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+
+    def test_a_piece_of_its_own_text_left_in_the_prompt_is_erased(self):
+        self.c.after_type = lambda c: setattr(c, "composer", "/resta")  # characters lost on the way
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertEqual((ok, keyed, self.c.composer), (False, True, ""))
+        self.assertEqual(self.c.keys, [("send", "/restart")] + [("key", "backspace")] * 6)
+
+    def test_text_that_is_not_its_own_is_never_erased(self):
+        self.c.after_type = lambda c: setattr(c, "composer", c.composer + " now")  # a human typed at the same time
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertFalse(ok)
+        self.assertEqual((self.c.keys, self.c.composer), ([("send", "/restart")], "/restart now"))
+
+    def test_its_text_is_erased_once_a_short_turn_ends(self):
+        def turn(c):
+            c.status = "busy"
+            real = c.registry
+
+            def registry():  # the turn ends 2 s later; the typed text waited in the prompt
+                if restart.now() >= start + 2:
+                    c.status = "idle"
+                return real()
+            c.registry = registry
+        start = self.t
+        self.c.after_type = turn
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/restart")
+        self.assertEqual((ok, self.c.composer, self.c.keys.count(("key", "backspace"))), (False, "", len("/restart")))
+        self.assertNotIn(("key", "enter"), self.c.keys)
+
 
 class Restart(Base):
     def test_remote_control_is_disconnected_then_restart_lands_on_the_installed_version(self):
@@ -276,8 +360,68 @@ class Restart(Base):
         ok, why, keyed = restart.restart(s, NEW)
         self.assertTrue(ok, why)
         self.assertEqual((self.c.version, self.c.restarts, self.c.dialog), (NEW, 1, None))
-        self.assertEqual(self.c.keys, [("send", "/remote-control"), ("key", "enter"), ("key", "up"), ("key", "up"),
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter"),  # refused while Remote Control is on
+                                       ("send", "/remote-control"), ("key", "enter"), ("key", "up"), ("key", "up"),
                                        ("key", "enter"), ("send", "/restart"), ("key", "enter")])
+
+    def test_a_refusal_wrapped_in_a_narrow_pane_is_still_read(self):
+        for width in (35, 40, 45, 50):  # wrapped inside a word too
+            with self.subTest(width=width):
+                self.c = Claude()
+                self.c.log, self.c.width = self.tmp / f"t{width}.jsonl", width
+                self.c.log.write_text("")
+                ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+                self.assertTrue(ok, why)
+                self.assertEqual(self.c.restarts, 1)
+
+    def test_a_refusal_that_looks_like_the_last_one_on_a_full_screen_is_still_read(self):
+        # The screen has room for one refusal: the new one scrolls the old one off and the screen reads the same.
+        self.c.rows = 1 + len(RC_REFUSAL) // self.c.width + 1
+        self.c.history += ["❯ /restart"] + [RC_REFUSAL]
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertTrue(ok, why)
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_a_refusal_redrawn_after_the_re_exec_is_not_a_reply(self):
+        # Re-exec'd, the session redraws its transcript, old refusals included, before its registry says the version.
+        self.c.rc, lag = False, {}
+        real_key, real_reg = self.c.key, self.c.registry
+
+        def key(name):
+            real_key(name)
+            if self.c.restarts == 1 and not lag:
+                self.c.history.append(RC_REFUSAL)
+                lag["at"] = self.t + 2
+
+        def registry():
+            reg = real_reg()
+            reg["version"] = NEW if self.c.restarts and self.t >= lag["at"] else OLD
+            return reg
+        self.c.key, self.c.registry = key, registry
+        with mock.patch.object(restart, "binary", lambda pid: NEW if self.c.restarts else OLD):
+            ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertTrue(ok, why)
+        self.assertNotIn(("send", "/remote-control"), self.c.keys)
+
+    def test_remote_control_left_in_the_prompt_by_an_earlier_pass_is_erased_first(self):
+        self.c.composer = "/remote-control"
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertTrue(ok, why)
+        self.assertEqual(self.c.keys[:16], [("key", "backspace")] * 15 + [("send", "/restart")])
+
+    def test_with_remote_control_off_restart_is_typed_once(self):
+        self.c.rc = False
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertTrue(ok, why)
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+
+    def test_a_build_without_restart_keeps_remote_control_and_an_empty_prompt(self):
+        # Faults A and C: Remote Control was disconnected before /restart turned out unknown (2026-12-01).
+        self.c.has_restart = False
+        ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
+        self.assertEqual((ok, why, keyed), (False, restart.CANNOT, True))
+        self.assertEqual((self.c.rc, self.c.composer, self.c.dialog), (True, "", None))
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
     def test_an_unexpected_remote_control_dialog_is_closed_with_escape_and_nothing_restarts(self):
         real = self.c.screen
@@ -289,7 +433,7 @@ class Restart(Base):
         ok, why, keyed = restart.restart(s, NEW)
         self.assertFalse(ok)
         self.assertEqual((self.c.version, self.c.dialog, self.c.keys[-1]), (OLD, None, ("key", "escape")))
-        self.assertNotIn(("send", "/restart"), self.c.keys)
+        self.assertEqual(self.c.keys.count(("send", "/restart")), 1)  # only the one Remote Control refused
 
     def test_a_remote_control_dialog_that_never_shows_gets_no_escape(self):
         real = self.c.key
@@ -302,7 +446,7 @@ class Restart(Base):
         ok, why, keyed = restart.restart(restart.session(self.c.registry(), self.pane, "worker"), NEW)
         self.assertFalse(ok)
         self.assertNotIn(("key", "escape"), self.c.keys)
-        self.assertEqual(self.c.keys, [("send", "/remote-control"), ("key", "enter")])
+        self.assertEqual(self.c.keys[2:], [("send", "/remote-control"), ("key", "enter")])
 
     def test_a_remote_control_dialog_with_no_cursor_row_is_closed_with_escape(self):
         real = self.c.screen
@@ -375,6 +519,17 @@ class Pass(Base):
             self.run_main("--auto")
             self.t += restart.RETRY_S
         self.assertEqual(self.c.keys.count(("key", "enter")), restart.CAP)
+
+    def test_a_session_without_restart_is_reported_and_never_retried(self):
+        self.c.has_restart = False
+        outs = []
+        for _ in range(restart.CAP + 2):
+            outs.append(self.run_main("--auto")[1])
+            self.t += restart.RETRY_S
+        self.assertEqual(self.c.keys.count(("send", "/restart")), 1)
+        self.assertIn("lead-a: not restarted: " + restart.CANNOT, outs[0])
+        self.assertIn("lead-a: cannot restart", outs[-1])
+        self.assertEqual((self.c.rc, self.c.composer), (True, ""))
 
     def test_a_pass_that_types_nothing_uses_no_try(self):
         self.c.composer = "half a thought"
