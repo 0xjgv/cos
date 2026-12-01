@@ -57,7 +57,8 @@ item is open, so two runs never both send it; a run that dies between a send and
 again on the next run.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
-inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID set) and write nothing;
+inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID or COS_ROLE set) and write
+nothing;
 cos queue reads for anyone.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the asker's pick first)
@@ -104,7 +105,8 @@ TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"))
+                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"),
+                 ("COS_ROLE", "a cos agent"))
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 
@@ -413,18 +415,21 @@ def decided(task, sha, env):
                and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
 
 
-def queue(only=None, reads=None):
-    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None)."""
+def queue(only=None, reads=None, read=None):
+    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). read, the
+    (workers, objects) an earlier call returned, is used instead of reading Rex and Restate again (cos side between
+    its minute reads)."""
     found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = effects.live_workers() if found else []
+    live = read[0] if read else effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
-        objects = board.read()
+        objects, why = (read[1], "at the last read") if read else (board.read(), "")
     except ingress.Error as exc:
-        objects = None
-        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {exc}")
+        objects, why = None, exc
+    if objects is None:
+        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {why}")
     claimed = set()
     for ledger in found:
         got = ledger_items(ledger, live, reads, objects, claimed)
@@ -983,53 +988,70 @@ def next_loop():
     while True:
         items, problems, _, _ = queue()
         report(problems)
-        left = [i for i in items if i["id"] not in passed]
+        left = [i for i in items if instance(i) not in passed]
         if not left:
             print("queue empty: nothing needs you" if not items else "nothing left but what you passed this run")
             return 0
-        item, options, typed = left[0], (left[0].get("options") or [])[:9], ""
+        item, state = left[0], {"passed": passed, "typed": ""}
         print("\n" + shown(item, items.index(item) + 1, len(items)))
         while True:
             print("> ", end="", flush=True)
             k = keystroke()
             print(k.strip())
-            if k in ("", "q"):
+            what, text = press(item, k, state)
+            if text:
+                print(text)
+            if what == "quit":
                 return 0
-            if k == "s":
-                passed.add(item["id"])
+            if what == "next":
                 break
-            if k == "/":
-                typed = ask_line("reason: ")
-                continue
-            if k == "\n" and not options:
-                print("Enter takes the asker's pick; this item has none")
-                continue
-            k = "1" if k == "\n" else k
-            if k in "123456789" and int(k) <= len(options):
-                verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
-                reason += f": {typed}" if typed else ""
-            elif k in ("a", "r", "n"):
-                verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed
-            else:
-                print(HELP)
-                continue
-            if verdict != "approve" and not reason:
-                reason = ask_line("reason: ")
-                if not reason:
-                    print(f"a {verdict} needs a reason; nothing recorded")
-                    continue
-            if verdict == "approve" and item["kind"] == "ready":
-                print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
-                yes = keystroke()
-                print(yes.strip())
-                if yes.lower() != "y":
-                    print("not merged; nothing recorded")
-                    continue
-            code, text = decide(item["id"], verdict, reason, shown=item["sha"])
-            print(text)
-            if code == 0 and verdict != "note":
-                passed.add(item["id"])  # a prompt stays in the queue after its decision: pass it this run
-            break
+
+
+def instance(item):
+    """What a pass holds an item by: its id, and its head and time, since a lead's next prompt or a PR's next head
+    keeps the id."""
+    return item["id"], item.get("sha") or "", item.get("at") or ""
+
+
+def press(item, k, state):
+    """One keystroke on item, as --next reads it, deciding through decide(): (what, text to show). what is "quit",
+    "next" once the item is decided or skipped, or None to stay on it. state holds the run's passed items (by
+    instance), which a skip or a decision joins, and the reason typed first ("/"), which stays with this item. A
+    reason is read with ask_line and a merge's y/N with keystroke, both on this terminal."""
+    options = (item.get("options") or [])[:9]
+    if k in ("", "q"):
+        return "quit", ""
+    if k == "s":
+        state["passed"].add(instance(item))
+        return "next", ""
+    if k == "/":
+        state["typed"] = ask_line("reason: ")
+        return None, ""
+    if k == "\n" and not options:
+        return None, "Enter takes the asker's pick; this item has none"
+    k, typed = "1" if k == "\n" else k, state["typed"]
+    if k in "123456789" and int(k) <= len(options):
+        verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
+        reason += f": {typed}" if typed else ""
+    elif k in ("a", "r", "n"):
+        verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed
+    else:
+        return None, HELP
+    if verdict != "approve" and not reason:
+        reason = ask_line("reason: ")
+        if not reason:
+            return None, f"a {verdict} needs a reason; nothing recorded"
+    if verdict == "approve" and item["kind"] == "ready":
+        print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
+        yes = keystroke()
+        print(yes.strip())
+        if yes.lower() != "y":
+            return None, "not merged; nothing recorded"
+    code, text = decide(item["id"], verdict, reason, shown=item["sha"])
+    state["typed"] = ""
+    if code == 0 and verdict != "note":
+        state["passed"].add(instance(item))  # a prompt stays in the queue after its decision: pass it this run
+    return "next", text
 
 
 def serve(port):

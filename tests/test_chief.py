@@ -31,6 +31,16 @@ class ChiefTests(unittest.TestCase):
         self.env.pop("LEDGER_AS", None)
         self.env.pop("COS_CHIEF_FORCE", None)
         self.stub_reason()
+        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:side.
+        self.script("rex", f"""#!{sys.executable}
+import json, sys
+open({str(self.root / "rex.log")!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+if "inspect" in sys.argv:
+    print(json.dumps({{"session_id": "session:chief-tests", "windows": [{{"window_id": "window:1", "layers": [
+        {{"blocks": [{{"block_id": "block:first", "label": "chief"}}]}}]}}]}}))
+elif "split" in sys.argv:
+    print(json.dumps({{"block_ids": ["block:side"]}}))
+""")
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -177,6 +187,10 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
+        # The side pane opened beside the chief is never the doorbell's: it rings the pane the chief runs in.
+        split, = self.splits()
+        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        self.assertNotIn("block:side", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
         log.unlink()
@@ -188,6 +202,31 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                                env=dict(self.env, REX_BLOCK="block:first")))
         self.wait_for(lambda: log.is_file() and "editor=vim" in log.read_text())
         self.wait_for(lambda: not found())
+
+    def splits(self):
+        log = self.root / "rex.log"
+        return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
+
+    def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
+        args = self.launched(self.cli("chief", "--report"))
+        split, = self.splits()
+        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        self.assertEqual(split[-3:], ["cos", "side", str((self.root / "ledger").resolve())])
+        self.assertEqual(self.recorded()["pane"], "block:first")
+        self.assertNotIn("--no-side", args)
+        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side"))
+        self.assertEqual(len(self.splits()), 1)
+        self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
+        # Outside Rex, or --help first: no pane.
+        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report")
+        self.assertEqual(len(self.splits()), 1)
+
+    def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
+        self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
+        result = self.cli("chief", "--report")
+        self.launched(result)
+        self.assertIn("cos chief: warning: no side pane: ", result.stderr)
 
     def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
         self.stub_agy()
@@ -208,6 +247,49 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         result = self.cli("chief", "--harness", "agy", "--report")
         self.launched(result)
         self.assertIn("`agy conversations list` lists it", result.stderr)
+
+    def test_a_chief_on_another_harness_keeps_its_own_ledger(self):
+        """With no LEDGER_DIR, cos-<repo> is the ledger of the harness that recorded it first, live or not; a chief on
+        another harness takes cos-<repo>.<harness>, and a second chief on the first's harness is refused."""
+        self.stub_agy()
+        state = self.root / "state"
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        env["COS_STATE"] = str(state)
+        for name in ("myrepo", "other"):
+            subprocess.run(["git", "init", "-q", self.root / name], check=True)
+
+        def chief(repo, *args):
+            done = subprocess.run([*CLI, "chief", *args, "--report"], env=env, cwd=self.root / repo,
+                                  capture_output=True, text=True, timeout=8)
+            got = json.loads(done.stdout.splitlines()[-1]) if done.returncode == 0 else None
+            return done, got and Path(got[2] if "--harness" in args else got[1])
+
+        first = subprocess.Popen([*CLI, "chief", "--hold", "--session-id", "held"], env=env, cwd=self.root / "myrepo",
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(self.stop, first)
+        self.wait_for(lambda: (state / "cos-myrepo" / "ready").is_file() or first.poll() is not None)
+        self.assertIsNone(first.poll())
+        done, ledger = chief("myrepo", "--harness", "agy")
+        self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
+        self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
+        self.assertEqual(json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())["harness"], "agy")
+        done, _ = chief("myrepo")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cos-myrepo already has a live chief", done.stderr)
+        first.communicate("\n", timeout=5)
+        # Its chief gone, cos-myrepo stays the first harness's: the tasks it holds wait for that chief.
+        self.assertEqual(chief("myrepo", "--harness", "agy")[1], state.resolve() / "cos-myrepo.agy")
+        self.assertEqual(chief("myrepo")[1], state.resolve() / "cos-myrepo")
+        self.assertEqual(chief("other", "--harness", "agy")[1], state.resolve() / "cos-other")
+        self.assertEqual(chief("other")[1], state.resolve() / "cos-other.claude")
+        # A ledger this build cannot read the chief of (cos 0.9's chief.json or chief.lock, or tasks alone) is a
+        # Claude chief's, since only Claude chiefs ran before the harness was recorded.
+        for name, f, text in (("old-json", "chief.json", '{"pid": 1, "start": "then"}'), ("old-lock", "chief.lock", ""),
+                              ("old-tasks", "events.jsonl", "")):
+            subprocess.run(["git", "init", "-q", self.root / name], check=True)
+            (state / f"cos-{name}").mkdir(parents=True)
+            (state / f"cos-{name}" / f).write_text(text)
+            self.assertEqual(chief(name, "--harness", "agy")[1], state.resolve() / f"cos-{name}.agy", name)
 
     def test_an_unknown_harness_is_refused(self):
         for args in (["--harness", "gemini"], ["--harness"]):

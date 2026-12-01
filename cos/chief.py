@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
+from .bin.profiles import state_root
 
 PKG = Path(__file__).parent
 # `cos chief --harness <cli>`: the harness's kind, by its command.
@@ -164,6 +165,23 @@ def legacy(ledger):
     except OSError:
         pass
     return None
+
+
+def home(name, harness):
+    """The ledger a chief on harness takes in a repo whose ledger is <state>/<name>: that one, unless a chief on
+    another harness recorded it first; then <name>.<harness>, its own. A ledger is one chief's: its inbox, record
+    and board are that chief's alone. A repo's ledger name holds no '.', so <name>.<harness> is no repo's. A ledger
+    with no record this build reads (none yet, a cos 0.9 chief.json or chief.lock) is a Claude chief's: only a
+    Claude chief ran before cos recorded the harness."""
+    ledger = (state_root() / name).resolve()
+    rec = recorded(ledger)
+    used = any((ledger / f).exists() for f in ("events.jsonl", "chief.json", "chief.lock"))
+    first = (rec.get("harness") or "claude") if rec else "claude" if used else harness
+    if first == harness:
+        return ledger
+    print(f"cos chief: {ledger.name} is the {first} chief's ledger; this {harness} chief keeps its own, "
+          f"{ledger.name}.{harness}", file=sys.stderr)
+    return (state_root() / f"{name}.{harness}").resolve()
 
 
 def write(ledger, rec):
@@ -323,6 +341,17 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
+def open_side(ledger):
+    """`cos side` beside this chief's Rex pane, a third of its tab (README's Side pane); Rex failing costs a warning,
+    never the chief."""
+    sys.path.insert(0, str(PKG / "bin"))
+    try:
+        import side
+        side.open_pane(str(ledger), os.environ["REX_BLOCK"])
+    except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
+        print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
+
+
 def codex_command(args, conv, prompt, env, dirs):
     """codex for a chief, all per session: the terms as developer instructions, cos's hook on each event it reads
     (trusted without a prompt, as a hooks.json Codex reviewed would be), the role and ledger in its tool shells, and
@@ -367,14 +396,17 @@ def launch(args):
         if harness not in KINDS:
             print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
+    args = list(args)
+    with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
+    if not with_side:
+        args.remove("--no-side")
     try:
         root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
     except (OSError, subprocess.CalledProcessError):
         root = os.getcwd()
     name = ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    ledger = Path(os.environ.get("LEDGER_DIR") or state / "cos" / name).resolve()
+    ledger = Path(os.environ["LEDGER_DIR"]).resolve() if os.environ.get("LEDGER_DIR") else home(name, harness)
     target, before = ledger / "chief.json", None
     try:
         ledger.mkdir(parents=True, exist_ok=True)
@@ -421,6 +453,8 @@ def launch(args):
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     **({"harness": harness} if harness != "claude" else {})})
+            if with_side and os.environ.get("REX_BLOCK"):
+                open_side(ledger)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")

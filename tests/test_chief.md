@@ -23,6 +23,11 @@ a failed launch restores the record;
 a malformed record does not block;
 `--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
 and the human's override starts a second chief that joins the live one's record.
+In Rex (a stub `rex` that logs each call), `cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and records that pane, not the side pane;
+`--no-side` before `--` opens none and is not passed on, while one after `--` is;
+outside Rex, or with `--help` first, none opens;
+a Rex that cannot open it costs a warning and the chief starts;
+an agy chief's doorbell rings the chief's pane, never the side pane.
 `cos chief --harness agy` runs agy (a stub) with `--add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions` before the caller's arguments,
 and no `CLAUDECODE`,
 `CLAUDE_CODE_SESSION_ID`,
@@ -39,3 +44,12 @@ An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging t
 The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.
 Reason's setup runs with only PATH and the temporary HOME, no `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`; the doorbell is `cos` from PATH; and an exited agy chief with no recorded conversation names `agy conversations list`.
 A `--settings` object naming `editorMode` hands that mode to the doorbell as `COS_AGY_EDITOR`.
+With no `LEDGER_DIR` and `COS_STATE` set,
+`cos-<repo dir>` is the ledger of the harness that recorded it first: while a Claude chief holds it,
+an agy chief starts on `cos-<repo dir>.agy`,
+saying so,
+and records `harness: agy` there,
+a second Claude chief is refused,
+and once the Claude chief exits each harness keeps its ledger;
+in a repo an agy chief recorded first, a Claude chief takes `cos-<repo dir>.claude`;
+and a ledger holding only a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record, counts as a Claude chief's, so an agy chief takes `cos-<repo dir>.agy`.

@@ -57,7 +57,9 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
-  board) [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+  board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
+         [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
+         [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
   inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
@@ -76,8 +78,10 @@ cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
 echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ -e "$STUB/wt-down" ] && { echo "wt: fetch origin/$1 failed" >&2; exit 1; }
-wt="$PWD/.worktrees/$1"
-[ -d "$wt" ] || git worktree add -q -b "$1" "$wt" >&2 || exit 1
+# STUB/wt-branch: the name resolves to that branch, as wt-impl does a Linear ID.
+b=$1; [ -e "$STUB/wt-branch" ] && b=$(cat "$STUB/wt-branch")
+wt="$PWD/.worktrees/$b"
+[ -d "$wt" ] || git worktree add -q -b "$b" "$wt" >&2 || exit 1
 # As wt-impl does: copy the root's untracked files .worktreeinclude matches when missing or older.
 [ -f .worktreeinclude ] && git ls-files --others --ignored --exclude-from=.worktreeinclude | while IFS= read -r f; do
   [ -e "$wt/$f" ] && [ ! "$f" -nt "$wt/$f" ] && continue
@@ -261,6 +265,53 @@ COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole numb
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
 rm "$tmp/query.json"
 rm "$tmp/board"
+
+# A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
+# the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.
+holds() { jq -n --arg id "$1" --arg s "$2" --arg r "$3" --arg b "$4" '{tasks: [{id: $id, lead: $id, state: $s, fields: {repo: $r, branch: $b}}]}'; }
+holds b active "$repo" feat-a >"$tmp/board.cos-sibling"
+refuses "branch held in another ledger" \
+  "cos-start: branch feat-a of $repo is held by open task b in ledger $tmp/state/cos-sibling: two leads would share one worktree; pick another branch, or end b first" \
+  a "${ok_args[@]}"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "branch held: changed state"
+touch "$tmp/board-down.cos-sibling"
+rm "$tmp/board.cos-sibling"
+refuses "a ledger unread" \
+  "cos-start: a ledger's board cannot be read, so whether another task holds branch feat-a of $repo is unknown: $tmp/state/cos-sibling" \
+  a "${ok_args[@]}"
+rm "$tmp/board-down.cos-sibling"
+for free in "b done $repo feat-a" "b active $tmp/elsewhere feat-a" "b active $repo feat-b"; do
+  read -r id s r b <<<"$free"
+  holds "$id" "$s" "$r" "$b" >"$tmp/board.cos-sibling"
+  "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "free branch ($free): $(cat "$tmp/err")"
+done
+# One repo by any path: a task that named the checkout holds the branch for a start from a folder in it.
+mkdir "$repo/sub"
+holds b active "$repo" feat-a >"$tmp/board.cos-sibling"
+refuses "branch held, repo named by a folder in it" \
+  "cos-start: branch feat-a of $repo/sub is held by open task b in ledger $tmp/state/cos-sibling: two leads would share one worktree; pick another branch, or end b first" \
+  a --repo "$repo/sub" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
+rmdir "$repo/sub"
+# A crash in the check is no holder.
+echo '{"tasks": [1]}' >"$tmp/board.cos-sibling"
+got=$("$root/bin/cos-start" a "${ok_args[@]}" --dry-run 2>&1 >/dev/null) && fail "a crashed check: started"
+[[ $(tail -n 1 <<<"$got") == "cos-start: cannot check whether another task holds branch feat-a of $repo: effects.py holder failed" ]] ||
+  fail "a crashed check: '$got'"
+# The branch wt-impl resolves the name to must be free too.
+holds b active "$repo" lin-1-thing >"$tmp/board.cos-sibling"
+echo lin-1-thing >"$tmp/wt-branch"
+printf 'Resolve the name.\n' >"$tmp/brief c.md"
+got=$(start c --profile default 2>&1 >/dev/null) && fail "resolved branch held: started"
+[[ $got == *"cos-start: branch lin-1-thing of $repo is held by open task b in ledger $tmp/state/cos-sibling"* ]] ||
+  fail "resolved branch held: '$got'"
+! grep -q '^ledger set c ' "$tmp/log" || fail "resolved branch held: recorded $(cat "$tmp/log")"
+git -C "$repo" worktree remove "$repo/.worktrees/lin-1-thing"
+git -C "$repo" branch -qD lin-1-thing
+rm -f "$tmp/wt-branch" "$tmp/tasks/c" "$tmp/tasks/c.json" "$tmp/log" "$tmp/brief c.md"
+rm "$tmp/board.cos-sibling"
+holds a active "$repo" feat-a >"$tmp/board.cos-chief"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "its own task holds the branch: $(cat "$tmp/err")"
+rm "$tmp/board.cos-chief"
 
 chief_tab() { jq -n --argjson extra "${1:-[]}" '
   def col: if length == 1 then {block_id: .[0].block_id}
