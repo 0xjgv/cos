@@ -360,6 +360,20 @@ session "agy push" "$(agy PostToolUse g-1 "$tmp/wt" run_command "git push origin
   '.path == "/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe" and .body.sub.conv == "antigravity:g-1"
    and .body.sub.push.sha == $sha and .body.sub.via == "push"' "$log" >/dev/null || fail "agy push: sent $(cat "$log")"
 : >"$log"
+# agy runs a command in its first workspace folder in path order, for a chief its ledger's agy folder, and says so in
+# cwd: a push there names the repo with cd or -C.
+mkdir -p "$tmp/agy-folder"
+git -C "$tmp/wt" commit -q --allow-empty -m agy-cd
+(cd "$tmp/wt" && git push -q origin "$branch" 2>/dev/null)
+: >"$log"
+session "agy push from its folder" "$(agy PostToolUse g-1 "$tmp/agy-folder" run_command "git push origin $branch")" ""
+[[ ! -s $log ]] || fail "agy: a push outside any repo sent $(cat "$log")"
+session "agy push from its folder with cd" \
+  "$(agy PostToolUse g-1 "$tmp/agy-folder" run_command "cd $tmp/wt && git push origin $branch")" ""
+[[ $(grep -c . "$log") == 1 ]] && jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
+  '.body.sub.push.sha == $sha and .body.sub.worktree == "'"$tmp/wt"'"' "$log" >/dev/null ||
+  fail "agy push with cd: sent $(cat "$log")"
+: >"$log"
 session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
 [[ ! -s $log ]] || fail "agy: a push named outside run_command sent $(cat "$log")"
 deny='{"decision": "deny", "reason": "the human merges: cos queue"}'
@@ -387,14 +401,19 @@ session "claude guard lets gh pr view run" '{"hook_event_name": "PreToolUse", "s
 session "codex guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "x-1", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 7"}}' \
   '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}' --harness codex
 [[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
-session "agy Stop with a reason" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false}')" \
+session "agy Stop with a reason" \
+  "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
 [[ $(grep -c . "$log") == 1 ]] && jq -e '.path == "/restate/call/Owner/antigravity%3Ag-1/stop"' "$log" >/dev/null ||
   fail "agy Stop: sent $(cat "$log")"
 : >"$log"
 session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""
 session "agy Stop canceled by the human" "$(agy Stop g-1 /w '{"terminationReason": "USER_CANCELED", "continuationActive": false}')" ""
-[[ ! -s $log ]] || fail "agy Stop that continues or was canceled sent $(cat "$log")"
+# agy 1.5.21 sends the stop after a refused one with continuationActive false; executionNum counts the refusals this
+# turn and is 0 again at the next turn (measured), whose stop the gate asks about, as "agy Stop with a reason" does.
+session "agy Stop after a refused one" \
+  "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 1}')" ""
+[[ ! -s $log ]] || fail "agy Stop that continues, was canceled or was refused already sent $(cat "$log")"
 # An agy chief's first SessionStart names its conversation in chief.json: agy has no --session-id to set it at launch.
 mkdir -p "$tmp/agy-ledger"
 chief() { jq -nc --argjson pid "$1" '{procs: [{pid: $pid, start: "x"}], conv: null, previous: "old", pane: "block:c",

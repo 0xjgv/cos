@@ -248,16 +248,17 @@ launch_steps() {
   [[ $kind != claude ]] || launch+=(--permission-mode "${permission:-bypassPermissions}")
   launch+=(--task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
-  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$pkg/shims:$PATH"
-    --env COS_ROLE=lead)
+  local lead_path=$pkg/shims:$PATH
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead)
   [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
-  # cos's hook: a Codex lead's on each event it reads; a Claude lead's merge guard, beside the hooks of the user's own
-  # settings.
+  # cos's hook: a Codex lead's on each event it reads, with the lead's PATH, since Codex runs a hook with zsh -c, which
+  # reads ~/.zshenv first; a Claude lead's merge guard, beside the hooks of the user's own settings.
   local e codex_hook
-  codex_hook='[{matcher="*",hooks=[{type="command",command="cos claim-hook --harness codex || true",timeout=10}]}]'
+  codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
+  codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"
   if [[ $kind == codex ]]; then
     for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
   fi

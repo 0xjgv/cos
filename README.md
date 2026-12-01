@@ -161,6 +161,14 @@ The plugin runs `cos claim-hook --harness antigravity` on `SessionStart` (the ch
 on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue", since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
 and on `Stop` (the WAKE gate).
 Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
+agy runs a shell command in its first workspace folder in path order,
+the `cwd` its hooks get,
+and `<ledger>/agy` sorts before most repositories (`~/.local/state/cos` before `~/Code`),
+so the chief's commands start in that folder,
+not where `cos chief` ran: its preface says to `cd` into the repository for `git` and `gh`,
+and `cos claim-hook` resolves a push from that `cwd`,
+through any `cd` or `-C`,
+as the command ran.
 agy hands its tool shells the environment it inherited, so the launch drops every other harness's conversation id; the chief's own is `ANTIGRAVITY_CONVERSATION_ID`, and its tasks' `owner` reads `antigravity:<id>`.
 `cos chief --harness agy --resume <id>` (or `--conversation <id>`) reopens one; `chief.json` records `harness: agy`.
 Its leads belong to it in rex-agents (`driver: antigravity:<id>`, `rex-agents answer` and the permission relay) from rex-agents b89fd4a (#12) on; an older rex-agents gives them to the human, so `cos close` cannot match them.
@@ -192,16 +200,33 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | Model, effort, verbosity | `opus`, `--effort xhigh`, the `Concise` output style | `gpt-6.2-astra`, `model_reasoning_effort="xhigh"`, `model_verbosity="low"` | `gemini-4-neon-xhigh`, `verbosity: low` |
 | Permission prompts | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
 | cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
-| The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json` | its `SessionStart` hook writes it into `chief.json` |
+| The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
 | Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
 Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
 `cos decide` hands the answer to a task-less ask to the live chief of any harness: a Claude Code chief's conversation comes from its session registry, a Codex or agy chief's from `chief.json`.
+Codex and agy fire `SessionStart` at the first prompt,
+not at launch,
+so until the human types,
+a new Codex or agy chief's `chief.json` names no conversation (`conv: null`),
+and Reason has no session for it either: `cos decide` leaves the answer in the chief's inbox,
+where a later run delivers it,
+never to the conversation before it (`previous`);
+the doorbell rings nothing;
+and a second `cos chief` reports the live chief's conversation as unknown.
+Neither harness names it sooner: no flag sets a new conversation's id, and a Codex TUI makes its thread at launch but fires no hook and writes no rollout until the first prompt (measured, codex-cli 0.172.0).
 Each harness gets `cos/agents/cos.md` (a lead `cos/agents/lead.md`) after its preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see; a Codex chief's tool shells also get `LEDGER_*`, `COS_*` and `REX_*` through `shell_environment_policy.set`, since a `shell_environment_policy.inherit = "core"` would drop them.
 Every hook cos passes runs `cos claim-hook --harness <kind> || true`; a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
+Codex runs a hook with `zsh -c`,
+which reads `~/.zshenv` first,
+so a `PATH` set there could pick another `cos`: a Codex chief's hook runs `PATH=<the launch's PATH> cos claim-hook --harness codex || true`,
+still `cos` on `PATH`,
+the one `cos chief` ran with,
+and a Codex lead's names the `PATH` `cos start` gives the lead.
+Claude Code and agy run a hook with `sh -c`, which reads no startup file (measured with a decoy `cos` first on a scratch `ZDOTDIR`'s `PATH`).
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
 
 The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue", in that harness's reply shape.
@@ -733,6 +758,7 @@ The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl` (
 With `machine.json`'s `stop_gate` at `block` on the orchestrator (`cos machine --write --stop-gate block`), `Owner.stop` also returns a two-line reason and the hook prints `{"decision": "block", "reason": …}`.
 Claude Code then refuses that stop and hands the session the reason: it names each PR and its flags, says to stop again if the wake was handled on GitHub, and else to push once or `cos ack`.
 The next stop carries `stop_hook_active`, and the hook sends nothing for it, so one wake key refuses one stop at most.
+On agy (1.5.21) the hook answers `continue` rather than `block`, and agy's next stop says `continuationActive: false`, against its own docs, but `executionNum: 1`, the stops a hook continued this turn: the hook reads an `executionNum` above 0 as `stop_hook_active`.
 Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
