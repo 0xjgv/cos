@@ -36,13 +36,12 @@ class TwoChiefsTests(unittest.TestCase):
         shim.write_text(f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                         f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
         shim.chmod(0o755)
-        env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "XDG_STATE_HOME")}
+        env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        # XDG_STATE_HOME: no rex-agents record of this machine's is read.
+        env.update(PATH=f"{self.root / 'bin'}{os.pathsep}{env['PATH']}", XDG_STATE_HOME=str(self.root / "xdg"))
         patch = mock.patch.dict(os.environ, env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
-        os.environ["PATH"] = f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}"
-        # No rex-agents record of this machine's is read.
-        os.environ["XDG_STATE_HOME"] = str(self.root / "xdg")
 
     def ledger(self, where, *argv, actor="driver"):
         out = io.StringIO()
