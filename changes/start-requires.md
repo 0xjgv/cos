@@ -1,2 +1,0 @@
-`cos start --requires <skills>` records the skills a lead must run on its PR diff as the task's `requires=` field, names joined by commas, refused before any change when malformed and with `--recover`.
-The lead terms tell every lead to read that field when it starts and before each `DONE:`, save each skill's report as `.cos/skills/<name>.md`, and give each a `skill <name>` criterion in `.cos/evidence.json`.
