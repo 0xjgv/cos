@@ -21,5 +21,6 @@ a payload with no turn files its request without a key;
 a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's line, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;
 a lead (`LEDGER_DIR` without `COS_ROLE=chief`) and a chief without `LEDGER_DIR` file nothing, not even in the git repository of the hook's cwd;
 a `ledger` that hangs ends the hook within 4.5 s with a `timed out` line in the `hook.log` beside the ledger.
-Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface.
+Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface;
+`cos.md`'s Requests section has the chief file each promise with `ledger request --promise`, a held start's included, and every `ledger` command it names parses under ledger's own parser.
 Each event run twice at once, as a Claude chief whose own settings carry cos's hooks beside its `--settings` runs them: a push subscribes once, both guards deny, a `SessionEnd` leaves one mark.

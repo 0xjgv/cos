@@ -1,9 +1,12 @@
 """The harness contract: what a chief and a lead must get on each harness cos supports, run over identities.HARNESSES
 against stub CLIs and the hook payloads each harness really sent (tests/fixtures/hooks/<kind>/)."""
+import contextlib
 import http.server
+import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 import doorbell  # noqa: E402
 import identities  # noqa: E402
 from cos import chief  # noqa: E402
+from cos.ledger import cli as ledger_cli  # noqa: E402
 
 CLI = [sys.executable, "-m", "cos.cli"]
 FIXTURES = ROOT / "tests" / "fixtures" / "hooks"
@@ -441,6 +445,19 @@ class Contract(unittest.TestCase):
             self.assertEqual(found, [], f"{name} names a harness outside its preface")
         for kind in self.kinds():
             self.assertTrue((ROOT / "cos" / "agents" / "harness" / f"{kind}.md").read_text().strip(), kind)
+
+    def test_the_chief_files_each_promise_as_a_request_with_commands_the_ledger_takes(self):
+        text = (ROOT / "cos" / "agents" / "cos.md").read_text()
+        section = text.partition("\n## Requests\n")[2].split("\n## ")[0]
+        commands = re.findall(r"`(ledger [^`]+)`", section)
+        self.assertIn('ledger request --promise -- "<what you will do, and when or after what>"', commands)
+        self.assertIn('`ledger request --promise -- "held: <the rerun line>"`', text, "a held start is a promise")
+        for command in commands + ['ledger request --promise -- "held: <the rerun line>"']:
+            with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    ledger_cli.parser().parse_args(shlex.split(command)[1:])
+                except SystemExit:
+                    self.fail(f"ledger refuses {command!r}")
 
 
 if __name__ == "__main__":
