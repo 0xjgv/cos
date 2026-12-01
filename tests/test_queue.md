@@ -27,4 +27,5 @@ a stale or unknown id (an earlier build's alert included),
 a missing reason and each agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written;
 `cos queue --next` showing one item in full with the asker's pick, a reason typed on a skipped item left with it, Enter taking it, `a`, `r` with its asked reason, `s` and `q`, then the next item, a rerun starting at the first open item, a ready PR merged only after `y`, and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, and recording a good one, its option's answer sent to the lead.
+`keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

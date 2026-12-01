@@ -923,7 +923,8 @@ def keystroke():
     old = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd)
-        return sys.stdin.read(1)
+        # From the descriptor, not sys.stdin: its buffer would keep the rest of a paste from input()'s reason prompt.
+        return os.read(fd, 1).decode(errors="replace")
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 

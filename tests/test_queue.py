@@ -659,6 +659,27 @@ class Queue(unittest.TestCase):
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
 
 
+class Keystroke(unittest.TestCase):
+    def test_a_pasted_key_and_reason_reach_the_reason_prompt_on_a_terminal(self):
+        import pty
+        out = Path(tempfile.mkdtemp()) / "got"
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue as q; "
+                f"k = q.keystroke(); r = q.ask_line('reason: '); open({str(out)!r}, 'w').write(repr((k, r)))")
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        # stdin and stdout both a terminal, so input() reads the descriptor, not sys.stdin's buffer.
+        p = subprocess.Popen([sys.executable, "-c", code], stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        time.sleep(1)
+        os.write(master, b"rabc\n")
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            self.fail("the reason prompt waited: the paste's rest stayed in sys.stdin's buffer")
+        self.assertEqual(out.read_text(), "('r', 'abc')")
+
+
 class Status(unittest.TestCase):
     def test_a_pr_is_ok_pending_or_has_issues(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
