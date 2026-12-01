@@ -1,0 +1,391 @@
+"""`cos watchdog` (cos/bin/watchdog.py): which no-PR leads it watches, when each kind of quiet opens an incident, and
+whom it tells: the lead, then its chief, then the human. The ledger is the package's own; Rex, rex-agents and Reason
+are stub commands, the Claude Code registry and transcripts are files in a temp config, and the clock is patched."""
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "cos" / "bin"))
+import effects  # noqa: E402
+import identities  # noqa: E402
+import watchdog  # noqa: E402
+
+CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"  # the task's owner, the chief that started the lead
+SID = "1ead1ead-2222-4333-8444-555555555555"
+LEAD = f"claude-code:{SID}"
+PID = 4242
+LEAD_AT, CHIEF_AT, HUMAN = "me/lead-a@m", "me/chief@m", "notify:the-human"
+MIN = 60
+# Reason: who answers per conversation (who-<native id>), send logs "<to>\t<text>" and says queued for an address
+# listed in queued, else accepted; --notify fails while popup-fails exists.
+REASON = r"""#!/bin/sh
+case "$1" in
+  who) f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
+       if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
+  send) if [ "$2" = --notify ]; then
+          printf 'notify:%s\t%s\n' "$3" "$4" >>{t}/sent
+          [ -e {t}/popup-fails ] && exit 1
+          echo "→ $3: notified"; exit 0
+        fi
+        printf '%s\t%s\n' "$2" "$3" >>{t}/sent
+        if grep -qxF "$2" {t}/queued 2>/dev/null; then
+          echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
+        else
+          echo "→ $2: accepted by the delivery adapter; waiting for its handoff acknowledgment"
+        fi ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def stub(folder, name, body):
+    path = Path(folder) / name
+    path.write_text(body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Watchdog(unittest.TestCase):
+    def setUp(self):
+        t = self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, t)
+        bin_ = t / "bin"
+        bin_.mkdir()
+        stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+                             f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
+        stub(bin_, "rex-agents", f'cat {t}/workers.json')
+        # rex --autostart=false block call -s <session> -b <block> <method>: that block's <method> file.
+        stub(bin_, "rex", f'[ -e {t}/$7.$8 ] && exec cat {t}/$7.$8; exit 1')
+        stub(bin_, "reason-network", REASON.format(t=t))
+        env = mock.patch.dict(os.environ, {"COS_STATE": str(t / "state"), "PATH": f"{bin_}:{os.environ['PATH']}",
+                                           "CLAUDE_CONFIG_DIR": str(t / "claude"), "HOME": str(t / "home"),
+                                           "XDG_STATE_HOME": str(t / "xdg")})
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("LEDGER_DIR", "LEDGER_AS", "COS_LEAD_CONFIG", "CLAUDECODE", "REASON_NETWORK_AGENT",
+                  "REASON_NETWORK_SESSION", *(h["env"] for h in identities.HARNESSES.values())):
+            os.environ.pop(k, None)
+        self.t = 1_000_000.0
+        for p in (mock.patch.object(watchdog, "now", lambda: self.t),
+                  mock.patch.object(effects, "REASON", str(bin_ / "reason-network"))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.dir = t / "state" / "cos-x"
+        self.dir.mkdir(parents=True)
+        self.ledger(("a", {}))
+        (t / "workers.json").write_text(json.dumps({"workers": [
+            {"name": "a", "owner": identities.owner_hash(CHIEF), "session": "s", "block": "b-a"}]}))
+        (t / "b-a.process").write_text(json.dumps({"foreground": {
+            "pid": PID, "name": "claude", "path": str(t / "home/.local/share/claude/versions/2.1.333")}}))
+        self.online(SID, LEAD_AT)
+        self.online("chief-1", CHIEF_AT)
+        # The ledger's live chief: a Codex session in this test's own process, as its SessionStart hook records it.
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        (self.dir / "chief.json").write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": start}],
+                                                         "conv": "chief-1", "harness": "codex", "config": None}))
+        self.log = t / "claude/projects/-wt" / f"{SID}.jsonl"
+        self.log.parent.mkdir(parents=True)
+        self.log.write_text("{}\n")
+
+    def ledger(self, *tasks, asks=()):
+        events = []
+
+        def ev(kind, actor="driver", **f):
+            events.append({"seq": len(events) + 1, "v": 3, "at": "2026-12-01T10:00:00Z", "actor": actor,
+                           "kind": kind, **f})
+        for task, fields in tasks:
+            ev("new", task=task, title=f"Task {task}", lead=task)
+            ev("set", task=task, fields=dict({"state": "active", "owner": CHIEF, "lead_conversation": LEAD}, **fields))
+        for a in asks:
+            ev("ask", options=[], **a)
+        (self.dir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+    def online(self, native, address):
+        (self.tmp / f"who-{native}").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def claude(self, status, quiet_s, waiting=None, wrote_s=None, agent_s=None, sid=SID):
+        """The lead's Claude Code session: its registry's status unchanged quiet_s, its transcript last written wrote_s
+        ago (quiet_s by default), and a background subagent's transcript agent_s ago (none by default)."""
+        reg = {"pid": PID, "sessionId": sid, "status": status, "statusUpdatedAt": int((self.t - quiet_s) * 1000),
+               "updatedAt": int((self.t - quiet_s) * 1000), "waitingFor": waiting, "kind": "interactive"}
+        (self.tmp / "claude/sessions").mkdir(parents=True, exist_ok=True)
+        (self.tmp / f"claude/sessions/{PID}.json").write_text(json.dumps(reg))
+        at = self.t - (quiet_s if wrote_s is None else wrote_s)
+        os.utime(self.log, (at, at))
+        if agent_s is not None:
+            agent = self.log.with_suffix("") / "subagents" / "agent-1.jsonl"
+            agent.parent.mkdir(parents=True, exist_ok=True)
+            agent.write_text("{}\n")
+            os.utime(agent, (self.t - agent_s, self.t - agent_s))
+
+    def rex(self, *records):
+        """The lead pane's Rex status records, as (state, seconds ago, msg), the root first."""
+        (self.tmp / "b-a.program_status").write_text(json.dumps({"records": [
+            dict({"state": state, "updated_at": iso(self.t - ago_s), "msg": msg}, **({"id": f"c{i}"} if i else {}))
+            for i, (state, ago_s, msg) in enumerate(records)]}))
+
+    def tick(self, seconds=0, argv=("--auto",)):
+        self.t += seconds
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(list(argv)), 0)
+        self.assertNotIn("failed", out.getvalue())
+        return out.getvalue()
+
+    def sent(self):
+        f = self.tmp / "sent"
+        return [tuple(line.split("\t", 1)) for line in f.read_text().splitlines()] if f.exists() else []
+
+    def to(self):
+        return [to for to, _ in self.sent()]
+
+    def record(self):
+        f = self.tmp / "state/.sessions/watchdog.json"
+        return json.loads(f.read_text()) if f.exists() else {}
+
+    # Each class at its threshold, and nothing below it.
+
+    def test_an_idle_lead_is_nudged_once_idle_4_minutes(self):
+        self.claude("idle", 4 * MIN - 1)
+        self.tick()
+        self.assertEqual(self.sent(), [], "idle 3m59s")
+        self.tick(1)
+        self.assertEqual(self.to(), [LEAD_AT])
+        self.assertIn("idle 4m", self.sent()[0][1])
+
+    def test_an_idle_lead_counts_from_its_last_transcript_write(self):
+        self.claude("idle", 20 * MIN, wrote_s=MIN)
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        self.tick(3 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT])
+
+    def test_a_lead_waiting_on_a_prompt_goes_to_its_chief_after_150_s(self):
+        self.claude("waiting", 149, waiting="permission prompt")
+        self.tick()
+        self.assertEqual(self.sent(), [], "waiting 149 s")
+        self.tick(1)
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn("cos-x/a", self.sent()[0][1])
+        self.assertIn("permission prompt", self.sent()[0][1])
+
+    def test_a_busy_lead_with_no_transcript_or_subagent_write_for_30_min_goes_to_its_chief_with_the_evidence(self):
+        self.claude("busy", 30 * MIN - 1)
+        self.tick()
+        self.assertEqual(self.sent(), [], "quiet 29m59s")
+        self.tick(1)
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn("cos-x/a", self.sent()[0][1])
+        self.assertIn("busy with no status change, transcript or subagent write for 30m", self.sent()[0][1])
+
+    def test_a_lead_with_a_background_shell_and_no_write_for_30_min_goes_to_its_chief(self):
+        self.claude("shell", 30 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn("shell with no status change, transcript or subagent write for 30m", self.sent()[0][1])
+
+    def test_a_recent_transcript_or_subagent_write_keeps_a_busy_lead_out(self):
+        for wrote_s, agent_s in ((29 * MIN, None), (2 * 3600, 29 * MIN)):
+            with self.subTest(wrote_s=wrote_s, agent_s=agent_s):
+                self.claude("busy", 2 * 3600, wrote_s=wrote_s, agent_s=agent_s)
+                self.tick()
+                self.assertEqual(self.sent(), [])
+
+    # One incident per task and generation.
+
+    def test_a_second_tick_sends_nothing_again(self):
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        for _ in range(14):
+            self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT])
+
+    def test_a_new_lead_conversation_starts_fresh(self):
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [LEAD_AT])
+        new = "2ead2ead-2222-4333-8444-555555555555"
+        self.ledger(("a", {"lead_conversation": f"claude-code:{new}"}))
+        self.online(new, "me/lead-a2@m")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, "me/lead-a2@m"], "the new conversation gets its own nudge")
+
+    # The 15-minute timer starts on confirmed delivery.
+
+    def test_no_progress_15_minutes_after_a_delivery_goes_to_the_next_rung(self):
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.tick(14 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT], "delivered 14 minutes ago")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
+        self.tick(14 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, HUMAN])
+        self.assertIn("cos-x/a", self.sent()[-1][1])
+        for _ in range(3):
+            self.tick(15 * MIN)
+        self.assertEqual(len(self.sent()), 3, "a delivered pop-up is the last word until the incident clears")
+
+    def test_a_queued_send_is_not_delivery_and_the_next_rung_gets_it_at_once(self):
+        (self.tmp / "queued").write_text(LEAD_AT + "\n")
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
+        self.tick(14 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "the timer started at the chief's delivery")
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, HUMAN])
+
+    def test_no_reason_address_is_not_delivery(self):
+        (self.tmp / f"who-{SID}").unlink()
+        (self.tmp / "who-chief-1").unlink()
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.assertEqual(self.to(), [HUMAN], "neither the lead nor its chief has an address: the pop-up goes at once")
+
+    def test_a_failed_pop_up_is_sent_again_next_tick(self):
+        (self.tmp / "popup-fails").touch()
+        self.claude("waiting", 10 * MIN, waiting="permission prompt")
+        (self.tmp / "queued").write_text(CHIEF_AT + "\n")
+        self.tick()
+        self.assertEqual(self.to(), [CHIEF_AT, HUMAN])
+        (self.tmp / "popup-fails").unlink()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT, HUMAN, HUMAN])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT, HUMAN, HUMAN])
+
+    # Cleared on progress.
+
+    def test_progress_clears_the_incident_and_an_idle_lead_after_its_nudge_goes_to_its_chief(self):
+        self.claude("idle", 5 * MIN)
+        self.tick()
+        self.claude("busy", 0)  # the nudge woke it
+        self.tick(MIN)
+        self.claude("idle", 0)
+        self.tick(3 * MIN)
+        self.assertEqual(self.to(), [LEAD_AT])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "one nudge per conversation: the next idle spell is the chief's")
+
+    def test_progress_after_the_chief_is_told_sends_no_more(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        for _ in range(3):
+            self.claude("busy", 0)  # each write moves it on
+            self.tick(15 * MIN)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    # Scope.
+
+    def test_an_open_ask_from_the_lead_suppresses_it(self):
+        self.ledger(("a", {}), asks=[{"actor": "a", "task": None, "to": "driver", "text": "a: QUESTION: which port?"}])
+        self.claude("idle", 30 * MIN)
+        self.tick()
+        self.tick(30 * MIN)
+        self.assertEqual(self.sent(), [])
+        self.ledger(("a", {}), asks=[{"actor": "b", "task": None, "to": "driver", "text": "b: QUESTION: why?"}])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [LEAD_AT], "another lead's ask is not this one's")
+
+    def test_a_task_with_a_pr_a_wait_for_or_not_active_is_out_of_scope(self):
+        self.claude("idle", 30 * MIN)
+        for fields in ({"pr": "https://github.com/o/r/pull/7"}, {"wait_for": "b"}, {"state": "blocked", "wait_for": "b"},
+                       {"state": "review"}, {"state": "blocked"}, {"state": "done"}):
+            with self.subTest(fields):
+                self.ledger(("a", fields), ("b", {"state": "done"}))
+                self.tick(MIN)
+                self.assertEqual(self.sent(), [])
+
+    def test_a_lead_that_exited_cleanly_or_has_no_single_pane_is_out_of_scope(self):
+        self.claude("idle", 30 * MIN)
+        end = self.tmp / "state/.sessions/ended" / LEAD
+        end.parent.mkdir(parents=True)
+        end.write_text("prompt_input_exit")
+        self.tick()
+        end.unlink()
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        self.tick(MIN)
+        self.assertEqual(self.sent(), [])
+
+    def test_out_of_scope_clears_the_incident_and_an_ended_task_drops_its_record(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        self.ledger(("a", {"pr": "https://github.com/o/r/pull/7"}))
+        self.tick(MIN)
+        self.assertIsNone(self.record()["cos-x/a"]["incident"])
+        self.ledger(("a", {"state": "done"}))
+        self.tick(MIN)
+        self.assertNotIn("cos-x/a", self.record())
+
+    def test_an_unreadable_pane_keeps_its_incident(self):
+        self.claude("busy", 30 * MIN)
+        self.tick()
+        (self.tmp / "b-a.process").unlink()
+        self.tick(MIN)
+        self.assertEqual(self.record()["cos-x/a"]["incident"]["rung"], "chief")
+        self.tick(14 * MIN)
+        self.assertEqual(self.to(), [CHIEF_AT], "no decision while it cannot be read")
+
+    # Other harnesses, from Rex.
+
+    def test_a_codex_lead_is_read_from_its_rex_pane(self):
+        self.ledger(("a", {"lead_conversation": "codex:lead-x"}))
+        self.online("lead-x", "me/codex-lead@m")
+        (self.tmp / "b-a.process").unlink()
+        self.rex(("idle", 4 * MIN - 1, "done"))
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        self.tick(1)
+        self.assertEqual(self.to(), ["me/codex-lead@m"])
+        self.rex(("blocked", 150, "approve Bash: touch x"))
+        self.tick(MIN)
+        self.assertEqual(self.to(), ["me/codex-lead@m", CHIEF_AT])
+        self.assertIn("approve Bash: touch x", self.sent()[-1][1])
+        self.rex(("working", 30 * MIN, "1 shell still running"), ("working", 30 * MIN, None))
+        self.tick(MIN)
+        self.assertEqual(self.to(), ["me/codex-lead@m", CHIEF_AT, CHIEF_AT])
+        for _ in range(16):
+            self.rex(("working", 40 * MIN, "1 shell still running"), ("working", 0, None))  # its shell reports
+            self.tick(MIN)
+        self.assertEqual(len(self.sent()), 3, "a child record's update is progress")
+
+    # Read-only.
+
+    def test_cos_watchdog_prints_what_auto_would_do_and_writes_and_sends_nothing(self):
+        self.claude("busy", 30 * MIN)
+        out = self.tick(argv=())
+        self.assertIn("cos-x/a: quiet", out)
+        self.assertIn("would tell its chief", out)
+        self.assertEqual(self.sent(), [])
+        self.assertFalse((self.tmp / "state/.sessions").exists(), "no record, no lock")
+        self.tick()
+        out = self.tick(MIN, argv=())
+        self.assertIn("told its chief 1m ago", out)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_bad_usage(self):
+        for argv in (["--bogus"], ["--auto", "--auto"], ["x"]):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(watchdog.main(argv), 2, argv)
+        self.assertEqual(self.sent(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
