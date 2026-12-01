@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
+from .bin.profiles import state_root
 
 PKG = Path(__file__).parent
 # `cos chief --harness <cli>`: the harness's kind, by its command.
@@ -163,6 +164,23 @@ def legacy(ledger):
     except OSError:
         pass
     return None
+
+
+def home(name, harness):
+    """The ledger a chief on harness takes in a repo whose ledger is <state>/<name>: that one, unless a chief on
+    another harness recorded it first; then <name>.<harness>, its own. A ledger is one chief's: its inbox, record
+    and board are that chief's alone. A repo's ledger name holds no '.', so <name>.<harness> is no repo's. A ledger
+    with no record this build reads (none yet, a cos 0.9 chief.json or chief.lock) is a Claude chief's: only a
+    Claude chief ran before cos recorded the harness."""
+    ledger = (state_root() / name).resolve()
+    rec = recorded(ledger)
+    used = any((ledger / f).exists() for f in ("events.jsonl", "chief.json", "chief.lock"))
+    first = (rec.get("harness") or "claude") if rec else "claude" if used else harness
+    if first == harness:
+        return ledger
+    print(f"cos chief: {ledger.name} is the {first} chief's ledger; this {harness} chief keeps its own, "
+          f"{ledger.name}.{harness}", file=sys.stderr)
+    return (state_root() / f"{name}.{harness}").resolve()
 
 
 def write(ledger, rec):
@@ -386,8 +404,7 @@ def launch(args):
     except (OSError, subprocess.CalledProcessError):
         root = os.getcwd()
     name = ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    ledger = Path(os.environ.get("LEDGER_DIR") or state / "cos" / name).resolve()
+    ledger = Path(os.environ["LEDGER_DIR"]).resolve() if os.environ.get("LEDGER_DIR") else home(name, harness)
     target, before = ledger / "chief.json", None
     try:
         ledger.mkdir(parents=True, exist_ok=True)

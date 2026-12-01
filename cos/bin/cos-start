@@ -138,6 +138,16 @@ if [[ $workers != "[]" ]]; then
 fi
 (( recover )) || [[ -z $state || $state == todo ]] ||
   die "task $lead is $state with no live worker: cos start --recover $lead"
+# wt-impl reuses a branch's worktree, so a branch an open task holds, in any ledger, is that task's alone.
+free_branch() {
+  local holder
+  holder=$(python3 "$pkg/bin/effects.py" holder "$repo" "$1" "$lead") && return 0
+  case $? in
+    3) die "branch $1 of $repo is held by open task $holder: two leads would share one worktree; pick another branch, or end ${holder%% in ledger *} first" ;;
+    2) die "a ledger's board cannot be read, so whether another task holds branch $1 of $repo is unknown: $holder" ;;
+    *) die "cannot check whether another task holds branch $1 of $repo: effects.py holder failed" ;;
+  esac
+}
 if (( ! recover )); then
   max=${COS_QUEUE_MAX:-5}
   [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
@@ -149,6 +159,7 @@ cos-start: hold $lead until one merges or closes, then rerun: $(q "${invoked_as[
   else
     echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
   fi
+  free_branch "$branch"
 fi
 
 set_sysprompt() {
@@ -402,8 +413,10 @@ if (( dry )); then
 else
   wt=$(tail -n 1 <<<"$step_out")
   [[ -d $wt ]] || fail worktree "wt-impl printed no worktree: '$wt'" "cd $(q "$repo") && wt-impl $(q "$branch")"
-  # wt-impl may resolve the name to another branch; cos-close removes this one.
-  branch=$(git -C "$wt" branch --show-current)
+  # wt-impl may resolve the name to another branch; cos-close removes this one, and it must be free too.
+  resolved=$(git -C "$wt" branch --show-current)
+  [[ $resolved == "$branch" ]] || free_branch "$resolved"
+  branch=$resolved
 fi
 # Claude Code skills come from the worktree the lead launches in.
 [[ $kind != claude ]] || set_profile "$wt"
