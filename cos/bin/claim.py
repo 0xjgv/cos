@@ -37,8 +37,9 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# A command's start: the line's, or after ;, &, | or (.
-STARTS = r"(?:^|[;&|(]\s*)"
+# A command's start, past any blanks: the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
+# next word (then, do, else, exec, env, time, sudo).
+STARTS = r"(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo)\b)\s*"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
 RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"

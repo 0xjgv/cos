@@ -339,8 +339,10 @@ def codex_command(args, conv, prompt, env, dirs):
     end = args.index("--") if "--" in args else len(args)
     rest, value, resume = [], False, False
     for i, a in enumerate(args):
-        if value or i < end and a.startswith("--resume="):
+        if value:
             value = False
+        elif i < end and a.startswith("--resume="):
+            resume = True
         elif i < end and a == "--resume":
             value, resume = i + 1 < end and not args[i + 1].startswith("-"), True
         else:

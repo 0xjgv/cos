@@ -194,6 +194,7 @@ class Contract(unittest.TestCase):
         # codex refuses an option given twice, and resumes with a subcommand, a bare one opening its picker.
         for extra, head, model in ((["-m", "gpt-x"], [], ["-m", "gpt-x"]),
                                    (["--resume", "t-1"], ["resume", "t-1"], ["-m", "gpt-6.2-astra"]),
+                                   (["--resume=t-2"], ["resume", "t-2"], ["-m", "gpt-6.2-astra"]),
                                    (["--resume"], ["resume"], ["-m", "gpt-6.2-astra"])):
             with self.subTest(extra):
                 argv, _, _ = self.launch("codex", extra)
