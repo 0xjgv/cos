@@ -35,7 +35,7 @@ Moved from `~/.utils` at 5cda6bf.
   and `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
   so no test reaches this machine's restate-server.
   It is cos's `check` (`cos start --check "make test"`).
-- CI (`.github/workflows/test.yml`) runs `make test` on every pull request and every push to main; `release.yml` runs it again on a tag.
+- CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.

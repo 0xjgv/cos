@@ -67,6 +67,9 @@ err" ]] || fail "pass: output $(cat "$log")"
 footer 0 || fail "pass: footer $(cat "$log")"
 [[ $(wc -l <"$log") -eq 9 ]] || fail "pass: $(wc -l <"$log") lines"
 [[ $(ls -A "$logs") == "$sha.log" ]] || fail "pass: left $(ls -A "$logs")"
+# It excludes .cos/ from git itself, so the log neither dirties the tree nor lands in the lead's next commit.
+grep -qxF .cos/ "$wt/.git/info/exclude" || fail "pass: .cos/ not excluded: $(cat "$wt/.git/info/exclude")"
+[[ -z $(g status --porcelain) ]] || fail "pass: left the tree dirty: $(g status --porcelain)"
 
 # LEDGER_AS names the task when none is given; the log it left does not make the worktree dirty.
 status=0
@@ -131,7 +134,10 @@ refuses "no worktree field" "cos-check: a: no worktree field" a
 jq -n --arg wt "$tmp/gone" '{id: "a", state: "active", fields: {check: "echo ran", worktree: $wt}}' >"$tmp/task.json"
 refuses "worktree gone" "cos-check: a: $tmp/gone is not a git worktree with a commit" a
 task 'echo ran'
-refuses "unknown task" "cos-check: b: no task" b
+refuses "unknown task" "cos-check: b: no open task" b
+jq '.state = "done"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+refuses "done task" "cos-check: a: no open task" a
+task 'echo ran'
 refuses "no task" "cos-check: usage: cos check [<task>]"
 refuses "two tasks" "cos-check: usage: cos check [<task>]" a b
 echo "cos-check: ok"

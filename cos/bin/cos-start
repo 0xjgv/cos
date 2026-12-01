@@ -42,7 +42,8 @@ while (( $# )); do
         die "--requires takes skill names joined by commas, each [a-z0-9][a-z0-9:-]*, with no spaces: '$2'"
       requires=$2 ;;
     --check)
-      [[ -n $2 ]] || die "--check takes the command CI runs, such as 'make test': it is empty"
+      [[ $2 =~ [^[:space:]] && $2 != *$'\n'* ]] ||
+        die "--check takes the command CI runs on one line, such as 'make test': '$2'"
       check=$2 ;;
   esac
   shift 2

@@ -5,15 +5,18 @@ die() { echo "cos-check: $*" >&2; exit 1; }
 [[ $# -le 1 ]] || die "usage: cos check [<task>]"
 id=${1:-${LEDGER_AS-}}
 [[ -n $id ]] || die "usage: cos check [<task>]"
-t=$(ledger show --json "$id" 2>/dev/null) && jq -e --arg t "$id" '.id == $t' <<<"$t" >/dev/null 2>&1 ||
-  die "$id: no task"
+t=$(ledger show --json "$id" 2>/dev/null) &&
+  jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
+  die "$id: no open task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 check=$(field .fields.check) wt=$(field .fields.worktree)
 [[ -n $check ]] || die "$id: no check field: cos start --check \"<cmd>\", or ledger set $id check=<cmd>"
 [[ -n $wt ]] || die "$id: no worktree field"
 sha=$(git -C "$wt" rev-parse --verify -q HEAD 2>/dev/null) || die "$id: $wt is not a git worktree with a commit"
-# The log lives in .cos/, so it never makes the worktree dirty, excluded or not.
-dirty() { [[ -n $(git -C "$wt" status --porcelain -- . ':(exclude).cos') ]]; }
+# The log lives in .cos/, which git must ignore, or the log would dirty the tree and land in the lead's next commit.
+x=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)/info/exclude
+grep -qxF .cos/ "$x" 2>/dev/null || { mkdir -p "${x%/*}" && echo .cos/ >>"$x"; } || die "$id: cannot write $x"
+dirty() { [[ -n $(git -C "$wt" status --porcelain) ]]; }
 ! dirty || die "$id: $wt has uncommitted changes: commit first"
 
 dir="$wt/.cos/check"

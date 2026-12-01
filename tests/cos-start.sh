@@ -562,8 +562,10 @@ grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-
   fail "requires: no requires field: $(cat "$tmp/log")"
 
 grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
-refuses "empty --check" "cos-start: --check takes the command CI runs, such as 'make test': it is empty" \
-  k "${ok_args[@]}" --check ""
+for bad in "" "  " $'make lint\nmake test'; do
+  refuses "--check '$bad'" "cos-start: --check takes the command CI runs on one line, such as 'make test': '$bad'" \
+    k "${ok_args[@]}" --check "$bad"
+done
 printf 'Prove it locally.\n' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"

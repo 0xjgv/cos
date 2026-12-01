@@ -49,7 +49,7 @@ When the dependency you wait on is done, `CHIEF` sets you active, clears `wait_f
 
 Use the brief's verified test runner and resource limits. Diagnose a setup failure before repeating the suite, and record the working command. Keep full output in a file tagged with the tested SHA. Preserve the test exit status through pipes and cleanup (`pipefail` for pipelines; save the status before cleanup). Re-run checks only for a relevant change, a failure or an unresolved concern.
 
-When `ledger show "$LEDGER_AS"` carries `check`, the repo's one CI check, commit, then run `cos check` in the background (it takes minutes) before every push, so a passing `.cos/check/<sha>.log` exists at each head you push: `cos evidence` refuses a PR head without one. Fix a red check before you push; never push to see whether CI agrees.
+When `ledger show "$LEDGER_AS"` carries `check`, the repo's one CI check, commit, then run `cos check` in the background (it takes minutes, and checks the worktree itself, so leave it untouched until it ends) before every push, so a passing `.cos/check/<sha>.log` exists at each head you push: `cos evidence` refuses a PR head without one. Fix a red check before you push; never push to see whether CI agrees.
 
 Before publishing changes, review the work you own. A new feature needs its full PR diff reviewed. For a thread fix, review the fix and affected callers; for a merge, record the pre-merge and upstream SHAs and review conflict resolutions and follow-up edits in their surrounding code. Give every reviewer this exact scope and the questions it must answer.
 
