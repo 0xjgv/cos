@@ -157,12 +157,15 @@ and on `Stop` (the WAKE gate).
 Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
 agy hands its tool shells the environment it inherited, so the launch drops every other harness's conversation id; the chief's own is `ANTIGRAVITY_CONVERSATION_ID`, and its tasks' `owner` reads `antigravity:<id>`.
 `cos chief --harness agy --resume <id>` (or `--conversation <id>`) reopens one; `chief.json` records `harness: agy`.
-Known gaps: mail to an idle agy chief (a lead's `DONE:`, a WAKE, a relayed permission prompt) waits for its next turn, because Reason pushes to agy only at an invocation;
-the upgrade is Reason pushing to Antigravity CLI sessions;
-a lead launched by an agy chief is owned by the human in rex-agents until rex-agents learns the agy driver, so `rex-agents answer` and the permission relay do not reach the chief;
-`cos cost` and `cos improve` do not read agy transcripts;
-agy has no `SessionEnd`, so no clean-exit mark, and `cos revive` never resumes a chief;
-a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`.
+Reason hands an Antigravity CLI session its mail (a lead's `DONE:`, a WAKE, a relayed permission prompt) only at its next turn,
+so in Rex the launch starts `cos doorbell` beside agy: every 3 s it asks this machine's Reason whether the chief is idle with unread mail,
+and types `cos: you have mail.` into its prompt,
+only when the prompt is empty,
+checked again before Enter (`restart.type_command`, with Esc and `i` first and Esc before Enter when agy's `editorMode` is `vim`);
+Reason's hook then delivers the mail with that turn.
+It rings again after 60 s while the mail stays unread, logs to `<ledger>/agy/doorbell.log` and exits with agy.
+It is a shortcut until Reason pushes to Antigravity CLI sessions, which would retire it; outside Rex nothing rings, and mail waits for the human's next prompt.
+Known gaps: `cos cost` and `cos improve` do not read agy transcripts; agy has no `SessionEnd`, so no clean-exit mark, and `cos revive` never resumes a chief; a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`.
 
 ### Ownership directory
 
