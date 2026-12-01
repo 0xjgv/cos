@@ -264,6 +264,7 @@ HELP = (
             "it fails when the lead's transcript shows no fresh-context Agent call after the evidence SHA was "
             "committed, and prints `unverified: brief check` when the transcript is not on this machine",
             "on a pass it prints the places to review first and what the lead left unproven",
+            "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (

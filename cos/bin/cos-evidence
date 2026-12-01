@@ -36,6 +36,20 @@ done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit
 jq -e '.review | type == "array" and length >= 1 and length <= 3
   and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+# The local check: the log `cos check` writes for the task's check field at the PR head.
+cmd=$(field .fields.check) ran=
+if [[ -n $cmd ]]; then
+  log="$wt/.cos/check/$head.log" pass='^# exit: 0 wall_seconds: ([0-9]+)$'
+  if [[ ! -f $log ]]; then
+    problem "check: no passing $cmd log at ${head:0:7}; run cos check"
+  elif [[ $(grep -m 1 '^# command: ' "$log") != "# command: $cmd" ]]; then
+    problem "check: $log is for another command, not $cmd; run cos check"
+  elif [[ $(tail -n 1 "$log") =~ $pass ]]; then
+    ran="check: $cmd passed at ${head:0:7} in ${BASH_REMATCH[1]}s"
+  else
+    problem "check: $cmd failed at ${head:0:7}; see $log"
+  fi
+fi
 # The brief check (lead terms, Verification and review scope): a fresh-context Agent call after the evidence SHA was
 # committed, read from the lead's Claude Code transcript when it is on this machine. A stale SHA has failed already.
 check=
@@ -58,6 +72,7 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
 fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
+[[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"
