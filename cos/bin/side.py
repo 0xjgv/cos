@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """cos side <ledger>: the side pane `cos chief` opens beside the chief, a third of its tab, labelled
-cos-side:<ledger>. It shows what needs the human on this ledger (cos queue's items, the top one in full, one line
-counting other ledgers' items) and the ledger's open requests, and decides the top item with --next's keys, through
-the same code. It reads the ledgers beside its own: each one's events.jsonl once a second, and their boards and
-inboxes again when one changes; Rex (rex-agents status and each lead's pane) and Restate (one admin SQL query) at
-most once a minute. No gh call, no model turn. Only the human decides: it refuses
-inside an agent.
+cos-side:<ledger>. It shows what needs the human on this ledger: a first row naming the selected item's recommended
+action and its key, cos queue's items one row each (the selected one marked, j/k or the arrows move it), the selected
+one in full below them, a line counting other ledgers' items, and the ledger's open requests folded to one line that
+t opens. It decides the selected item with --next's keys, through the same code. It reads the ledgers beside its
+own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
+status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
+Only the human decides: it refuses inside an agent.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -25,14 +26,19 @@ from identities import REASON_ENV, SESSION_ENV
 
 PREFIX = "cos-side:"
 RATIO = "33"
-COMPACT = 60  # columns below which the pane shows counts and the top item only
+COMPACT = 60  # columns below which the pane shows the first row, counts and the selected item only
 TICK_S = 1  # each ledger's events.jsonl is stat'ed this often: 0.03% CPU over 6 ledgers, measured
 READ_S = 60  # Rex and Restate are read again this often
-GRACE_S = 1.5  # a key this soon after a new item comes to the top is not applied to it
+GRACE_S = 1.5  # a key this soon after a refresh brings a new item to the selection is not applied to it
+ESC_S = 0.05  # an escape sequence's bytes after its ESC arrive within this
 # What `cos chief` strips from the pane's environment, Rex's login environment included: an agent's identity there
 # would make cos decide refuse, or decide as someone else.
 AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
+ICON = {"ask": "?", "ready": "⇡", "prompt": "!", "stalled": "…"}
+MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1, "\x1bOB": 1, "\x1bOA": -1}
+HELP = "Enter ★ · 1-9 pick · j/k move · a r n / s · t to-do · q"
+HELP_COMPACT = "⏎ 1-9 j k a r n / s t q"
 
 
 def label(ledger):
@@ -60,11 +66,12 @@ def open_pane(ledger, block):
     return got["block_ids"][0], how
 
 
-def requests(found, width):
-    """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer."""
+def requests(found):
+    """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer, uncut:
+    render cuts each at a word."""
     if found is None:
         return ["ledger read failed: requests not shown"]
-    return board.requests_lines(found, width) or ["no open requests"]
+    return board.requests_lines(found, sys.maxsize) or ["no open requests"]
 
 
 def stamps():
@@ -79,37 +86,139 @@ def stamps():
     return found
 
 
-def clip(line, width):
-    return line if len(line) <= width else line[:max(0, width - 1)] + "…"
+def cut(line, width):
+    """line in width columns: up to its last whole word that fits, then …; only a word wider than the pane is cut
+    inside."""
+    if len(line) <= width:
+        return line
+    head = line[:max(0, line.rfind(" ", 0, width))].rstrip()
+    return (head or line[:max(0, width - 1)]) + "…"
 
 
-def wrap(text, width):
-    return [w for line in text.splitlines() for w in (textwrap.wrap(line, width) or [""])]
+def wrap(text, width, first="", rest=""):
+    """text's lines wrapped at words, each starting after first and its wrapped rows after rest."""
+    return [w for line in text.splitlines()
+            for w in (textwrap.wrap(line, width, initial_indent=first, subsequent_indent=rest,
+                                    break_on_hyphens=False) or [""])]
 
 
-def brief(i):
-    return f"{i['kind']} {i['task'] or '-'} {i['age']} {i['ask']}"
+def spread(left, right, width):
+    """left, then right at the pane's right edge, or two spaces after left when they do not fit."""
+    return left + right.rjust(max(width - len(left), len(right) + 2))
 
 
-def render(mine, others, asked, problems, note, size):
-    """The pane's lines for a terminal of size (columns, rows): mine, this ledger's items in queue order, others,
-    {ledger: items} elsewhere, asked, the open requests' lines."""
+def title(ask):
+    """The ask's first clause: up to its first "? " (the ? kept), ". ", " (" or "; "."""
+    end = len(ask)
+    for sep in ("? ", ". ", " (", "; "):
+        n = ask.find(sep)
+        if n > 0:
+            end = min(end, n + (sep == "? "))
+    return ask[:end]
+
+
+def next_line(i):
+    """The first row: the selected item's recommended action and the key that does it."""
+    if i is None:
+        return "Nothing needs you"
+    pr, options = review_queue.ref(i), i.get("options") or []
+    if i["kind"] == "ask":
+        return (f'Next: Enter → approve "{options[0]}" (#{i["n"]})' if options
+                else f"Next: a → approve #{i['n']}, or r → reject with a reason")
+    if i["kind"] == "ready":
+        return (f"Next: nothing to press: {pr} is held until its lead pushes again" if i.get("held")
+                else f"Next: a then y → merge {pr}")
+    if i["kind"] == "prompt":
+        return f"Next: {review_queue.focus(i)}"
+    return f"Next: n → note to its lead, or s → later ({pr} has no GitHub activity)"
+
+
+def listing(mine, sel, width, cap):
+    """One row per item, the selected one marked, in cap rows at most: past that, a window around the selection and
+    a row counting the rest."""
+    shown = len(mine) if len(mine) <= cap else max(1, cap - 1)
+    start = max(0, min(sel - shown // 2, len(mine) - shown))
+    window, rows = mine[start:start + shown], []
+    where = lambda i: "⏸ held" if i.get("held") else i["task"] or "-"
+    age_w = max((len(i["age"]) for i in window), default=0)
+    # The task gives way to keep 10 columns for the title: the row is "▶ ? ", title, 2 spaces, age, 2 spaces, task.
+    where_w = min(max((len(where(i)) for i in window), default=0), width - 4 - 10 - 4 - age_w)
+    for n, i in enumerate(window, start):
+        head = f"{'▶' if n == sel else ' '} {ICON[i['kind']]} "
+        tail = f"  {i['age']:>{age_w}}  {cut(where(i), where_w):<{where_w}}"
+        room = max(10, width - len(head) - len(tail))
+        rows.append(head + cut(title(i["ask"]), room).ljust(room) + tail)
+    return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown else [])
+
+
+def detail(i, width):
+    """The selected item in full: its short title, where it comes from, its whole text, its options with the
+    recommended one starred, each wrapped under its own text, and for a prompt where to answer it."""
+    st = i.get("status")
+    meta = [i["id"], f"task {i['task'] or '-'}", f"PR {i['pr'] or '-'}"]
+    meta += ([f"{st['status']}: {st['detail']}"] if st else []) + ([review_queue.stat(i["diff"])] if i["diff"] else [])
+    head, text = title(i["ask"]), i.get("text") or i["ask"]
+    # The text goes on from its title, so it does not show the title twice; a title cut to the width keeps the
+    # whole text below it.
+    rest = text[len(head):].lstrip() if text.startswith(head) and len(head) <= width else text
+    lines = [cut(head, width)] + wrap(" · ".join(meta), width) + (wrap(rest, width) if rest else [])
+    for n, o in enumerate((i.get("options") or [])[:9], 1):
+        first = " 1 ★ " if n == 1 else f" {n} "
+        lines += wrap(o + " (recommended)" * (n == 1), width, first, " " * len(first))
+    return lines + (wrap(review_queue.focus(i), width) if i["kind"] == "prompt" else [])
+
+
+def summary(asked):
+    """The open requests in one line: each owner (cos board's renderer's unindented "<owner>:" lines) and how many
+    requests it holds (the indented lines under it); in any other shape (a placeholder, none open, a read failure),
+    their first line."""
+    counts, owner = {}, None
+    for line in asked:
+        if line.startswith("  ") and owner:
+            counts[owner] += 1
+        elif line.endswith(":") and not line.startswith(" "):
+            owner = line[:-1]
+            counts[owner] = 0
+        else:
+            return asked[0]
+    return " · ".join(f"{k} {v}" for k, v in counts.items())
+
+
+def render(mine, sel, others, asked, todo, problems, note, size):
+    """The pane's lines for a terminal of size (columns, rows): mine, this ledger's items in queue order, sel, the
+    selected one's index, others, {ledger: items} elsewhere, asked, the open requests' lines, and todo, whether they
+    show in place of the selected item."""
     width, rows = max(size[0], 20), max(size[1], 4)
-    top = mine[0] if mine else None
+    i = mine[sel] if mine else None
     elsewhere = sum(others.values())
+    # The problems, the last key's result and the keys win the rows; past them, their last lines.
+    tail = list(problems) + wrap(note, width) + [HELP_COMPACT if width < COMPACT else HELP]
     if width < COMPACT:
-        lines = [f"needs you {len(mine)} · other {elsewhere}", f"> {brief(top)}" if top else "nothing needs you",
-                 "1-9 ⏎ a r n / s q" if top else ""] + asked[:1]
+        lines = wrap(next_line(i), width)
+        if len(lines) > 2:
+            lines = [lines[0], cut(" ".join(lines[1:]), width)]
+        lines.append(f"needs you {len(mine)} · other {elsewhere}")
+        if todo:
+            lines += ["TO-DO  t close"] + asked
+        else:
+            if i:
+                lines.append("> " + cut(title(i["ask"]), width - 2))
+                lines += [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)]
+            lines.append(f"TO-DO  {summary(asked)}")
     else:
-        lines = [f"NEEDS YOU ({len(mine)})"]
-        lines += wrap(review_queue.shown(top, 1, len(mine)), width) if top else ["queue empty: nothing needs you"]
-        lines += [f"{n}. {brief(i)}" for n, i in enumerate(mine[1:], 2)]
-        lines.append(f"other ledgers: {elsewhere}" + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
-                                                      + ")" if elsewhere else ""))
-        lines += ["", "OPEN REQUESTS"] + asked
-    tail = list(problems) + wrap(note, width)
-    # The problems and the last key's result win the rows; past them, their last lines.
-    return [clip(line, width) for line in lines[:max(0, rows - 1 - len(tail))] + tail][-(rows - 1):]
+        counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
+        lines = [next_line(i), spread(f"NEEDS YOU ({len(mine)})",
+                                      f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
+        # A quarter of the rows, 3 at least, but never so many that the selected row falls below what shows.
+        cap = max(1, min(max(3, rows // 4), rows - 1 - len(tail) - 2))
+        lines += listing(mine, sel, width, cap) + ["─" * width]
+        if todo:
+            lines += [spread("TO-DO", "t close", width)] + asked
+        else:
+            if i:
+                lines += detail(i, width) + ["─" * width]
+            lines.append(spread(f"TO-DO  {summary(asked)}", "t open", width))
+    return [cut(line, width) for line in lines[:max(0, rows - 1 - len(tail))] + tail][-(rows - 1):]
 
 
 def refresh(ledger, passed, read, reads):
@@ -126,13 +235,38 @@ def refresh(ledger, passed, read, reads):
     return mine, others, found, problems, (live, objects)
 
 
+def key(fd):
+    """One key from the terminal: a byte, or an escape sequence whole, read while each byte comes within ESC_S, to
+    its end: a CSI's (ESC [) final byte, an SS3's (ESC O) one byte, else the byte after ESC. Two arrows in one read
+    stay two keys."""
+    k = os.read(fd, 1)
+    while k[:1] == b"\x1b" and select.select([fd], [], [], ESC_S)[0]:
+        k += os.read(fd, 1)
+        if k[1:2] not in (b"[", b"O") or k[1:2] == b"O" and len(k) == 3 \
+                or k[1:2] == b"[" and len(k) > 2 and 0x40 <= k[-1] <= 0x7e:
+            break
+    return k.decode(errors="replace")
+
+
+def place(mine, chosen, sel):
+    """The selected item's index after a refresh: chosen (an instance) where it is now, else the item with its id (a
+    PR at its next head, a lead's next prompt), else, once it is gone (decided, skipped), the one at its place."""
+    listed = [review_queue.instance(i) for i in mine]
+    ids = [n for n, _, _ in listed]
+    if chosen in listed:
+        return listed.index(chosen)
+    if chosen and chosen[0] in ids:
+        return ids.index(chosen[0])
+    return min(sel, max(0, len(mine) - 1))
+
+
 def run(ledger):
     import termios
     import tty
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     state, read, read_at, seen, drawn, reads = {"passed": set(), "typed": ""}, None, float("-inf"), None, None, {}
-    top_id, since, note, owed = None, 0.0, "", True
+    chosen, sel, todo, since, note, owed = None, 0, False, 0.0, "", True
     try:
         tty.setcbreak(fd)
         while True:
@@ -144,13 +278,13 @@ def run(ledger):
                 if stale:
                     read, read_at, reads = None, now, {}
                 mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
-                seen = stamp
-            top = mine[0] if mine else None
-            if (top and review_queue.instance(top)) != top_id:  # a new item, or the same one at a new head
-                top_id, state["typed"] = top and review_queue.instance(top), ""
+                seen, sel = stamp, place(mine, chosen, sel)
+            item = mine[sel] if mine else None
+            if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
+                chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
-            lines = render(mine, others, requests(found, size[0]), problems, note, size)
+            lines = render(mine, sel, others, requests(found), todo, problems, note, size)
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -161,19 +295,30 @@ def run(ledger):
                 continue
             if not select.select([fd], [], [], TICK_S)[0]:
                 continue
-            k = os.read(fd, 1).decode(errors="replace")
-            if top is None:
-                if k in ("", "q"):
-                    return 0
+            k = key(fd)
+            if k in ("", "q"):
+                return 0
+            if k in MOVES:
+                sel = max(0, min(sel + MOVES[k], len(mine) - 1))
+                if mine and review_queue.instance(mine[sel]) != chosen:  # a move is no surprise: no grace
+                    chosen, state["typed"] = review_queue.instance(mine[sel]), ""
                 continue
-            if time.monotonic() - since < GRACE_S and k != "q":
-                # The item on top changed as the key came: it was meant for the one before.
-                note = f"{top['id']} just came to the top: read it, then press again"
+            if k.startswith("\x1b"):  # a key with no use here (Shift+Up, F5, Alt+x): never its bytes as keys
+                note = f"key ESC{''.join(c if c.isprintable() else '?' for c in k[1:])} does nothing here"
+                continue
+            if k == "t":
+                todo = not todo
+                continue
+            if item is None:
+                continue
+            if time.monotonic() - since < GRACE_S:
+                # A refresh changed the selected item as the key came: it was meant for the one before.
+                note = f"{item['id']} just came to the selection: read it, then press again"
                 continue
             print()
             termios.tcsetattr(fd, termios.TCSANOW, old)  # a reason is typed in line mode, with echo and erase
             try:
-                what, note = review_queue.press(top, k, state)
+                what, note = review_queue.press(item, k, state)
             finally:
                 tty.setcbreak(fd)
             if what == "quit":

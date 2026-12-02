@@ -16,9 +16,10 @@ No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one held by its after field is not listed; a cos watch
-              PR is listed while its PR object reads it ready and a cos watch subscriber has not
-              declined it, as watch:ready:<o/r#n>
+              nothing open), oldest head first; one held by its after field is not listed; one
+              whose task's held field is its head (the chief sent it back) is marked held; a cos
+              watch PR is listed while its PR object reads it ready and a cos watch subscriber has
+              not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
@@ -61,11 +62,11 @@ inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATIO
 nothing;
 cos queue reads for anyone.
 
---next shows the first item in full (task, PR, the whole ask, its options, the asker's pick first)
-and reads one keystroke: 1-9 approves with that option, Enter with the asker's pick, a approves
-(a ready PR after a y), r rejects and n notes (each asks its reason), / types a reason first, s
-skips it for this run, q quits. It decides through the same code as cos decide, then shows the
-next. It keeps nothing but its skips: rerun, it starts at the first open item.
+--next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
+and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
+(a ready PR after a y; a held one never), r rejects and n notes (each asks its reason), / types a
+reason first, s skips it for this run, q quits. It decides through the same code as cos decide,
+then shows the next. It keeps nothing but its skips: rerun, it starts at the first open item.
 
 --serve serves the same queue on 127.0.0.1 (port N, default any free one) with approve, reject
 and note, through the same code as cos decide, and a board of every open task beside it: needs you
@@ -282,7 +283,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if s.get("ready"):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"])
+                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]))
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -575,8 +576,7 @@ def act(item, qid, verdict, reason, live):
     elif kind == "stalled" and verdict == "approve":
         lines.append(f"merge it on GitHub: {item['pr']}")
     elif kind == "prompt":
-        lines.append(f"{item['lead']} waits on a prompt; answer it in its pane: "
-                     f"rex block focus -s {item['session']} -b {item['block']}")
+        lines.append(f"{item['lead']} waits on a prompt; {focus(item)}")
     if text:
         who = item["lead"] if t else "the chief"
         state, how = deliver(item["dir"], told, t, text, live)
@@ -937,7 +937,7 @@ class Page(BaseHTTPRequestHandler):
         self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 
 
-HELP = "1-9 an option · Enter the asker's pick · a approve · r reject · n note · / reason first · s skip · q quit"
+HELP = "1-9 an option · Enter the recommended · a approve · r reject · n note · / reason first · s skip · q quit"
 
 
 def keystroke():
@@ -967,12 +967,13 @@ def shown(i, pos, total):
     """An item in full, for --next."""
     st = i.get("status")
     lines = [f"{pos} of {total}  {i['id']}  {i['kind']}  {i['age']}  task {i['task'] or '-'}  PR {i['pr'] or '-'}"
-             + (f"  {st['status']}: {st['detail']}" if st else "") + (f"  ({stat(i['diff'])})" if i["diff"] else ""),
+             + (f"  {st['status']}: {st['detail']}" if st else "") + (f"  ({stat(i['diff'])})" if i["diff"] else "")
+             + ("  held" if i.get("held") else ""),
              i.get("text") or i["ask"]]
-    lines += [f"  {n}. {o}" + ("  (the asker's pick: Enter)" if n == 1 else "")
+    lines += [f"  {n}. {o}" + ("  (recommended: Enter)" if n == 1 else "")
               for n, o in enumerate((i.get("options") or [])[:9], 1)]
     if i["kind"] == "prompt":
-        lines.append(f"answer it in its pane: rex block focus -s {i['session']} -b {i['block']}")
+        lines.append(focus(i))
     return "\n".join(lines + [HELP])
 
 
@@ -1007,6 +1008,17 @@ def next_loop():
                 break
 
 
+def focus(item):
+    """Where to answer a prompt item."""
+    return f"answer it in its pane: rex block focus -s {item['session']} -b {item['block']}"
+
+
+def ref(item):
+    """#<PR number> from the item's PR URL, else its task."""
+    m = prstate.URL.search(item.get("pr") or "")
+    return f"#{m[3]}" if m else item.get("task") or item["id"]
+
+
 def instance(item):
     """What a pass holds an item by: its id, and its head and time, since a lead's next prompt or a PR's next head
     keeps the id."""
@@ -1028,7 +1040,7 @@ def press(item, k, state):
         state["typed"] = ask_line("reason: ")
         return None, ""
     if k == "\n" and not options:
-        return None, "Enter takes the asker's pick; this item has none"
+        return None, "Enter takes the recommended option; this item has none"
     k, typed = "1" if k == "\n" else k, state["typed"]
     if k in "123456789" and int(k) <= len(options):
         verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
@@ -1042,6 +1054,8 @@ def press(item, k, state):
         if not reason:
             return None, f"a {verdict} needs a reason; nothing recorded"
     if verdict == "approve" and item["kind"] == "ready":
+        if item.get("held"):
+            return None, f"held: {ref(item)} waits for its lead's next push; nothing recorded"
         print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
         yes = keystroke()
         print(yes.strip())
