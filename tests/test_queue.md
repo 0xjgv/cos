@@ -8,6 +8,7 @@ listed while its `PR` object holds `ready` and a `cos watch` subscriber that has
 its option's text named,
 a gone lead's resume text,
 and a task-less ask's live chief,
+a request's too (its ask listed and its decision recorded under the request's ID, its undelivered answer delivered by the next run),
 found from `chief.json` and Claude Code's registry,
 or for a Codex or agy chief from the conversation `chief.json` names;
 with no live chief the driver's inbox item and exit 1;

@@ -60,18 +60,11 @@ def open_pane(ledger, block):
     return got["block_ids"][0], how
 
 
-# shortcut: cos-request-tracking's board.requests_lines(board, width) is not on main yet; call it directly once it
-# lands.
-RENDERER = getattr(board, "requests_lines", None)
-
-
 def requests(found, width):
     """The open requests' lines from the ledger's board (effects.read_board), through cos board's renderer."""
-    if RENDERER is None:
-        return ["(request tracking is not installed yet)"]
     if found is None:
         return ["ledger read failed: requests not shown"]
-    return RENDERER(found, width) or ["no open requests"]
+    return board.requests_lines(found, width) or ["no open requests"]
 
 
 def stamps():
@@ -126,7 +119,7 @@ def refresh(ledger, passed, read, reads):
     until the next minute read."""
     items, problems, live, objects = review_queue.queue(reads=reads, read=read)
     passed.intersection_update(review_queue.instance(i) for i in items)
-    found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) if RENDERER else None
+    found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     name = Path(ledger).name
     others = Counter(i["ledger"] for i in items if i["ledger"] != name)
     mine = [i for i in items if i["ledger"] == name and review_queue.instance(i) not in passed]

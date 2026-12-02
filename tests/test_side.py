@@ -153,13 +153,8 @@ class Render(unittest.TestCase):
         self.assertEqual(lines, ["p3", "n1", "n2", "n3", "n4"])
 
     def test_open_requests_come_from_cos_boards_renderer_given_the_ledgers_board(self):
-        real = side.RENDERER
-        self.addCleanup(setattr, side, "RENDERER", real)
-        side.RENDERER = None
-        self.assertEqual(side.requests({"requests": []}, 80), ["(request tracking is not installed yet)"])
-        side.RENDERER = lambda found, width: [f"  req-1 pending {found['requests'][0]['title'][:width - 18]}"] \
-            if found["requests"] else []
-        self.assertEqual(side.requests({"requests": [{"title": "x" * 99}]}, 30), ["  req-1 pending " + "x" * 12])
+        found = {"requests": [{"id": "req-1", "status": "pending", "owner": ["chief"], "title": "x" * 99}]}
+        self.assertEqual(side.requests(found, 30), ["chief:", "  req-1 pending " + "x" * 13 + "…"])
         self.assertEqual(side.requests({"requests": []}, 80), ["no open requests"])
         self.assertEqual(side.requests(None, 80), ["ledger read failed: requests not shown"])
 

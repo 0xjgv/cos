@@ -113,6 +113,8 @@ def ledger_section(ledger, target, archive, objects):
     unavailable, seen = objects is None, observations(objects)
     target_url = prstate.pr_key(target) or target
     for task_id, task in tasks.items():
+        if model.is_request(task):
+            continue
         links = index.prs.get(task_id, {})
         if not task["fields"].get("pr") or not links:
             links = {**links, None: index.tasks[task_id]}

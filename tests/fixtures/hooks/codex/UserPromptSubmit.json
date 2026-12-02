@@ -1,0 +1,9 @@
+{
+ "cwd": "CWD",
+ "hook_event_name": "UserPromptSubmit",
+ "model": "gpt-6.2-sol",
+ "permission_mode": "bypassPermissions",
+ "prompt": "PROMPT",
+ "session_id": "CONV",
+ "turn_id": "01a23266-3f88-7a61-bf45-3a1f19fe4782"
+}

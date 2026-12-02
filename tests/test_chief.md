@@ -35,7 +35,7 @@ and no `CLAUDECODE`,
 `ANTIGRAVITY_CONVERSATION_ID`,
 `REASON_NETWORK_AGENT`,
 `REASON_NETWORK_SESSION` or `COS_PROFILE` in its environment;
-`<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook --harness antigravity || true` on `SessionStart`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
+`<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook --harness antigravity || true` on `SessionStart`, `PreInvocation`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
 Reason's MCP server and hooks come from a stub `reason-network setup --no-service` run under a temporary HOME, and are left out, with no setup run, when the user's `~/.gemini/config/mcp_config.json` already has `reason-network`;
 the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
