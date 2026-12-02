@@ -109,6 +109,9 @@ fi
 echo "rex-agents $*" >>"$STUB/argv"
 while [ "$1" = --session ] || [ "$1" = --block ]; do shift 2; done
 echo "rex-agents $*" >>"$STUB/log"
+# $STUB/config gets the CLAUDE_CONFIG_DIR each launch and resume runs with: rex-agents gives a Claude worker its
+# caller's when no --env names one.
+case $1 in launch|resume) echo "${CLAUDE_CONFIG_DIR:-none}" >>"$STUB/config" ;; esac
 # $STUB/launch.jsonl gets each launch's argv as JSON: echo in sh turns a backslash in an argument into an escape.
 [ "$1" = launch ] && jq -nc '$ARGS.positional' --args -- "$@" >>"$STUB/launch.jsonl"
 if [ "$1" = resume ]; then
@@ -343,7 +346,7 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 grep -q '^{ cat ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv parent=me/cos-chief-home
+ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv parent=me/cos-chief-home
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --settings $guard --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 # No playground yet: the lead opens a new one, cos-chief-leads, not the parent's tab.
@@ -441,6 +444,41 @@ grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") 
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/work config --settings $guard --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
+grep -qF -- "worktree=$repo/.worktrees/feat-b account=$tmp/work config brief=" "$tmp/log" ||
+  fail "COS_LEAD_CONFIG: not the task's account: $(cat "$tmp/log")"
+
+# --account <name> runs the lead on ~/.claude-<name>, an account while its .claude.json exists, over COS_LEAD_CONFIG and
+# the caller's CLAUDE_CONFIG_DIR; --account default on no config dir at all; with neither, the caller's. The task records it.
+mkdir -p "$HOME/.claude-work" "$HOME/.claude-spare"
+echo '{}' >"$HOME/.claude-work/.claude.json"
+printf 'Use an account.\n' >"$tmp/brief acct.md"
+acct_args=(acct --repo "$repo" --branch feat-acct --title "Lead acct" --brief "$tmp/brief acct.md" --done D)
+for bad in nope spare; do
+  refuses "account $bad" "cos-start: no account '$bad': no $HOME/.claude-$bad/.claude.json; accounts: default, work" \
+    "${acct_args[@]}" --account "$bad"
+done
+refuses "account Work" "cos-start: --account takes default or an account name, [a-z0-9][a-z0-9_-]*: 'Work'" \
+  "${acct_args[@]}" --account Work
+refuses "account, codex lead" "cos-start: --account picks a Claude Code account: a codex lead takes none" \
+  "${acct_args[@]}" --account work --harness codex:gpt-6.1-sol
+[[ ! -e $tmp/tasks/acct ]] && ! git -C "$repo" rev-parse -q --verify feat-acct >/dev/null || fail "account refusals: changed state"
+rm -f "$tmp/log" "$tmp/config"
+CLAUDE_CONFIG_DIR="$tmp/chief config" start acct --account work >/dev/null || fail "--account work: exited $?"
+grep -qF -- "worktree=$repo/.worktrees/feat-acct account=$HOME/.claude-work brief=" "$tmp/log" ||
+  fail "--account work: not recorded: $(cat "$tmp/log")"
+grep -qF -- "--env CLAUDE_CONFIG_DIR=$HOME/.claude-work --settings" "$tmp/log" || fail "--account work: launch $(cat "$tmp/log")"
+printf 'Use the default account.\n' >"$tmp/brief acct2.md"
+rm -f "$tmp/log" "$tmp/config"
+CLAUDE_CONFIG_DIR="$tmp/chief config" start acct2 --account default >/dev/null || fail "--account default: exited $?"
+grep -qF -- "worktree=$repo/.worktrees/feat-acct2 account=default brief=" "$tmp/log" ||
+  fail "--account default: not recorded: $(cat "$tmp/log")"
+! grep -q CLAUDE_CONFIG_DIR "$tmp/log" && [[ $(cat "$tmp/config") == none ]] ||
+  fail "--account default: launched with a config dir: $(cat "$tmp/log" "$tmp/config")"
+printf "Use the caller's account.\n" >"$tmp/brief acct3.md"
+rm -f "$tmp/log"
+(unset COS_LEAD_CONFIG; CLAUDE_CONFIG_DIR="$tmp/chief config" start acct3 >/dev/null) || fail "caller's account: exited $?"
+grep -qF -- "worktree=$repo/.worktrees/feat-acct3 account=$tmp/chief config brief=" "$tmp/log" &&
+  grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/chief config --settings" "$tmp/log" || fail "caller's account: $(cat "$tmp/log")"
 
 # An agy chief: its conversation is the owner, and Reason finds its address as an antigravity session.
 printf 'Do g.\n' >"$tmp/brief g.md"
@@ -547,7 +585,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $guard --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -563,7 +601,7 @@ done
 printf 'Run the skills.\n' >"$tmp/brief s.md"
 rm -f "$tmp/log"
 start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
-grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
 
 grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
@@ -574,7 +612,7 @@ done
 printf 'Prove it locally.\n' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"
-grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
 profile_heading='## Profile: poteto'
@@ -610,7 +648,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
@@ -1011,6 +1049,28 @@ jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.
 rm -f "$tmp/log"
 recover >/dev/null || fail "auto recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
+# --recover keeps the task's account, whatever COS_LEAD_CONFIG its caller has, and refuses --account; a task with
+# none recorded (one started before accounts) takes the caller's.
+refuses "recover --account" "cos-start: $usage" --recover r --account work
+jq --arg a "$HOME/.claude-work" '.fields.account = $a' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+for caller in "" "$tmp/other config"; do
+  : >"$tmp/workers"
+  rm -f "$tmp/log"
+  COS_LEAD_CONFIG=$caller recover >/dev/null || fail "work recover ($caller): exited $?"
+  grep -qF -- "--env CLAUDE_CONFIG_DIR=$HOME/.claude-work --" "$tmp/log" && ! grep -qF "other config" "$tmp/log" ||
+    fail "work recover ($caller): $(cat "$tmp/log")"
+done
+jq '.fields.account = "default"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log" "$tmp/config"
+COS_LEAD_CONFIG="$tmp/other config" CLAUDE_CONFIG_DIR="$tmp/chief config" recover >/dev/null || fail "default recover: exited $?"
+! grep -q CLAUDE_CONFIG_DIR "$tmp/log" && [[ $(sort -u "$tmp/config") == none ]] ||
+  fail "default recover: launched with a config dir: $(cat "$tmp/log" "$tmp/config")"
+jq 'del(.fields.account)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+COS_LEAD_CONFIG="$tmp/other config" recover >/dev/null || fail "recover, no account: exited $?"
+grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/other config --" "$tmp/log" || fail "recover, no account: $(cat "$tmp/log")"
 # An unknown mode refuses --recover of a lost conversation (no rex-agents record with a conversation) before
 # wt-impl refreshes the worktree; one whose record holds a conversation is refreshed and resumes with its flags.
 jq '.fields.profile = "badmode" | .fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
