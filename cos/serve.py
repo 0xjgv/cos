@@ -115,7 +115,7 @@ def distill_due(now, last, failed):
     if now.weekday() not in DISTILL_DAYS or now.hour < DISTILL_HOUR or last == today:
         return False
     return not failed or failed[0] != today or \
-        failed[1] < DISTILL_ATTEMPTS and (now - failed[2]).total_seconds() >= DISTILL_RETRY_S
+        (failed[1] < DISTILL_ATTEMPTS and (now - failed[2]).total_seconds() >= DISTILL_RETRY_S)
 
 
 def distill_record():

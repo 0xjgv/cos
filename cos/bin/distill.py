@@ -91,7 +91,7 @@ def utf8(text):
 
 def closed_tasks(state, since):
     """<ledger>/<task> for each task retro reads, straight from each ledger's events.jsonl (a dir not starting with a
-    dot, as retro's glob): its last set of a state is done or dropped at or after since, and it is no request. A
+    dot, as retro's glob): the last `set` of its state is done or dropped at or after since, and it is no request. A
     line that is no JSON object is skipped."""
     found = []
     for ledger in sorted(os.listdir(state)):

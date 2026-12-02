@@ -1004,8 +1004,8 @@ def _distill_problems():
     last, failed = serve_loop.distill_record()
     if failed:
         day, attempts, _ = failed
-        return {"distill": f"cos distill failed on {day} ({attempts} attempt{'s' * (attempts != 1)}); see "
-                           f"{profile_config.state_root()}/distill/{day}.log"}
+        return {"distill": f"cos distill failed on {day} ({attempts} {'attempt' if attempts == 1 else 'attempts'}); "
+                           f"see {profile_config.state_root()}/distill/{day}.log"}
     try:
         age = (datetime.date.today() - datetime.date.fromisoformat(last)).days
     except ValueError:
