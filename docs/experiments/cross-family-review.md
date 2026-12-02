@@ -25,8 +25,9 @@ Frozen diffs from ledger-era cos PRs (2026-11-30 on), each with the task's brief
 - Clean controls: merged PR heads with no later fix found, to measure false positives on code that held up.
 
 Ground truth (the known defects at each head, with root cause, location, severity, who found it and the fixing commit) is written from git history, GitHub threads and the ledger before any review runs.
-`found_by` matters: the Codex GitHub bot reviews these PRs, so a defect it found favors a Codex reviewer.
-Results are reported with and without the defects the Codex bot found.
+`found_by_family` matters: a known defect was first spotted by some model (the Codex GitHub bot, a lead's Claude `/code-review`, a dx panel of two Codex reviewers and one Claude reviewer), and a defect that one family already found favors a reviewer of that family.
+So recall is also reported per stratum: defects first found by Claude, by Codex, and by neither (live operation, the human, tests).
+Four known defects depend on facts outside the repository (how a given Claude Code or agy version behaves, what zsh reads at start); they are tagged `outside` and recall is reported with and without them.
 
 ### Reviewers
 
@@ -85,11 +86,41 @@ A task class adopts cross-family pairing when the cross-family reviewer, added t
 4. Its wall time per review is at most 25 minutes, so it fits beside the lead's own review without delaying the PR.
 
 A class with fewer than four diffs gets no verdict, only the counts.
+The pilot diffs are d03 and d12, chosen before any review for their median size; they count in the raw tables but not toward the four bars.
 If no class clears the bars, the recommendation is not to build cross-family pairing.
 
 ## Corpus
 
-Filled from ground truth before any review runs.
+19 frozen diffs from cos PRs #151-#189: 14 with 48 known defects (3 blockers), and 5 clean controls.
+Every builder was a Claude lead.
+Known defects by the family that first spotted them: Claude 24, Codex 17 (10 by the Codex GitHub bot, 7 by dx's Codex reviewers), neither 7 (live operation 4, the human 1, tests 1, mixed 1).
+By class: feature 13 diffs, bug-fix 5, test 1; no refactor or prompt-only diff qualified.
+Each head's brief was last written before the head's commit, so no brief carries a later fix.
+`cross-family-review.corpus.json` beside this file holds every known defect with its root cause, location, finder and fixing commit.
+
+| Id | PR | Class | Head | Lines +/- | Known defects | Blocker | Found by family | Outside-facts |
+|---|---|---|---|---|---|---|---|---|
+| d01 | #185 | bug-fix | `cbbdabd` | +638/-182 | 5 | 0 | claude | 0 |
+| d02 | #189 | feature | `1bf7ded` | +433/-103 | 5 | 1 | claude, codex, human | 0 |
+| d03 | #187 | feature | `261cbbd` | +296/-12 | 4 | 0 | claude, codex | 0 |
+| d04 | #167 | feature | `cf1392c` | +897/-10 | 5 | 0 | codex, operation | 2 |
+| d05 | #171 | bug-fix | `711ded9` | +247/-32 | 2 | 0 | codex | 0 |
+| d06 | #180 | feature | `63a28ae` | +827/-123 | 3 | 1 | claude, codex | 1 |
+| d07 | #170 | feature | `5280935` | +929/-74 | 3 | 0 | claude, codex, tests | 1 |
+| d08 | #158 | feature | `7b848b5` | +278/-17 | 3 | 0 | claude, codex | 0 |
+| d09 | #176 | bug-fix | `a03ba2e` | +86/-9 | 1 | 0 | claude | 0 |
+| d10 | #157 | feature | `ec0fd0c` | +418/-22 | 5 | 1 | codex | 0 |
+| d11 | #161 | feature | `bddddc7` | +78/-11 | 3 | 0 | codex, mixed | 0 |
+| d12 | #183 | feature | `581b3a2` | +680/-49 | 3 | 0 | claude | 0 |
+| d13 | #188 | feature | `6fd8d0b` | +834/-61 | 5 | 0 | claude | 0 |
+| d14 | #154 | bug-fix | `4d8d64d` | +34/-4 | 1 | 0 | claude | 0 |
+| c01 | #182 | feature | `1c8d0d0` | +337/-10 | 0 | 0 | - | 0 |
+| c02 | #178 | feature | `37015f7` | +177/-17 | 0 | 0 | - | 0 |
+| c03 | #184 | bug-fix | `b17701e` | +139/-20 | 0 | 0 | - | 0 |
+| c04 | #177 | test | `11023d7` | +117/-10 | 0 | 0 | - | 0 |
+| c05 | #151 | feature | `0298723` | +54/-7 | 0 | 0 | - | 0 |
+
+Candidates were rejected for size (over about 1500 lines), no brief, no clean single head, or a fix already in the first commit.
 
 ## Results
 
