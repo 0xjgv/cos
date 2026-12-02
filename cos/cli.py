@@ -24,7 +24,8 @@ from .bin import ingress, prstate
 from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
-from .chief import launch as launch_chief
+from . import memory as chief_memory
+from .chief import launch as launch_chief, repo, side_open
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
@@ -167,14 +168,27 @@ HELP = (
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
+        ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
+         "shared folder", "w", ("memory migrate [--config <dir>]...",), (
+            "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
+            "cos-<repo dir>); run this once in the repo, by hand: nothing migrates on its own",
+            "it copies each config dir's projects/<repo path>/memory there ($CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each ~/.claude-<account> "
+            "with projects/, or each `--config <dir>`), renames it memory.pre-cos and links its path to the folder",
+            "a file that differs from one already there is kept beside it as <name>.<config dir><ext>, and MEMORY.md "
+            "gains the lines it lacks; nothing is deleted",
+            "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]",
+            "[--profile <name>|default] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
+            "[--check <cmd>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
-            "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
+            "`--profile <name>` takes one from `cos profiles`; `--harness <spec> --why <reason>` sets the model and effort, "
+            "within the limits in ~/.config/cos/limits.json",
             "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
+            "`--account <name>` runs a Claude lead on ~/.claude-<name>, `default` on ~/.claude; none: $COS_LEAD_CONFIG, "
+            "else $CLAUDE_CONFIG_DIR, else default",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
             "and `cos evidence` requires at the PR head",
@@ -273,11 +287,16 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
-        ("side", "<ledger>", "the chief's side pane: what needs you, and the open requests", "w", ("side <ledger>",), (
+        ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
+         ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal",
             "its keys decide the top item as `cos queue --next`'s do, through the same code",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
-            "it refuses inside an agent, as `cos decide` does")),
+            "it refuses inside an agent, as `cos decide` does",
+            "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
+            "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
+            "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
+            "to fix it")),
         ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
          "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
             "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
@@ -409,7 +428,7 @@ ENV = """the environment cos reads
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
-                          (default $CLAUDE_CONFIG_DIR, then ~/.claude)
+                          (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
                           `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
@@ -482,6 +501,14 @@ def prompt(args):
         text = text.replace("CHIEF", args[2])
     sys.stdout.write(text)
     return 0
+
+
+def memory(args):
+    given = args[2::2]
+    if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
+        print(usage("memory"), file=sys.stderr)
+        return 2
+    return chief_memory.migrate(*repo(), given or chief_memory.configs())
 
 
 def launch_profile(args):
@@ -1111,6 +1138,31 @@ def _launchd_domain(label):
 
 
 CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
+PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged poteto profile
+
+
+def _account_lines(config):
+    """(text, problem) per line on the Claude Code account config: its login, Reason and pstack, which a lead there
+    needs."""
+    def read(path):
+        try:
+            found = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    state, q = read(config / ".claude.json"), shlex.quote(str(config))
+    servers, plugins = state.get("mcpServers"), read(config / "plugins/installed_plugins.json").get("plugins")
+    # A missing pstack is a note: only a poteto lead needs it.
+    checks = ((state.get("oauthAccount"), True, "logged in",
+               f"not logged in, so a lead there stops at its first turn; run `CLAUDE_CONFIG_DIR={q} claude` and /login"),
+              (isinstance(servers, dict) and "reason-network" in servers, True, "on Reason Network",
+               "no reason-network MCP server, so cos cannot wake a lead there; run "
+               f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
+              (isinstance(plugins, dict) and PSTACK in plugins, False, f"{PSTACK} installed",
+               f"no {PSTACK} plugin, so a poteto lead there lacks pstack; run "
+               f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
+    return [(f"account {config}: {good if ok else bad}", need and not ok) for ok, need, good, bad in checks]
 
 
 def _launch_lines():
@@ -1150,11 +1202,16 @@ def _launch_lines():
         if not gaps:
             out.append((f"rex-agents launch: {', '.join(lacks)}", False))
 
+    # Besides this shell's config, each account a lead can run on: COS_LEAD_CONFIG and each ~/.claude-<name> holding
+    # .claude.json, which cos start --account <name> takes.
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     lead = os.environ.get("COS_LEAD_CONFIG")
-    for config in [home] + ([Path(lead)] if lead and Path(lead) != home else []):
+    accounts = ([Path(lead)] if lead else []) + sorted(f.parent for f in Path.home().glob(".claude-*/.claude.json"))
+    for config in dict.fromkeys([home, *accounts]):
         if not config.is_dir():
             continue
+        if config != home:
+            out += _account_lines(config)
         settings = config / "settings.json"
         try:
             hooks = json.loads(settings.read_text()).get("hooks") or {}
@@ -1549,7 +1606,7 @@ def install_launchd(args):
     return int(failed)
 
 
-HANDLERS = {"chief": launch_chief, "directory": directory, "pr": pr,
+HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
@@ -1559,6 +1616,8 @@ HANDLERS = {"chief": launch_chief, "directory": directory, "pr": pr,
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
+    if command == "side" and rest[:1] == ["--open"]:
+        return side_open(rest[1:])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":

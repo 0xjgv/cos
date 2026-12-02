@@ -572,12 +572,12 @@ def run(ledger):
 
 def main(argv):
     if len(argv) != 1 or argv[0].startswith("-"):
-        print("usage: cos side <ledger>", file=sys.stderr)
+        print("usage: cos side <ledger>\n       cos side --open [<ledger>]", file=sys.stderr)
         return 2
     why = review_queue.agent()
     if why:
-        print(f"cos side: only the human decides, and {why}; nothing shown. `cos chief` opens it without them.",
-              file=sys.stderr)
+        print(f"cos side: only the human decides, and {why}; nothing shown. "
+              "`cos side --open` opens it beside the chief without them.", file=sys.stderr)
         return 3
     if not sys.stdin.isatty():
         print("cos side: it reads keys from a terminal", file=sys.stderr)
