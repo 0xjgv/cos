@@ -16,16 +16,21 @@ from cos.bin import terms  # noqa: E402
 
 AGENTS = ROOT / "cos" / "agents"
 SCRIPT = ROOT / "cos" / "bin" / "terms.py"
+LEAD = AGENTS / "profiles" / "lead"
+CODEX_FILES = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
 
 
-def bash_terms(parent, kind="claude-code", profile=(), plugin="", inline=(), codemode=False):
-    """The terms file as cos start's bash steps wrote it before terms.py rendered it."""
+def bash_terms(parent, kind="claude-code", profile=(), lead="", plugin="", inline=(), codemode=False):
+    """The terms file as cos start's bash steps write it to the end of a brief: profile is PROFILE.md and its harness
+    overlay, each a sed of its own since sed numbers lines across its files, lead the LEAD.md beside them."""
     q, chief = shlex.quote, f"s#CHIEF#{parent or 'none'}#g"
+    fill = f"-e {q(chief)} -e {q(f's#PLUGIN#{plugin}#g')}"
     steps = [f"{{ cat {q(str(AGENTS / 'harness' / f'{kind}.md'))}; echo; sed {q(chief)} {q(str(AGENTS / 'lead.md'))}; }}"]
-    if profile:
-        steps.append(f"sed -e '1,/^---$/d' -e {q(chief)} -e {q(f's#PLUGIN#{plugin}#g')} {' '.join(map(q, profile))}")
-        if inline:
-            steps.append(f"awk 'FNR == 1 {{ print \"\" }} 1' {' '.join(map(q, inline))}")
+    steps += [f"sed -e '1,/^---$/d' {fill} {q(file)}" for file in profile]
+    if lead:
+        steps.append(f"sed {fill} {q(lead)}")
+    if inline:
+        steps.append(f"awk 'FNR == 1 {{ print \"\" }} 1' {' '.join(map(q, inline))}")
     if codemode:
         steps.append(f"sed {q(chief)} {q(str(AGENTS / 'lead-codemode.md'))}")
     return subprocess.run(["bash", "-c", "; ".join(steps)], capture_output=True, text=True, check=True).stdout
@@ -50,35 +55,61 @@ class Fixture(unittest.TestCase):
         (self.claude / "plugins").mkdir(parents=True)
         (self.claude / "plugins/installed_plugins.json").write_text(json.dumps({"plugins": {
             "pstack@cursor-plugins": [{"scope": "user", "installPath": str(self.plugin)}]}}))
+        # pstack's Codex plugin, installed and enabled at 0.9, for the lead profile's Codex overlay; a stub codex on
+        # PATH reports it, so terms.py run as a script finds it too.
+        self.codex_plugin = self.tmp / "codex/plugins/cache/pstack-claude/pstack/0.9"
+        for file in CODEX_FILES:
+            (self.codex_plugin / file).parent.mkdir(parents=True, exist_ok=True)
+            (self.codex_plugin / file).write_text(f"codex {file} body\n")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "codex").write_text("#!/bin/sh\n"
+                                       '[ "$*" = "plugin list --marketplace pstack-claude --json" ] || exit 2\n'
+                                       """echo '{"installed": [{"pluginId": "pstack@pstack-claude", "enabled": true, """
+                                       """"version": "0.9"}]}'\n""")
+        (self.bin / "codex").chmod(0o755)
+        os.environ.update(CODEX_HOME=str(self.tmp / "codex"), PATH=f"{self.bin}:{os.environ['PATH']}")
+
+    def lead_terms(self, parent, kind="claude", codemode=False):
+        """The lead profile's terms on harness kind as cos start's bash steps write them: PROFILE.md, the kind's
+        overlay, LEAD.md, then the plugin files the overlay inlines."""
+        plugin, inline = ((self.codex_plugin, CODEX_FILES) if kind == "codex" else
+                          (self.plugin, ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md")))
+        return bash_terms(parent, kind="codex" if kind == "codex" else "claude-code", codemode=codemode,
+                          profile=(str(LEAD / "PROFILE.md"), str(LEAD / f"on-{kind}.md")), lead=str(LEAD / "LEAD.md"),
+                          plugin=str(plugin), inline=tuple(str(plugin / file) for file in inline))
 
 
 class RenderTests(Fixture):
-    def test_a_plain_lead_is_the_claude_preface_then_lead_md_under_its_parent(self):
+    def test_a_lead_with_no_profile_runs_the_lead_profile_under_its_parent(self):
+        # Every lead runs a profile: a task recorded with none renders as cos start launches it, the lead's.
         for parent in ("me/cos-chief-home", ""):
-            self.assertEqual(terms.lead(parent), bash_terms(parent), parent)
+            self.assertEqual(terms.lead(parent), self.lead_terms(parent), parent)
+            self.assertEqual(terms.lead(parent, profile="lead"), terms.lead(parent), parent)
         self.assertIn("the Reason address `none`", terms.lead(""))
 
     def test_a_model_over_the_limits_or_retired_still_renders_its_terms(self):
         # Rendering is not a launch: cos terms --hook must not go quiet when the limits or the retired list change.
         (self.config / "cos").mkdir(parents=True, exist_ok=True)
         (self.config / "cos" / "limits.json").write_text('{"version": 1, "max_effort": {"*": "low"}}')
-        self.assertEqual(terms.lead("me/x", harness="claude:opus:xhigh"), bash_terms("me/x"))
+        self.assertEqual(terms.lead("me/x", harness="claude:opus:xhigh"), self.lead_terms("me/x"))
         with mock.patch.object(terms.profiles, "RETIRED", ("claude-opus-*",)):
-            self.assertEqual(terms.lead("me/x", harness="claude:opus:medium"), bash_terms("me/x"))
+            self.assertEqual(terms.lead("me/x", harness="claude:opus:medium"), self.lead_terms("me/x"))
 
-    def test_a_codex_lead_gets_the_codex_preface(self):
-        self.assertEqual(terms.lead("me/x", harness="codex:gpt-6.1-sol"), bash_terms("me/x", kind="codex"))
+    def test_a_codex_lead_gets_the_codex_preface_and_the_codex_overlay(self):
+        got = terms.lead("me/x", harness="codex:gpt-6.2-sol:high")
+        self.assertEqual(got, self.lead_terms("me/x", kind="codex"))
+        self.assertIn(f"`{self.codex_plugin}`", got)
+        self.assertNotIn("You work in poteto-mode", got)  # the Claude overlay's
 
     def test_a_profile_adds_its_terms_lead_md_and_inline_files_before_the_code_mode_terms(self):
-        profile = AGENTS / "profiles" / "poteto"
-        got = terms.lead("me/x", profile="poteto", codemode=True)
-        self.assertEqual(got, bash_terms("me/x", profile=(str(profile / "PROFILE.md"), str(profile / "LEAD.md")),
-                                         plugin=str(self.plugin), codemode=True,
-                                         inline=(str(self.plugin / "skills/poteto-mode/SKILL.md"),
-                                                 str(self.plugin / "docs/harness/claude-code.md"))))
+        got = terms.lead("me/x", profile="lead", codemode=True)
+        self.assertEqual(got, self.lead_terms("me/x", codemode=True))
         self.assertIn(f"`{self.plugin}`", got)
         self.assertNotIn("PLUGIN", got)
         self.assertNotIn("CHIEF", got)
+        # A task recorded under the lead's old name renders the lead's terms.
+        self.assertEqual(terms.lead("me/x", profile="poteto", codemode=True), got)
 
     def test_inline_files_end_with_a_newline_and_an_empty_one_adds_nothing(self):
         files = [self.tmp / "a.md", self.tmp / "empty.md", self.tmp / "b.md"]
@@ -106,11 +137,12 @@ class CliTests(Fixture):
         return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=dict(os.environ))
 
     def test_lead_prints_the_terms(self):
-        got = self.run_terms("lead", "--parent", "me/x", "--profile", "poteto", "--code-mode")
+        got = self.run_terms("lead", "--parent", "me/x", "--profile", "lead", "--code-mode")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, terms.lead("me/x", profile="poteto", codemode=True))
-        self.assertEqual(self.run_terms("lead", "--parent", "", "--harness", "codex:gpt-6.1-sol").stdout,
-                         terms.lead("", harness="codex:gpt-6.1-sol"))
+        self.assertEqual(got.stdout, self.lead_terms("me/x", codemode=True))
+        got = self.run_terms("lead", "--parent", "", "--harness", "codex:gpt-6.2-sol:high")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, self.lead_terms("", kind="codex"))
 
     def test_usage_errors_exit_2_and_a_profile_that_does_not_resolve_1(self):
         for args in ([], ["lead"], ["lead", "--parent"], ["lead", "--parent", "x", "--bogus"], ["bogus"],
@@ -126,8 +158,7 @@ class CliTests(Fixture):
 class HookTests(Fixture):
     def setUp(self):
         super().setUp()
-        self.bin, self.task = self.tmp / "bin", self.tmp / "task.json"
-        self.bin.mkdir()
+        self.task = self.tmp / "task.json"
         (self.bin / "ledger").write_text(f"""#!/bin/sh
 echo "$*" >>{shlex.quote(str(self.tmp / "ledger.log"))}
 [ -e {shlex.quote(str(self.task))} ] || {{ echo '{{"error": "unknown_task"}}' >&2; exit 1; }}
@@ -140,7 +171,7 @@ cat {shlex.quote(str(self.task))}
         """The hook's stdout, run as Claude Code runs it: the script, a resume payload on stdin."""
         got = subprocess.run([str(SCRIPT), "--hook"], input='{"hook_event_name": "SessionStart", "source": "resume"}',
                              capture_output=True, text=True, timeout=30,
-                             env=dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LEDGER_AS="t1",
+                             env=dict(os.environ, LEDGER_AS="t1",
                                       **{"LEDGER_DIR": str(self.tmp / "state" / "ledger"), **env}))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         return got.stdout

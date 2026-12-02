@@ -1,0 +1,48 @@
+
+===== Claude lead, COS_LEAD_CONFIG=<scratch>/claude-lead
+$ plain ... | grep --env
+--env LEDGER_AS=probe-claude
+--env COS_ROLE=lead
+--env CLAUDE_CONFIG_DIR=/private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.ZaJjdB/claude-lead
+
+===== Codex lead, COS_LEAD_CONFIG and CODEX_HOME=<scratch>/codex-lead
+$ plain ... --harness codex:... | grep --env
+--env LEDGER_AS=probe-codex
+--env COS_ROLE=lead
+--env CLAUDE_CONFIG_DIR=/private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.ZaJjdB/claude-lead
+--env CODEX_HOME=/private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.ZaJjdB/codex-lead
+
+===== Codex lead, no CODEX_HOME
+$ plain ... --harness codex:... | grep --env
+--env LEDGER_AS=probe-codex2
+--env COS_ROLE=lead
+
+===== cos start's account lines
+$ grep -n 'COS_LEAD_CONFIG\|CODEX_HOME' cos/bin/cos-start
+265:  [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
+266:  [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
+
+===== rex-agents: a Claude worker inherits the driver's CLAUDE_CONFIG_DIR; Codex gets only what --env names
+$ grep
+244:        config = dict(a.split("=", 1) for a in argv[1:at]).get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR")
+247:                        "Launch with --env CLAUDE_CONFIG_DIR=DIR naming one that does")
+753:        config_dir = next((value for key, _, value in env if key == "CLAUDE_CONFIG_DIR"), None)
+754:        if kind == "claude" and not config_dir and (config_dir := os.environ.get("CLAUDE_CONFIG_DIR")):
+755:            env.append(("CLAUDE_CONFIG_DIR", "=", config_dir))
+953:                # KEY= removes KEY: the default Claude account is CLAUDE_CONFIG_DIR unset, not set to ~/.claude.
+
+===== agy: account and config root (help only; no usage call)
+$ agy --help | grep -i -e project -e remote; ls ~/.gemini (names only)
+Usage of agy:
+  --new-project                   Create a new project for this session
+  --project                       Project ID or project name for the current CLI session
+  --remote-agent                  Run this session's conversations using remote agents; --project then names a remote project by ID or name, otherwise they open in this machine's default remote project
+  usage           Show account quota usage
+AGENTS.md
+antigravity-cli
+config
+sandbox
+
+===== cos: any agy account variable?
+$ grep -rn GEMINI cos/
+/Users/juan/Code/cos/.worktrees/feat/harness-pick/cos/bin/doorbell.py:46:        return json.loads((Path.home() / ".gemini/antigravity-cli/settings.json").read_text()).get("editorMode") == "vim"

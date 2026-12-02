@@ -1,0 +1,36 @@
+===== harness contract, terms cases (chief launches; each a subTest per harness)
+test_a_chief_gets_its_terms_and_preface_in_its_harness_form (tests.test_harness_contract.Contract.test_a_chief_gets_its_terms_and_preface_in_its_harness_form) ... ok
+test_the_terms_name_no_harness_tool_and_each_harness_has_its_preface (tests.test_harness_contract.Contract.test_the_terms_name_no_harness_tool_and_each_harness_has_its_preface) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.033s
+
+OK
+[exit 0]
+
+===== cos start: the lead preface is Claude Code unless the kind is codex
+235:  # The lead's harness preface first: it says how that harness does what the terms name.
+236:  local preface=$pkg/agents/harness/claude-code.md
+237:  [[ $kind != codex ]] || preface=$pkg/agents/harness/codex.md
+238:  (( had )) || step terms "{ cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } $op $(q "$dest")"
+
+===== rex-agents: --append-system-prompt-file becomes --append-system-prompt= (Claude) or developer_instructions (Codex)
+58:            "group", "append_system_prompt", "settings", "host", "config")
+691:               env=None, permission_mode=None, disallowed_tools=None, group=None, append_system_prompt=None,
+728:        if append_system_prompt is not None and "\0" in append_system_prompt:
+793:        if append_system_prompt is not None:
+795:            argv += ([f"--append-system-prompt={append_system_prompt}"] if kind == "claude"
+796:                     else ["-c", "developer_instructions=" + toml_string(append_system_prompt)])
+
+===== cos chief: an agy chief gets its terms as a custom agent (--add-dir, --agent)
+30:AGY_AGENT = "cos-chief"
+41:name: {AGY_AGENT}
+266:def agy_folder(ledger, terms):
+270:    plugin = root / "plugins" / AGY_AGENT
+273:    (root / "agents" / f"{AGY_AGENT}.md").write_text(AGY_FRONTMATTER + terms + "\n")
+281:    (plugin / "plugin.json").write_text(json.dumps({"name": AGY_AGENT, "description": "cos chief hooks and Reason"}))
+467:            folder = ["--add-dir", str(agy_folder(ledger, prompt)), "--agent", AGY_AGENT] if session else []
+
+===== live canaries
+codex-exec.txt: MARMALADE-17
+agy-print.txt: "response":"conv=292ccf1c-5a39-48fe-96bc-1c0b3de1cc23 as=probe-agy role=lead\nTANGERINE-42\n"

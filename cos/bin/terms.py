@@ -42,18 +42,18 @@ def chief(kind):
 
 
 def lead(parent, profile="", harness="", worktree="", codemode=False):
-    """A lead's terms: its harness's preface, lead.md, the profile's terms (PROFILE.md's body, then LEAD.md) and its
-    inline files, each after an empty line, then the Code Mode terms. CHIEF is the parent's address (`none` with
-    none), PLUGIN the profile's plugin directory."""
+    """A lead's terms: its harness's preface, lead.md, the profile's terms (PROFILE.md's body and its harness overlay's,
+    then LEAD.md) and its inline files, each after an empty line, then the Code Mode terms. The profile is the lead's
+    when none is given, as for cos start. CHIEF is the parent's address (`none` with none), PLUGIN the profile's plugin
+    directory."""
     out = profiles.resolve(profile, harness or None, worktree or None, launch=False)
     chief_at = parent or "none"
     preface = "codex.md" if out["kind"] == "codex" else "claude-code.md"
     parts = [read(f"harness/{preface}") + "\n", ended(read("lead.md")).replace("CHIEF", chief_at)]
-    if profile:
-        beside = Path(out["path"]).parent / "LEAD.md"
-        for text in (out["terms"], beside.read_text() if beside.is_file() else ""):
-            parts.append(ended(text).replace("CHIEF", chief_at).replace("PLUGIN", out["plugin_dir"]))
-        parts += ["\n" + ended(text) for text in (Path(f).read_text() for f in out["inline"]) if text]
+    beside = Path(out["path"]).parent / "LEAD.md"
+    for text in (out["terms"], beside.read_text() if beside.is_file() else ""):
+        parts.append(ended(text).replace("CHIEF", chief_at).replace("PLUGIN", out["plugin_dir"]))
+    parts += ["\n" + ended(text) for text in (Path(f).read_text() for f in out["inline"]) if text]
     if codemode:
         parts.append(ended(read("lead-codemode.md")).replace("CHIEF", chief_at))
     return "".join(parts)

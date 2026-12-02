@@ -1,18 +1,28 @@
-`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors),
+`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors, `agy` and `antigravity` refused with why),
 a user profile winning a name clash,
+the packaged `lead` for a launch that names no profile (`profiles.py resolve` with no name too) and `default` no profile,
+`poteto` and `poteto-sol`,
+names open tasks recorded,
+resolving to `lead` (`poteto-sol` on `codex:gpt-6.2-sol:high` unless the task's harness wins, and a user profile of that name winning over the alias),
 and the settings from `skills` (every other found skill off, `agent-browser` and `teammates` kept),
-`skills_on` (each name on, alone and over the `skills` list, the packaged `poteto`'s four wrapper skills),
+`skills_on` (each name on, alone and over the `skills` list, the packaged `lead`'s four wrapper skills on Claude),
 `plugins` (true or false per installed plugin) and `memory` (default and override),
-`permission_mode` (the key's value,
-empty when absent,
-`bypassPermissions` in the packaged `poteto`,
-whose description and terms set no subagent model,
-leaving it to the user's `pstack-models.md`,
-and a mode outside `claude --permission-mode`'s choices refused,
-`profiles.py resolve` exiting 3 for it),
-`inline` (`PLUGIN/` and absolute files in order, the packaged `poteto`'s skill and adapter, a missing or relative file refused),
+`permission_mode` (the key's value, empty when absent, `bypassPermissions` in the packaged `lead`, whose description and terms set no subagent model, leaving it to the user's `pstack-models.md`, and a mode outside `claude --permission-mode`'s choices refused, `profiles.py resolve` exiting 3 for it),
+`inline` (`PLUGIN/` and absolute files in order, the packaged `lead`'s skill and adapter, a missing or relative file refused),
 codex profiles refusing them.
-The limits: the packaged default refuses every model over `xhigh` and Fable over `high`, naming the file and each rule broken (`*` only for a model no other pattern matches, else the strictest matching rule; Astra at `max` under the human's file), a profile's harness included;
+An overlay beside `PROFILE.md` (`on-claude.md`, `on-codex.md`) for the launch's harness: its keys win over `PROFILE.md`'s and pass the same checks for that harness, its terms follow `PROFILE.md`'s, and its path is the output's `overlay` (empty with none);
+an overlay may hold keys and no terms, while a `PROFILE.md` with none refuses;
+a profile with overlays refuses a harness it has none for;
+the packaged `lead` on Claude takes its Claude overlay,
+and on Codex its Codex overlay: the enabled Codex plugin's reported version's cache as `PLUGIN`,
+its skill and Codex adapter inlined,
+terms that name no model (they serve every `codex:*` harness),
+no Claude settings or permission mode,
+a missing inlined file or a plugin not installed and enabled refused.
+The limits: the packaged default refuses every model over `xhigh` and Fable over `high`,
+naming the file and each rule broken (`*` only for a model no other pattern matches, else the strictest matching rule; Astra at `max` under the human's file),
+a profile's harness included,
+and a bare profile runs any model within them;
 a user `limits.json` replaces it, a `none` cap parses and a model no pattern matches is uncapped;
 a malformed file (bad JSON, not an object, a version other than the integer 1, `max_effort` missing or not an object, an unknown effort) refuses every launch naming its path, `profiles.py resolve` exiting 1.
 A human's approval of an ask to the human naming `limit_override=<pattern>:<effort>` lets that task alone run a model the pattern matches up to that effort,

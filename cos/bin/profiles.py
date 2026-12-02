@@ -1,7 +1,10 @@
-"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
+"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms), and
+optionally an overlay per harness kind, `on-claude.md` or `on-codex.md`: its keys merge over PROFILE.md's and its terms follow
+them when a launch runs on that harness. A profile with overlays runs on their harnesses alone.
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
-JSON; `--task -` reads the task's `ledger show --json` from stdin, for the efforts a human allowed it.
+JSON, for profile <name> (the lead when none); `--task -` reads the task's `ledger show --json` from stdin, for the
+efforts a human allowed it.
 """
 import fnmatch
 import json
@@ -14,6 +17,13 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
+LEAD = "lead"  # the profile of a lead whose cos start names none
+# shortcut: the profiles open tasks recorded before poteto became the lead, as (profile, harness when the task records
+# none); drop one once no open task records it.
+ALIASES = {"poteto": (LEAD, None), "poteto-sol": (LEAD, "codex:gpt-6.2-sol:high")}
+KINDS = ("claude", "codex")
+AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
+       "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
 LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
@@ -60,7 +70,8 @@ def find(name):
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas."""
+    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas. An overlay may
+    hold keys alone; PROFILE.md needs terms."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -79,7 +90,7 @@ def parse(path):
     for key in ("skills", "skills_on", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
-    if not body.strip():
+    if path.name == "PROFILE.md" and not body.strip():
         raise Error(f"no terms in {path}")
     return meta, body
 
@@ -103,8 +114,10 @@ def parse_harness(spec):
     if "" in parts:
         raise Error(f"invalid harness spec '{spec}': empty segment")
     harness, model, effort = parts[0].lower(), parts[1], parts[2] if len(parts) == 3 else "medium"
-    if harness not in ("claude", "codex"):
-        raise Error(f"unknown harness '{parts[0]}'. Use one of: claude, codex")
+    if harness in ("agy", "antigravity"):
+        raise Error(AGY)
+    if harness not in KINDS:
+        raise Error(f"unknown harness '{parts[0]}'. Use one of: {', '.join(KINDS)}")
     # `none` and `minimal` are Codex's alone: `claude --effort` takes neither.
     efforts = [e for e in EFFORTS if harness == "codex" or e not in ("none", "minimal")]
     if effort not in efforts:
@@ -281,7 +294,41 @@ def inline_files(name, entries, plugin):
     return found
 
 
-def resolve(name="", harness=None, worktree=None, task=None, launch=True):
+def overlays(path):
+    """The overlay files beside a PROFILE.md, {kind: path}, in KINDS order."""
+    return {kind: path.parent / f"on-{kind}.md" for kind in KINDS if (path.parent / f"on-{kind}.md").is_file()}
+
+
+def fit(name, kind, harness="", worktree=None):
+    """What profile `name` needs on a harness kind: PROFILE.md's keys with the kind's overlay merged over them, checked
+    for that kind. `harness` names the launch's spec in a refusal, else the kind."""
+    path = find(name)
+    meta, terms = parse(path)
+    out = {"path": str(path), "overlay": "", "plugin_dir": "", "settings": {}}
+    found = overlays(path)
+    if found:
+        if kind not in found:
+            raise Error(f"profile {name} runs on {', '.join(found)}; not {kind}")
+        keys, body = parse(found[kind])
+        meta, terms, out["overlay"] = {**meta, **keys}, terms + body, str(found[kind])
+    harness = harness or kind
+    if kind != "claude":
+        given = [k for k in CLAUDE_ONLY if k in meta]
+        if given:
+            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {harness}")
+        if "codex_plugin" in meta:
+            out["plugin_dir"] = codex_plugin_dir(name, meta["codex_plugin"], worktree)
+    else:
+        if "codex_plugin" in meta:
+            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {harness}")
+        out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
+        out["settings"] = settings(meta, name, path, worktree)
+    out.update(terms=terms, inline=inline_files(name, meta.get("inline") or (), out["plugin_dir"]),
+               permission_mode=meta.get("permission_mode", ""))
+    return out
+
+
+def resolve(name=LEAD, harness=None, worktree=None, task=None, launch=True):
     """launch=False resolves only what the terms need (cos terms): a retired model or one over the limits is no
     reason to refuse them."""
     def launchable(spec):
@@ -289,31 +336,16 @@ def resolve(name="", harness=None, worktree=None, task=None, launch=True):
         if launch and retired(out["model"]):
             raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
         return out
+    name = name or LEAD  # a task recorded before every lead ran a profile records none
+    if name in ALIASES and not any((root / name / "PROFILE.md").is_file() for root, _ in roots()):
+        name, harness = ALIASES[name][0], harness or ALIASES[name][1]
     # A given harness before the profile, so a retired model stops a recover whose profile is gone.
     out = launchable(harness) if harness else None
-    meta, path, terms = {}, None, ""
-    if name:
-        path = find(name)
-        meta, terms = parse(path)
+    meta = parse(find(name))[0]
     out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
-               permission_mode=meta.get("permission_mode", ""))
     if launch:
         check_limits(out["model"], out["effort"], task)
-    if not name:
-        return out
-    if out["kind"] != "claude":
-        given = [k for k in CLAUDE_ONLY if k in meta]
-        if given:
-            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
-        if "codex_plugin" in meta:
-            out["plugin_dir"] = codex_plugin_dir(name, meta["codex_plugin"], worktree)
-    else:
-        if "codex_plugin" in meta:
-            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
-        out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
-        out["settings"] = settings(meta, name, path, worktree)
-    out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])
+    out.update(fit(name, out["kind"], out["harness"], worktree), name=name)
     return out
 
 
