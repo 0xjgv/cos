@@ -6,7 +6,9 @@ Code's own registry, <config>/sessions/<pid>.json, gives its version and its sta
 gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the installed binary,
 with no SessionEnd. /restart refuses while Remote Control is connected, so only that refusal gets Remote Control
 disconnected and /restart typed again (it reconnects by itself after); a build without /restart keeps it. A chief is
-told once per version and never restarted."""
+told once per version and never restarted. A worker cos cannot restart (a shell held SHELL_S, CAP failed tries, no
+/restart) is reported once per installed version: to the chief of the task it leads, else to the human by pop-up. A
+record outlives a pass that misses its session (a failed pane read) until the session is unseen FORGET_S."""
 import json
 import os
 import re
@@ -15,8 +17,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import deliver
 import effects
-from revive import records
+from revive import popup, records
 
 USAGE = "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto"
 CLAUDE = Path.home() / ".local/bin/claude"
@@ -24,6 +27,8 @@ CLAUDE = Path.home() / ".local/bin/claude"
 IDLE_S = 120
 BUSY = {"busy": "mid-turn", "shell": "a background shell or Monitor runs", "waiting": "waits on a human"}
 CAP, RETRY_S = 3, 600  # tries per session and installed version, this far apart; then it waits for a human
+SHELL_S = 3600  # a worker whose status stays shell this long is reported: it never reaches idle by itself
+FORGET_S = 86400  # a session's record outlives passes that miss it this long: one failed read must not re-alert
 STEP_S, ANSWER_S, RESTART_S = 0.5, 10, 30
 PROMPT = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"  # ❯, Claude Code's prompt
 DISCONNECT = "Disconnect this session"
@@ -426,6 +431,31 @@ def workers(name=None):
     return found
 
 
+def alert(s, to, why):
+    """Who was told that cos cannot move the stale worker s onto to, and why: the chief of the task it leads, else the
+    human by pop-up, also when a ledger cannot be read (no chief can be found without its board); None when no one
+    was reached, so the next pass tries again."""
+    import review_queue  # here, not at the top: review_queue imports restart
+    found = deliver.lead_of(s["conv"])
+    found = None if found is effects.READ_FAILED else found
+    task = f" It leads {found[1].get('lead') or found[1]['id']} in {Path(found[0]).name}." if found else ""
+    text = (f"cos restart-stale: {s['name']} ({s['conv']}) runs Claude Code {s['version']}, not the installed {to}, "
+            f"and cos cannot restart it: {why}.{task}")
+    if found and review_queue.send_chief(found[0], text)[0]:
+        return "its chief"
+    return "the human by pop-up" if popup(text) else None
+
+
+def stalled(s, r, to, kind, why):
+    """alert() once per session, installed version (r, its record, starts over on a new one) and kind of stall."""
+    if kind in r.get("alerted", []):
+        return
+    who = alert(s, to, why)
+    if who:
+        r["alerted"] = r.get("alerted", []) + [kind]
+        print(f"{s['name']}: alerted {who}: {why}")
+
+
 @contextmanager
 def nullrecords():
     yield {}, lambda: None
@@ -455,6 +485,7 @@ def main(argv):
             r = recs.get(s["conv"])
             if not r or r.get("to") != to:
                 r = recs[s["conv"]] = {"to": to, "tries": []}
+            r["seen"] = now()
             if what == "tell":
                 if dry:
                     print(label + f"would tell it runs {s['version']}, not {to}")
@@ -464,15 +495,22 @@ def main(argv):
                 continue
             if what != "restart":
                 print(label + what.replace("wait:", "waits:", 1))
+                held = now() - s["since"] if s["since"] else 0
+                if not dry and s["status"] == "shell" and held >= SHELL_S:
+                    stalled(s, r, to, "shell", f"its background shell or Monitor has run {int(held // 3600)} h; "
+                                               "stop it, or restart the session by hand with /restart")
                 continue
             if dry:
                 print(label + f"would restart {s['version']} -> {to}")
                 continue
             if r.get("cannot"):
                 print(label + "cannot restart: " + CANNOT)
+                stalled(s, r, to, "cannot", CANNOT)
                 continue
             if len(r["tries"]) >= CAP:
                 print(label + f"stopped after {CAP} tries on {to}; restart it by hand")
+                stalled(s, r, to, "cap", f"{CAP} tries to /restart it failed"
+                        + (f", the last: {r['why']}" if r.get("why") else "") + "; restart it by hand")
                 continue
             if r["tries"] and now() - r["tries"][-1] < RETRY_S:
                 print(label + f"waits: next try in {int(RETRY_S - (now() - r['tries'][-1]))} s")
@@ -488,8 +526,13 @@ def main(argv):
                 r["cannot"] = True
             elif not keyed:  # no key reached the pane: a race, not a try
                 r["tries"].pop()
-        if not name:  # a session current or gone needs no record
-            for conv in set(recs) - {s["conv"] for s in found if verdict(s, to, now()) != "current"}:
+            else:
+                r["why"] = why  # the last failed try's, for the alert at CAP
+        if not name:  # a session current, or unseen FORGET_S, needs no record
+            current = {s["conv"] for s in found if verdict(s, to, now()) == "current"}
+            seen = {s["conv"] for s in found}
+            for conv in [c for c in recs
+                         if c in current or c not in seen and now() - recs[c].get("seen", 0) > FORGET_S]:
                 del recs[conv]
     return 1 if failed and not auto else 0
 

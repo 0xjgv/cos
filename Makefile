@@ -16,6 +16,7 @@ test: export COS_RESTATE_INGRESS = http://127.0.0.1:9
 test: export COS_RESTATE_ADMIN = http://127.0.0.1:9
 test: export BUMP = leaked-bump
 test: export COS_ROLE = leaked-cos-role
+test: export REASON_NETWORK = /nonexistent/leaked-reason-network
 test:
 	$(PYTHON) scripts/reflow.py --check README.md AGENTS.md tests/*.md $(wildcard changes/*.md)
 	@set -e; for t in tests/*.sh; do bash "$$t"; done

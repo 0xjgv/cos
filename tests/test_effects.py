@@ -417,5 +417,20 @@ class Guards(unittest.TestCase):
                          done.stderr)
 
 
+# Read at import, before any test can change the environment: make test sets BUMP to this.
+UNDER_MAKE_TEST = os.environ.get("BUMP") == "leaked-bump"
+
+
+class MakeTestEnv(unittest.TestCase):
+    @unittest.skipUnless(UNDER_MAKE_TEST, "runs under make test's environment")
+    def test_a_pop_up_under_make_test_reaches_no_one(self):
+        """make test points REASON_NETWORK where nothing runs: a test that forgets its Reason stub sends nothing."""
+        # First, so a missing guard fails here and the pop-up below never reaches the human.
+        self.assertFalse(os.access(effects.REASON, os.X_OK), f"{effects.REASON} runs: a test could pop up the human")
+        import deliver
+        with mock.patch.object(deliver.machine, "notify_to", return_value="someone/cos-actions"):
+            self.assertFalse(deliver.popup("cos: a test that forgot its stub"))
+
+
 if __name__ == "__main__":
     unittest.main()

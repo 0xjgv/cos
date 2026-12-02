@@ -7,5 +7,8 @@ both running each tick by default, and `off` for either in `machine.json` stoppi
 a part that stops (a failing `reason-network team`) ending the process with exit 1 and one `cos serve: host stopped` line;
 a second `cos serve` while one runs exiting 1 with one line naming `serve.lock`, and one started after the first is killed running;
 the orchestrator, its endpoint, host and cos commands stubbed in the child, running the endpoint on port 19080, the doctor, `cos revive --auto`, `cos watchdog --auto` and distill (`COS_AUTO_RESTART=0`), stamping the day in `.distill-ran`, and exiting 1 when the endpoint returns;
+one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;
+each loop stamping before its first wait, with no command run yet;
+a stamp that cannot be written printing one line each time while the loop goes on;
 distill's schedule on a fixed clock (Saturday and Sunday from 10:00, once a day);
 bad usage refused.

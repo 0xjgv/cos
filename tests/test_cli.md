@@ -16,8 +16,8 @@ whether `cos serve` runs `cos revive --auto`,
 `cos restart-stale --auto` and `cos watchdog --auto` and why (on by default, off from `machine.json`'s `auto_revive` or `auto_watchdog`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
-`com.0xjgv.cos` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
-a still-loaded retired job (distill, cos-durable, cos-doctor, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
+`com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
+a still-loaded retired job (distill, cos-durable, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
 for a LaunchDaemon,
 its `sudo launchctl bootout`;
 a loaded LaunchDaemon that differs from the job `cos install-launchd` staged in `<state root>/boot/` a problem naming the admin's commands, one that only lacks a variable staged empty none;
@@ -50,10 +50,23 @@ one `reason-network send --notify` per problem to `machine.json`'s notify person
 else to `who`'s: a problem that persists not sent again,
 one that cleared and came back sent again,
 a failed send or `who` sent again next run;
-only `.doctor-alerted.json` written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
+two runs at once (a stub send that sleeps) popping a problem up once;
+`cos serve` loops whose `.sweeps/<name>` stamps are older than the deadline each holds by the uptime clock it holds,
+one problem line naming each late loop with its mtime and deadline,
+the log and both restart commands,
+popped up once,
+not again when a third loop goes late,
+and printed by plain `cos doctor` too;
+a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
+a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
+an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
+only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),
-`cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server and `cos serve` jobs,
-every other machine's `cos serve --host-only` alone,
+`cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server,
+`cos serve` and doctor jobs,
+every other machine's `cos serve --host-only` and doctor jobs,
+the doctor job `cos doctor --alert` every 900 s (StartInterval, no KeepAlive or RunAtLoad) with PATH,
+REX_SERVER and COS_RESTATE_INGRESS and its own log,
 `machine.json` missing included,
 `com.0xjgv.cos` with PATH,
 REX_SERVER and COS_RESTATE_INGRESS,
@@ -64,11 +77,11 @@ a loaded job with the same file not reloaded, an unloaded one reloaded, and `--r
 a disabled job skipped and a failed bootstrap not stopping the next;
 a laptop's `--refresh` removing the retired distill,
 heartbeat,
-teammate host,
-doctor and durable jobs and one this cos never shipped,
+teammate host and durable jobs and one this cos never shipped,
 keeping restate-server and another program's,
+rewriting its old doctor job in place,
 and installing `com.0xjgv.cos` with PATH,
-REX_SERVER and COS_RESTATE_INGRESS from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the doctor's);
+REX_SERVER and COS_RESTATE_INGRESS from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the teammate host's);
 another cos's refresh calling no `launchctl`;
 with no gui domain the role's jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
 USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone, beside its COS_RESTATE_INGRESS),
@@ -76,7 +89,7 @@ the restate-server daemon's state dir kept,
 a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
 and the admin's commands printed in order (bootout and rm of each loaded retired daemon, then bootout of a loaded changed one, install and bootstrap);
-a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
+a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names and an unchanged doctor daemon left alone, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
 a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
 this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
 `cos watch` against a stub ingress (`PR.get`,
