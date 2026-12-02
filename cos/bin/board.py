@@ -33,11 +33,17 @@ def read():
     return ingress.objects("PR", "Branch", "Owner")
 
 
-def last(objects, url):
-    """url's PR as its PR object last read it in full, or None (no read yet, or a lifecycle-only read: no sha)."""
+def raw_last(objects, url):
+    """url's PR object's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
     key = prstate.pr_key(url)
     s = (objects.get(("PR", key)) or {}).get("last") if key else None
-    return s if isinstance(s, dict) and isinstance(s.get("sha"), str) else None
+    return s if isinstance(s, dict) else None
+
+
+def last(objects, url):
+    """url's PR as its PR object last read it in full, or None (no read yet, or a lifecycle-only read: no sha)."""
+    s = raw_last(objects, url)
+    return s if s and isinstance(s.get("sha"), str) else None
 
 
 def task_read(s, t, url, at):
@@ -141,7 +147,7 @@ def show_tasks(board, env, objects, live, one_line):
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
         now = time.time()
         late = [f"; {t['id']} {why}" for t, *_ in rows if prstate.pr_key((t.get("fields") or {}).get("pr"))
-                and (why := prstate.stale(prs.get(t["id"]), now))]
+                and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
     print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))

@@ -276,11 +276,12 @@ def ago(seconds):
 
 
 def stale(s, now):
-    """Why a PR's last read s (its PR object's last; None for none) is not current: "never read", or "not read <age>"
-    once it is two of the poller's reads (POLL_S) old; None while current or once a read found it merged or closed."""
+    """Why a PR's last read s (its PR object's last as stored; None for none) is not current: "never read" (a
+    lifecycle-only read, with no sha, is no full read), or "not read <age>" once it is two of the poller's reads
+    (POLL_S) old; None while current or once a read, a lifecycle-only one included, found it merged or closed."""
     if (s or {}).get("state") in ("MERGED", "CLOSED"):
         return None
-    at = epoch((s or {}).get("read_at") or "")
+    at = epoch(s.get("read_at") or "") if (s or {}).get("sha") else None
     if at is None:
         return "never read"
     return f"not read {ago(now - at)}" if now - at >= 2 * POLL_S else None
