@@ -1,6 +1,6 @@
 ---
 use_when: Only when the human asks for a build on another model family; the default builder is claude:opus:medium. Never by default: no Codex lead has run on a real ledger, and a stopped pilot (docs/experiments/harness-pilot.md) measured one Codex build, not quality.
-gaps: cos evidence reports its brief check unverified (run the brief check yourself); cos revive --auto skips the lead (revive it by hand: cos revive, or cos start --recover once its conversation is lost); the account is the one CODEX_HOME names in cos start's environment
+gaps: cos evidence reports its brief check unverified (run the brief check yourself); cos revive --auto skips the lead (revive it by hand: cos revive, or cos start --recover once its conversation is lost); the lead runs on the account in cos start's CODEX_HOME (export CODEX_HOME for the personal account before cos start)
 codex_plugin: pstack@pstack-claude
 inline: PLUGIN/skills/poteto-mode/SKILL.md, PLUGIN/skills/poteto-mode/references/codex-tools.md
 ---
