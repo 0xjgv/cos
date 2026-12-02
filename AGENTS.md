@@ -22,7 +22,8 @@ A script finds its siblings and prompts relative to its own path (`$(dirname "$(
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
 `cos doctor --alert`,
-`cos revive --auto` and the weekend `cos distill`;
+`cos revive --auto`,
+the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
