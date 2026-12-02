@@ -102,7 +102,34 @@ cat >"$COS_STATE/cos-x/wakes.jsonl" <<'JSONL'
 {"v":1,"kind":"wake","id":"a00000000001","at":"2026-11-10T08:30:00Z","task":"a","lead":"a","owner":"claude-code:o","conv":"claude-code:l","via":"lead","pr":"https://github.com/o/r/pull/1","number":1,"sha":"1111111111111111111111111111111111111111","flags":["ci-failed"],"failed":["lint"],"threads":0}
 JSONL
 
+# Retro reading no closed task while a ledger shows one closed since the cursor fails loudly and keeps the cursor
+# (a copy of distill.py beside a retro that prints nothing); a closed request, a ledger in a dot dir or a bad line
+# does not trip it.
+cp -R "$root/bin" "$tmp/quiet"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/quiet/retro"
+cp "$cursor" "$tmp/cursor.was"
+log="$COS_STATE/distill/$(date +%Y-%m-%d).log"
+out=$("$tmp/quiet/distill.py" 2>/dev/null) && s=0 || s=$?
+[[ $s -eq 1 && $out == "distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept; see $log" ]] &&
+  cmp -s "$cursor" "$tmp/cursor.was" && grep -qF "cos-x/a" "$log" ||
+  fail "empty retro with a closed task: exit $s: $out / cursor $(cat "$cursor")"
+echo "2026-11-20T00:00:00Z" >"$cursor"
+mkdir -p "$COS_STATE/cos-req" "$COS_STATE/.hidden"
+cat >"$COS_STATE/cos-req/events.jsonl" <<'JSONL'
+{"seq":1,"at":"2026-11-21T08:00:00Z","kind":"new","task":"req-1","title":"Ask","fields":{"kind":"request"}}
+not json
+{"seq":2,"at":"2026-11-21T09:00:00Z","kind":"set","task":"req-1","fields":{"state":"done"}}
+JSONL
+printf '%s\n' '{"seq":1,"at":"2026-11-21T08:00:00Z","kind":"new","task":"h","title":"H"}' \
+  '{"seq":2,"at":"2026-11-21T09:00:00Z","kind":"set","task":"h","fields":{"state":"done"}}' >"$COS_STATE/.hidden/events.jsonl"
+out=$("$tmp/quiet/distill.py") || fail "empty retro with a closed request: $out"
+[[ $out == "distill: no closed tasks since 2026-11-20T00:00:00Z" ]] || fail "empty retro with a closed request: $out"
+rm -r "$tmp/quiet" "$COS_STATE/cos-req" "$COS_STATE/.hidden"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+
 out=$("$root/bin/distill.py" --dry-run)
+grep -qxF "distill: 1 closed tasks since 2026-11-01T00:00:00Z" <<<"$out" && grep -qxF "cos-x a done A" <<<"$out" ||
+  fail "dry run lists the records it read: $out"
 grep -q '^# Distill' <<<"$out" || fail "dry run prompt"
 grep -q "^Window start: 2026-11-01T00:00:00Z$" <<<"$out" || fail "dry run window"
 grep -q "^Records: $COS_STATE/distill/.*\.jsonl$" <<<"$out" || fail "dry run records"

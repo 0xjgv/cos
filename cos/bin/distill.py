@@ -89,6 +89,35 @@ def utf8(text):
     return True
 
 
+def closed_tasks(state, since):
+    """<ledger>/<task> for each task retro reads, straight from each ledger's events.jsonl (a dir not starting with a
+    dot, as retro's glob): its last set of a state is done or dropped at or after since, and it is no request. A
+    line that is no JSON object is skipped."""
+    found = []
+    for ledger in sorted(os.listdir(state)):
+        path = os.path.join(state, ledger, "events.jsonl")
+        if ledger.startswith(".") or not os.path.isfile(path):
+            continue
+        end, kind = {}, {}
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict) or e.get("task") is None:
+                    continue
+                task, fields = raw(e["task"]), e.get("fields") if isinstance(e.get("fields"), dict) else {}
+                if e.get("kind") == "set" and fields.get("state") is not None:
+                    end[task] = (fields["state"], e.get("at"))
+                elif e.get("kind") == "new":
+                    kind.setdefault(task, fields.get("kind"))
+        found += [f"{ledger}/{task}" for task, (last, at) in end.items()
+                  if last in ("done", "dropped") and isinstance(at, str) and at >= since
+                  and kind.get(task) != "request"]
+    return found
+
+
 class Distill:
     def __init__(self, state, dry):
         self.dry, self.state = dry, state
@@ -414,6 +443,21 @@ class Distill:
             notes, repeated = [f"- actions sync failed: {type(exc).__name__}"], None
         with open(self.records, "wb") as out:
             subprocess.run([RETRO, "--since", self.since], stdout=out, check=True)
+        # A retro that reads nothing while the ledgers show tasks closed is a broken read, not an empty week.
+        closed = [] if nonempty(self.records) else closed_tasks(self.state, self.since)
+        if closed:
+            with open(self.log, "a", encoding="utf-8") as log:
+                log.write(f"distill: retro read no closed task, but these closed since {self.since}: "
+                          f"{' '.join(closed)}\n")
+            shown = " ".join(closed[:5]) + (" ..." if len(closed) > 5 else "")
+            notify(f"distill: retro read no closed task, but {len(closed)} closed since {self.since} ({shown}); "
+                   f"cursor kept; see {self.log}")
+            return 1
+        if self.dry:
+            tasks = json_stream(read(self.records))
+            print(f"distill: {len(tasks)} closed tasks since {self.since}")
+            for t in tasks:
+                print(" ".join(raw(t.get(k)) for k in ("ledger", "task", "outcome", "title")))
         # A teammate's lessons do not wait on tasks closing: tidy them in an empty week too.
         teammate_notes = self.teammate_runs()
         if not nonempty(self.records):
