@@ -1,4 +1,4 @@
 A Claude Code chief asks your waiting decisions with Claude Code's own question dialog (AskUserQuestion) at the end of its reply to a prompt you typed: each ask with its options as filed, the asker's pick first and marked Recommended, and each ready merge as `Merge #<n> @<sha7>` or `Hold`.
 `cos claim-hook` records each answer from the dialog's result through `cos decide`'s code and delivers it to the asker; your own words in the dialog's "Type something" approve an ask with that text, or send a merge back with it as the reason.
 A model-filled answer never decides: the hook refuses a tagged question whose input carries answers, or one asked on a turn a lead message, a WAKE or a cos notice started.
-The chief's hook settings now cover `AskUserQuestion` beside `Bash`, so restart a running Claude Code chief to pick it up; Codex and agy chiefs still decide with `cos queue --next`.
+`cos chief` records `asks` in `chief.json` for a Claude Code chief whose hooks cover `AskUserQuestion`; a chief started before this asks nothing and keeps the side pane's keys until you restart it; Codex and agy chiefs still decide with `cos queue --next`.

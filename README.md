@@ -257,7 +257,7 @@ ranked as `cos queue` ranks them and read without Rex (with restate-server down,
 and hands the chief the exact questions for the first 4,
 which it asks at the end of its reply.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
-A ready PR offers `Merge #<n> @<sha7>` and `Hold`.
+A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so the asker gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
@@ -268,11 +268,12 @@ The hook tells the chief what it recorded; for a task-less ask, whose asker is t
 Only your answer decides, never the model's.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
 which a `PreToolUse` hook sees and a human's answer never shows in (measured on 2.1.334, where the dialog still shows and your pick replaces the model's): the chief's `PreToolUse` hook denies a tagged question whose input carries `answers`,
-one that is not exactly as its note gave it,
+one that is not exactly as its note gave it (text, header, options and their descriptions, `multiSelect`),
 and one on a turn you did not type (a lead's message, a WAKE, a cos notice: you may be away, and the dialog would hold the chief);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
 A model that forges a hook payload by running `cos claim-hook` itself is not stopped, the same bar as `cos decide`'s agent check.
+Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers.
 Codex and agy chiefs have no such dialog: their decisions stay in `cos queue --next`, `cos queue --serve` and the side pane.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
@@ -303,7 +304,7 @@ A resume or a second launch reuses a live pane with that label in the chief's ta
 A Rex failure costs a warning, never the chief.
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
-On a Claude Code chief's ledger (its `chief.json` names no other harness, read at each draw) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
+On a Claude Code chief's ledger (`cos chief` records `asks` in its `chief.json`, read at each draw; a chief started before this build has none) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
 so the pane shows the to-do alone,
 then one line,
 `N decisions wait: answered in the chief, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,

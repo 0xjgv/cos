@@ -47,7 +47,8 @@ and refusing inside an agent;
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
 a cleared call's answers recorded as the human's and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
-a question the note did not give (another ledger's id, a relabelled option) denied;
+a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
+a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
 a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
 a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing and Other text sending the PR back;

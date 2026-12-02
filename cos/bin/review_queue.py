@@ -554,7 +554,8 @@ def questions(items):
     got = []
     for i in items[:4]:
         if i["kind"] == "ready":
-            got.append({"question": f"Merge {ref(i)} {i['title']}? {i['pr']} [cos {i['id']}]", "header": "Merge",
+            got.append({"question": f"Merge {ref(i)} {i['title']}? {i['pr']} Type something to send it back to its "
+                                    f"lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
                                      "description": "merge it at this head, then tell its lead"},
                                     {"label": "Hold", "description": "not now: it stays in cos queue"}],

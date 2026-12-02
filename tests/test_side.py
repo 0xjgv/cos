@@ -144,14 +144,14 @@ class Render(unittest.TestCase):
     def test_a_claude_code_chiefs_pane_shows_the_to_do_and_one_line_counting_what_waits(self):
         mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
         asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
-        lines = side.todo_layout(mine, asked, ["restate unreachable"], (100, 12))
+        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
         self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
                                  "─" * 100,
-                                 "2 decisions wait: answered in the chief, or `cos queue --next` · 1 more in `cos queue`",
+                                 "2 decisions wait: answered in the chief, or `cos queue --next` · 2 more in `cos queue`",
                                  "restate unreachable", "q quit"])
-        self.assertEqual(side.todo_layout([], ["no open requests"], [], (80, 12))[-2:], ["No decision waits", "q quit"])
+        self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
         # Never more rows than the pane has: the to-do gives way.
-        short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], (80, 8))
+        short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], "", (80, 8))
         self.assertLessEqual(len(short), 7)
         self.assertEqual((short[0], short[-1]), ("TO-DO  driver 20", "q quit"))
 
@@ -482,7 +482,7 @@ class Pane(unittest.TestCase):
         (t / "claude/sessions").mkdir(parents=True)
         (t / "claude/sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": "conv-chief"}))
         (self.ledger / "chief.json").write_text(json.dumps(
-            {"procs": [{"pid": pid, "start": start, "config": str(t / "claude")}], "conv": "conv-chief", "harness": "codex"}))
+            {"procs": [{"pid": pid, "start": start, "config": str(t / "claude")}], "conv": "conv-chief"}))
         (t / "who").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/chief@m", "since": 1}]}))
 
@@ -554,9 +554,9 @@ class Pane(unittest.TestCase):
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
     def test_on_a_claude_code_chiefs_ledger_it_shows_the_to_do_and_decides_nothing(self):
-        # A chief.json that names no harness is a Claude Code chief's: it asks the human its decisions itself.
+        # A chief.json with asks is a Claude Code chief's whose hooks read its questions: it asks the decisions.
         rec = json.loads((self.ledger / "chief.json").read_text())
-        rec.pop("harness")
+        rec["asks"] = True
         (self.ledger / "chief.json").write_text(json.dumps(rec))
         press, screen, p = self.side()
         self.until(lambda: "1 decision waits: answered in the chief, or `cos queue --next`" in screen())

@@ -4,7 +4,7 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-On a Claude Code chief's ledger (`chief.json` with no `harness`): `side.todo_layout` draws the to-do, a rule, the line counting its decisions and the rest in `cos queue`, the problems and `q quit`, never more rows than the pane has, and `No decision waits` with none;
+On a Claude Code chief's ledger (`chief.json` with `asks`): `side.todo_layout` draws the to-do, a rule, the line counting its decisions (a held PR not among them) and the rest in `cos queue`, the problems and `q quit`, never more rows than the pane has, and `No decision waits` with none;
 the pane on such a ledger shows that line, not the ask, and `a`, Enter, `1`, `r` and `j` record nothing.
 The other cases run on a Codex chief's ledger (`harness: codex`), whose pane decides.
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;

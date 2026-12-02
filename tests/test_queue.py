@@ -317,7 +317,8 @@ class Queue(unittest.TestCase):
         (config / "sessions").mkdir(parents=True, exist_ok=True)
         (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
-            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
+            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear",
+             "asks": True}))
         (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
@@ -737,7 +738,11 @@ class Queue(unittest.TestCase):
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
 
     def chief_env(self):
-        """The environment a Claude Code chief's hooks run in."""
+        """The environment a Claude Code chief's hooks run in; its chief.json, unless the test wrote one, says it asks
+        (as `cos chief` records it)."""
+        record = self.ledger / "chief.json"
+        if not record.exists():
+            record.write_text(json.dumps({"procs": [], "asks": True}))
         return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1")
 
     def hook(self, event, env=None, **payload):
@@ -776,7 +781,9 @@ class Queue(unittest.TestCase):
         foreign = dict(qs[0], question="Which port? [cos cos-y:ask:#1]")
         relabelled = dict(qs[1], options=[dict(o, label=o["label"].replace(" (Recommended)", ""))
                                           for o in qs[1]["options"]])
-        for edited in (qs + [foreign], [qs[0], relabelled]):
+        swapped = dict(qs[1], options=[dict(qs[1]["options"][0], description=qs[1]["options"][1]["description"]),
+                                       dict(qs[1]["options"][1], description=qs[1]["options"][0]["description"])])
+        for edited in (qs + [foreign], [qs[0], relabelled], [qs[0], swapped], [dict(qs[0], multiSelect=True)]):
             said = self.ask("PreToolUse", edited, "t0")["hookSpecificOutput"]
             self.assertEqual(said["permissionDecision"], "deny")
             self.assertIn("exactly as cos's note gave it", said["permissionDecisionReason"])
@@ -872,6 +879,17 @@ class Queue(unittest.TestCase):
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1", env)],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
 
+    def test_a_chief_started_before_its_hooks_read_the_dialog_is_never_told_to_ask(self):
+        # Its chief.json has no asks: its PreToolUse and PostToolUse hooks match Bash alone, so an answer would be lost.
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": []}))
+        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p1")
+        self.assertNotIn("AskUserQuestion", json.dumps(said))
+        qs = [{"question": "Which port? [cos cos-x:ask:#13]", "header": "Decision", "multiSelect": False,
+               "options": [{"label": "Approve", "description": ""}, {"label": "Reject", "description": ""}]}]
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "Approve"}))
+        self.assertEqual(self.decisions(), [])
+
     def test_a_cos_question_outside_a_chief_records_nothing(self):
         lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1")  # a session, no COS_ROLE
         self.assertIsNone(self.hook("UserPromptSubmit", lead, prompt="go on", prompt_id="p1"))
@@ -897,7 +915,8 @@ class Questions(unittest.TestCase):
         self.assertEqual([q["question"] for q in got], [
             "Which?\nPick. [cos cos-x:ask:#1]", "Which?\nPick. [cos cos-x:ask:#2]",
             "Which?\nPick.\nOther options: e: five; f [cos cos-x:ask:#3]",
-            "Merge #1 Add x? https://github.com/o/r/pull/1 [cos cos-x:ready:r]"])
+            "Merge #1 Add x? https://github.com/o/r/pull/1 Type something to send it back to its lead with your words as "
+            "the reason. [cos cos-x:ready:r]"])
         self.assertEqual([[o["label"] for o in q["options"]] for q in got],
                          [["Approve", "Reject"], ["deploy (Recommended)", "Reject"],
                           ["a (Recommended)", "b", "c", "d"], ["Merge #1 @1111111", "Hold"]])

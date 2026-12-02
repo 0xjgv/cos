@@ -13,7 +13,6 @@ records the answers), it shows the to-do alone and one line counting what waits,
 
 Runs under the system python3 (3.9); stdlib only.
 """
-import json
 import os
 import select
 import sys
@@ -23,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 import board
+import claim
 import effects
 import leadpane
 import review_queue
@@ -250,29 +250,21 @@ def to_do(asked, rows):
     return block[:keep] + [f"  … {left} more"]
 
 
-def in_chief(ledger):
-    """Whether the ledger's chief asks the human its decisions itself: a Claude Code chief's chief.json names no other
-    harness."""
-    try:
-        return json.loads((Path(ledger) / "chief.json").read_text()).get("harness", "claude") == "claude"
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 def waits(mine):
     """The line counting this ledger's items for a Claude Code chief's pane: its decisions (asks, ready PRs) answered
     in the chief, and the rest (a lead's prompt, a stalled PR) in cos queue."""
-    asked = sum(i["kind"] in ("ask", "ready") for i in mine)
+    asked = sum(i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held") for i in mine)
     rest = len(mine) - asked
     line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the chief, or `cos queue --next`"
             if asked else "No decision waits")
     return line + (f" · {rest} more in `cos queue`" if rest else "")
 
 
-def todo_layout(mine, asked, problems, size):
-    """A Claude Code chief's pane: the to-do in every row the waiting line, the problems and the q key leave."""
+def todo_layout(mine, asked, problems, note, size):
+    """A Claude Code chief's pane: the to-do in every row the waiting line, the problems, the last note (a redelivery's
+    lines) and the q key leave."""
     width, rows = max(size[0], 20), max(size[1], 4)
-    tail = wrap(waits(mine), width) + list(problems) + ["q quit"]
+    tail = wrap(waits(mine), width) + list(problems) + wrap(note, width) + ["q quit"]
     room = rows - 1 - len(tail)
     top = to_do(asked, room - 1)
     return [cut(line, width) for line in top + ["─" * width] * bool(top) + tail][-(rows - 1):]
@@ -400,8 +392,8 @@ def run(ledger):
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
-            size, todo = tuple(os.get_terminal_size(fd)), in_chief(ledger)
-            lines, hidden = ([todo_layout(mine, requests(found), problems, size), False] if todo else
+            size, todo = tuple(os.get_terminal_size(fd)), claim.asks_in_chief(ledger)
+            lines, hidden = ([todo_layout(mine, requests(found), problems, note, size), False] if todo else
                              layout(mine, sel, others, requests(found), keys, problems, note, size))
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")

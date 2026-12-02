@@ -390,10 +390,20 @@ def requested(kind, conv, hook):
         return f"cos: filed {task}; ledger set <task> request={task} links the work it starts."
 
 
+def asks_in_chief(ledger):
+    """Whether the ledger's chief asks the human its decisions itself: `cos chief` records asks in chief.json for a
+    Claude Code chief whose hooks read AskUserQuestion; one started before that has no such hooks, so it never asks."""
+    try:
+        return json.loads((Path(ledger) / "chief.json").read_text()).get("asks") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def chief(kind, conv):
     """A Claude Code chief's ledger, else None: only its questions to the human carry cos's decisions."""
     ledger = os.environ.get("LEDGER_DIR")
-    ok = kind == "claude-code" and os.environ.get("COS_ROLE") == "chief" and ledger and conversation(conv)
+    ok = kind == "claude-code" and os.environ.get("COS_ROLE") == "chief" and ledger and conversation(conv) \
+        and asks_in_chief(ledger)
     return ledger if ok else None
 
 
@@ -401,7 +411,7 @@ def chief(kind, conv):
 def asks(ledger, conv):
     """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
     changes it: typed, the prompt_id of the human's last typed prompt, else null; offered, the questions that
-    prompt's note gave; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
+    prompt's note gave, whole; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
     PostToolUse has not read."""
     path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
     try:
@@ -416,12 +426,6 @@ def asks(ledger, conv):
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state))
     tmp.replace(path)
-
-
-def shape(q):
-    """What the human sees of a question: its text and its option labels."""
-    options = q.get("options") if isinstance(q.get("options"), list) else []
-    return [q.get("question"), [o.get("label") if isinstance(o, dict) else o for o in options]]
 
 
 def tags(given):
@@ -445,7 +449,7 @@ def asking(kind, conv, hook):
         offered = review_queue.questions(items)
     with asks(ledger, conv) as state:
         state["typed"] = hook.get("prompt_id") if human else None
-        state["offered"] = [shape(q) for q in offered]
+        state["offered"] = offered
     if not offered:
         return None
     many = len(items) > 1
@@ -465,7 +469,8 @@ def cleared(kind, conv, hook):
             return FILLED
         if not state["typed"] or hook.get("prompt_id") != state["typed"]:
             return UNTYPED
-        if any(shape(q) not in state["offered"] for q in given["questions"]
+        # Whole: a swapped description or a multiSelect would show the human another question than the note's.
+        if any(q not in state["offered"] for q in given["questions"]
                if isinstance(q, dict) and isinstance(q.get("question"), str) and TAG.search(q["question"])):
             return EDITED
         state["cleared"].append(hook.get("tool_use_id"))
@@ -516,7 +521,13 @@ def main(kind=None):
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
     if event == "UserPromptSubmit":
-        notes = [n for n in (requested(kind, conv, hook), asking(kind, conv, hook)) if n]
+        notes = [requested(kind, conv, hook)]
+        try:
+            notes.append(asking(kind, conv, hook))
+        except Exception as e:
+            # The request's note still goes out: the chief needs its id.
+            log(f"{conv} UserPromptSubmit: decisions: {type(e).__name__}: {e}")
+        notes = [n for n in notes if n]
         if notes:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(notes)}}))
         return
