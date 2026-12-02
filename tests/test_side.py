@@ -257,7 +257,7 @@ class Render(unittest.TestCase):
         self.assertIn(" 1 ★ yes: do it (recommended)", lines)
         self.assertIn(" 2 no", lines)
         # An owner whose requests are all cut is not left alone above the … row.
-        lines = self.render(mine, asked=["a:", "  r1", "  r2", "  r3", "b:", "  r4", "  r5"], size=(80, 10))
+        lines = self.render(mine, asked=["a:", "  r1", "  r2", "  r3", "b:", "  r4", "  r5"], size=(80, 12))
         self.assertEqual(lines[:lines.index("─" * 80)], ["TO-DO  a 3 · b 2", "  … 5 more"])
         lines = self.render(mine, asked=["a:", "  r1", "  r2", "b:", "  r4", "  r5"], size=(80, 18))
         self.assertEqual(lines[:lines.index("─" * 80)], ["TO-DO  a 2 · b 2", "a:", "  r1", "  r2", "  … 2 more"])
@@ -265,6 +265,25 @@ class Render(unittest.TestCase):
         for rows in (5, 6, 8):
             self.assertTrue(any(line.startswith("▶ ? question 3")
                                 for line in self.render(mine, sel=2, asked=asked, size=(80, rows))))
+
+    def test_an_asks_options_always_show_or_enter_and_the_digits_are_refused(self):
+        mine = [self.item(n, options=[f"{c}: option {c} for question {n}" for c in "ABCD"]) for n in range(1, 5)]
+        for size, fits in (((80, 12), True), ((107, 9), False), ((40, 12), True), ((40, 7), False)):
+            lines, hidden = side.layout(mine, 0, {}, ["no open requests"], False, [], "", size)
+            self.assertEqual(lines, self.render(mine, size=size))
+            self.assertEqual(hidden, not fits, (size, lines))
+            if fits:
+                self.assertTrue(any(line.startswith("Next: Enter") for line in lines), (size, lines))
+                for o in mine[0]["options"]:
+                    self.assertTrue(any(o in line for line in lines), (size, o, lines))
+            else:
+                self.assertIn(side.HIDDEN, lines)
+                self.assertIn("Next: enlarge the pane for its options", lines)
+        # The question's body and the list give way first, then the to-do.
+        lines = self.render(mine, asked=["chief:", "  req-1 pending Pick a db"], size=(80, 14))
+        self.assertEqual(lines[:4], ["TO-DO  chief 1", "chief:", "  req-1 pending Pick a db", "─" * 80])
+        self.assertNotIn("in full", lines)
+        self.assertEqual([line[:3] for line in lines if line.startswith("▶") or line.startswith("  ?")], ["▶ ?"])
 
     def test_the_key_line_names_in_words_only_the_keys_the_selected_item_takes(self):
         ready = self.item(1, kind="ready", task="g", pr=PR + "184")
@@ -281,8 +300,7 @@ class Render(unittest.TestCase):
         self.assertEqual(self.render([self.item(1), self.item(2)])[-1], KEYS_MOVE)
         # Too narrow for two rows: the first row and ? keys, so the selected item keeps its rows.
         lines = self.render([self.item(1), self.item(2)], size=(20, 8))
-        self.assertEqual(lines[-2:], ["Enter ★ · 1-2 pick", "? keys"])
-        self.assertIn("> question 1", lines)
+        self.assertEqual(lines[-4:], ["1 ★ yes: do it", "2 no", "Enter ★ · 1-2 pick", "? keys"])
         # A narrow pane breaks it between keys, never inside one.
         self.assertEqual(self.render([self.item(1), self.item(2)], size=(40, 40))[-2:],
                          ["Enter ★ · 1-2 pick · r reject · n note", "s skip · j/k move · ? keys"])
@@ -540,6 +558,20 @@ class Pane(unittest.TestCase):
             self.assertTrue(screen().rsplit("▶", 1)[1].startswith(" ? Deploy now?"), name)
         press("k")  # a key after them still reads as itself
         self.until(lambda: screen().rsplit("▶", 1)[1].startswith(" ? Which port?"))
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+
+    def test_on_a_pane_too_short_for_an_asks_options_enter_and_the_digits_decide_nothing(self):
+        self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never"])
+        press, screen, _ = self.side(columns=107, rows=9)
+        self.until(lambda: "▶ ? Which port?" in screen())
+        press("j")
+        self.until(lambda: side.HIDDEN in screen())
+        time.sleep(side.GRACE_S)
+        press("1")
+        self.until(lambda: "options hidden: enlarge the pane to choose one; nothing recorded" in screen())
+        press("\n")
+        press("x")  # read after the Enter: once its note shows, the Enter was refused or recorded
+        self.until(lambda: "key 'x' does nothing here" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def test_j_and_the_arrows_move_the_selection_a_key_acts_on_it_and_question_mark_shows_the_keys(self):

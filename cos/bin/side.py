@@ -38,6 +38,7 @@ AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
 ICON = {"ask": "?", "ready": "⇡", "prompt": "!", "stalled": "…"}
 MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1, "\x1bOB": 1, "\x1bOA": -1}
+HIDDEN = "options hidden: enlarge the pane"  # in place of an ask's options too many for the pane; Enter and 1-9 refused
 # What ? shows in place of the selected item: every key, as review_queue.press reads it.
 KEYS = (("Enter", "approve the recommended option (★)"), ("1-9", "approve that option"),
         ("a", "approve; on a ready PR, merge it (asks y first)"), ("r", "reject, or send a PR back, with a reason"),
@@ -139,7 +140,7 @@ def next_line(i):
 
 def listing(mine, sel, width, cap):
     """One row per item, the selected one marked, in cap rows at most: past that, a window around the selection and
-    a row counting the rest."""
+    a row counting the rest, unless cap leaves room for the selected row alone."""
     shown = len(mine) if len(mine) <= cap else max(1, cap - 1)
     start = max(0, min(sel - shown // 2, len(mine) - shown))
     window, rows = mine[start:start + shown], []
@@ -152,7 +153,7 @@ def listing(mine, sel, width, cap):
         tail = f"  {i['age']:>{age_w}}  {cut(where(i), where_w):<{where_w}}"
         room = max(10, width - len(head) - len(tail))
         rows.append(head + cut(title(i["ask"]), room).ljust(room) + tail)
-    return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown else [])
+    return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown and shown < cap else [])
 
 
 def hints(i, many):
@@ -189,9 +190,18 @@ def keys_table(width):
     return ["KEYS  any key closes this"] + [w for k, what in KEYS for w in wrap(what, width, f"{k:<6}", " " * 6)]
 
 
+def choices(i, width):
+    """An ask's options, the recommended one starred, each wrapped under its own text."""
+    lines = []
+    for n, o in enumerate((i.get("options") or [])[:9], 1):
+        first = " 1 ★ " if n == 1 else f" {n} "
+        lines += wrap(o + " (recommended)" * (n == 1), width, first, " " * len(first))
+    return lines
+
+
 def detail(i, width):
-    """The selected item in full: its short title, where it comes from, its whole text, its options with the
-    recommended one starred, each wrapped under its own text, and for a prompt where to answer it."""
+    """The selected item in full but its options: its short title, where it comes from, its whole text, and for a
+    prompt where to answer it."""
     st = i.get("status")
     meta = [i["id"], f"task {i['task'] or '-'}", f"PR {i['pr'] or '-'}"]
     meta += ([f"{st['status']}: {st['detail']}"] if st else []) + ([review_queue.stat(i["diff"])] if i["diff"] else [])
@@ -200,9 +210,6 @@ def detail(i, width):
     # whole text below it.
     rest = text[len(head):].lstrip() if text.startswith(head) and len(head) <= width else text
     lines = [cut(head, width)] + wrap(" · ".join(meta), width) + (wrap(rest, width) if rest else [])
-    for n, o in enumerate((i.get("options") or [])[:9], 1):
-        first = " 1 ★ " if n == 1 else f" {n} "
-        lines += wrap(o + " (recommended)" * (n == 1), width, first, " " * len(first))
     return lines + (wrap(review_queue.focus(i), width) if i["kind"] == "prompt" else [])
 
 
@@ -239,39 +246,62 @@ def to_do(asked, rows):
 
 
 def render(mine, sel, others, asked, keys, problems, note, size):
-    """The pane's lines for a terminal of size (columns, rows): mine, this ledger's items in queue order, sel, the
-    selected one's index, others, {ledger: items} elsewhere, asked, the open requests' lines, and keys, whether every
-    key shows in place of the selected item."""
+    """The pane's lines: layout's, without whether it hid the options."""
+    return layout(mine, sel, others, asked, keys, problems, note, size)[0]
+
+
+def layout(mine, sel, others, asked, keys, problems, note, size):
+    """(the pane's lines, whether the selected ask's options are hidden) for a terminal of size (columns, rows):
+    mine, this ledger's items in queue order, sel, the selected one's index, others, {ledger: items} elsewhere, asked,
+    the open requests' lines, and keys, whether every key shows in place of the selected item. An ask's options and
+    the next row are never cut while a key can choose one: the question's body, then the list, then the to-do give
+    way; options too many for the pane even so show as HIDDEN, and run refuses Enter and 1-9."""
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
     # The problems, the last key's result and the keys win the rows; past them, their last lines.
     tail = list(problems) + wrap(note, width) + fit(hints(i, len(mine) > 1), width)
     room = rows - 1 - len(tail)
-    if width < COMPACT:
-        lines = [f"TO-DO  {summary(asked)}"] + wrap(next_line(i), width)
-        if len(lines) > 3:
-            lines = lines[:2] + [cut(" ".join(lines[2:]), width)]
-        lines.append(f"needs you {len(mine)} · other {elsewhere}")
+    compact = width < COMPACT
+    opts = [] if keys or not i or i["kind"] != "ask" else (
+        [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)] if compact
+        else choices(i, width))
+    hidden = False
+    upnext = lambda: "Next: enlarge the pane for its options" if hidden else next_line(i)
+    if compact:
+        # The next row in two rows at most, then the options; past them, the to-do, the counts and the title.
+        head = wrap(upnext(), width)
+        if opts and min(len(head), 2) + len(opts) > room:
+            hidden, opts = True, [HIDDEN]
+            head = wrap(upnext(), width)
+        head = head if len(head) <= 2 else [head[0], cut(" ".join(head[1:]), width)]
+        spare = room - len(head) - len(opts)
+        lines = ([f"TO-DO  {summary(asked)}"] if spare > 0 else []) + head
+        lines += [f"needs you {len(mine)} · other {elsewhere}"] if spare > 1 else []
         if keys:
             lines += keys_table(width)
         elif i:
-            lines.append("> " + cut(title(i["ask"]), width - 2))
-            lines += [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)]
+            lines += (["> " + cut(title(i["ask"]), width - 2)] if spare > 2 else []) + opts
     else:
-        # A third of the rows at most, and none the selected row needs: its rule, the next row, the count line and
-        # the selected row itself.
-        top = to_do(asked, min(rows // 3, room - 4))
+        # The options under their rule; with the next row, the count line and the selected row, what a key acts on.
+        pinned = 1 + len(opts) if opts else 0
+        if 3 + pinned > room and opts:
+            hidden, opts, pinned = True, [HIDDEN], 2
+        # A third of the rows at most, and none of those, nor the rule under it, the selected item needs.
+        top = to_do(asked, min(rows // 3, room - 3 - pinned - 1))
         lines = top + ["─" * width] * bool(top)
         counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
-        lines += [next_line(i), spread(f"NEEDS YOU ({len(mine)})",
-                                       f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
-        # A quarter of the rows, 3 at least, but never so many that the selected row falls below what shows.
-        cap = max(1, min(max(3, rows // 4), room - len(lines)))
+        lines += [upnext(), spread(f"NEEDS YOU ({len(mine)})",
+                                   f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
+        # A quarter of the rows, 3 at least, but never so many that the selected row or the options fall below what
+        # shows.
+        cap = max(1, min(max(3, rows // 4), room - len(lines) - pinned))
         lines += listing(mine, sel, width, cap)
         if keys or i:
-            lines += ["─" * width] + (keys_table(width) if keys else detail(i, width))
-    return [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):]
+            body = keys_table(width) if keys else detail(i, width)
+            # The question's body gives way to its options.
+            lines += ["─" * width] + (body[:max(0, room - len(lines) - pinned)] if opts else body) + opts
+    return [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):], hidden
 
 
 def refresh(ledger, passed, read, reads):
@@ -337,7 +367,7 @@ def run(ledger):
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
-            lines = render(mine, sel, others, requests(found), keys, problems, note, size)
+            lines, hidden = layout(mine, sel, others, requests(found), keys, problems, note, size)
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -365,6 +395,9 @@ def run(ledger):
                 note = f"key ESC{''.join(c if c.isprintable() else '?' for c in k[1:])} does nothing here"
                 continue
             if item is None:
+                continue
+            if hidden and k in ("\n", *"123456789"):
+                note = f"{HIDDEN} to choose one; nothing recorded"
                 continue
             if time.monotonic() - since < GRACE_S:
                 # A refresh changed the selected item as the key came: it was meant for the one before.

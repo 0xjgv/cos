@@ -5,6 +5,7 @@ a pane with the label that shows only a shell (a husk) is closed and replaced, a
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
+with four asks of four options each, every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so), the question's text and the list giving way before the to-do at 80x14;
 on a 24-row pane with 20 requests the to-do cut to a third of the rows with a `… 15 more` row, the selected row and its options still drawn, and on a pane of 5, 6 or 8 rows the to-do giving up its rows to the selected row;
 a row naming the selected item's recommended action and its key (an ask with and without options, a ready PR, a held one, a prompt, a stalled PR, none);
 one row per item with its kind's icon, short title, age and task, `▶` on the selected one and `⏸ held` in place of a held PR's task;
@@ -40,4 +41,5 @@ a key pressed as a refresh brings an item to the selection is not applied, and s
 Shift+Up and F5 on an ask with five options decide nothing, leave the selection and say so, and a `k` after them moves it;
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
-then `t` decides nothing and says it does nothing here, pointing at `?`.
+then `t` decides nothing and says it does nothing here, pointing at `?`;
+at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1` and Enter decide nothing and say so.
