@@ -50,6 +50,7 @@ each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down,
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
 a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
+a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
 a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
 a merge label merging at the head it names (7 characters),

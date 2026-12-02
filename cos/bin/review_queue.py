@@ -662,20 +662,24 @@ def answer(item, verdict, reason, merged):
 
 def act(item, qid, verdict, reason, live, tid=None):
     kind, t = item["kind"], item["t"]
-    merged = None
-    if kind == "ready" and verdict == "approve":
-        ok, merged = merge(item)
-        if not ok:
-            return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
     answered = kind == "ask" and verdict != "note"
-    text, short = answer(item, verdict, reason, merged)
-    args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human", "--json"]
+    args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
-    args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
     args += [f"--dialog={tid}"] if tid is not None else []
-    ok, out, err = run(*args)
+    merged = None
+    if kind == "ready" and verdict == "approve":
+        # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.
+        ok, out, err = run(*args, "--check")
+        if not ok:
+            return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {(err or out).strip()}"
+        ok, merged = merge(item)
+        if not ok:
+            return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
+    text, short = answer(item, verdict, reason, merged)
+    args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
+    ok, out, err = run(*args, "--json")
     try:
         got = json.loads(out) if ok else {}
         seq, told = got["seq"], got.get("tell")

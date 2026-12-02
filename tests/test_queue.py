@@ -893,6 +893,19 @@ class Queue(unittest.TestCase):
         self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])
         self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], merges)
 
+    def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):
+        qs = self.asked("p1")
+        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        # Cleared before this build: its state names no ids, so ledger decide --dialog refuses the record.
+        state = next((self.ledger / "asks").glob("*.json"))
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), ids={})))
+        said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge #2 @2222222"})
+        self.assertIn("cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: ledger: Only the human "
+                      "decides", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr " + "merge")], [])
+        self.assertEqual(self.decisions(), [])
+
     def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
         qs = self.asked("p1")
         r = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:r]"))

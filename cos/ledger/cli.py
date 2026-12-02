@@ -260,6 +260,8 @@ def cmd_decide(store, a):
             need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
+        if a.check:
+            return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
         e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
                                         "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
@@ -496,7 +498,8 @@ def parser():
         A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
         A("--text", help="the message --tell's item holds"),
-        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"))
+        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
+        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

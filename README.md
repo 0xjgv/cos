@@ -603,6 +603,7 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
 `--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `chief.json` records, with `via: dialog` (else `terminal`).
+`--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
 `show` lists decisions in the task's history; they change no state.
 `cos retro` reads them as each closed task's `decisions[]`.
 
