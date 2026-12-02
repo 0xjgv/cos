@@ -22,8 +22,8 @@ LEAD = "lead"  # the profile of a lead whose cos start names none
 # none); drop one once no open task records it.
 ALIASES = {"poteto": (LEAD, None), "poteto-sol": (LEAD, "codex:gpt-6.2-sol:high")}
 KINDS = ("claude", "codex")
-AGY = ("cos launches agy only as a chief: rex-agents takes only claude-* and gpt-* models; the cos repo's "
-       "docs/experiments/harness-conformance.md has the probes")
+AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
+       "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
 LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}

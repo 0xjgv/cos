@@ -2,7 +2,7 @@ A profile runs on whichever harness the chief picks with `--harness`, so `poteto
 A profile declares what each harness needs in an overlay beside `PROFILE.md`, `on-claude.md` or `on-codex.md`, in the same shape: on that harness its keys win over `PROFILE.md`'s and its terms follow `PROFILE.md`'s, before `LEAD.md`.
 A profile with overlays runs on their harnesses alone, and `--harness` of another kind refuses.
 `cos profiles` lists the harnesses each profile's overlays run on, with each overlay's `use_when` and `avoid_when`, and `cos doctor` checks each of them.
-A `--harness agy:…` in `cos start`, `cos profile` or a teammate now says that cos launches agy only as a chief, since rex-agents takes only `claude-*` and `gpt-*` models, rather than calling it an unknown harness.
+A `--harness agy:…` in `cos start`, `cos profile` or a teammate now says that cos launches agy only as a chief, since rex-agents cannot launch, resume or revive an agy session (it takes only `claude-*` and `gpt-*` models), rather than calling it an unknown harness.
 A new `cos start --profile poteto-sol` refuses and names `--harness codex:gpt-6.2-sol:high --why <reason>`.
 `poteto` is now `lead`, every lead's profile: `cos start` with no `--profile` runs it, so the plain lead is gone, and `--profile default` refuses, naming the change.
 Pass `--profile` only for another profile, such as `tester` or `humanlayer`.
