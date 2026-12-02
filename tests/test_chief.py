@@ -390,6 +390,15 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                 self.assertEqual(json.loads(args[args.index("--settings") + 1])["autoMemoryDirectory"], str(folder))
                 self.assertTrue(folder.is_dir())
 
+    def test_a_chief_whose_memory_folder_cannot_be_made_starts_without_it(self):
+        state = self.root / "state-file"
+        state.write_text("not a folder")
+        done = subprocess.run([*CLI, "chief", "--report"], env=dict(self.env, COS_STATE=str(state)),
+                              cwd=self.repo("nomem", None), capture_output=True, text=True, timeout=8)
+        self.assertIn("cos chief: warning: no shared memory folder: ", done.stderr)
+        args = self.launched(done)
+        self.assertNotIn("autoMemoryDirectory", json.loads(args[args.index("--settings") + 1]))
+
     def test_a_codex_or_agy_chief_is_told_the_shared_memory_folder_and_its_index(self):
         self.stub_agy()
         self.script("codex", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:]]))\n")
