@@ -337,6 +337,7 @@ def notes(home):
     cos reads the index outside the sandbox, so it follows no link (the teammate's shell can make memory/ or MEMORY.md
     one, to ~/.ssh/id_x say) and reads only a regular file (a FIFO would hang it)."""
     text = ""
+    (home / "memory").mkdir(exist_ok=True)  # their fence writes memory/ only as it exists
     with contextlib.suppress(OSError):
         folder = os.open(home / "memory", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:

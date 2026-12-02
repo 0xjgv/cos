@@ -278,6 +278,14 @@ class OtherHarnessTest(RepoTest):
         self.assertNotIn("resume", args)
         self.assertIn("Question from me/cos:\n\nhow many?", args[-1])
 
+    def test_a_new_teammates_first_codex_or_agy_run_has_a_memory_folder_to_write(self):
+        # Their fence grants write on memory/ only as it exists: with none, the run saves no note.
+        for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+            with self.subTest(spec):
+                shutil.rmtree(self.home / "memory")
+                self.run_answer(spec, result)
+                self.assertTrue((self.home / "memory").is_dir())
+
     def test_of_the_home_dir_a_codex_teammate_reads_only_its_repo_and_its_folder_as_a_claude_one_does(self):
         denies = [self.tmp / p for p in (".zsh_history", ".git-credentials", ".npmrc", ".claude/projects/p.jsonl",
                                          ".local/state/cos/ledger/events.jsonl", "Code/other/x.py", ".ssh/id",
