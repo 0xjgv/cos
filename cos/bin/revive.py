@@ -58,14 +58,24 @@ def look(t, live):
     return ("gone", mine[0]) if state else ("live", None)
 
 
-def reopen(ledger, t, pane, text, say):
+def resume_argv(t, text, config=None):
+    """The rex-agents resume reopen runs for t's lead, before leadpane places it; config as reopen's."""
+    argv = ["rex-agents", "resume", "--name", t.get("lead") or t.get("id"), "--task", text]
+    return argv + ["--env", f"CLAUDE_CONFIG_DIR={config}"] if config is not None else argv
+
+
+def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
     resumed. A lead whose recorded model is retired is not resumed, since its conversation reruns that model: the
     human is asked for another. Nor is one whose rex-agents record runs another model or effort than its task's (the
     human's pick): cos start --recover relaunches it on the task's. Either way its husk pane is closed, since that
-    relaunch refuses a lead rex-agents still lists."""
+    relaunch refuses a lead rex-agents still lists. config: the Claude Code config dir it resumes on from now, "" for
+    the default account (none); None keeps the one rex-agents recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner, model, effort, task = f["owner"], f.get("model") or "", f.get("effort") or "", t.get("id")
+    if config is not None:
+        # rex-agents puts its caller's own CLAUDE_CONFIG_DIR back over an empty one.
+        env.pop("CLAUDE_CONFIG_DIR", None)
     close = pane and ["rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"]]
 
     def close_husk():
@@ -88,7 +98,7 @@ def reopen(ledger, t, pane, text, say):
         husk_err = close_husk()
         say(f"failed: {stop}" + (f"; {husk_err}" if husk_err else ""))
         return False
-    resume = ["rex-agents", "resume", "--name", lead, "--task", text]
+    resume = resume_argv(t, text, config)
 
     def run(argv):
         # Run once placed, so a lead with nowhere to go keeps its husk.
@@ -161,6 +171,15 @@ def now():
     return time.time()
 
 
+def peek(name):
+    """The --auto record name as it stands, {} when there is none, read without its lock: a dry run's."""
+    try:
+        recs = json.loads((Path(state_root()) / ".sessions" / name).read_text())
+    except (OSError, ValueError):
+        recs = {}
+    return recs if isinstance(recs, dict) else {}
+
+
 @contextmanager
 def records(name="revives.json"):
     """(an --auto record, revive's {conv: {ledger, dead, tries, stopped, popped, pane}} by default, and a function that
@@ -169,11 +188,7 @@ def records(name="revives.json"):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            recs = json.loads(path.read_text())
-        except (OSError, ValueError):
-            recs = {}
-        recs = recs if isinstance(recs, dict) else {}
+        recs = peek(name)
 
         def save():
             tmp = path.with_suffix(".tmp")

@@ -229,8 +229,16 @@ def closing(url, conv, notice, pane):
 
 
 def transcript_home(native):
-    """The Claude config directory holding the transcript of native, of actions.homes(), or None."""
-    return next((h for h in actions.homes() if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
+    """The Claude config directory holding the newest transcript of native, of actions.homes(), or None."""
+    # cos failover leaves a copy in each account a session moved from: the newest is the one it runs on.
+    found = []
+    for h in actions.homes():
+        for p in Path(h).glob(f"projects/*/{native}.jsonl"):
+            try:
+                found.append((p.stat().st_mtime, h))
+            except OSError:
+                pass  # gone since the glob, or a dangling link
+    return max(found)[1] if found else None
 
 
 def open_tab(conv, cwd, argv):

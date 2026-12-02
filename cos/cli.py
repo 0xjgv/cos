@@ -32,7 +32,8 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
+           "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
+           "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -80,10 +81,10 @@ HELP = (
             "pass, and one late past its deadline is a problem, its age on a clock that stops in sleep and restarts "
             "at boot")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-canary <value>]...]",
+                    "--auto-failover|--auto-canary <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-canary on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -93,10 +94,11 @@ HELP = (
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
             "`--write` keeps it, and the next stop reads it",
-            "`--auto-revive off`, `--auto-restart off` and `--auto-watchdog off` stop `cos serve` running "
-            "`cos revive --auto`, `cos restart-stale --auto` and `cos watchdog --auto` here from its next minute, with "
-            "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART or COS_AUTO_WATCHDOG at 1 or "
-            "0 in `cos serve`'s environment overrides its switch",
+            "`--auto-revive off`, `--auto-restart off`, `--auto-watchdog off` and `--auto-failover off` stop `cos serve` "
+            "running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto` and `cos failover --auto` "
+            "here from its next minute, with no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, "
+            "COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_FAILOVER at 1 or 0 in `cos serve`'s environment "
+            "overrides its switch",
             "`--auto-canary off`, on the orchestrator, stops `cos serve`'s canary, which runs `make test` on each new "
             "cos main or release; COS_AUTO_CANARY at 1 or 0 overrides it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
@@ -120,15 +122,16 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto` and "
-            "`cos watchdog --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday "
+            "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto`, "
+            "`cos watchdog --auto` and `cos failover --auto` each minute unless switched off (see `cos machine`), "
+            "and `cos distill` on Saturday "
             "and Sunday from 10:00, once a day: a failed run is retried an hour after it, 3 runs a day at most, "
             "and `cos doctor` reports the failed day",
             "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
             "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
             "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
-            "`cos restart-stale --auto` and `cos watchdog --auto`",
+            "`cos restart-stale --auto`, `cos watchdog --auto` and `cos failover --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: "
             "`cos doctor` reports one late past its deadline",
             "exits 1 when any part stops, so launchd starts it again; launchd leaves one that hangs alone, so "
@@ -404,6 +407,17 @@ HELP = (
             "minute",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-watchdog off`, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
+        ("failover", "[--dry-run] | --auto", "move a lead or chief whose Claude account hit its usage cap to the next one",
+         "w", ("failover [--dry-run]", "failover --auto"), (
+            "an account is the default (no CLAUDE_CONFIG_DIR) or each ~/.claude-* directory holding .claude.json; a "
+            "session is capped when its transcript's last reply is Claude Code's usage-limit error, never a 429 or 529",
+            "at a safe point (idle, its prompt empty) it types /exit, copies the transcript to the next account that is "
+            "not capped, and resumes the same conversation there: a lead with `rex-agents resume --env "
+            "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
+            "a session stays on its new account after the reset; with every account capped nothing moves and you get "
+            "one pop-up per earliest reset",
+            "`--dry-run` prints what it would do; `--auto`, which `cos serve` runs each minute unless "
+            "`cos machine --write --auto-failover off`, keeps its record in <state root>/.sessions/failover.json")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -1369,7 +1383,8 @@ def doctor(args):
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
     loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
-             "auto_watchdog": "cos watchdog --auto", **({"auto_canary": "the canary"} if orchestrator else {})}
+             "auto_watchdog": "cos watchdog --auto", "auto_failover": "cos failover --auto",
+             **({"auto_canary": "the canary"} if orchestrator else {})}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
