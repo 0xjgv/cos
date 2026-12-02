@@ -11,6 +11,7 @@ the notice above the keys at 80x6,
 107x9,
 40x6 and 40x7 and no Enter or `1-N pick` among them,
 below 60 columns the question drawn whenever its options are,
+a long option wrapped under its own text with no `…` and counted hidden when the rows cannot hold it,
 the question's text and the list giving way before the to-do at 80x14;
 a list cut to one row showing the selected row alone, and at two rows with a `+N more` row;
 on a 24-row pane with 20 requests the to-do cut to a third of the rows with a `… 15 more` row, the selected row and its options still drawn, and on a pane of 5, 6 or 8 rows the to-do giving up its rows to the selected row;
@@ -49,4 +50,4 @@ Shift+Up and F5 on an ask with five options decide nothing, leave the selection 
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
 then `t` decides nothing and says it does nothing here, pointing at `?`;
-at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1` and Enter decide nothing and say so.
+at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1`, Enter and `a` decide nothing and say so.

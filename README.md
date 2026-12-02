@@ -278,8 +278,8 @@ The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
-An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question): the question's text, then the list, then the to-do give way;
-a pane too short for the options even so drops them and the next row, shows `options hidden: enlarge the pane` above the keys, which then leave out Enter and `1`-`9`, and those record nothing and say so until the options fit.
+An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question, and a long option wraps under its own text): the question's text, then the list, then the to-do give way;
+a pane too short for the options even so drops them and the next row, shows `options hidden: enlarge the pane` above the keys, which then leave out Enter and `1`-`9`, and those and `a` record nothing and say so until the options fit.
 The next row names the selected item's recommended action and the key that does it: `Next: Enter → approve "<option>" (#<n>)` for an ask, `Next: a then y → merge #<PR>` for a ready PR, where to answer a prompt, and `Nothing needs you` when nothing waits.
 **Needs you** lists this ledger's `cos queue` items one row each: an icon for its kind (`?` an ask, `⇡` a ready PR, `!` a prompt, `…` a stalled PR), a short title (the ask's first clause), its age and task, and `▶` on the selected one.
 The list takes a quarter of the rows, three at least, but on a short pane never so many that the selected row goes unseen, and a long task is cut to leave the title 10 columns.

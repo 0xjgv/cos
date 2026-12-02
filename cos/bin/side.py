@@ -38,7 +38,7 @@ AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
 ICON = {"ask": "?", "ready": "⇡", "prompt": "!", "stalled": "…"}
 MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1, "\x1bOB": 1, "\x1bOA": -1}
-HIDDEN = "options hidden: enlarge the pane"  # in place of an ask's options too many for the pane; Enter and 1-9 refused
+HIDDEN = "options hidden: enlarge the pane"  # in place of an ask's options too many for the pane; Enter, 1-9, a refused
 # What ? shows in place of the selected item: every key, as review_queue.press reads it.
 KEYS = (("Enter", "approve the recommended option (★)"), ("1-9", "approve that option"),
         ("a", "approve; on a ready PR, merge it (asks y first)"), ("r", "reject, or send a PR back, with a reason"),
@@ -257,14 +257,15 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
     mine, this ledger's items in queue order, sel, the selected one's index, others, {ledger: items} elsewhere, asked,
     the open requests' lines, and keys, whether every key shows in place of the selected item. An ask's options and
     the next row are never cut while a key can choose one: the question's body, then the list, then the to-do give
-    way; options too many for the pane even so show as HIDDEN, and run refuses Enter and 1-9."""
+    way; options too many for the pane even so show as HIDDEN, and run refuses Enter, 1-9 and a."""
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
     compact = width < COMPACT
     opts = [] if keys or not i or i["kind"] != "ask" or not i.get("options") else (
         ["> " + cut(title(i["ask"]), width - 2)]
-        + [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate(i["options"][:9], 1)] if compact
+        + [w for n, o in enumerate(i["options"][:9], 1) for w in wrap(o, width, f"{n} {'★ ' * (n == 1)}",
+                                                                      " " * (4 if n == 1 else 2))] if compact
         else ["─" * width] + choices(i, width))
     # The problems, the last key's result and the keys win the rows; past them, their last lines.
     tail = list(problems) + wrap(note, width) + fit(hints(i, len(mine) > 1), width)
@@ -399,7 +400,7 @@ def run(ledger):
                 continue
             if item is None:
                 continue
-            if hidden and k in ("\n", *"123456789"):
+            if hidden and k in ("\n", "a", *"123456789"):
                 note = f"{HIDDEN} to choose one; nothing recorded"
                 continue
             if time.monotonic() - since < GRACE_S:

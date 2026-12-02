@@ -333,6 +333,17 @@ class Render(unittest.TestCase):
                                      "> " + "x" * 37 + "…", "1 ★ yes: do it"])
         self.assertNotIn("question 2", "\n".join(lines))
         self.assertEqual(lines[-1], "s skip · j/k move · ? keys")
+        # A long option wraps under its own text, never cut; one the rows cannot hold counts as hidden.
+        lines, hidden = side.layout([self.item(1, options=[LONG_OPTION, "B: " + "word " * 20])], 0, {}, ["r1"], False,
+                                    [], "", (40, 40))
+        self.assertFalse(hidden)
+        a = lines.index("1 ★ A: CI on demand plus a nightly run")
+        self.assertEqual(lines[a:a + 3], ["1 ★ A: CI on demand plus a nightly run",
+                                          "    on main, about ten to twenty minutes", "    a day"])
+        self.assertTrue(lines[a + 3].startswith("2 B: word") and lines[a + 4].startswith("  word"), lines)
+        self.assertFalse([line for line in lines if "…" in line and "word" in line], lines)
+        self.assertTrue(side.layout([self.item(1, options=[LONG_OPTION, "B: " + "word " * 20])], 0, {}, ["r1"], False,
+                                    [], "", (40, 9))[1])
         # A long Next line wraps at words, two rows at most.
         lines = self.render([self.item(1, options=[LONG_OPTION])], size=(40, 40))
         self.assertTrue(lines[2].endswith("…"), lines)
@@ -576,7 +587,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().rsplit("▶", 1)[1].startswith(" ? Which port?"))
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
-    def test_on_a_pane_too_short_for_an_asks_options_enter_and_the_digits_decide_nothing(self):
+    def test_on_a_pane_too_short_for_an_asks_options_enter_the_digits_and_a_decide_nothing(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never"])
         press, screen, _ = self.side(columns=107, rows=9)
         self.until(lambda: "▶ ? Which port?" in screen())
@@ -586,7 +597,8 @@ class Pane(unittest.TestCase):
         press("1")
         self.until(lambda: "options hidden: enlarge the pane to choose one; nothing recorded" in screen())
         press("\n")
-        press("x")  # read after the Enter: once its note shows, the Enter was refused or recorded
+        press("a")
+        press("x")  # read after the Enter and the a: once its note shows, the Enter was refused or recorded
         self.until(lambda: "key 'x' does nothing here" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
