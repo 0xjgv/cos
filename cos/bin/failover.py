@@ -204,7 +204,7 @@ def move(s, at, uuid, to, moved, save, dry):
             ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", s["sid"],
              text])
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
-    start = effects.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
+    start = identities.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
     if start is None:
         say("waits: ps cannot read its process")
         return True

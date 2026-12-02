@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import deliver  # noqa: E402
 import effects  # noqa: E402
+import identities  # noqa: E402
 import restart  # noqa: E402
 import review_queue  # noqa: E402
 
@@ -271,14 +272,14 @@ class Dim(unittest.TestCase):
 
 class Alive(unittest.TestCase):
     def test_a_process_is_alive_by_the_start_cos_chief_records_and_an_empty_start_never_is(self):
-        me = effects.lstart(os.getpid())  # what cos chief records in chief.json
+        me = identities.lstart(os.getpid())  # what cos chief records in chief.json
         self.assertTrue(me)
         self.assertTrue(restart.alive(os.getpid(), me))
         gone = subprocess.Popen(["true"])
         gone.wait()
         self.assertFalse(restart.alive(gone.pid, me))
         # ps prints nothing for a pid it does not find; a chief that could not read ps at launch records "".
-        self.assertEqual(effects.lstart(gone.pid), "")
+        self.assertEqual(identities.lstart(gone.pid), "")
         self.assertFalse(restart.alive(gone.pid, ""))
 
 

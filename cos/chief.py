@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
 from .bin.profiles import state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -104,9 +104,7 @@ def recorded(ledger):
 
 def alive(rec):
     """The record's processes that still run, or None when ps cannot be read."""
-    sys.path.insert(0, str(PKG / "bin"))
-    import effects
-    now = [(p, effects.lstart(p["pid"])) for p in rec["procs"]]
+    now = [(p, lstart(p["pid"], timeout=10)) for p in rec["procs"]]
     if any(n is None for _, n in now):
         return None
     return [p for p, n in now if n and n == p["start"]]
@@ -509,9 +507,7 @@ def launch(args):
                 verdict = "join" if recorded(ledger) else None
             config = None if harness != "claude" else \
                 os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
-            sys.path.insert(0, str(PKG / "bin"))
-            import effects
-            me = {"pid": os.getpid(), "start": effects.lstart(os.getpid()) or "", "pane": os.environ.get("REX_BLOCK"),
+            me = {"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
                 before = target.read_bytes() if target.exists() else b""

@@ -463,9 +463,9 @@ def restart(s, landed, goal):
 
 
 def alive(pid, start):
-    """Whether pid is the process that started at start (effects.lstart), so a reused pid is not: chief.json's start,
+    """Whether pid is the process that started at start (identities.lstart), so a reused pid is not: chief.json's start,
     say. A pid ps cannot read is not alive."""
-    return bool(start) and effects.lstart(pid) == start
+    return bool(start) and identities.lstart(pid) == start
 
 
 def chiefs():
