@@ -18,7 +18,10 @@ and a plain line without `pstack@cursor-plugins` in its `plugins/installed_plugi
 with its claim hooks checked too,
 and a line each once it has them;
 whether `cos serve` runs `cos revive --auto`,
-`cos restart-stale --auto` and `cos watchdog --auto` and why (on by default, off from `machine.json`'s `auto_revive` or `auto_watchdog`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
+`cos restart-stale --auto`,
+`cos watchdog --auto` and,
+on the orchestrator alone,
+the canary and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog` or `auto_canary`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
@@ -64,6 +67,8 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
+on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
+on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log, popped up once and printed by plain `cos doctor`, a passing one a plain line, and another version's or another machine's none;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),

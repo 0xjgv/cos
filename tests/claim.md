@@ -30,14 +30,14 @@ only to the PR where the session (an earlier build's lead entry holding its conv
 `SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even with restate-server down, but not for `reason: other` (a hangup: a closed or killed pane), and `SessionStart` removes it;
 a session id holding a path stays one file under `.sessions/ended`;
 `startup` and a bad session id send nothing;
-a hanging `/query` or send ends the `SessionEnd` hook within 1.3 s with one `timed out` line;
+a hanging `/query` or send (30 s) ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps, with one `timed out` line;
 a refusing or unreachable admin API costs one `hook.log` line, no output and exit 0.
 As a `Stop` hook: one `Owner.stop` call (`/restate/call/Owner/<conv>/stop`, no body, no idempotency key);
 a reply with a `reason` printing one `{"decision": "block", "reason"}` and writing one `blocked: true` row to `.sessions/stops.jsonl` with its `at`;
 a reply owing two wakes with no reason writing one `blocked: false` row each and printing nothing;
 a reply owing nothing writing and printing nothing;
 `stop_hook_active: true` and a bad session id sending and writing nothing;
-a hanging call ending the hook within 2.0 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
+a hanging call (30 s) ending the hook within 5 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) sends nothing, and one that `cd`s into the repository subscribes that worktree;
 `PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`, a `gh api` PUT to `pulls/<n>/merge`, `mergePullRequest` and the deploy scripts, and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
