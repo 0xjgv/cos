@@ -15,7 +15,9 @@ and a real question state file: idle with an empty prompt and a decision overdue
 it gets `cos: a decision waits on the human.` and Enter,
 a line the hook calls untyped,
 and never a Reason read;
-a draft in its prompt, an open question (its registry reads `waiting`), something waiting on the chief, nothing past `COS_ASK_AFTER_MIN` or a decision asked already this session gets no key;
-it rings again only after `COS_BELL_MIN` minutes, a failed ring counting as one, and at once for a newly overdue decision;
+a draft in its prompt, an open question (its registry reads `waiting`), something waiting on the chief, nothing past `COS_ASK_AFTER_MIN`, a decision asked already this session or a chief whose `chief.json` lacks `overdue` gets no key;
+it rings again only after `COS_BELL_MIN` minutes, at the next minute's read after a ring a draft stopped, and at once for a newly overdue decision;
+with five overdue it rings for the first 4, the batch the turn offers, and at once for the fifth once those are asked;
+a ring a draft stopped, before or after its typing, logs a reason with no word of the draft;
 a read that raises costs that minute's ring, logged, not the doorbell;
 and it reads the decisions once a minute, not each step.

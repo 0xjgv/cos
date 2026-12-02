@@ -12,7 +12,7 @@ a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
-`asks` recorded in its `chief.json` and none in an agy chief's),
+`asks` and `overdue` recorded in its `chief.json` and neither in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;

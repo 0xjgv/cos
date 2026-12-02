@@ -242,7 +242,7 @@ class Decisions(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.ledger = self.tmp / "cos-x"
         self.ledger.mkdir()
-        (self.ledger / "chief.json").write_text(json.dumps({"procs": [], "asks": True}))
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": [], "asks": True, "overdue": True}))
         self.c = Claude(pid=77)
         self.t = 1_000_000.0
         self.items, self.owed, self.reads = [ask(1, 3600)], None, 0
@@ -304,16 +304,55 @@ class Decisions(unittest.TestCase):
         self.items = [ask(1, 3600)]
         state.write_text(json.dumps({"cleared": [], "asked": review_queue.questions(self.items)}))
         stays_quiet("asked")
+        # A chief started before it asked overdue decisions (chief.json's asks, no overdue): its turn would offer none.
+        state.unlink()
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": [], "asks": True}))
+        stays_quiet("an older chief")
 
-    def test_it_rings_again_only_after_cos_bell_min_and_a_failed_ring_counts(self):
+    def test_it_rings_again_only_after_cos_bell_min_and_retries_a_failed_ring_each_minute(self):
         self.run_loop(29 * 60)
         self.assertEqual(self.c.entered, [doorbell.DECISION], "the turn asked nothing, but 30 minutes have not passed")
         self.run_loop(31 * 60)
         self.assertEqual(self.c.entered, [doorbell.DECISION] * 3)
+        # A ring a draft stopped is tried again at the next minute's read, not COS_BELL_MIN later.
         self.c.composer = "half a thought"
-        with mock.patch.object(restart, "type_command", wraps=restart.type_command) as ring:
-            self.run_loop(31 * 60)
-        self.assertEqual((ring.call_count, self.c.keys.count(("key", "enter"))), (2, 3))
+        real, tries = restart.type_command, []
+
+        def ring(*a, **k):
+            tries.append(1)
+            if len(tries) == 3:
+                self.c.composer = ""  # the human sent their draft
+            return real(*a, **k)
+        with mock.patch.object(restart, "type_command", ring):
+            self.run_loop(10 * 60)
+        self.assertEqual((len(tries), self.c.entered), (3, [doorbell.DECISION] * 4))
+
+    def test_it_rings_for_the_four_a_turn_offers_and_at_once_for_the_next(self):
+        self.items = [ask(n, 3600) for n in range(1, 6)]
+        state = claim.asks_path(self.ledger, f"claude-code:{self.c.sid}")
+        state.parent.mkdir()
+        real = restart.type_command
+
+        def ring(*a, **k):
+            got = real(*a, **k)
+            if not state.exists():  # that turn asked the first 4
+                state.write_text(json.dumps({"cleared": [], "asked": review_queue.questions(self.items[:4])}))
+            return got
+        with mock.patch.object(restart, "type_command", ring):
+            out = self.run_loop(3 * 60)
+        self.assertEqual(self.c.entered, [doorbell.DECISION] * 2)
+        self.assertIn("rang for cos-x:ask:#1, cos-x:ask:#2, cos-x:ask:#3, cos-x:ask:#4\n", out)
+        self.assertIn("rang for cos-x:ask:#5\n", out)
+
+    def test_a_ring_the_humans_draft_stops_logs_no_word_of_it(self):
+        self.c.composer = "private unsent draft 1234"
+        out = self.run_loop(10)
+        self.c.composer = ""
+        self.c.after_type = lambda c: setattr(c, "composer", c.composer + " private")
+        out += self.run_loop(10)
+        self.assertIn("no ring: its prompt holds other text\n", out)
+        self.assertIn("no ring: after typing cos: a decision waits on the human., its prompt reads\n", out)
+        self.assertNotIn("private", out)
 
     def test_a_new_overdue_decision_rings_at_once(self):
         self.items.append(ask(2, 3600, since=self.t + 300))

@@ -7,10 +7,12 @@ or a relayed permission prompt would wait for the human's next prompt; when Reas
 it is idle, it rings, and Reason's PreInvocation hook delivers the mail with that turn.
 A Claude Code chief's that asks the human its decisions (chief.json's asks): when one is overdue, that turn's
 UserPromptSubmit hook would put it to the human (overdue), and the chief is idle, it rings, at most once in COS_BELL_MIN
-minutes unless another is overdue; it reads the decisions once a minute, since that reads Restate."""
+minutes unless another is overdue, and a ring that did not enter again at the next read; it reads the decisions once a
+minute, since that reads Restate."""
 import io
 import json
 import os
+import re
 import sys
 import time
 from contextlib import redirect_stdout
@@ -94,14 +96,20 @@ def rejoin(conv):
 
 
 def overdue(ledger, pid):
-    """The ids of the overdue decisions the Claude Code chief pid's next turn would put to the human (claim.fresh). An
-    open question needs no check here: its registry reads waiting, so restart.type_command types nothing."""
+    """The ids of the overdue decisions the Claude Code chief pid's next turn would put to the human (claim.fresh), the
+    first claim.BATCH. An open question needs no check here: its registry reads waiting, so restart.type_command types
+    nothing."""
     reg = restart.registry(pid)
     if not reg:
         return []
     conv = f"claude-code:{reg['sessionId']}"  # its registry's: chief.json's predates a /clear
     state = claim.asks_state(claim.asks_path(ledger, conv))
-    return [qid for _, qid in claim.tags({"questions": claim.fresh(ledger, conv, state, False)})]
+    return [qid for _, qid in claim.tags({"questions": claim.fresh(ledger, conv, state, False)[:claim.BATCH]})]
+
+
+def unquoted(why):
+    """restart.type_command's why less any prompt it quotes (repr), which may be the human's unsent draft."""
+    return re.split("['\"]", why, maxsplit=1)[0].rstrip(":; ")
 
 
 def said(who, ok, why, what=""):
@@ -120,8 +128,9 @@ def main(ledger, pid, pane):
                 said(Path(ledger).name, False, f"{type(e).__name__}: {e}")
             if ids and (set(ids) - set(rung) or now() - rang >= claim.env_minutes("COS_BELL_MIN", BELL_MIN) * 60):
                 ok, why, _ = restart.type_command(pane, pid, DECISION)
-                said(Path(ledger).name, ok, why, f" for {', '.join(ids)}")
-                rang, rung = now(), ids  # a failed ring too, as the mail's below
+                said(Path(ledger).name, ok, unquoted(why), f" for {', '.join(ids)}")
+                if ok:  # one that did not enter (a draft, a busy chief) is tried at the next read
+                    rang, rung = now(), ids
         conv = conversation(ledger)
         s = me(conv) if conv else None
         # Only once Reason lists the chief (a resumed one after its first turn): its missed WAKEs need its address.
@@ -132,7 +141,7 @@ def main(ledger, pid, pane):
             missed = ""
         if s and (s.get("unread") or 0) > 0 and s.get("status") == "idle" and (rang is None or now() - rang >= AGAIN_S):
             ok, why, _ = ring(pane, conv)
-            said(conv, ok, why)
+            said(conv, ok, unquoted(why))
             # A ring that failed (a draft in the prompt, a turn starting) waits as long as an unanswered one.
             rang = now()
         elif s and not s.get("unread"):

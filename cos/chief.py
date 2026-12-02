@@ -537,8 +537,9 @@ def launch(args):
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args,
-                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself.
-                    **({"harness": harness} if harness != "claude" else {"asks": True})})
+                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself;
+                    # overdue: its terms and PermissionRequest hook let it ask the overdue ones on any turn.
+                    **({"harness": harness} if harness != "claude" else {"asks": True, "overdue": True})})
             if with_side and os.environ.get("REX_BLOCK"):
                 try:
                     open_side(ledger, os.environ["REX_BLOCK"])

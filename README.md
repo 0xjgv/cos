@@ -267,11 +267,11 @@ and hands the chief the exact questions for the first 4,
 which it asks at the end of its reply.
 A decision that has waited `COS_ASK_AFTER_MIN` minutes (15) comes on any chief turn, not only one you typed: a lead's message, a WAKE, a task notification, the doorbell's ring.
 On such a turn the hook offers the overdue questions alone, the first 4, and only while nothing waits on the chief (the gate below), which spends nothing of your next prompt's hold.
-A question whose dialog closed unanswered since your last prompt opens no dialog by itself on such a turn, since you are away; it comes beside a newly overdue one, which leads, and with your next prompt.
+A question whose dialog closed unanswered since your last prompt is not offered on such a turn, since you are away; it comes with your next prompt.
 An idle chief takes no turn, so in Rex `cos chief` starts `cos doorbell` beside a Claude Code chief too, as beside an agy one (Harnesses).
 Once a minute it reads what the chief's next turn would offer;
 when a decision is overdue and nothing waits on the chief, it types `cos: a decision waits on the human.` into the chief's prompt with the agy doorbell's guards (idle, so no dialog open, the prompt empty, checked again before Enter), and that turn's hook hands the questions.
-It rings at most once in `COS_BELL_MIN` minutes (30) unless another decision is overdue, a ring that met a draft or a busy chief counting as one, and logs to `<ledger>/doorbell.log`.
+It rings at most once in `COS_BELL_MIN` minutes (30) unless another decision comes into the first 4 the turn would offer, tries a ring that met a draft or a busy chief again at the next minute's read, and logs to `<ledger>/doorbell.log` with no word of what the prompt held.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
@@ -291,7 +291,7 @@ A dialog you leave open closes by itself after `COS_ASK_MIN` minutes (10, at mos
 which Claude Code runs while it shows the dialog,
 waits that long and then denies the call,
 which closes the dialog with no `PostToolUse`,
-so nothing is recorded and the items stay in `cos queue` and come back with your next prompt or beside a newly overdue one (measured on 2.1.334).
+so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
 Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish;
 the call is uncleared before the deny, so no `ledger decide --dialog` records it meanwhile, but an answer you give in the moment the deny goes out still records: Claude Code then ignores the deny and runs `PostToolUse`, which only your answer brings.
 The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
@@ -309,7 +309,8 @@ the `PostToolUse` hook records only a call its `PreToolUse` let through, so a fa
 The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the chief, so it records only an item that call asked, while it is cleared ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.
-Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers.
+Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers;
+only one that records `overdue` too is told to on a turn you did not type, since one started before has no `PermissionRequest` hook to close a dialog you never see.
 Codex and agy chiefs have no such dialog: their decisions stay in `cos queue --next`, `cos queue --serve` and the side pane.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.

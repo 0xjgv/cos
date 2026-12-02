@@ -61,12 +61,13 @@ the chief's own untagged question closed with its own message, the turn's cos qu
 the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
 and no wait outside a chief;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
+one whose chief.json has `asks` but not `overdue` (started before it asked overdue decisions) told nothing on a lead's message and asked on the human's prompt;
 a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
-a tagged call on a turn whose note offered nothing (a `<reason-message` prompt with nothing past `COS_ASK_AFTER_MIN`) or on an earlier turn denied, an untagged one let through;
+a tagged call on a turn whose note offered nothing (a `<reason-message` prompt with nothing past `COS_ASK_AFTER_MIN`), on an earlier turn, or with no turn id (no `prompt_id`, a state file with no `turn`) denied and not cleared, an untagged one let through;
 on a turn the human did not type (a lead's message, the doorbell's line), the decisions waiting `COS_ASK_AFTER_MIN` minutes alone (at 120, ask #15 at an hour left for the human's prompt), asked on that turn, recorded as the human's (`via: dialog`) and offered once;
 none while something waits on the chief, a turn that spends no hold;
-and one closed unanswered not offered on such a turn by itself, but after a newly overdue one, until the human's next prompt.
+and one closed unanswered never offered on such a turn, a newly overdue one offered alone, until the human's next prompt.
 a merge label merging at the head it names (7 characters),
 refused with nothing recorded and no `gh pr merge` once the head moved,
 Hold recording nothing,

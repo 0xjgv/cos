@@ -320,7 +320,7 @@ class Queue(unittest.TestCase):
         (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
             {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear",
-             "asks": True}))
+             "asks": True, "overdue": True}))
         (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
@@ -759,10 +759,10 @@ class Queue(unittest.TestCase):
     def chief_env(self):
         """The environment a Claude Code chief's hooks run in, under claude with no terminal, this test's process
         standing for that claude (as chief); its chief.json, unless the test wrote one, records that process and says
-        it asks (as `cos chief` records it)."""
+        it asks, the overdue decisions on any turn too (as `cos chief` records it)."""
         record = self.ledger / "chief.json"
         if not record.exists():
-            record.write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True}))
+            record.write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True, "overdue": True}))
         return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1",
                     FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
 
@@ -886,6 +886,15 @@ class Queue(unittest.TestCase):
                                     prompt_id="p2"))
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3")], ["cos-x:ask:#15]"])
 
+    def test_a_chief_started_before_it_asked_overdue_decisions_asks_on_the_humans_prompt_alone(self):
+        # Its chief.json has asks but not overdue: its terms and hooks predate the untyped turn's question, and with
+        # no PermissionRequest hook a dialog nobody answers would hold its leads.
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True}))
+        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
+        self.handled()
+        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt=LEAD, prompt_id="p1"))
+        self.assertEqual(len(self.asked("p2", env)), 4)
+
     def test_a_question_from_an_earlier_turn_is_denied(self):
         qs = self.asked("p1", prompt=LEAD)
         self.assertEqual(self.asked("p2", prompt=LEAD), qs)
@@ -893,6 +902,18 @@ class Queue(unittest.TestCase):
         self.assertEqual(said["permissionDecision"], "deny")
         self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
         self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
+
+    def test_a_call_with_no_turn_id_is_denied(self):
+        qs = self.asked("p1")
+        # A state file written before the hook kept turn, and a payload with no prompt_id: no turn matches.
+        state = next((self.ledger / "asks").glob("*.json"))
+        old = json.loads(state.read_text())
+        del old["turn"]
+        state.write_text(json.dumps(dict(old, typed="previous-turn")))
+        said = self.ask("PreToolUse", qs, "t1", prompt_id=None)["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
+        self.assertEqual(json.loads(state.read_text())["cleared"], [])
 
     def test_overdue_decisions_wait_while_something_waits_on_the_chief(self):
         # Lead r's DONE and the fixture's heartbeat alerts wait on the chief: a lead's message hands no question.
@@ -904,19 +925,19 @@ class Queue(unittest.TestCase):
         self.assertIn("held while these wait on you: 3 open items", said["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(len(self.asked("p3", prompt=LEAD)), 4)
 
-    def test_a_question_left_unanswered_comes_again_beside_a_new_one_or_on_the_humans_prompt(self):
+    def test_a_question_left_unanswered_comes_again_only_on_the_humans_prompt(self):
         env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
         qs = self.asked("p1", env, prompt=LEAD)
         self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
         said = self.hook("PermissionRequest", dict(env, COS_ASK_MIN="0.02"), tool_name="AskUserQuestion",
                          tool_input={"questions": qs}, prompt_id="p1")
         self.assertEqual(said["hookSpecificOutput"]["decision"]["behavior"], "deny")
-        # The human is away: a later lead's message asks them none of it again by itself.
+        # The human is away: a later lead's message asks them none of it again.
         self.assertIsNone(self.hook("UserPromptSubmit", env, prompt=LEAD, prompt_id="p2"))
-        # Once ask #15 is overdue too, it comes first, with the ones left unanswered beside it.
+        # Once ask #15 is overdue too, it comes alone: the ones left unanswered wait for the human.
         sooner = dict(env, COS_ASK_AFTER_MIN="30")
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3", sooner, prompt=LEAD)],
-                         ["cos-x:ask:#15]", "cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]"])
+                         ["cos-x:ask:#15]"])
         # The human's own prompt hands every one, and after it a lead's message asks the overdue ones by themselves.
         self.assertEqual(len(self.asked("p4")), 4)
         self.assertEqual(self.asked("p5", env, prompt=LEAD), qs)

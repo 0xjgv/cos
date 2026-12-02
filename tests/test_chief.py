@@ -380,7 +380,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
         self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
         agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
-        self.assertEqual((agy["harness"], "asks" in agy), ("agy", False))
+        self.assertEqual((agy["harness"], "asks" in agy, "overdue" in agy), ("agy", False, False))
         done, _ = chief("myrepo")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cos-myrepo already has a live chief", done.stderr)
@@ -585,8 +585,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])
-        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side).
-        self.assertIs(rec["asks"], True)
+        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side),
+        # and its terms and PermissionRequest hook let it ask the overdue ones on a turn the human did not type.
+        self.assertEqual((rec["asks"], rec["overdue"]), (True, True))
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])
