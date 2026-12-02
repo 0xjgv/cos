@@ -86,3 +86,9 @@ and `cos-gh`'s own gh when the URL's owner has no login;
 no other task's lesson (this ledger, a sibling one, distill's outcomes) in a fresh or recovered lead's brief or terms,
 and `--recover` rerunning `wt-impl <branch>` from the root first (a stale include copy refreshed, a newer copy, a tracked file and an uncommitted edit kept, the line in `--dry-run`, a failed run one warning).
 An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.
+Every start records the resolved model ID and effort as `model=` and `effort=` (the default `claude-opus-5-5` at `medium`, a profile's, a `--harness`'s and a Codex harness's), and `--recover` records them again.
+`--harness` needs `--why` (refused without it, and an empty, blank or multi-line `--why` refused before any change), recorded as `why=`, and `--recover` refuses `--why`.
+The default limits refuse `--harness claude:fable:max` before any change, naming the limits file and both rules it breaks;
+a todo task whose ask to the human names `limit_override=claude-fable-*:high` starts on Fable at `xhigh` only once a human decision approves that ask (a `limit_override` task field alone lifts nothing).
+`--recover` relaunches on the recorded model ID and effort over the harness's alias, and a task with none recorded (one started before cos recorded them) relaunches on its harness.
+A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.

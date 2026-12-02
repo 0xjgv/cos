@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -21,12 +21,12 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
-repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness="" requires="" check=""
+repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness="" why="" requires="" check=""
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
     --code-mode) mode=codemode; shift; continue ;;
-    --repo|--branch|--title|--brief|--done|--profile|--harness|--requires|--check) (( $# >= 2 )) || die "$usage" ;;
+    --repo|--branch|--title|--brief|--done|--profile|--harness|--why|--requires|--check) (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
   case $1 in
@@ -37,6 +37,9 @@ while (( $# )); do
     --done) done_text=$2 ;;
     --profile) profile=$2 ;;
     --harness) harness=$2 ;;
+    --why)
+      [[ $2 =~ [^[:space:]] && $2 != *$'\n'* ]] || die "--why takes the reason for the pick on one line: '$2'"
+      why=$2 ;;
     --requires)
       [[ $2 =~ ^[a-z0-9][a-z0-9:-]*(,[a-z0-9][a-z0-9:-]*)*$ ]] ||
         die "--requires takes skill names joined by commas, each [a-z0-9][a-z0-9:-]*, with no spaces: '$2'"
@@ -52,9 +55,10 @@ done
 [[ -n $lead ]] || die "$usage"
 [[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
 if (( recover )); then
-  [[ -z $repo$branch$title$brief$done_text$mode$profile$harness$requires$check ]] || die "$usage"
+  [[ -z $repo$branch$title$brief$done_text$mode$profile$harness$why$requires$check ]] || die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
+  [[ -z $harness || -n $why ]] || die '--harness needs --why "<reason>": the pick and its reason go on the task'
   # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default is the plain lead.
   # --recover keeps the task's recorded profile, so it never reads the variable.
   [[ -n $profile ]] || profile=${COS_DEFAULT_PROFILE-}
@@ -77,10 +81,21 @@ marker=${marker%%CHIEF*}
 codemode_terms=$pkg/agents/lead-codemode.md
 codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 [[ -n $codemode_marker ]] || die "cannot read $codemode_terms"
+if shown=$(ledger show --json "$lead" 2>&1); then
+  state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
+  [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
+    die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
+elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
+  (( ! recover )) || die "no task $lead in $LEDGER_DIR"
+  state=""
+else
+  die "ledger show $lead failed"
+fi
 # The profile's terms, harness and Claude Code settings, from profiles.py; with no profile, the default harness.
+# The task (the error for a new one) goes with it, for the limits a human lifted on it.
 set_profile() {
   local out file
-  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" 2>&1) ||
+  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
     die "$out"
   eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
@@ -113,16 +128,6 @@ parent=$(env ${as_caller[@]+"${as_caller[@]}"} "$HOME/.reason/bin/reason-network
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
 [[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
   { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
-if shown=$(ledger show --json "$lead" 2>&1); then
-  state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
-  [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
-    die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
-elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
-  (( ! recover )) || die "no task $lead in $LEDGER_DIR"
-  state=""
-else
-  die "ledger show $lead failed"
-fi
 remember_launch() {
   local task
   [[ -n $1 ]] || return 0
@@ -285,7 +290,12 @@ launch_steps() {
 if (( recover )); then
   field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
   wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
-  profile=$(field profile) harness=$(field harness)
+  profile=$(field profile) harness=$(field harness) model=$(field model) effort=$(field effort)
+  # The model ID and effort the lead last launched on win over the harness's alias, which may since name another.
+  if [[ -n $model && -n $effort ]]; then
+    harness=claude:$model:$effort
+    [[ $model != gpt-* ]] || harness=codex:$model:$effort
+  fi
   [[ $state != done && $state != dropped ]] || die "task $lead is $state: nothing to recover"
   # effects.py's refusal(): a lead whose PR merged or closed (recorded, or found from its pushed branch), that exited
   # cleanly or runs elsewhere never comes back. pr before the refresh, resume after it, pr again before a relaunch.
@@ -314,9 +324,17 @@ if (( recover )); then
   if args=$(python3 "$pkg/bin/identities.py" env "$prev" 2>/dev/null); then IFS=$'\n' read -r -d '' -a as_owner <<<"$args"; as_owner=(env "${as_owner[@]}"); fi
   # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
   # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation
-  # (under the owner the resume runs as: the task's, else this caller).
-  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" 2>&1) ||
-    { (( $? != 3 )) || [[ -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+  # (under the owner the resume runs as: the task's, else this caller). A retired model stops both the resume, which
+  # reruns it, and a relaunch: the human picks the next.
+  # shortcut: a resume reruns the model rex-agents recorded, even after the chief sets the human's pick as model=;
+  # skip the resume when the record's model differs from the task's once a model retires under a live record.
+  out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" --task - <<<"$shown" 2>&1) ||
+    { rc=$?
+      if (( rc == 4 )); then
+        (( dry )) || ledger ask "$lead" "$out" --to human --key "model-unavailable:$lead:$model" >/dev/null
+        die "$out"
+      fi
+      (( rc != 3 )) || [[ -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
 from identities import worker_conversation; print(worker_conversation(sys.argv[2], sys.argv[3]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead") ]] ||
       die "$out"; }
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
@@ -400,7 +418,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" ${owner:+"owner=$owner"} "parent=$parent")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -429,7 +447,7 @@ fi
 [[ $kind != claude ]] || set_profile "$wt"
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
