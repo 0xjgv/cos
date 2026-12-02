@@ -50,6 +50,17 @@ The chief's questions to the human through `cos claim-hook --harness claude-code
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
 a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
+no question handed while open inbox items from others (a lead's `DONE:`, heartbeat alerts; not the chief's own note) or a fresh rex-agents permission request under the chief's owner hash wait on the chief,
+the note naming them,
+a question asked on that turn denied,
+and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
+a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, uncleared and recording nothing, refused if asked again on that turn and handed again on the next prompt;
+an answer whose PostToolUse comes after the close recorded once, as the human's;
+the hook's wait ending, with no output, once the human's answer is recorded;
+a call whose answers are still being recorded left cleared;
+the chief's own untagged question closed with its own message, the turn's cos questions still offered;
+the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
+and no wait outside a chief;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;

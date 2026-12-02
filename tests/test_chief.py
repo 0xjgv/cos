@@ -558,7 +558,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd")},
-            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}],
+            # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN).
+            "PermissionRequest": [{"matcher": "AskUserQuestion", "hooks": [hook]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")
