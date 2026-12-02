@@ -952,6 +952,46 @@ class Queue(unittest.TestCase):
         said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p4")
         self.assertIn("end this reply with one AskUserQuestion call", said["hookSpecificOutput"]["additionalContext"])
 
+    def test_a_question_left_unanswered_is_closed_and_records_nothing(self):
+        qs = self.asked("p1")
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
+        started = time.monotonic()
+        said = self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": qs},
+                         prompt_id="p1")["hookSpecificOutput"]
+        self.assertGreaterEqual(time.monotonic() - started, 1)
+        self.assertEqual((said["hookEventName"], said["decision"]["behavior"]), ("PermissionRequest", "deny"))
+        self.assertIn("nothing was recorded", said["decision"]["message"])
+        # Denied, the call has no PostToolUse (measured on 2.1.334); one that came anyway records nothing.
+        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "Approve"}))
+        self.assertEqual(self.decisions(), [])
+        self.assertEqual(self.ask("PreToolUse", qs, "t2")["hookSpecificOutput"]["permissionDecision"], "deny")
+        # Never asked, so the human's next prompt hands them again.
+        self.assertEqual(len(self.asked("p2")), 4)
+
+    def test_a_question_the_human_answers_ends_its_wait(self):
+        qs = self.asked("p1")
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        body = json.dumps({"hook_event_name": "PermissionRequest", "session_id": "chief-s", "cwd": str(self.tmp),
+                           "tool_name": "AskUserQuestion", "tool_input": {"questions": qs}, "prompt_id": "p1"})
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['claim-hook', '--harness', 'claude-code']!r}))"
+        waiting = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   text=True, env=dict(self.chief_env(), COS_ASK_MIN="1"))
+        waiting.stdin.write(body)
+        waiting.stdin.close()
+        self.addCleanup(waiting.kill)
+        time.sleep(1)
+        self.assertIsNone(waiting.poll())
+        self.assertIsNotNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"}))
+        self.assertEqual(waiting.wait(timeout=10), 0)
+        self.assertEqual(waiting.stdout.read(), "")
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+
+    def test_a_question_outside_a_chief_is_never_closed(self):
+        lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1", COS_ASK_MIN="0.02")
+        self.assertIsNone(self.hook("PermissionRequest", lead, tool_name="AskUserQuestion",
+                                    tool_input={"questions": []}, prompt_id="p1"))
+
     def test_with_restate_down_the_chief_is_asked_the_asks_alone(self):
         env = dict(self.chief_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1", env)],

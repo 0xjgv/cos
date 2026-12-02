@@ -67,6 +67,10 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos's note gave it: ask it again with those questions"
+# How long a chief's question waits on the human before the hook closes it.
+ASK_S = float(os.environ.get("COS_ASK_MIN") or 10) * 60
+UNANSWERED = (f"cos closed this question: no answer in {ASK_S / 60:g} minutes, so nothing was recorded and its "
+              "decisions stay in cos queue. Do not ask it again; the decisions come with the human's next prompt.")
 UNTYPED = ("cos puts its decisions to the human only in reply to a prompt the human typed; "
            "they come with the human's next one")
 
@@ -408,6 +412,10 @@ def chief(kind, conv):
     return ledger if ok else None
 
 
+def asks_path(ledger, conv):
+    return Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
+
+
 @contextmanager
 def asks(ledger, conv):
     """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
@@ -415,7 +423,7 @@ def asks(ledger, conv):
     prompt's note gave, whole; asked, the questions the human was asked this session (the last 100); cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
     PostToolUse has not finished recording; ids, the queue ids each cleared call asks (ledger decide --dialog reads
     both)."""
-    path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
+    path = asks_path(ledger, conv)
     try:
         state = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -517,6 +525,39 @@ def cleared(kind, conv, hook):
     return None
 
 
+def unanswered(kind, conv, hook):
+    """A Claude Code chief's AskUserQuestion, its dialog open, waits on the human for COS_ASK_MIN minutes, since the
+    open dialog holds the chief's turn and so every lead waiting on it: the message that closes it unanswered, else
+    None (the human answered a cos question first, or not a chief). Claude Code shows the dialog while this
+    PermissionRequest hook runs, and a deny closes it with no PostToolUse, so nothing is recorded (measured on
+    2.1.334); the tagged call is uncleared first, so an answer racing the close records nothing either."""
+    ledger = chief(kind, conv)
+    if not ledger:
+        return None
+    # The hook's payload has no tool_use_id: the cleared call is the one asking these ids.
+    ids = [qid for _, qid in tags(hook.get("tool_input"))]
+
+    def waiting():
+        try:
+            state = json.loads(asks_path(ledger, conv).read_text())
+        except (OSError, ValueError):
+            return []
+        return [t for t in state.get("cleared") or [] if (state.get("ids") or {}).get(t) == ids]
+
+    deadline = time.monotonic() + ASK_S
+    while time.monotonic() < deadline:
+        # An untagged question has no record of its answer: it waits the whole time, and a late deny is ignored.
+        if ids and not waiting():
+            return None
+        time.sleep(1)
+    with asks(ledger, conv) as state:
+        for tid in waiting():
+            state["cleared"].remove(tid)
+            state["ids"].pop(tid, None)
+        state["offered"] = []  # asked again on this turn, it is refused
+    return UNANSWERED
+
+
 def answered(kind, conv, hook):
     """The human's answers to a Claude Code chief's AskUserQuestion its PreToolUse cleared, as Claude Code recorded
     them, each tagged question's decided through review_queue.dialog: the lines saying what was recorded, or None."""
@@ -579,6 +620,12 @@ def main(kind=None):
         notes = [n for n in notes if n]
         if notes:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(notes)}}))
+        return
+    if event == "PermissionRequest":
+        why = hook.get("tool_name") == "AskUserQuestion" and unanswered(kind, conv, hook)
+        if why:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": event,
+                                                     "decision": {"behavior": "deny", "message": why}}}))
         return
     if event in ("PreToolUse", "PostToolUse") and hook.get("tool_name") == "AskUserQuestion":
         if event == "PreToolUse":
