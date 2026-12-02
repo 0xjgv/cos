@@ -263,7 +263,7 @@ The dialog's "Type something" is yours too: on an ask it approves with your text
 The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
 a merge merges only at the head the question showed (`--match-head-commit`), and is refused when the head moved or the chief held the PR meanwhile;
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`.
-The hook tells the chief what it recorded.
+The hook tells the chief what it recorded; for a task-less ask, whose asker is the chief itself, that note is the delivery, since Reason refuses a session's send to itself.
 
 Only your answer decides, never the model's.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
