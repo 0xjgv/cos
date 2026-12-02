@@ -72,6 +72,18 @@ A finding is material when two of the three adjudicators grade it `blocker` or `
 New root causes are clustered by one adjudicator per diff, rotating among the three families.
 The lead spot-checks 20 random final grades against the code and reports the agreement.
 
+### Second amendment: Gemini quota, before any held-out result was read
+
+The Gemini subscription's five-hour quota ran out during the held-out run (agy: "Individual quota reached"), with 31% of the weekly quota left; finishing the design as written needed about 32 more Gemini runs.
+Approved by the human through the chief on 2026-12-02:
+
+- The Gemini reviewer stays pilot-only (d03, d12), with no verdict; four held-out Gemini reviews were cut off by the quota and are dropped.
+  The held-out comparison is Claude against Codex only.
+- Gemini breaks ties only: it grades the held-out findings on which the Claude and Codex adjudicators disagree on materiality or on the known defect, with the same prompt.
+  Under a 2-of-3 majority the third vote decides only those findings, so the verdict rule is unchanged.
+  Where the first two agree, the severity is the lower of their two grades.
+- New root causes are clustered by the Claude or the Codex adjudicator, alternating by diff.
+
 ### Metrics
 
 Severity weights: `blocker` 3, `real` 1, `nit` and `wrong` 0.
