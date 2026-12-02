@@ -131,6 +131,14 @@ def copy(transcript, to):
         shutil.copytree(transcript.with_suffix(""), dest / transcript.stem, dirs_exist_ok=True)
 
 
+def safe(s):
+    """None when the session may take /exit: restart.ready (idle, a prompt showing, not vim normal mode) and idle
+    restart.IDLE_S by its registry, as restart-stale waits; else why not."""
+    why = restart.ready(s["pane"], s["pid"])
+    since = ((restart.registry(s["pid"]) or {}).get("statusUpdatedAt") or 0) / 1000
+    return why or (None if now() - since >= restart.IDLE_S else f"idle {int(now() - since)} s of {restart.IDLE_S}")
+
+
 def exited(s):
     """Whether the session's pane is ready for its next step after /exit: a shell, or for a lead closed by Rex,
     which closes a rex-agents worker's pane with its process."""
@@ -171,9 +179,10 @@ def move(s, at, to, moved, save, dry):
             cwd = "~"
         by_hand = f"cd {shlex.quote(cwd)} && " + shlex.join(
             ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", s["sid"], text])
+    remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
     moved[s["sid"]] = at
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
-    ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit")
+    ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
     if not ok:
         del moved[s["sid"]]
         say(f"waits: {why}")
@@ -208,6 +217,9 @@ def move(s, at, to, moved, save, dry):
             say(f"failed: no Claude Code in its pane {START_S} s after its reopen line")
             return False
     say(f"moved from {src} to {dst}")
+    if remote:
+        popup(f"cos failover: {s['name']} moved from {src} to {dst} at its usage cap, and its Remote Control link "
+              "ended with the old session; run /remote-control in it to connect again.")
     return True
 
 

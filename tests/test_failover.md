@@ -24,6 +24,7 @@ then `ledger set <task> account=<dir>` and a `failover:` line on its task, with 
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
 a busy lead gets no key and no record, and moves at a later pass once idle;
+a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a human's text in its prompt keeps it where it is;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
@@ -34,5 +35,7 @@ a lead that does not exit after `/exit` pops up the human once, nothing resumes,
 `--dry-run` prints the move and types, runs and writes nothing;
 bad usage is refused.
 Chiefs: a capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> <text>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
+a chief whose human has text in its prompt gets no key;
+a chief on Remote Control still moves, and the human gets one pop-up naming its new account and telling them to reconnect Remote Control;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.

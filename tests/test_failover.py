@@ -112,6 +112,7 @@ class Claude:
     def __init__(self, w, pid, n, account, name, kind="lead", transcript="cap"):
         self.w, self.pid, self.sid, self.account, self.name, self.kind = w, pid, sid(n), account, name, kind
         self.status, self.composer, self.shell, self.keys = "idle", "", "", []
+        self.idle_s, self.rc = 600, False  # how long its status has held; whether Remote Control is connected
         self.state = "claude"  # claude, shell or gone
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": "0123456789abcdef", "session": "session:s", "block": f"block:{pid}"}
@@ -124,7 +125,9 @@ class Claude:
     def set(self, status):
         self.status = status
         reg = {"pid": self.pid, "sessionId": self.sid, "name": self.name, "version": "2.1.334", "status": status,
-               "statusUpdatedAt": int(self.w.t * 1000), "kind": "interactive"}
+               "statusUpdatedAt": int((self.w.t - self.idle_s) * 1000), "kind": "interactive"}
+        if self.rc:
+            reg["bridgeSessionId"] = "session_01abc"
         path = self.w.config(self.account) / "sessions" / f"{self.pid}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(reg))
@@ -335,6 +338,17 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual(len(self.calls("rex-agents")), 1)
 
+    def test_a_lead_idle_less_than_restart_stales_window_waits(self):
+        c = self.lead(1)
+        c.idle_s = restart.IDLE_S - 1
+        c.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn(f"lead-1: waits: idle {restart.IDLE_S - 1} s of {restart.IDLE_S}", out)
+        self.t += 1
+        self.run_main("--auto")
+        self.assertEqual(len(self.calls("rex-agents")), 1)
+
     def test_a_human_typing_in_its_prompt_keeps_it(self):
         c = self.lead(1)
         c.composer = "half a thought"
@@ -440,6 +454,25 @@ class Chiefs(World):
         self.assertTrue((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists())
         self.assertEqual((self.calls("rex-agents"), self.popups), ([], []))
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_whose_human_is_typing_is_not_moved(self):
+        c = self.chief()
+        c.composer = "a reply half written"
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.typed, self.popups), ([], [], []))
+        self.assertIn("cos-x chief: waits: its prompt holds other text", out)
+
+    def test_a_chief_on_remote_control_still_moves_and_the_human_is_told_once_to_reconnect_it(self):
+        c = self.chief()
+        c.rc = True
+        c.set("idle")
+        self.run_main("--auto")
+        self.assertEqual(len(self.typed), 1)
+        (text,) = self.popups
+        self.assertIn("Remote Control", text)
+        self.assertIn("to ~/.claude-work", text)
+        self.run_main("--auto")
+        self.assertEqual(len(self.popups), 1)
 
     def test_a_chief_moving_to_the_default_account_drops_claude_config_dir(self):
         c = self.chief(account=self.work)
