@@ -285,7 +285,8 @@ class ResolveTests(unittest.TestCase):
                 self.assertEqual(profiles.main(["resolve"]), 1, text)
 
     def test_only_a_human_approved_override_lifts_a_rule_for_its_own_task(self):
-        ask = {"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-fable-*:high the design is subtle"}
+        ask = {"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-fable-*:high the design is subtle",
+               "options": []}
         approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
         task = {"id": "t1", "fields": {}, "history": [ask, approve]}
         self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
@@ -298,7 +299,10 @@ class ResolveTests(unittest.TestCase):
                 ("no decision", [ask], {}),
                 ("a rejection", [ask, dict(approve, verdict="reject")], {}),
                 ("another item", [ask, dict(approve, n=4)], {}),
-                ("an ask to the chief", [dict(ask, to="driver"), approve], {})):
+                ("an ask to the chief", [dict(ask, to="driver"), approve], {}),
+                # cos queue records picking any option as an approve, with the option's id as its reason.
+                ("an ask with options", [dict(ask, options=["lift: run it", "keep: stay at high"]),
+                                         dict(approve, reason="keep")], {})):
             self.assertIn("over the limits", self.refused("claude:fable:xhigh", {"id": "t1", "fields": fields,
                                                                                  "history": history}), label)
 
