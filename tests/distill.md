@@ -1,5 +1,10 @@
 `tests/distill.sh`: `cos distill` skips an empty week,
-the dry run (records carry `wakes`, the prompt names it),
+fails with a notice naming the closed tasks,
+the reason in the day's log and the cursor's bytes kept when retro reads no closed task but a ledger shows one closed since the cursor (a copy of `distill.py` beside a retro that prints nothing),
+a closed request,
+a ledger in a dot dir or a line that is no JSON not tripping it;
+on a dry run the same line, without the log, on stdout with exit 1, no log written and no notice (a stub `osascript`);
+the dry run (the count and one line per record it read, records carry `wakes`, the prompt names it),
 that only a good run moves the cursor,
 and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest,
 each recorded as a `pr` row on its cause (`code: false` for a Markdown-only branch, again on a rerun) and none for a line with no cause,

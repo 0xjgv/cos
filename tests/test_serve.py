@@ -2,7 +2,7 @@
 `cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
 refused while one runs, the orchestrator also running the endpoint on port 19080
 and distill, revive, restart-stale and the watchdog each minute unless machine.json or the env switches one off, and
-distill's weekend schedule on a fixed clock."""
+distill's weekend schedule on a fixed clock, stamped only on a good run, a failed day retried at most 3 times."""
 
 import contextlib
 import datetime
@@ -40,7 +40,40 @@ class ScheduleTests(unittest.TestCase):
                                (at(sat, 11), sat.isoformat(), False), (at(sun, 10), sat.isoformat(), True),
                                (at(sun, 12), sun.isoformat(), False), (at(sun + datetime.timedelta(days=1), 10), "", False),
                                (at(sat - datetime.timedelta(days=1), 18), "", False)):
-            self.assertEqual(serve.distill_due(now, last), due, (now, last))
+            self.assertEqual(serve.distill_due(now, last, None), due, (now, last))
+
+    def test_a_failed_day_runs_again_an_hour_after_its_last_attempt_at_most_three_times(self):
+        sat, sun = datetime.date(2026, 11, 28), datetime.date(2026, 11, 29)
+        at = lambda day, hour, minute=0: datetime.datetime.combine(day, datetime.time(hour, minute))
+        for now, failed, due in ((at(sat, 10, 59), ("2026-11-28", 1, at(sat, 10)), False),
+                                 (at(sat, 11), ("2026-11-28", 1, at(sat, 10)), True),
+                                 (at(sat, 12), ("2026-11-28", 2, at(sat, 11)), True),
+                                 (at(sat, 23), ("2026-11-28", 3, at(sat, 12)), False),
+                                 (at(sun, 10), ("2026-11-28", 3, at(sat, 12)), True),
+                                 (at(sun, 10, 30), ("2026-11-29", 1, at(sun, 10)), False)):
+            self.assertEqual(serve.distill_due(now, "2026-11-21", failed), due, (now, failed))
+
+
+class DistillLoopTests(unittest.TestCase):
+    def test_only_a_good_run_stamps_the_day_and_a_failed_one_counts_its_attempts_that_day(self):
+        state = Path(tempfile.mkdtemp(prefix="cos distill "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        (state / ".distill-failed").write_text("2026-11-28 3\n")
+        seen, codes = [], [1, 1, 0]
+
+        def due(now, last, failed):
+            seen.append((last, failed and failed[:2]))
+            return True
+        with mock.patch.object(serve, "cos", side_effect=lambda *args: codes.pop(0)), \
+                mock.patch.object(serve, "distill_due", due), \
+                mock.patch.object(serve.time, "sleep", side_effect=[None, None, Stop]), \
+                mock.patch.dict(os.environ, {"COS_STATE": str(state)}), self.assertRaises(Stop):
+            serve.distill()
+        today = datetime.date.today().isoformat()
+        self.assertEqual(seen, [("", ("2026-11-28", 3)), ("", (today, 1)), ("", (today, 2))],
+                         "a new day counts from 1")
+        self.assertEqual((state / ".distill-ran").read_text(), today + "\n")
+        self.assertFalse((state / ".distill-failed").exists(), "a good run clears the failed day")
 
 
 class SupervisedTests(unittest.TestCase):
@@ -121,6 +154,18 @@ class SweepStampTests(unittest.TestCase):
         self.assertEqual(self.ran, [("doctor", "--alert")])
         self.assertEqual(self.stamp("doctor")[0], "2700")
 
+    def test_a_canary_pass_runs_unless_machine_json_switches_it_off_and_its_stamp_outlasts_a_pass(self):
+        for key in ("LEDGER_DIR", "COS_AUTO_CANARY"):
+            os.environ.pop(key, None)
+        for value, ran in ((None, 1), ("off", 0)):
+            with self.subTest(value=value), mock.patch.object(serve, "canary_pass") as canary_pass:
+                (self.state / "machine.json").write_text(json.dumps({"reason": "air", "auto_canary": value}))
+                serve.time.sleep.side_effect = [None, Stop]
+                with self.assertRaises(Stop):
+                    serve.canary()
+                self.assertEqual(canary_pass.call_count, ran)
+                self.assertEqual(self.stamp("canary")[0], "5400", "twice the wait plus the pass's limit")
+
     def test_each_loop_stamps_before_its_first_wait(self):
         """So a new cos serve's first doctor run reads its own stamps, not ones the last process left long ago."""
         for name, deadline, loop in (("doctor", "2700", serve.doctor),
@@ -161,7 +206,8 @@ class ServeTests(unittest.TestCase):
                                                      'echo \'{"workers": []}\'\n')
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
-                                                         "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG")}
+                                                         "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
+                                                         "COS_AUTO_FAILOVER", "COS_AUTO_CANARY")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -181,6 +227,9 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
+        # A canary stamp from when this machine was the orchestrator, which no loop here renews.
+        (self.dir / "state/.sweeps").mkdir(parents=True)
+        (self.dir / "state/.sweeps/canary").write_text("5400 0\n")
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: machine.json names no orchestrator")
@@ -189,6 +238,8 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
+        self.assertFalse((self.dir / "state/.sweeps/canary").exists(),
+                         "the canary runs only on the orchestrator, and its old stamp goes")
 
     def test_by_default_cos_revive_auto_runs(self):
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
@@ -240,7 +291,8 @@ def endpoint(port):
 app = types.ModuleType("cos.durable.app")
 app.serve = endpoint
 sys.modules["cos.durable.app"] = app
-serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last: last == "", 0
+serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last, failed: last == "", 0
+serve.canary_pass = lambda: run("canary")
 teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
@@ -249,7 +301,7 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["distill", "doctor --alert", "endpoint 19080", "failover --auto", "revive --auto",
+                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "revive --auto",
                           "watchdog --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 

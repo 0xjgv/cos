@@ -17,7 +17,7 @@ class Ingress(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         if os.path.exists(sys.argv[1] + ".hang") and self.path.startswith(open(sys.argv[1] + ".hang").read()):
-            time.sleep(3)
+            time.sleep(30)
         with open(sys.argv[1], "a") as log:
             log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"),
                                   "body": json.loads(body or b"null")}) + "\n")
@@ -258,11 +258,13 @@ for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": 
   session "skipped: $skip" "$skip" ""
 done
 [[ ! -s $log ]] || fail "SessionStart startup or a bad session id sent $(cat "$log")"
+# A hang lasts 30 s; the hook cuts it near 1 s. The bound proves the cut, not the budget: 5 s holds under a machine
+# loaded by many leads' make test, where 1.3 s did not.
 for hang in /query /restate/send/; do
   printf %s "$hang" >"$log.hang"
   session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 1.3) }' ||
-    fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 1.3 s"
+  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+    fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
     fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
 done
@@ -321,8 +323,9 @@ session "Stop, a bad session id" "$(payload "bad id")" ""
   fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
 printf %s /restate/call/ >"$log.hang"
 session "Stop, restate-server hangs" "$(payload s-1)" ""
-[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 2.0) }' ||
-  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 2.0 s"
+# As above: the 30 s hang cut, within a bound a loaded machine keeps.
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 5 s"
 rm "$log.hang"
 touch "$log.down"
 session "Stop, restate-server refuses" "$(payload s-1)" ""
