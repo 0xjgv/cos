@@ -12,7 +12,8 @@ hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
-[ "$1" = board ] && cat "$LEDGER_DIR/board.json"
+[ "$1" = board ] && { cat "$LEDGER_DIR/board.json"; exit; }
+echo "ledger $*" >>"$STUB/ledger-log"
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
@@ -75,6 +76,7 @@ task() {
   task lost active "$me"; echo ,
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
+  task retired active "$me" | jq -c '.fields += {model: "claude-3-opus-20240229", effort: "high"}'; echo ,
   task idle todo "$me"; echo ,
   task finished done "$me"
   echo ']}'
@@ -106,7 +108,7 @@ xdg_before=$(find "$tmp/xdg" | sort)
 
 rc=0; out=$(LEDGER_DIR=$a revive --dry-run) || rc=$?
 [[ $rc == 1 ]] || fail "dry run with an unreadable PR must exit 1, got $rc: $out"
-[[ ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "dry run acted"
+[[ ! -e $tmp/closed && ! -e $tmp/resumed && ! -e $tmp/ledger-log ]] || fail "dry run acted"
 grep -q '^cos-a/husk: husk: rex --autostart=false block close -s s1 b-husk$' <<<"$out" || fail "dry run husk line: $out"
 grep -q '^cos-a/gone: resume as claude-code:aaaa' <<<"$out" || fail "dry run resume line: $out"
 
@@ -131,8 +133,14 @@ grep -qx "cos-a/closed: skipped: closed's PR https://github.com/o/r/pull/3 is cl
 grep -qx "cos-a/unread: failed: unread's PR state cannot be read, so it is not resumed" <<<"$out" || fail "unread: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
+# A lead whose recorded model is retired is not resumed (its conversation would rerun that model): the human is asked
+# which harness to relaunch it on.
+gone="claude-3-opus-20240229 is retired, so the relaunch of retired stopped; reply with the harness to relaunch on, then the chief sets model= and effort= on the task and reruns cos start --recover retired"
+grep -qxF "cos-a/retired: failed: $gone" <<<"$out" || fail "retired: $out"
+[[ $(cat "$tmp/ledger-log") == "ledger ask retired $gone --to human --key model-unavailable:retired:claude-3-opus-20240229" ]] ||
+  fail "retired: want the ask, ledger ran $(cat "$tmp/ledger-log")"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
-grep -q 'chief' <<<"$out" && fail "a chief line: $out"
+grep -qE 'chief:|cos chief' <<<"$out" && fail "a chief line: $out"
 
 rm -f "$tmp/resumed" "$tmp/closed"
 touch "$tmp/pane-down"

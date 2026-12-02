@@ -9,9 +9,11 @@ reports a lost conversation (no rex-agents record and none recorded) with its re
 never resumes a gone lead whose PR is merged or closed (`closed PR: run cos close <task>`) and fails one whose PR cannot be read (exit 1, `--dry-run` too) while one whose PR is open resumes,
 skips a lead that exited cleanly and one live elsewhere on Reason,
 skips another conversation's pane,
+never resumes a lead whose recorded `model` is retired (its conversation would rerun it) and asks the human (`ledger ask <task> ... --to human --key model-unavailable:<task>:<model>`) which harness to relaunch on,
+failing it,
 a task with no owner and one not active/review/blocked,
 fails on an unreadable pane,
-runs nothing with `--dry-run`,
+runs nothing with `--dry-run` (no ask either),
 prints no chief line,
 walks every ledger with `--all`,
 and refuses bad usage.

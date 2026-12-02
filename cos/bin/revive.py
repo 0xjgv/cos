@@ -12,6 +12,7 @@ from pathlib import Path
 import deliver
 import effects
 import leadpane
+import profiles
 from claim import end_mark, state_root
 from deliver import popup
 from identities import OWNER, as_conversation, owner_hash, worker_conversation
@@ -59,9 +60,16 @@ def look(t, live):
 
 def reopen(ledger, t, pane, text, say):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
-    resumed."""
+    resumed. A lead whose recorded model is retired is not resumed, since its conversation reruns that model: the
+    human is asked for another."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
-    owner = f["owner"]
+    owner, model, task = f["owner"], f.get("model") or "", t.get("id")
+    if profiles.retired(model):
+        ask = profiles.unavailable_text(task, model)
+        ok, _, err = effects.run("ledger", "ask", task, ask, "--to", "human", "--key", f"model-unavailable:{task}:{model}",
+                                 env=env)
+        say(f"failed: {ask}" + ("" if ok else f"; ledger ask failed: {err.strip()}"))
+        return False
     resume = ["rex-agents", "resume", "--name", lead, "--task", text]
     close = pane and ["rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"]]
 
