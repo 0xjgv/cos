@@ -43,6 +43,27 @@ a rerun starting at the first open item,
 a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
-`cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, and recording a good one, its option's answer sent to the lead.
+`cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead.
+The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
+each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
+a cleared call's answers recorded as the human's and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
+a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
+a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
+a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
+a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
+a merge label merging at the head it names (7 characters),
+refused with nothing recorded and no `gh pr merge` once the head moved,
+Hold recording nothing,
+each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
+a merge of a PR the chief held after the question was asked refused with nothing merged;
+and a session with no `COS_ROLE` recording nothing.
+`questions()`'s shapes: Approve and Reject for no option,
+a lone option recommended beside Reject,
+the first 4 options with the first recommended and the rest listed in the text,
+a repeated option id shown whole and,
+picked,
+delivering that option,
+not the first with its id,
+and a ready PR's Merge and Hold.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

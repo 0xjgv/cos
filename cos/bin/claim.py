@@ -13,6 +13,7 @@ import re
 import shlex
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -61,6 +62,12 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
 GATED_REASON = "the human merges: cos queue"
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
+# A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
+TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
+FILLED = "a cos decision is the human's to answer: ask it again without answers"
+EDITED = "a cos decision goes to the human exactly as cos's note gave it: ask it again with those questions"
+UNTYPED = ("cos puts its decisions to the human only in reply to a prompt the human typed; "
+           "they come with the human's next one")
 
 
 def state_root():
@@ -352,7 +359,8 @@ def typed(prompt):
 
 def requested(kind, conv, hook):
     """A chief's human prompt, filed in its ledger as a request keyed by its turn, so a second run of this hook for
-    the turn files nothing. Only Claude Code is known to read a prompt hook's output: its chief is told the id."""
+    the turn files nothing. Only Claude Code is known to read a prompt hook's output: its chief's note naming the id
+    is returned."""
     if os.environ.get("COS_ROLE") != "chief" or not os.environ.get("LEDGER_DIR") or not typed(hook.get("prompt")):
         return
     turn = hook.get("prompt_id") or hook.get("turn_id")
@@ -379,9 +387,125 @@ def requested(kind, conv, hook):
         log(f"{conv} UserPromptSubmit: ledger request: bad reply: {type(e).__name__}: {e}")
         return
     if kind == "claude-code" and not got.get("existing"):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-                                                 f"cos: filed {task}; ledger set <task> request={task} "
-                                                 "links the work it starts."}}))
+        return f"cos: filed {task}; ledger set <task> request={task} links the work it starts."
+
+
+def asks_in_chief(ledger):
+    """Whether the ledger's chief asks the human its decisions itself: `cos chief` records asks in chief.json for a
+    Claude Code chief whose hooks read AskUserQuestion; one started before that has no such hooks, so it never asks."""
+    try:
+        return json.loads((Path(ledger) / "chief.json").read_text()).get("asks") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def chief(kind, conv):
+    """A Claude Code chief's ledger, else None: only its questions to the human carry cos's decisions."""
+    ledger = os.environ.get("LEDGER_DIR")
+    ok = kind == "claude-code" and os.environ.get("COS_ROLE") == "chief" and ledger and conversation(conv) \
+        and asks_in_chief(ledger)
+    return ledger if ok else None
+
+
+@contextmanager
+def asks(ledger, conv):
+    """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
+    changes it: typed, the prompt_id of the human's last typed prompt, else null; offered, the questions that
+    prompt's note gave, whole; asked, the questions the human was asked this session (the last 100); cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
+    PostToolUse has not read."""
+    path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = None
+    if not (isinstance(state, dict) and isinstance(state.get("cleared"), list)):
+        state = {"typed": None, "cleared": []}
+    state.setdefault("offered", [])
+    state.setdefault("asked", [])
+    yield state
+    path.parent.mkdir(exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(path)
+
+
+def tags(given):
+    """[(question, queue id)] for each question of an AskUserQuestion input tagged [cos <id>]."""
+    found = given.get("questions") if isinstance(given, dict) else None
+    return [(q["question"], m[1]) for q in found if isinstance(q, dict) and isinstance(q.get("question"), str)
+            and (m := TAG.search(q["question"]))] if isinstance(found, list) else []
+
+
+def asking(kind, conv, hook):
+    """A Claude Code chief's prompt sets its question state's typed to the prompt when the human typed it, else
+    clears it (a lead's message, a WAKE). On the human's prompt, the note that has the chief put its ledger's waiting
+    decisions to the human, or None."""
+    ledger = chief(kind, conv)
+    if not ledger:
+        return None
+    human, fresh = typed(hook.get("prompt")), []
+    with asks(ledger, conv) as state:
+        if human:
+            import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
+            # Each decision once a session: one the human held or left unanswered stays in cos queue, and comes back
+            # here only as another question (a ready PR at its next head).
+            fresh = [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i])
+                     if q not in state["asked"]]
+        state["typed"] = hook.get("prompt_id") if human else None
+        state["offered"] = fresh[:4]
+    if not fresh:
+        return None
+    many = len(fresh) > 1
+    return (f"cos: {len(fresh)} decision{'s wait' if many else ' waits'} on the human: end this reply with one "
+            f"AskUserQuestion call passing exactly questions={json.dumps(fresh[:4])}")
+
+
+def cleared(kind, conv, hook):
+    """A Claude Code chief's AskUserQuestion that carries a tagged question goes to the human only on the human's own
+    turn and with no answer the model filled in: the reason it is denied, else None, its tool_use_id cleared for
+    PostToolUse to record."""
+    ledger, given = chief(kind, conv), hook.get("tool_input")
+    if not ledger or not tags(given):
+        return None
+    with asks(ledger, conv) as state:
+        if given.get("answers"):
+            return FILLED
+        if not state["typed"] or hook.get("prompt_id") != state["typed"]:
+            return UNTYPED
+        # Whole: a swapped description or a multiSelect would show the human another question than the note's.
+        if any(q not in state["offered"] for q in given["questions"]
+               if isinstance(q, dict) and isinstance(q.get("question"), str) and TAG.search(q["question"])):
+            return EDITED
+        state["cleared"].append(hook.get("tool_use_id"))
+    return None
+
+
+def answered(kind, conv, hook):
+    """The human's answers to a Claude Code chief's AskUserQuestion its PreToolUse cleared, as Claude Code recorded
+    them, each tagged question's decided through review_queue.dialog: the lines saying what was recorded, or None."""
+    ledger, tid = chief(kind, conv), hook.get("tool_use_id")
+    if not ledger or not tid:
+        return None
+    with asks(ledger, conv) as state:
+        if tid not in state["cleared"]:
+            return None
+        state["cleared"].remove(tid)
+        given = hook["tool_input"]["questions"]
+        state["asked"] = (state["asked"] + [q for q in given if isinstance(q, dict) and TAG.search(
+            str(q.get("question")))])[-100:]
+    import review_queue
+    answers = (hook.get("tool_response") or {}).get("answers") or {}
+    # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.
+    shown = {q["question"]: m[1] for q in hook["tool_input"]["questions"] if isinstance(q, dict)
+             for o in q.get("options") or [] if isinstance(o, dict)
+             and (m := review_queue.MERGE.fullmatch(str(o.get("label"))))}
+    lines = []
+    for question, qid in tags(hook.get("tool_input")):
+        if qid.split(":", 1)[0] != Path(ledger).name:
+            lines.append(f"cos: {qid} is not this chief's ledger's; nothing recorded")
+            continue
+        lines.append(review_queue.dialog(qid, answers.get(question), shown.get(question))[1])
+    return "\n".join(lines) or None
 
 
 def resumed(conv, cwd):
@@ -403,7 +527,25 @@ def main(kind=None):
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
     if event == "UserPromptSubmit":
-        requested(kind, conv, hook)
+        notes = [requested(kind, conv, hook)]
+        try:
+            notes.append(asking(kind, conv, hook))
+        except Exception as e:
+            # The request's note still goes out: the chief needs its id.
+            log(f"{conv} UserPromptSubmit: decisions: {type(e).__name__}: {e}")
+        notes = [n for n in notes if n]
+        if notes:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(notes)}}))
+        return
+    if event in ("PreToolUse", "PostToolUse") and hook.get("tool_name") == "AskUserQuestion":
+        if event == "PreToolUse":
+            why = cleared(kind, conv, hook)
+            out = why and {"permissionDecision": "deny", "permissionDecisionReason": why}
+        else:
+            lines = answered(kind, conv, hook)
+            out = lines and {"additionalContext": lines}
+        if out:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": event, **out}}))
         return
     if event == "PreToolUse":
         denied = gated(hook["tool_input"]["command"])

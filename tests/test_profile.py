@@ -394,6 +394,8 @@ class ResolveTests(unittest.TestCase):
                 ("an ask to the chief", [dict(ask, to="driver"), approve], {}),
                 ("an unknown effort", [dict(ask, text="limit_override=claude-fable-*:huge"), approve], {}),
                 ("a lower effort", [dict(ask, text="limit_override=claude-fable-*:high"), approve], {}),
+                # The chief's AskUserQuestion records the human's own text as an approve with it as the reason.
+                ("an approve with a reason", [ask, dict(approve, reason="no, keep it at high")], {}),
                 # cos queue records picking any option as an approve, with the option's id as its reason.
                 ("an ask with options", [dict(ask, options=["lift: run it", "keep: stay at high"]),
                                          dict(approve, reason="keep")], {})):
