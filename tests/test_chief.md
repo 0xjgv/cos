@@ -13,6 +13,9 @@ its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
 `asks` recorded in its `chief.json` and none in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
+Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
+A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
+a Codex chief's `developer_instructions` and an agy chief's agent file name that folder and say `MEMORY.md is empty`, then, once it has a line, hold that line.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
@@ -61,3 +64,4 @@ a second Claude chief is refused,
 and once the Claude chief exits each harness keeps its ledger;
 in a repo an agy chief recorded first, a Claude chief takes `cos-<repo dir>.claude`;
 and a ledger holding only a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record, counts as a Claude chief's, so an agy chief takes `cos-<repo dir>.agy`.
+A chief whose memory folder cannot be made (the state root a file) warns and starts with no `autoMemoryDirectory`.
