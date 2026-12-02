@@ -36,6 +36,19 @@ def run(*command, env=None, timeout=None):
     return done.returncode == 0, done.stdout, done.stderr
 
 
+def lstart(pid):
+    """The start time ps prints for pid ('' when no such process), or None when ps cannot be read. exec keeps a
+    process's pid and start time, so the pair names one process and a reused pid does not match: chief.json records
+    it. TZ and the locale are fixed so every caller prints the same time."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                              env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    # ps exits 1 with no output for a pid it does not find.
+    return done.stdout.strip() if done.returncode == 0 else "" if done.returncode == 1 and not done.stdout else None
+
+
 def pr_state(url, timeout=30):
     """The PR's state on GitHub, OPEN, MERGED or CLOSED; None when it cannot be read."""
     ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), url, "pr", "view", url, "--json", "state",

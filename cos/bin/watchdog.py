@@ -15,7 +15,6 @@ record.
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 import effects
@@ -25,6 +24,7 @@ import review_queue
 import revive
 from claim import end_mark, state_root
 from identities import OWNER
+from revive import now
 
 USAGE = "usage: cos watchdog [--auto]"
 IDLE_S, WAITING_S, QUIET_S = 240, 150, effects.HUNG_S
@@ -44,10 +44,6 @@ TEXT = {
 }
 SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
         "unknown": "its {} unknown, tried again next pass"}
-
-
-def now():
-    return time.time()
 
 
 def mtime(path):

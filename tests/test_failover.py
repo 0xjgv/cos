@@ -208,9 +208,9 @@ class World(unittest.TestCase):
             mock.patch.object(restart, "vt", lambda p: pane(p).screen() if pane(p) else ""),
             mock.patch.object(restart, "rex_send", lambda p, text: pane(p).send(text)),
             mock.patch.object(restart, "rex_key", lambda p, key: pane(p).key(key)),
-            mock.patch.object(restart, "lstart", lambda pid: next((c.start for c in self.claudes
-                                                                   if c.pid == pid and c.state == "claude"),
-                                                                  self.reused.get(pid))),
+            mock.patch.object(effects, "lstart", lambda pid: next((c.start for c in self.claudes
+                                                                  if c.pid == pid and c.state == "claude"),
+                                                                 self.reused.get(pid))),
             mock.patch.object(revive, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
             mock.patch.object(effects, "live_workers", lambda env=None: [c.pane for c in self.claudes
                                                                         if c.kind == "lead" and c.state != "gone"]),
@@ -500,7 +500,7 @@ class Leads(World):
 
     def test_a_lead_whose_process_ps_cannot_read_gets_no_key(self):
         c = self.lead(1)
-        with mock.patch.object(restart, "lstart", lambda pid: None):
+        with mock.patch.object(effects, "lstart", lambda pid: None):
             _, out = self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
         self.assertIn("lead-1: waits: ps cannot read its process", out)

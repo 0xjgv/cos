@@ -38,7 +38,7 @@ import effects
 import identities
 import machine
 from claim import ancestors, state_root
-from revive import popup, records
+from revive import now, popup, records
 
 USAGE = "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto"
 ME_USAGE = 'usage: cos restart-me [--force] ["<note>"]'
@@ -79,10 +79,6 @@ RC_ASK = ("cos restart-me: Remote Control is connected; run /remote-control, cho
 NO_TURN = ("<command-name>", "<local-command-", "<task-notification>")
 # The last restart of each conversation: {conv: {started, version, at, reloads}}, beside the requests.
 RECEIPTS = "receipts.json"
-
-
-def now():
-    return time.time()
 
 
 def sleep(s):
@@ -466,15 +462,10 @@ def restart(s, landed, goal):
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def lstart(pid):
-    """pid's start as ps prints it in UTC (cos/chief.py started()), or None when ps finds no such process or fails."""
-    ok, out, _ = effects.run("ps", "-o", "lstart=", "-p", str(pid), env=dict(os.environ, TZ="UTC", LC_ALL="C"))
-    return out.strip() if ok else None
-
-
 def alive(pid, start):
-    """Whether pid is the process that started at start, so a reused pid is not: chief.json's start, say."""
-    return lstart(pid) == start
+    """Whether pid is the process that started at start (effects.lstart), so a reused pid is not: chief.json's start,
+    say. A pid ps cannot read is not alive."""
+    return bool(start) and effects.lstart(pid) == start
 
 
 def chiefs():

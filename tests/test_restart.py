@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -266,6 +267,19 @@ class Dim(unittest.TestCase):
 
     def test_private_mode_and_osc_sequences_are_not_text(self):
         self.assertEqual(restart.undim("\x1b[?25l❯ hi\x1b[?25h\x1b]0;title\x07"), "❯ hi")
+
+
+class Alive(unittest.TestCase):
+    def test_a_process_is_alive_by_the_start_cos_chief_records_and_an_empty_start_never_is(self):
+        me = effects.lstart(os.getpid())  # what cos chief records in chief.json
+        self.assertTrue(me)
+        self.assertTrue(restart.alive(os.getpid(), me))
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.assertFalse(restart.alive(gone.pid, me))
+        # ps prints nothing for a pid it does not find; a chief that could not read ps at launch records "".
+        self.assertEqual(effects.lstart(gone.pid), "")
+        self.assertFalse(restart.alive(gone.pid, ""))
 
 
 class Homes(Base):

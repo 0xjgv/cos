@@ -29,17 +29,13 @@ import effects
 import identities
 import restart
 import revive
-from revive import popup
+from revive import now, popup
 
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 EXIT_S = 30  # how long a session has to exit after /exit, and its pane to close or show its shell
 START_S = 30  # how long a chief's reopen line has to run Claude Code again
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
-
-
-def now():
-    return time.time()
 
 
 def classify(record):
@@ -208,7 +204,7 @@ def move(s, at, uuid, to, moved, save, dry):
             ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", s["sid"],
              text])
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
-    start = restart.lstart(s["pid"])  # read before /exit, so a pid reused after it reads as exited
+    start = effects.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
     if start is None:
         say("waits: ps cannot read its process")
         return True
