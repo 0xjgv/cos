@@ -300,7 +300,7 @@ only the keys the selected item takes: `Enter ★ · 1-N pick · r reject · n n
 with `j/k move` when more than one item shows and `? keys` always;
 on a pane too narrow for them in two rows, the first row and `? keys`.
 A key with no use there says so and points at `?`.
-`?` shows every key and what it does in place of the selected item, until the next key, which only closes it.
+`?` shows every key and what it does in place of the selected item, the to-do and the list giving way to it, until the next key, which only closes it.
 Its ledgers are its own and those beside it.
 The pane reads each ledger's `events.jsonl` once a second (`stat` only: 0.03% of a core over six ledgers, measured) and the ledgers' boards and inboxes again when one changes (about a second over six ledgers);
 Rex (`rex-agents status` and each lead's pane) and restate-server's admin SQL API (the single query `cos board` makes) at most once a minute.

@@ -23,7 +23,7 @@ on a pane of 5, 6 or 8 rows (two problems at 8) the selected third row drawn;
 the line counting other ledgers' items;
 the selected item in full below the list (its short title, id, task, PR, status and diff, whole text (all of it when the title is cut to the width), options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
 the key line on the last row, in words, only the keys the selected item takes (an ask with two options, three, none; a ready PR; a held one; a prompt; a stalled PR; none selected), `j/k move` with two items, and broken between keys at 40 columns;
-`?` showing every key (Enter, 1-9, a, r, n, /, s, j/k, q) in place of the selected item at 100 and 40 columns;
+`?` showing every key (Enter, 1-9, a, r, n, /, s, j/k, q) in place of the selected item at 100 and 40 columns, and at 80x24 and 40x24 with ten asks and twenty requests;
 never wider or taller than the terminal;
 at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut), the to-do's long request title and the key table included;
 the problems, the last key's result and the key help winning the rows;

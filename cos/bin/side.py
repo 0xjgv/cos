@@ -267,6 +267,8 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
         + [w for n, o in enumerate(i["options"][:9], 1) for w in wrap(o, width, f"{n} {'★ ' * (n == 1)}",
                                                                       " " * (4 if n == 1 else 2))] if compact
         else ["─" * width] + choices(i, width))
+    if keys:  # the key table: the to-do and the list give way to it as to an ask's options
+        opts = ["─" * width] * (not compact) + keys_table(width)
     # The problems, the last key's result and the keys win the rows; past them, their last lines.
     tail = list(problems) + wrap(note, width) + fit(hints(i, len(mine) > 1), width)
     room = rows - 1 - len(tail)
@@ -274,7 +276,7 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
     # row (one row under 60 columns) and the options with their rule, or their question under 60 columns.
     head = wrap(next_line(i), width)
     head = [head[0], cut(" ".join(head[1:]), width)] if compact and len(head) > 2 else head[:compact + 1]
-    hidden = bool(opts) and len(head) + (0 if compact else 2) + len(opts) > room
+    hidden = not keys and bool(opts) and len(head) + (0 if compact else 2) + len(opts) > room
     if hidden:
         # Never an option it cannot show: in their place and the next row's, among the rows the keys win, a line
         # saying so.
@@ -286,10 +288,10 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
         spare = room - len(head) - len(opts)
         lines = ([f"TO-DO  {summary(asked)}"] if spare > 0 else []) + head
         lines += [f"needs you {len(mine)} · other {elsewhere}"] if spare > 1 else []
-        if keys:
-            lines += keys_table(width)
-        elif i:
-            lines += opts or (["> " + cut(title(i["ask"]), width - 2)] if spare > 2 else [])
+        if keys or opts:
+            lines += opts
+        elif i and spare > 2:
+            lines.append("> " + cut(title(i["ask"]), width - 2))
     else:
         # A third of the rows at most, and none of those, nor the rule under it.
         top = to_do(asked, min(rows // 3, room - len(head) - 2 - len(opts) - 1))
@@ -301,8 +303,10 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
         # shows.
         cap = max(1, min(max(3, rows // 4), room - len(lines) - len(opts)))
         lines += listing(mine, sel, width, cap)
-        if keys or i:
-            body = ["─" * width] + (keys_table(width) if keys else detail(i, width))
+        if keys:
+            lines += opts
+        elif i:
+            body = ["─" * width] + detail(i, width)
             # The question's body gives way to its options, which come with their own rule.
             lines += body[:max(1, room - len(lines) - len(opts) + 1)] + opts[1:] if opts else body
     return [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):], hidden

@@ -324,6 +324,12 @@ class Render(unittest.TestCase):
             for k in ("Enter", "1-9", "a", "r", "n", "/", "s", "j/k", "q"):
                 self.assertTrue(any(line.startswith(f"{k} ") for line in lines), (k, lines))
             self.assertIn("KEYS  any key closes this", lines)
+        # The table wins the rows the to-do and the list would take.
+        asked = ["chief:"] + [f"  req-{n} pending Request {n}" for n in range(1, 21)]
+        for size in ((80, 24), (40, 24)):
+            lines = self.render([self.item(n) for n in range(1, 11)], keys=True, asked=asked, size=size)
+            for k in ("Enter", "1-9", "a", "r", "n", "/", "s", "j/k", "q"):
+                self.assertTrue(any(line.startswith(f"{k} ") for line in lines), (size, k, lines))
 
     def test_under_60_columns_it_shows_the_next_line_counts_and_the_selected_item_only(self):
         lines = self.render([self.item(1, ask="x" * 200), self.item(2)], others={"cos-y": 3}, asked=["r1"],
