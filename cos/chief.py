@@ -453,6 +453,8 @@ def launch(args):
                     "procs": [me], "conv": conv,
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
+                    # Its own flags, which cos failover passes again when it moves the chief to another account.
+                    "args": args,
                     **({"harness": harness} if harness != "claude" else {})})
             if with_side and os.environ.get("REX_BLOCK"):
                 open_side(ledger)

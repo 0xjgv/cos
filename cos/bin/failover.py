@@ -115,6 +115,23 @@ def target(account, caps):
     return next((a for a in order[i + 1:] + order[:i] if a not in caps), None)
 
 
+def flags(args):
+    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
+    conversation, which the move gives as --resume; [] for a record from before cos kept them."""
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        return []
+    out, skip = [], False
+    for a in args:
+        if skip and not a.startswith("-"):
+            skip = False
+        elif a in ("--resume", "-r", "--session-id"):
+            skip = True
+        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
+            skip = False
+            out.append(a)
+    return out
+
+
 def copy(transcript, to):
     """The transcript, and the directory of the same name beside it if any, copied into the account to under the same
     project directory, private as the original; the original stays as it is."""
@@ -172,11 +189,14 @@ def move(s, at, uuid, to, moved, save, dry):
     else:
         ledger = s["ledger"]
         try:
-            cwd = json.loads((Path(ledger) / "chief.json").read_text()).get("cwd") or str(Path.home())
-        except (OSError, ValueError, AttributeError):
-            cwd = str(Path.home())
+            rec = json.loads((Path(ledger) / "chief.json").read_text())
+        except (OSError, ValueError):
+            rec = {}
+        rec = rec if isinstance(rec, dict) else {}
+        cwd = rec.get("cwd") or str(Path.home())
         by_hand = f"cd {shlex.quote(cwd)} && " + shlex.join(
-            ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", s["sid"], text])
+            ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", s["sid"],
+             text])
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
     start = restart.started(s["pid"])  # read before /exit, so a pid reused after it reads as exited
     if start is None:

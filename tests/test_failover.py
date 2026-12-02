@@ -235,7 +235,7 @@ class World(unittest.TestCase):
                            "fields": {"owner": CHIEF, "lead_conversation": f"claude-code:{c.sid}"}})
         return c
 
-    def chief(self, n=9, account="default", transcript="cap"):
+    def chief(self, n=9, account="default", transcript="cap", args=None):
         c = Claude(self, 100 + n, n, account, "chief", kind="chief", transcript=transcript)
         self.claudes.append(c)
         config = str(self.config(account))
@@ -243,7 +243,7 @@ class World(unittest.TestCase):
         proc = {"pid": c.pid, "start": "s", "pane": c.pane["block"], "session": None, "config": config}
         (self.ledger / "chief.json").write_text(json.dumps({
             "procs": [proc], "conv": c.sid, "previous": None, "pane": c.pane["block"], "session": None,
-            "cwd": str(self.tmp / "repo"), "config": config}))
+            "cwd": str(self.tmp / "repo"), "config": config, **({"args": args} if args is not None else {})}))
         return c
 
     def resumed(self):
@@ -543,6 +543,16 @@ class Chiefs(World):
         self.assertTrue((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists())
         self.assertEqual((self.calls("rex-agents"), self.popups), ([], []))
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_keeps_its_own_flags_on_the_next_account_but_not_the_ones_naming_its_conversation(self):
+        settings = '{"model": "opus", "env": {"A": "b c"}}'
+        c = self.chief(args=["--session-id", "s-1", "--model", "opus", "--settings", settings, "--resume", "--continue",
+                             "--permission-mode", "plan"])
+        self.run_main("--auto")
+        (typed,) = self.typed
+        argv = shlex.split(typed.split(" && ", 1)[1])
+        self.assertEqual(argv[argv.index("chief") + 1:-1], ["--model", "opus", "--settings", settings,
+                                                            "--permission-mode", "plan", "--resume", c.sid])
 
     def test_a_chief_whose_human_is_typing_is_not_moved(self):
         c = self.chief()
