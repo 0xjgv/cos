@@ -786,15 +786,15 @@ class Queue(unittest.TestCase):
         answers = {qs[0]["question"]: "use 9090", qs[1]["question"]: "squash (Recommended)"}
         said = self.ask("PostToolUse", qs, "t1", answers)["hookSpecificOutput"]
         self.assertEqual(said["hookEventName"], "PostToolUse")
-        for want in ("answered inbox item #13: approve: use 9090", "told the chief: sent to its session",
+        # The task-less ask's asker is this chief: its answer is in this note, never a Reason send to itself, which
+        # Reason refuses (measured: "no session called ...").
+        for want in ("answered inbox item #13: approve: use 9090", "told the chief: in this note",
                      "answered inbox item #15: approve: squash", "told r: sent to its session",
                      "cos-x:ready:g: not answered; nothing recorded"):
             self.assertIn(want, said["additionalContext"])
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090"), ("cos-x:ask:#15", "approve", "squash")])
         self.assertEqual((self.decision()["actor"], self.decision()["by"]), ("human", "human"))
         self.assertEqual(self.sends(), [
-            'me/chief@m cos decide: the human decided cos-x:ask:#13 (your question "Which port? 8080 is taken"): '
-            'approve, reason: use 9090',
             'me/r@m cos decide: the human decided cos-x:ask:#15 (your question "Squash or merge?"): '
             'approve, option "squash: one commit"'])
 

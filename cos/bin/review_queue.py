@@ -188,11 +188,12 @@ def moot(t):
     return f"its PR {url} is {state.lower()}" if state in ("MERGED", "CLOSED") else None
 
 
-def deliver(ledger, n, t, text, live):
+def deliver(ledger, n, t, text, live, in_chief=False):
     """(sent | moot | waiting, how) of giving text, held by open inbox item #n, to its asker: t's lead, or the chief
     when t is empty (a task-less ask). Under the ledger's deliver.lock, and only while the item is open, so two runs
     never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
-    not reached keeps it (waiting)."""
+    not reached keeps it (waiting). in_chief: the chief's own hook decides, so a task-less ask's answer reaches the
+    chief in that hook's note (Reason refuses a session's send to itself)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     with open(Path(ledger) / "deliver.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -200,7 +201,8 @@ def deliver(ledger, n, t, text, live):
         if item is None or item.get("status") != "open":
             return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \
                 ("waiting", f"inbox item #{n} cannot be read")
-        reached, how = send(ledger, t, text, live) if t else send_chief(ledger, text)
+        reached, how = send(ledger, t, text, live) if t else (True, "in this note") if in_chief else \
+            send_chief(ledger, text)
         why = None if reached or not t else moot(t)
         if not reached and why is None:
             return "waiting", f"left as inbox item #{n}, " + ("which it reads only when told" if t else
@@ -495,10 +497,10 @@ def find(qid):
     return item, live, None
 
 
-def as_human(qid, verdict, reason, shown=None, found=None):
+def as_human(qid, verdict, reason, shown=None, found=None, in_chief=False):
     """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
     chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
-    else None. found, a find(qid) the caller made already."""
+    else None. found, a find(qid) the caller made already. in_chief: the chief's own hook decides (deliver)."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
@@ -513,7 +515,7 @@ def as_human(qid, verdict, reason, shown=None, found=None):
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
     with in_ledger(item["dir"]):
-        return act(item, qid, verdict, reason, live)
+        return act(item, qid, verdict, reason, live, in_chief)
 
 
 def waiting(ledger):
@@ -597,7 +599,7 @@ def dialog(qid, answer, shown=None):
         return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
     marked = {k: os.environ.pop(k) for k, _ in AGENT_MARKERS if k in os.environ}
     try:
-        return as_human(qid, verdict, reason, shown, found)
+        return as_human(qid, verdict, reason, shown, found, in_chief=True)
     finally:
         os.environ.update(marked)
 
@@ -658,7 +660,7 @@ def answer(item, verdict, reason, merged):
             + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
 
 
-def act(item, qid, verdict, reason, live):
+def act(item, qid, verdict, reason, live, in_chief=False):
     kind, t = item["kind"], item["t"]
     merged = None
     if kind == "ready" and verdict == "approve":
@@ -692,7 +694,7 @@ def act(item, qid, verdict, reason, live):
         lines.append(f"{item['lead']} waits on a prompt; {focus(item)}")
     if text:
         who = item["lead"] if t else "the chief"
-        state, how = deliver(item["dir"], told, t, text, live)
+        state, how = deliver(item["dir"], told, t, text, live, in_chief)
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
         lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")
