@@ -516,27 +516,29 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
   On codex it runs one `codex exec` with no user config, rules, apps, hooks or web search (`--ignore-user-config --ignore-rules --disable apps --disable hooks`, `web_search` disabled) and `approval_policy` never; an allow rule in `~/.codex/rules` would run its command outside the sandbox.
   Its `developer_instructions` are the contract, the role and its memory (where notes go, then `memory/MEMORY.md`, which cos reads outside the sandbox and so never through a link), as agy's agent body is.
-  Its permissions profile writes only `memory/` and the temp dir (`workspace-write` would open the teammate's directory and the repo) and reads the disk but the credentials (the same list as paths, the file globs under that repo and the teammate's directory).
-  Of your home, as a claude teammate reads only its working dirs, it reads only that repo, the `.git` a worktree shares with its main checkout, the teammate's directory and codex's own files.
-  Each other entry on the way down to them is denied as the run starts: a deny of the home itself would deny the stat of the dirs above the repo, which git needs.
+  It reads a snapshot of the repo, as agy does (below), never the repo itself: git reads each commit in the repo's `.git`, so a credential an older commit holds would reach it past any deny (`git cat-file -p HEAD~1:.env`).
+  So its git holds HEAD's commit alone, and `git diff <base>...HEAD` finds no base: give it the diff of committed work.
+  Its permissions profile writes only `memory/` and the temp dir (`workspace-write` would open the teammate's directory) and reads the disk but the credentials (the same list as paths, the file globs under the snapshot, the repo and the teammate's directory) and the repo.
+  Of your home, as a claude teammate reads only its working dirs, it reads only the snapshot, the teammate's directory and codex's own files.
+  Each other entry on the way down to them, under your home and under the repo, is denied as the run starts, as is the `.git` a worktree shares with its main checkout: a deny of the home or the repo itself would deny the stat of the dirs above the teammate's directory, which git needs.
   git runs with no global config (`GIT_CONFIG_GLOBAL=/dev/null`), since it dies on one it cannot read.
   Under the `~/.codex` deny it reads back only `~/.codex/packages/`, where `~/.local/bin/codex` links and whose binary its sandbox runs again to load `AGENTS.md`, and `~/.codex/AGENTS.md`, since the most specific rule wins; it reads the `codex` on `PATH` too, the path that run names.
   `--thread` resumes with `codex exec <options> resume <id>`, so the options still apply.
   On agy it runs one `agy -p --sandbox` as the agent `cos-teammate`, written at each run into `${COS_STATE:-~/.local/state/cos}/teammates/<name>/agy/` with the contract, the role and its memory as its body.
   agy reads a file that a `read_file` deny glob names (measured on agy 1.5.22), so it never reads the repo itself, whose untracked `.env` it could not be kept from.
   It reads a snapshot: a clone of the repo's HEAD alone (`git clone --depth 1 --no-tags file://<repo>`) in `teammates/<name>/snapshots/` beside that folder, its remote removed, then the repo's uncommitted changes to tracked files copied in.
-  So the snapshot holds no older commit, stash, tag, remote URL or untracked file, `git log` there shows HEAD's commit alone, and agy reads nothing of the repo's own `.git`.
+  So the snapshot holds no older commit, stash, tag, remote URL or untracked file, `git log` there shows HEAD's commit alone, and the teammate reads nothing of the repo's own `.git`.
   cos runs git for it with hooks off and without the variables that point git at a repo or an index (`git rev-parse --local-env-vars`, and `GIT_NAMESPACE`): a clone run under a hook's `GIT_INDEX_FILE` empties that index.
   It reads the changes with `git diff-index`, which never rewrites the repo's index, copies a changed path only when git still tracks it and no dir above it is a link, and writes nothing in the snapshot through a link.
   The prompt names each snapshot and the repo it copies, the answer names the repo's paths in place of the snapshot's, and the snapshot is removed after the run (those a killed run left, at the next); a snapshot of the cos repo takes about 0.25 s, most of it the clone.
-  Before agy starts,
+  Before codex or agy starts,
   cos refuses,
   with one line and an `error` in the log,
   a repo whose HEAD or snapshot holds a file named as a credential (`.env*`, `*.pem`, `*.key`, `auth.json`, `.credentials.json`, in any dir but `.git`, `node_modules` and `venv` included, but not `.env.example`, `.env.sample` or `.env.template`),
   even one deleted but not committed,
-  since agy's git reads HEAD,
+  since their git reads HEAD past any deny,
   such a file in the teammate's own folder,
-  and a dir that is not the top of a git work tree: run that teammate on claude or codex.
+  and a dir that is not the top of a git work tree: run that teammate on claude.
   Its `--settings` allow reading the snapshots and writing `memory/`, deny MCP tools, `PROFILE.md`, that folder and the credential paths under your home, and run shell commands in the terminal sandbox;
   never `--dangerously-skip-permissions` or a `command(...)` allow, either of which runs a command outside it.
   Measured on agy 1.5.22, its shell and file tools write only `memory/`, reach no network, and read neither the repo nor the rest of your home; a file-tool read that no rule allows ends the run with no answer.
@@ -561,7 +563,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   merges and deletes notes,
   keeps `memory/MEMORY.md` an index under 200 lines,
   and prints a summary.
-  A global teammate reads each `dir` its pending lessons logged that still exists, else that lesson's `repo`, once each, so it checks a lesson where it was asked: on claude a `--add-dir` each, on codex a read rule each, on agy a `read_file` allow each, its credential globs denied under each;
+  A global teammate reads each `dir` its pending lessons logged that still exists, else that lesson's `repo`, once each, so it checks a lesson where it was asked: on claude a `--add-dir` each, on codex and agy a snapshot of each, its credential globs denied under each;
   a scoped one reads its repo alone.
   With no pending lesson and a short index it prints `nothing to tidy` and runs nothing.
   The cursor (`tidy.json`, the lessons handled) moves only after a good run, to the count read before it.

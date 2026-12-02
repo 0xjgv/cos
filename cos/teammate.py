@@ -5,9 +5,9 @@ answering one question per `cos teammate ask`, in the asker's process, with no l
 main checkout), else the global one, and answers with one run of its harness in the teammate's directory: a
 `claude -p` (its auto-memory in `memory/` beside PROFILE.md, its `.claude/settings.json` and `.mcp.json` loaded), a
 `codex exec` or an `agy -p`, each fenced to read and to write only `memory/` (RUNNERS). Each reads a scoped
-teammate's repo (agy a snapshot of its tracked files), and a global one asked here reads the asker's worktree (none
-outside one). The run gets the asker's environment without its agent session variables. `ask` prints the answer,
-then `thread: <id>`; `ask --thread <id>`
+teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
+worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
+prints the answer, then `thread: <id>`; `ask --thread <id>`
 within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
 carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
 worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
@@ -375,21 +375,25 @@ def claude_reply(done):
         result.get("session_id"), done.stderr or str(result)
 
 
-def codex_argv(home, terms, harness, prompt, resume, repos):
+def codex_argv(home, terms, harness, prompt, resume, copies):
     """codex exec with no user config, rules (a ~/.codex/rules allow runs its command outside the sandbox), apps, hooks
-    or web search. Its permissions profile writes only memory/ and the temp dir (workspace-write would open the cwd and
-    the repo) and reads the disk but the secrets; of ~, as a claude teammate reads only its working dirs, it reads the
-    repos (and the git dir a worktree shares), its own folder, CODEX_READS and the codex on PATH, each other entry on
-    the way down to them denied (a deny of ~ itself would deny the stat of the dirs above them, which git needs). The
+    or web search. Its permissions profile writes only memory/ and the temp dir (workspace-write would open the cwd)
+    and reads the disk but the secrets and the repos the snapshots copy, whose .git holds each commit, a credential
+    HEAD dropped included; of ~, as a claude teammate reads only its working dirs, it reads the snapshots, its own
+    folder, CODEX_READS and the codex on PATH. Each other entry on the way down to them, under ~ and under each repo,
+    is denied, and the git dir a worktree shares (a deny of ~ or of a repo itself would deny the stat of the dirs above
+    them, which git needs); the secret globs stay denied under each repo too, for a .env made there during the run. The
     most specific rule wins. git gets no global config, since it dies on one it cannot read. Each -c value is TOML; a
     JSON string is one. A thread resumes with `resume <id>` after the options, which then still apply."""
     toml = lambda value: json.dumps(value, ensure_ascii=False)
     exe = shutil.which("codex")
-    reads = [*repos, home, *filter(None, map(shared_git_dir, repos)), *(Path.home() / p for p in CODEX_READS),
-             *([Path(exe)] if exe else [])]
-    filesystem = {"/": "read", **dict.fromkeys(map(str, beside(Path.home(), reads)), "deny"),
-                  **dict.fromkeys(map(str, reads), "read"),
-                  **dict.fromkeys(secret_paths(home, repos), "deny"), ":tmpdir": "write", str(home / "memory"): "write"}
+    reads = [*copies, home, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
+    repos = list(map(Path, copies.values()))
+    closed = [*(entry for root in [Path.home(), *repos] for entry in beside(root, reads)),
+              *filter(None, map(shared_git_dir, repos))]
+    filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
+                  **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), ":tmpdir": "write",
+                  str(home / "memory"): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
     return ["codex", "exec", "-m", harness["model"], "-c", f"model_reasoning_effort={toml(harness['effort'])}",
             "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "hooks",
@@ -436,18 +440,18 @@ def agy_reply(done):
 
 
 def in_place(home, repos):
-    """The repos themselves, each standing for itself: a claude or codex teammate reads them, its secrets denied."""
+    """The repos themselves, each standing for itself: a claude teammate reads them, its secrets denied."""
     return contextlib.nullcontext(dict(zip(repos, repos)))
 
 
 @contextlib.contextmanager
 def snapshots(home, repos):
-    """{snapshot: repo} for each repo an agy teammate reads, since agy cannot be kept from a file in a dir it reads: a
-    clone of the repo's HEAD alone in the teammate's state folder, with no remote, the repo's uncommitted changes to
-    tracked files copied in, so no older commit, stash, remote URL or untracked file (a .env) is in it, and nothing
-    of the repo's .git is read. Refused before agy starts for a dir that is no git work tree's top, and when HEAD,
-    a snapshot or the teammate's own folder holds a file with a name SECRETS denies. Each is removed after the run,
-    and those a killed run left, at the next."""
+    """{snapshot: repo} for each repo a codex or agy teammate reads, since agy cannot be kept from a file in a dir it
+    reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the teammate's
+    state folder, with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit,
+    stash, remote URL or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the
+    harness starts for a dir that is no git work tree's top, and when HEAD, a snapshot or the teammate's own folder
+    holds a file with a name SECRETS denies. Each is removed after the run, and those a killed run left, at the next."""
     root = state(home.name) / "snapshots"
     shutil.rmtree(root, ignore_errors=True)  # those a killed run left: under run.lock no other run has one
     root.mkdir(parents=True)
@@ -455,8 +459,8 @@ def snapshots(home, repos):
     try:
         for repo in map(Path, repos):
             if worktree(repo) != repo.resolve():
-                raise profiles.Error(f"{repo} is not the top of a git work tree, and an agy teammate reads only a "
-                                     f"snapshot of one; run the teammate on claude or codex to read {repo}")
+                raise profiles.Error(f"{repo} is not the top of a git work tree, and a codex or agy teammate reads "
+                                     f"only a snapshot of one; run the teammate on claude to read {repo}")
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
             # diff-index, unlike diff, never rewrites the repo's index. git says D for a path out of the index, gone
@@ -479,16 +483,17 @@ def snapshots(home, repos):
                 if status != "D" and (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
                     (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(repo / name, snapshot / name, follow_symlinks=False)
-            # agy's git reads HEAD's files too, a credential the changes delete included.
+            # The teammate's git reads HEAD's files too, past any deny, a credential the changes delete included.
             found += [repo / name for name in git(snapshot, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")
                       if secret(PurePosixPath(name).name)]
             found += [repo / p.relative_to(snapshot) for p in secret_files(snapshot)]
         found = list(dict.fromkeys(found + secret_files(home)))
         if found:
-            raise profiles.Error(f"an agy teammate would read {found[0]}"
+            raise profiles.Error(f"a codex or agy teammate would read {found[0]}"
                                  + (f" and {len(found) - 1} more" if found[1:] else "")
-                                 + ", since agy ignores read_file deny globs; take it out of the repo's HEAD and "
-                                   "tracked files or the teammate's folder, or run the teammate on claude or codex")
+                                 + ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; "
+                                   "take it out of the repo's HEAD and tracked files or the teammate's folder, or run "
+                                   "the teammate on claude")
         yield made
     finally:
         for snapshot in made:
@@ -528,13 +533,14 @@ def secret_files(top):
 
 
 # Each harness a teammate runs on: its command's name in a failure, its argv (home, terms, harness, prompt, resume,
-# repos: the dirs it reads besides its own), its reply (the finished run -> answer or None, cost or None,
+# copies: what it reads for the repos, last below, which claude and agy take as the dirs it reads), its reply (the
+# finished run -> answer or None, cost or None,
 # session, why it failed), its stdin (claude -p reads the asker's, what is piped to ask; codex exec needs
 # /dev/null, and agy -p gets it too), what it adds to the run's environment (agy's shell cannot read ~/.gitconfig,
 # and git dies on a global config it cannot read; codex sets that in its own config) and what it reads for the
 # repos, as a context for the run: {each dir it reads: the repo that dir stands for}.
 RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {}, in_place),
-           "codex": ("codex exec", codex_argv, codex_reply, subprocess.DEVNULL, {}, in_place),
+           "codex": ("codex exec", codex_argv, codex_reply, subprocess.DEVNULL, {}, snapshots),
            "agy": ("agy -p", agy_argv, agy_reply, subprocess.DEVNULL, {"GIT_CONFIG_GLOBAL": "/dev/null"}, snapshots)}
 
 
@@ -560,10 +566,11 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with reads(home, repos) as copies:
             told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
-                           f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, and name them by their path in {repo}. {repo} itself is closed to you, and a "
-                           f"read there with your file tool ends your run with no answer."
+                           f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
+                           f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
+                           f"fails, or ends your run with no answer."
                            for copy, repo in copies.items() if copy != repo)
-            done = subprocess.run(argv(home, terms, harness, prompt + told, resume, list(copies)), cwd=home,
+            done = subprocess.run(argv(home, terms, harness, prompt + told, resume, copies), cwd=home,
                                   stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
                                   env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
                                        **env})
