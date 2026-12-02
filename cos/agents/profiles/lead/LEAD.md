@@ -1,5 +1,5 @@
 
-## Poteto lead terms
+## Lead terms
 
 Follow the cos lead terms and these limits when running pstack.
 

@@ -22,8 +22,8 @@ LEAD = "lead"  # the profile of a lead whose cos start names none
 # none); drop one once no open task records it.
 ALIASES = {"poteto": (LEAD, None), "poteto-sol": (LEAD, "codex:gpt-6.2-sol:high")}
 KINDS = ("claude", "codex")
-AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
-       "models); see docs/experiments/harness-conformance.md")
+AGY = ("cos launches agy only as a chief: rex-agents takes only claude-* and gpt-* models; the cos repo's "
+       "docs/experiments/harness-conformance.md has the probes")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
 LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
@@ -70,7 +70,8 @@ def find(name):
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas."""
+    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas. An overlay may
+    hold keys alone; PROFILE.md needs terms."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -89,7 +90,7 @@ def parse(path):
     for key in ("skills", "skills_on", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
-    if not body.strip():
+    if path.name == "PROFILE.md" and not body.strip():
         raise Error(f"no terms in {path}")
     return meta, body
 

@@ -463,10 +463,10 @@ def launch_profile(args):
     name = args[0]
     try:
         spec = profile_config.resolve(name, args[2] if len(args) == 3 else None, worktree=os.getcwd())
-        terms = spec["terms"]
-        if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", terms):
-            raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
-        terms = terms.replace("PLUGIN", spec["plugin_dir"])
+        for file in filter(None, (spec["path"], spec["overlay"])):
+            if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", profile_config.parse(Path(file))[1]):
+                raise profile_config.Error(f"profile {name}: move lead-only instructions from {Path(file).name} to LEAD.md")
+        terms = spec["terms"].replace("PLUGIN", spec["plugin_dir"])
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()

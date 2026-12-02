@@ -61,6 +61,8 @@ else
   [[ -z $harness || -n $why ]] || die '--harness needs --why "<reason>": the pick and its reason go on the task'
   [[ $profile != default ]] ||
     die "--profile default is gone: every lead runs the lead profile, so omit --profile; for small work pass a lower effort with --harness"
+  # profiles.py keeps the alias for --recover of a task recorded under it; a new start must name its harness and why.
+  [[ $profile != poteto-sol ]] || die "profile poteto-sol is gone: pass --harness codex:gpt-6.2-sol:high --why <reason>"
 fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
@@ -238,12 +240,12 @@ terms_steps() {
   fi
   if ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     # PROFILE.md, the harness's overlay, then LEAD.md. sed numbers lines across its files, so each file with
-    # frontmatter gets a sed of its own.
+    # frontmatter gets a sed of its own; && fails the step on any of them.
     local fill=(-e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g") lead_terms=${profile_terms%/*}/LEAD.md
-    local parts="sed $(q -e '1,/^---$/d' "${fill[@]}" "$profile_terms");"
-    [[ -z $overlay_terms ]] || parts+=" sed $(q -e '1,/^---$/d' "${fill[@]}" "$overlay_terms");"
-    [[ ! -f $lead_terms ]] || parts+=" sed $(q "${fill[@]}" "$lead_terms");"
-    step profile-terms "{ $parts } >> $(q "$dest")"
+    local parts="sed $(q -e '1,/^---$/d' "${fill[@]}" "$profile_terms")"
+    [[ -z $overlay_terms ]] || parts+=" && sed $(q -e '1,/^---$/d' "${fill[@]}" "$overlay_terms")"
+    [[ ! -f $lead_terms ]] || parts+=" && sed $(q "${fill[@]}" "$lead_terms")"
+    step profile-terms "{ $parts; } >> $(q "$dest")"
     # Each inlined file follows a blank line, as cos profile joins them.
     (( ! ${#inline[@]} )) || step profile-inline "awk $(q 'FNR == 1 { print "" } 1') $(q "${inline[@]}") >> $(q "$dest")"
   fi

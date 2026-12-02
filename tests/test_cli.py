@@ -230,10 +230,14 @@ class PromptTests(unittest.TestCase):
                            ("lead", "description: My lead.\n"), ("blank", "use_when: never\n")):
             (config / "cos/profiles" / name).mkdir(parents=True)
             (config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{text}---\n## Profile: {name}\n")
+        # An overlay may hold keys and no terms.
+        (config / "cos/profiles/trial/claude.md").write_text("---\nuse_when: on claude\n---\n")
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 1, got.stderr)
         self.assertIn(f"cos profiles: blank: no description in {config}/cos/profiles/blank/PROFILE.md", got.stderr)
-        self.assertIn("trial (user): Try sonnet.\n  harness: claude:sonnet:high\n", got.stdout)
+        self.assertNotIn("trial", got.stderr)
+        self.assertIn("trial (user): Try sonnet.\n  harness: claude:sonnet:high\n  runs on: claude\n"
+                      "  claude use when: on claude\n", got.stdout)
         self.assertIn("lead (user): My lead.\n  harness: claude:opus:medium\n", got.stdout)
         listed = json.loads(cos(["profiles", "--json"], env=env).stdout)
         self.assertEqual([(p["name"], p["harness"]) for p in listed if p["user"]],
@@ -386,7 +390,7 @@ class ProfileLaunchTests(unittest.TestCase):
         # The lead's old name opens the lead, and the session sees its name.
         self.assertEqual(json.loads(self.launch("poteto-sol").stdout)["role"], ["profile", "lead"])
         self.assertTrue(instructions.endswith("\nPstack skill.\n\nCodex adapter.\n"))
-        self.assertNotIn("Poteto lead terms", instructions)
+        self.assertNotIn("## Lead terms", instructions)
         self.assertFalse((self.tmp / "state").exists())
 
     def test_refuses_missing_profiles_and_legacy_lead_terms(self):
@@ -400,7 +404,13 @@ class ProfileLaunchTests(unittest.TestCase):
         self.profile("legacy", "description: Existing lead.\n", "Report to CHIEF.")
         got = self.launch("legacy")
         self.assertEqual(got.returncode, 1)
-        self.assertIn("LEAD.md", got.stderr)
+        self.assertIn("move lead-only instructions from PROFILE.md to LEAD.md", got.stderr)
+        # The refusal names the file that holds them: here the harness's overlay.
+        clean = self.profile("overlaid", "description: Clean.\n", "## Profile: overlaid")
+        (clean / "claude.md").write_text("---\nuse_when: x\n---\nReport to CHIEF.\n")
+        got = self.launch("overlaid")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("move lead-only instructions from claude.md to LEAD.md", got.stderr)
         self.assertFalse((self.tmp / "state").exists())
 
 

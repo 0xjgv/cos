@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT))
 from cos.bin import profiles  # noqa: E402
 
 CODEX_FILES = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
-AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
-       "models); see docs/experiments/harness-conformance.md")
+AGY = ("cos launches agy only as a chief: rex-agents takes only claude-* and gpt-* models; the cos repo's "
+       "docs/experiments/harness-conformance.md has the probes")
 
 
 class HarnessTests(unittest.TestCase):
@@ -152,6 +152,8 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/codex.md"))
             self.assertRegex(got["terms"], r"^## Profile: lead\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
             self.assertNotIn("You work in poteto-mode", got["terms"])
+            # The overlay runs on every codex:* harness, so it names no model of its own.
+            self.assertNotRegex(got["terms"], r"gpt-|\bSol\b")
             (cache / "0.9.155" / CODEX_FILES[1]).unlink()
             with self.assertRaisesRegex(profiles.Error, "no file .*codex-tools.md to inline"):
                 profiles.resolve("lead", harness="codex:gpt-6.2-sol:high")
@@ -178,6 +180,15 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("lead")["overlay"], str(ROOT / "cos/agents/profiles/lead/claude.md"))
         self.profile("bare", "description: d\n")
         self.assertEqual(profiles.resolve("bare")["overlay"], "")
+
+    def test_an_overlay_may_hold_keys_alone_but_profile_md_needs_terms(self):
+        self.profile("keys", "description: d\n")
+        (self.config / "cos/profiles/keys/claude.md").write_text("---\npermission_mode: plan\n---\n")
+        got = profiles.resolve("keys")
+        self.assertEqual((got["permission_mode"], got["terms"]), ("plan", "## Profile: keys\n"))
+        (self.config / "cos/profiles/keys/PROFILE.md").write_text("---\ndescription: d\n---\n\n")
+        with self.assertRaisesRegex(profiles.Error, "no terms in .*/keys/PROFILE.md"):
+            profiles.resolve("keys")
 
     def test_codex_profile_can_inline_an_absolute_file_without_a_plugin(self):
         file = self.tmp / "extra.md"

@@ -619,7 +619,7 @@ start p >/dev/null || fail "profile rerun: exited $?"
 grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
-[[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
+[[ $(grep -cxF -- '## Lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
 grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "profile: no chief in the lead-only terms"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
 grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
@@ -732,6 +732,28 @@ printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
 refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \
   vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --profile bare --harness codex:gpt-6.1-sol --why trial
 rm "$tmp/no-config"
+# An overlay may hold keys and no terms: the lead's terms end with PROFILE.md's.
+mkdir -p "$HOME/.config/cos/profiles/keysonly"
+printf -- '---\ndescription: Keys.\n---\n## Profile: keysonly\n' >"$HOME/.config/cos/profiles/keysonly/PROFILE.md"
+printf -- '---\npermission_mode: auto\n---\n' >"$HOME/.config/cos/profiles/keysonly/claude.md"
+printf 'Keys only.\n' >"$tmp/brief ko.md"
+rm -f "$tmp/log"
+start ko --profile keysonly >/dev/null || fail "keys-only overlay: exited $?"
+grep -qF -- "--permission-mode auto --task-file $tmp/brief ko.md" "$tmp/log" || fail "keys-only overlay: launch $(cat "$tmp/log")"
+cmp -s "$tmp/brief ko.terms.md" <(cat "$root/agents/harness/claude-code.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: keysonly') ||
+  fail "keys-only overlay: terms $(cat "$tmp/brief ko.terms.md")"
+# A sed that fails on any of the profile's files fails the terms step, not only one on its last file.
+mkdir -p "$tmp/badsed"
+cat >"$tmp/badsed/sed" <<SH
+#!/bin/sh
+for a; do last=\$a; done
+case "\$*:\$last" in *"s#PLUGIN#"*:*/PROFILE.md) echo "sed: PROFILE.md: unreadable" >&2; exit 1 ;; esac
+exec $(command -v sed) "\$@"
+SH
+chmod +x "$tmp/badsed/sed"
+printf 'Bad sed.\n' >"$tmp/brief bs.md"
+err=$(PATH="$tmp/badsed:$PATH" start bs 2>&1 >/dev/null) && fail "profile terms, a failed sed: exited 0"
+grep -qxF "cos-start: profile-terms failed: sed: PROFILE.md: unreadable" <<<"$err" || fail "profile terms, a failed sed: stderr $err"
 # A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
 # covered in tests/test_directory.py).
 mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
@@ -753,6 +775,9 @@ printf 'Default profile.\n' >"$tmp/brief dp.md"
 dp_args=(dp --repo "$repo" --branch feat-dp --title "Lead dp" --brief "$tmp/brief dp.md" --done D)
 refuses "--profile default" "cos-start: --profile default is gone: every lead runs the lead profile, so omit --profile; for small work pass a lower effort with --harness" \
   "${dp_args[@]}" --profile default
+# A new task's --profile poteto-sol refuses too: it would launch Codex with no --why. --recover keeps it (below).
+refuses "--profile poteto-sol" "cos-start: profile poteto-sol is gone: pass --harness codex:gpt-6.2-sol:high --why <reason>" \
+  "${dp_args[@]}" --profile poteto-sol
 [[ ! -e $tmp/tasks/dp ]] || fail "--profile default: made the task"
 lead_dry=$(start dp --dry-run) || fail "lead dry run: exited $?"
 [[ $(COS_DEFAULT_PROFILE=tester start dp --dry-run) == "$lead_dry" ]] || fail "COS_DEFAULT_PROFILE: not ignored"
@@ -801,7 +826,7 @@ grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && f
 grep -qF -- "--env CODEX_HOME=$CODEX_HOME" "$tmp/log" || fail "Sol: lost the caller's Codex configuration"
 grep -qF -- "profile=lead harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high why=sol owner=" "$tmp/log" ||
   fail "Sol: missing ledger fields: $(cat "$tmp/log")"
-grep -qxF -- '## Poteto lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
+grep -qxF -- '## Lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief sol.terms.md") == 1 ]] || fail "Sol: profile heading not once"
 grep -q '^Work in poteto-mode' "$tmp/brief sol.terms.md" || fail "Sol: missing the Codex overlay's terms"
 grep -q -e '^You work in poteto-mode' -e '^codex_plugin:' -e '^inline:' -e PLUGIN "$tmp/brief sol.terms.md" &&
@@ -1023,7 +1048,7 @@ refuses "recover --profile" "cos-start: $usage" --recover r --profile poteto
 recover >/dev/null || fail "profile recover: exited $?"
 terms5="$rbrief.recover-5.terms.md"
 [[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
-[[ $(grep -cxF -- '## Poteto lead terms' "$terms5") == 1 ]] || fail "profile recover: lead-only terms not once"
+[[ $(grep -cxF -- '## Lead terms' "$terms5") == 1 ]] || fail "profile recover: lead-only terms not once"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
 [[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "profile recover: skill not inlined once: $(cat "$terms5")"
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
