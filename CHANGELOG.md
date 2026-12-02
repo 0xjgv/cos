@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.13.0
+
+- A Claude Code chief asks your waiting decisions with Claude Code's own question dialog (AskUserQuestion) at the end of its reply to a prompt you typed: each ask with its options as filed, the asker's pick first and marked Recommended, and each ready merge as `Merge #<n> @<sha7>` or `Hold`.
+  `cos claim-hook` records each answer from the dialog's result through `cos decide`'s code and delivers it to the asker; your own words in the dialog's "Type something" approve an ask with that text, or send a merge back with it as the reason.
+  A model-filled answer never decides: the hook refuses a tagged question whose input carries answers, or one asked on a turn a lead message, a WAKE or a cos notice started.
+  `cos chief` records `asks` in `chief.json` for a Claude Code chief whose hooks cover `AskUserQuestion`; a chief started before this asks nothing and keeps the side pane's keys until you restart it; Codex and agy chiefs still decide with `cos queue --next`.
+- `cos restart-me ["<note>"]` lets a Claude Code session in a Rex pane have itself restarted in place: it writes a request and ends its turn,
+  the next `cos restart-stale` pass types `/restart` into its pane once it has been idle 5 seconds,
+  and the pass after sends `cos: restarted onto <version>; continue: <note>` over Reason,
+  never into the prompt.
+  It works on any version, a chief's session included, and counts the restart done once the registry's `startedAt` grows, which `/restart` rewrites on the same pid.
+  A restart loads the installed Claude Code, plugins, skills, settings files and hook code anew; the terms, passed inline at launch, stay as launched.
+  A second request while one is pending keeps the first;
+  a prompt that reaches the session first drops the request;
+  a restart that left nothing to reload refuses the next request until the installed version, its settings, its plugins or cos change, and `cos restart-me --force` asks anyway after a change it does not see (a hook script, a skill, a local plugin, a project's `.claude/settings`).
+  A lead's Remote Control is disconnected first; a chief's never is: it is asked once over Reason to disconnect it.
+  A session launched with `--append-system-prompt-file` (or another flag `/restart` cannot carry over) is given up at once, and the stale pass reports such a worker once and never tries it again on that version.
+  A request gets 3 tries and 30 minutes, then the chief of the task the session leads, else the human by pop-up, is told; the stale pass leaves a session with a request alone.
+  It refuses, with exit 2 and nothing written, outside a Claude Code session in a Rex pane (Codex and agy cannot restart in place: it names `cos chief --harness <codex|agy> --resume <id>` for a chief, else `rex-agents resume --name <worker>`), and while this machine's restart pass is off.
+  The chief and lead terms tell an agent to run it after `cos update` or once its hooks or plugins change.
+
 ## 0.12.0
 
 - For open-ended work, the chief’s brief now identifies the outcome a proposed approach must achieve and which constraints the lead can revisit.

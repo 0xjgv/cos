@@ -10,5 +10,6 @@ Pass `--profile` only for another profile, such as `tester` or `humanlayer`.
 `cos start --recover` relaunches a task recorded as `poteto`, as `poteto-sol` or with no profile (a plain lead's) as `lead`, and records `profile=lead`; a `poteto-sol` task that recorded no harness, model or effort relaunches on `codex:gpt-6.2-sol:high`.
 `lead` keeps its memory in `profiles/lead/memory` under the state root, so move `profiles/poteto/memory` there before the first lead starts on this build.
 A machine whose lead config lacks the pstack Claude Code plugin now refuses every `cos start` with no `--profile`, and `cos doctor` reports that as a problem.
+So does an account (`cos start --account <name>`) without it: `cos doctor`'s account check reports it as a problem, no longer a note.
 A Codex lead on the `lead` profile, any `--harness codex:…` with no `--profile` and a recovered Codex task that recorded no profile included, now needs the pstack Codex plugin (`pstack@pstack-claude`) installed and enabled.
 An overlay's `gaps:` names what a lead on its harness lacks of the lead contract, with the chief's workaround for each, and `cos profiles` prints it as `<harness> gaps:`; the packaged `lead`'s Codex overlay lists the brief check, revive and account gaps.

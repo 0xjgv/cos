@@ -130,6 +130,7 @@ sys.exit(1 if errors else 0)
         self.path = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
                                     if not p.rstrip("/").endswith("/cos/shims"))
         self.env.update(PATH=f"{bin_}:{self.path}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+                        HOME=str(t / "home"), PYTHONDONTWRITEBYTECODE="1",  # macOS python3 caches under HOME
                         CLAUDE_CONFIG_DIR=str(t / "claude"), COS_LEAD_CONFIG=str(t / "lead"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         (t / "state").mkdir()
@@ -324,6 +325,17 @@ sys.exit(1 if errors else 0)
                                             "in_wakes": tokens()})
         self.assertEqual(by[URL.format(6)], {"before_open": tokens(1, input=2, units=2),
                                             "after_open": tokens(1, input=4, units=4), "in_wakes": tokens()})
+
+    def test_a_transcript_under_an_account_no_variable_names_is_read(self):
+        # A lead on ~/.claude-work, while CLAUDE_CONFIG_DIR and COS_LEAD_CONFIG name other homes.
+        E = str(self.tmp / "repo" / ".worktrees" / "e")
+        self.ledger("cos-x", [("e", 12, {"worktree": E, "branch": "e", "pr": URL.format(5)})])
+        (self.tmp / "prs.json").write_text(json.dumps({"5": pr_node("OPEN", 10)}))
+        self.transcript("home/.claude-work", "s", [call("x1", E, "e", 4, inp=2)])
+        got = self.cos("cost", "--json")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        by = {r["pr"]: r["tokens"] for r in json.loads(got.stdout)["rows"]}
+        self.assertEqual(by[URL.format(5)]["after_open"], tokens(1, input=2, units=2))
 
     def test_a_ledger_task_worktree_holds_calls_on_its_branch_or_none_of_its_own(self):
         R = self.tmp / "repo" / ".worktrees"

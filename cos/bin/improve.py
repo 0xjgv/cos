@@ -11,7 +11,7 @@ a cos notice or a task notification), its text not empty once <system-reminder> 
 peer prompts are not. One accepted from Claude Code's suggestion (promptSource suggestion_accepted) is a typed turn
 too, counted apart as well. A lead's brief (any brief file a ledger task named, matched by text) and cos revive's
 notice arrive as human prompts and are no typed turns; a human message whose record also carries a WAKE or cos notice
-is lost with it (a known limit). Transcripts come from cos cost's homes plus ~/.claude and ~/.claude-work; a
+is lost with it (a known limit). Transcripts come from cos cost's homes; a
 transcript that cannot be read is reported and exits 1, the rest still counted.
 
 A turn or call is product when its checkout's origin is a GitHub repo in the product list and it ran off that
@@ -175,10 +175,6 @@ def is_product(cwd, branch, product):
     return branch not in ("", *default) or bool(cost.moved(cwd, root, list(default)))
 
 
-def homes():
-    return sorted(set(actions.homes()) | {os.path.expanduser("~/.claude"), os.path.expanduser("~/.claude-work")})
-
-
 def launches():
     """The texts cos sent leads as human prompts: every brief any ledger task ever named, read now. Matched by text,
     not conversation, since a fork or a recovery moves a kickoff to another one; a brief deleted since is lost."""
@@ -206,7 +202,7 @@ def read(since):
     """(the typed turns since `since`, each {uuid, at, conv, cwd, branch, text, prev, suggestion}, the calls since
     then, the time of the earliest call or turn read, and how many transcripts could not be read). A lead's brief and
     cos revive's notice reach a session as human prompts, so they are no typed turns."""
-    calls, prompts, _, unreadable = cost.read(cost.transcripts(since, homes()), text=True)
+    calls, prompts, _, unreadable = cost.read(cost.transcripts(since), text=True)
     sent, turns = launches(), []
     for cwd, branch, at, kind, t in prompts:
         text = INJECTED.sub("", t["text"]).strip()
@@ -221,7 +217,7 @@ def read(since):
 def retention():
     """The fewest days any home with transcripts keeps them (Claude Code's cleanupPeriodDays)."""
     days = []
-    for h in homes():
+    for h in actions.homes():
         if not os.path.isdir(os.path.join(h, "projects")):
             continue
         try:
@@ -237,7 +233,7 @@ def covered_from(first_call, now):
     """Since when this machine's transcripts are whole: the earliest call read or transcript file kept, but no
     earlier than the retention period, since Claude Code deletes older sessions."""
     mtimes = []
-    for f in cost.transcripts(0, homes()):
+    for f in cost.transcripts(0):
         try:
             mtimes.append(os.path.getmtime(f))
         except OSError:
@@ -497,7 +493,7 @@ def rules(root):
     """(the global and repository CLAUDE.md and AGENTS.md, line-numbered, as one block of text, and {name: lines
     shown} for each). A repository's file counts only when it resolves inside the repository, so a symlink a repo
     plants cannot send another local file to the model."""
-    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in homes()]
+    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in actions.homes()]
     paths += [(os.path.join(root, f), False) for f in ("CLAUDE.md", "AGENTS.md")] if root else []
     inside = os.path.realpath(root) + os.sep if root else ""
     seen, out, shown = set(), [], {}
