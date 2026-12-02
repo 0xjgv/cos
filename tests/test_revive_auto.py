@@ -378,7 +378,7 @@ class Externals(unittest.TestCase):
 
     def test_popup_notifies_this_machines_person_and_reports_a_failed_send(self):
         with mock.patch.object(effects, "REASON", str(self.bin / "reason-network")), \
-                mock.patch.object(revive.machine, "notify_to", lambda: None):
+                mock.patch.object(revive.deliver.machine, "notify_to", lambda: None):
             self.assertTrue(revive.popup("cos: stuck"))
             (self.tmp / "send-fails").touch()
             self.assertFalse(revive.popup("cos: stuck"))

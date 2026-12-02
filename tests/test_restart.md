@@ -1,4 +1,4 @@
-`tests/test_restart.py`: `cos restart-stale` (`cos/bin/restart.py`) with Rex, rex-agents, the Claude Code session registry, Reason, the ledgers and the clock faked by a model of one Claude Code pane, so nothing real runs.
+`tests/test_restart.py`: `cos restart-stale` (`cos/bin/restart.py`) with Rex, rex-agents, the Claude Code session registry, Reason, the ledgers, the task a worker leads, its chief, the human's pop-up and the clock faked by a model of one Claude Code pane, so nothing real runs.
 The verdict: a session on the installed version is current, busy, shell and waiting wait and say why, an unknown status waits, idle with no time recorded waits, idle restarts only after 120 s, a chief is told and never restarted, and no installed version restarts nothing.
 The prompt line is read between the screen's last two rules, and none shows while a permission or Remote Control dialog is open.
 A dim suggestion on the prompt (a real 2.1.332 VT capture) reads as an empty prompt and a truecolor rule is not dim; cursor-forward is spaces, and private-mode and OSC sequences are dropped.
@@ -33,3 +33,11 @@ a session now current leaves the record on the next pass;
 bad usage (`--name` with no worker, `--auto` with another flag) is refused and types nothing;
 a pane not running Claude Code is skipped;
 a chief from `chief.json` running a stale version is told once per version, at the conversation its registry names, and typed nothing.
+The alert: a stale worker cos cannot restart is reported in one line that names it, its conversation, both versions, its ledger and why, to the chief of the task it leads, once per kind, and again on a new installed version;
+with no task, or no chief reached, the human gets one pop-up;
+a status shell held 3600 s alerts, and a shorter one sends nothing;
+3 failed tries alert once with the last failure's why, and a session without `/restart` alerts once;
+when nobody is reached, nothing is recorded and the next pass tries again;
+when a ledger board cannot be read, the human gets one pop-up, since no chief can be found without it;
+a worker a pass misses (a failed pane read) keeps its record and is not alerted again when it is back, and its record goes once it is unseen 86400 s;
+`--dry-run` sends nothing, and a `--name` pass alerts.

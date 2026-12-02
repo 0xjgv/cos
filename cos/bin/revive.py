@@ -12,8 +12,8 @@ from pathlib import Path
 import deliver
 import effects
 import leadpane
-import machine
 from claim import end_mark, state_root
+from deliver import popup
 from identities import OWNER, as_conversation, owner_hash, worker_conversation
 
 USAGE = "usage: cos revive [--all] [--dry-run] | cos revive --auto"
@@ -163,12 +163,6 @@ def forget(conv):
     """A hand-run cos revive of conv is the human or chief acting: --auto starts over for it."""
     with records() as (recs, _):
         recs.pop(conv, None)
-
-
-def popup(text):
-    to = machine.notify_to() or (effects.read_json(lambda d: isinstance(d, dict), effects.REASON, "who", "--json",
-                                                   timeout=60) or {}).get("person")
-    return isinstance(to, str) and bool(to) and effects.run(effects.REASON, "send", "--notify", to, text, timeout=60)[0]
 
 
 def since():

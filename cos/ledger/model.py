@@ -62,8 +62,6 @@ def _apply(s, e):
         _ask(s, e, e["to"], e["text"], e.get("options", []))
     elif k == "answer":
         _answer(s, e, e["item"], e["text"])
-    elif k == "remind":
-        s.tasks[e["task"]]["reminders"].append({"n": e["seq"], "due": e["due"], "text": e["text"]})
     elif k == "seen":
         for n in e["items"]:
             s.items[n]["seen"] = True
@@ -71,8 +69,7 @@ def _apply(s, e):
 
 def _new(s, e, lead):
     s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
-                          "fields": dict(e.get("fields") or {}), "reminders": [], "created": e["at"],
-                          "updated": e["at"]}
+                          "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
 
 
 def is_request(t):
@@ -126,7 +123,6 @@ def _set(s, e, fields):
         else:
             t["fields"].pop(key, None)
     if t["state"] in ENDED:
-        t["reminders"] = []
         for i in s.items.values():
             if i["task"] == t["id"] and i["status"] == "open":
                 i.update(status="closed", answer=f"task {t['state']}", by=e.get("actor"), answered=e["at"])
