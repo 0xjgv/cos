@@ -66,8 +66,8 @@ def context(folder):
 
 
 def configs():
-    """The Claude Code config dirs cos knows (actions.homes(): $CLAUDE_CONFIG_DIR, ~/.claude and each ~/.claude-<account>,
-    not a ~/.claude.bak) that hold projects/."""
+    """The Claude Code config dirs cos knows (actions.homes(): $CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each
+    ~/.claude-<account>, never a copy such as ~/.claude-work.bak) that hold projects/."""
     sys.path.insert(0, str(Path(__file__).parent / "bin"))
     import actions
     return [Path(h) for h in actions.homes() if (Path(h) / "projects").is_dir()]

@@ -469,8 +469,9 @@ grep -qF -- "worktree=$repo/.worktrees/feat-b account=$tmp/work config brief=" "
 
 # --account <name> runs the lead on ~/.claude-<name>, an account while its .claude.json exists, over COS_LEAD_CONFIG and
 # the caller's CLAUDE_CONFIG_DIR; --account default on no config dir at all; with neither, the caller's. The task records it.
-mkdir -p "$HOME/.claude-work" "$HOME/.claude-spare"
+mkdir -p "$HOME/.claude-work" "$HOME/.claude-spare" "$HOME/.claude-work.bak"
 echo '{}' >"$HOME/.claude-work/.claude.json"
+echo '{}' >"$HOME/.claude-work.bak/.claude.json" # a copy, which --account never takes, is no account either
 # The lead profile needs pstack in each config a lead runs on.
 for config in "$HOME/.claude-work" "$tmp/chief config"; do
   mkdir -p "$config/plugins"

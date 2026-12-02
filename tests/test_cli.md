@@ -29,7 +29,7 @@ and `COS_DEFAULT_PROFILE` ignored;
 a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;
-each account a lead can run on (`COS_LEAD_CONFIG` and each `~/.claude-*` holding `.claude.json`, not one without it) a problem each when not logged in (no `oauthAccount`),
+each account a lead can run on (`COS_LEAD_CONFIG` and each `~/.claude-<name>` holding `.claude.json`, not one without it, nor a copy such as `~/.claude-work.bak`) a problem each when not logged in (no `oauthAccount`),
 or without the `reason-network` MCP server,
 or without `pstack@cursor-plugins` in its `plugins/installed_plugins.json`,
 which the lead profile needs,
