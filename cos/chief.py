@@ -426,8 +426,12 @@ def launch(args):
                              for p in (f"harness/{KINDS[harness]}.md", "cos.md"))
         # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
         # from their prompt.
-        memory_dir = memory.folder(root, name)
-        if harness != "claude":
+        try:
+            memory_dir = memory.folder(root, name)
+        except OSError as exc:
+            memory_dir = None
+            print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
+        if memory_dir and harness != "claude":
             prompt += "\n\n" + memory.context(memory_dir)
         if args[:1] and args[0] in NO_SESSION:
             conv = None
@@ -488,7 +492,8 @@ def launch(args):
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
-        settings = {"outputStyle": "Concise", "advisorModel": "off", "autoMemoryDirectory": str(memory_dir),
+        settings = {"outputStyle": "Concise", "advisorModel": "off",
+                    **({"autoMemoryDirectory": str(memory_dir)} if memory_dir else {}),
                     "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",

@@ -38,8 +38,9 @@ def context(folder):
     """The memory section of a Codex or agy chief's prompt, as Claude Code's own memory gives a Claude chief: the
     folder, how a memory is kept there, and MEMORY.md as it is now."""
     try:
-        index = (folder / "MEMORY.md").read_text(errors="replace").strip()
-    except FileNotFoundError:
+        # Its first 200 lines, as Claude Code loads: the prompt rides Codex's argv.
+        index = "\n".join((folder / "MEMORY.md").read_text(errors="replace").splitlines()[:200]).strip()
+    except OSError:
         index = ""
     return "\n".join((
         "## Memory",
@@ -65,10 +66,11 @@ def context(folder):
 
 
 def configs():
-    """Claude Code's config dirs on this machine: $CLAUDE_CONFIG_DIR, then each ~/.claude* holding projects/, each
-    once."""
+    """Claude Code's config dirs on this machine: $CLAUDE_CONFIG_DIR, then ~/.claude and each ~/.claude-<account>
+    holding projects/ (not a ~/.claude.bak), each once."""
     found = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
-    found += sorted(p for p in Path.home().glob(".claude*") if (p / "projects").is_dir())
+    found += sorted(p for p in Path.home().glob(".claude*")
+                    if re.fullmatch(r"\.claude(-[A-Za-z0-9_]+)?", p.name) and (p / "projects").is_dir())
     seen = {}
     for p in found:
         seen.setdefault(p.resolve(), p)
@@ -140,12 +142,16 @@ def migrate(root, name, dirs):
                 if there:
                     continue
                 # Copied whole or not at all: a run cut short leaves only .<name>.partial, which the next one rewrites.
+                # Put in place with link (a file) or rename (a folder), which refuse a dest a live chief wrote since.
                 partial = to / f".{dest.name}.partial"
                 if src.is_dir():
-                    shutil.copytree(src, partial, dirs_exist_ok=True)
+                    shutil.rmtree(partial, ignore_errors=True)
+                    shutil.copytree(src, partial)
+                    os.rename(partial, dest)
                 else:
                     shutil.copy2(src, partial)
-                partial.rename(dest)
+                    os.link(partial, dest)
+                    partial.unlink()
                 changed = True
                 print(f"copied {src} to {dest}" if dest.name == src.name else
                       f"kept both: {src} differs from {to / src.name}; copied it as {dest}")
@@ -154,7 +160,8 @@ def migrate(root, name, dirs):
                 # Its pointers to a file kept under another name point at that copy.
                 text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
                 if not mine.exists():
-                    mine.write_text(text)
+                    with mine.open("x") as out:
+                        out.write(text)
                     changed = True
                     print(f"copied {index} to {mine}")
                 else:
@@ -172,7 +179,7 @@ def migrate(root, name, dirs):
             old.symlink_to(to)
             print(f"linked {old} to {to}")
             changed = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             print(f"cos memory migrate: {exc}", file=sys.stderr)
             return 1
     if not changed:
