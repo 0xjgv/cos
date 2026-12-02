@@ -328,19 +328,23 @@ def fit(name, kind, harness="", worktree=None):
     return out
 
 
-def resolve(name=LEAD, harness=None, worktree=None, task=None):
+def resolve(name=LEAD, harness=None, worktree=None, task=None, launch=True):
+    """launch=False resolves only what the terms need (cos terms): a retired model or one over the limits is no
+    reason to refuse them."""
     def launchable(spec):
         out = parse_harness(spec)
-        if retired(out["model"]):
+        if launch and retired(out["model"]):
             raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
         return out
+    name = name or LEAD  # a task recorded before every lead ran a profile records none
     if name in ALIASES and not any((root / name / "PROFILE.md").is_file() for root, _ in roots()):
         name, harness = ALIASES[name][0], harness or ALIASES[name][1]
     # A given harness before the profile, so a retired model stops a recover whose profile is gone.
     out = launchable(harness) if harness else None
     meta = parse(find(name))[0]
     out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
-    check_limits(out["model"], out["effort"], task)
+    if launch:
+        check_limits(out["model"], out["effort"], task)
     out.update(fit(name, out["kind"], out["harness"], worktree), name=name)
     return out
 
@@ -369,7 +373,7 @@ def main(argv):
             print(usage, file=sys.stderr)
             return 2
     try:
-        print(json.dumps(resolve(name or LEAD, opts.get("harness"), opts.get("worktree"), task)))
+        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"), task)))
     except ModeError as e:
         print(e, file=sys.stderr)
         return 3

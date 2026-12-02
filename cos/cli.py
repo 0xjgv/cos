@@ -34,7 +34,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py", "audit": "audit.py"}
+           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -228,6 +228,16 @@ HELP = (
          ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
             "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
+        ("terms", "lead --parent <addr> [...] | --hook", "print a lead's terms; reload changed terms in a session", "w",
+         ("terms lead --parent <addr> [--profile <name>] [--harness <spec>] [--worktree <dir>] [--code-mode]",
+          "terms --hook"), (
+            "`lead` prints the terms `cos start` writes to <brief>.terms.md: harness preface, lead.md, the profile's "
+            "terms and inline files, the Code Mode terms; `--parent ''` names `none`",
+            "`--hook` is the SessionStart hook `cos chief` and `cos start` give a Claude Code chief or lead, not a "
+            "command to type: when the terms the installed cos renders differ from those the session launched on "
+            "(COS_TERMS, their digest), it writes them to <state root>/.sessions/terms/<digest>.md and tells the "
+            "session to read that file, since /restart and /compact keep the launch terms",
+            "the hook prints nothing and exits 0 on any failure")),
     )),
     ("OBSERVE", (
         ("board", "[--live] [--all]", "print the board from Restate's last reads", "rL",
@@ -353,8 +363,9 @@ HELP = (
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
             "onto <version>; continue: <note>` over Reason, never into the prompt",
             "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
-            "and hook code loaded anew; the appended system prompt (the terms) stays as launched until a fresh launch; "
-            "a chief too, on any version",
+            "and hook code loaded anew; the appended system prompt (the terms) stays as launched, but a session "
+            "`cos chief` or `cos start` launched with `cos terms --hook` is pointed at the installed cos's terms when "
+            "they changed; a chief too, on any version",
             "a second while one is pending keeps the first; a prompt that reaches the session first drops it",
             "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
             "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
