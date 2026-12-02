@@ -1108,7 +1108,8 @@ and runs the installed `cos check canary`,
 all within an hour.
 `.canary/result.json` records `{version, sha, exit, log, at}`, and `.canary/logs/<version>-<sha7>.log` holds what `cos check` printed and the check's own log; a setup step that fails is recorded the same way with its output, and a failed fetch records no result.
 A clone or fetch that fails writes its line to `.canary/unfetched` unless that file exists, so its mtime is the first failure, and a fetch removes it; `cos doctor` reports it once it is an hour old.
-Each command a pass runs, `cos check` included, runs in its own process group, whose id is in `.canary/running` while it runs; a `cos serve` restart mid-pass leaves the group running and the file behind, and each pass after skips, with one line, while that group lives.
+Each command a pass runs, `cos check` included, runs in its own process group, whose id and the pass's end are in `.canary/running` while it runs;
+a `cos serve` restart mid-pass leaves the group running and the file behind, and each pass after skips, with one line, while that group lives, until a pass past that end kills the group and runs.
 A version and SHA the record holds runs no more, passed or failed; delete `result.json` to run it again.
 `cos doctor` on the orchestrator prints the last pass for the installed version, a failure as a problem naming its log, which `--alert` pops up once.
 `cos machine --write --auto-canary off`, or `COS_AUTO_CANARY=0` in `cos serve`'s environment, stops it.

@@ -5,8 +5,9 @@ repo's main, once per installed cos version and main SHA. `cos serve` runs a pas
 It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
 each pass with the one task `canary`; logs/<version>-<sha7>.log; result.json, the last pass's {version, sha, exit,
-log, at}; lock, held by the pass that runs; running, the process group of the command a pass runs, which a pass
-killed with `cos serve` leaves behind; and unfetched, the first failure to fetch main since the last fetch."""
+log, at}; lock, held by the pass that runs; running, the process group of the command a pass runs and the pass's
+deadline, which a pass killed with `cos serve` leaves behind; and unfetched, the first failure to fetch main since the
+last fetch."""
 
 import contextlib
 import fcntl
@@ -44,8 +45,8 @@ def src():
 
 def command(argv, cwd, end, env=None):
     """argv's exit and its stdout and stderr together; past end (a time.monotonic()) its process group is killed and
-    the exit is None. The group's id is in <.canary>/running while it runs: a pass killed with `cos serve` leaves the
-    group running in its own session, and the file says so to the next pass (`orphan`)."""
+    the exit is None. The group's id and end, on the wall clock, are in <.canary>/running while it runs: a pass killed
+    with `cos serve` leaves the group running in its own session, and the file says so to the next pass (`orphan`)."""
     running = home() / "running"
     with tempfile.TemporaryFile() as out:
         try:
@@ -54,7 +55,7 @@ def command(argv, cwd, end, env=None):
         except OSError as e:
             return 127, f"{argv[0]}: {e}\n"
         try:
-            running.write_text(f"{proc.pid}\n")
+            running.write_text(f"{proc.pid} {time.time() + end - time.monotonic():.0f}\n")
             code = proc.wait(max(end - time.monotonic(), 0))
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -91,14 +92,17 @@ def check(env, end):
 
 
 def orphan():
-    """The process group <.canary>/running names while it still runs, else None, the file removed."""
+    """The process group <.canary>/running names while it still runs before its pass's end, else None, the file
+    removed: past that end it is killed, since its pass is gone and nothing else holds it to TIMEOUT_S."""
     path = home() / "running"
     if not path.exists():
         return None
     with contextlib.suppress(ValueError, ProcessLookupError):
-        pgid = int(path.read_text())
-        os.killpg(pgid, 0)
-        return pgid
+        pgid, end = map(int, path.read_text().split())
+        live = time.time() < end
+        os.killpg(pgid, 0 if live else signal.SIGKILL)
+        if live:
+            return pgid
     path.unlink()
     return None
 

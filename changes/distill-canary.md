@@ -2,4 +2,4 @@
 `cos serve` stamps `.distill-ran` only when `cos distill` exits 0, writes a failed day and its attempts to `.distill-failed` and runs it again an hour later, 3 runs a day at most, and `cos doctor` on the orchestrator reports a failed distill or a last good run over 8 days old.
 On the orchestrator `cos serve` runs a canary every 15 minutes: the installed `cos check` (`make test`) on a clean clone of the cos repo's main in `<state root>/.canary/`, once per installed version and main SHA;
 `cos doctor` reports a failure with its log, or main not fetched for an hour, `--alert` pops it up once, and `cos machine --write --auto-canary off` stops it.
-A pass skips while a `cos check` an earlier pass left running (a `cos serve` restart mid-pass) still runs, and `cos serve --host-only` removes the canary stamp a machine kept from its orchestrator days.
+A pass skips while a `cos check` an earlier pass left running (a `cos serve` restart mid-pass) still runs, until that pass's hour is up, when it kills it and runs, and `cos serve --host-only` removes the canary stamp a machine kept from its orchestrator days.

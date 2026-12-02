@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -145,11 +144,12 @@ class CanaryTests(unittest.TestCase):
         self.assertIn("ledger new canary", Path(record["log"]).read_text())
         self.assertNotEqual(sha, new)
 
-    def test_a_check_an_earlier_pass_left_running_skips_the_pass_until_it_ends(self):
+    def test_a_check_an_earlier_pass_left_running_skips_the_pass_until_its_deadline_kills_it(self):
         """A `cos serve` killed mid-pass leaves its `cos check` running in its own session: the next pass, with the lock
-        free, leaves the clone and the ledger under it alone while that process group lives."""
+        free, leaves the clone and the ledger under it alone while that process group lives, until the killed pass's
+        deadline, when it kills the group and runs."""
         started = self.state / ".canary/started"
-        self.commit(f"test:\n\t@touch '{started}'; sleep 30\n")
+        self.commit(f"test:\n\t@touch '{started}'; sleep 300\n")
         killed = subprocess.Popen([sys.executable, "-c", "from cos import canary; canary.run()"],
                                   stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: killed.poll() is None and (killed.kill(), killed.wait()))
@@ -159,30 +159,36 @@ class CanaryTests(unittest.TestCase):
             time.sleep(0.1)
         killed.kill()
         killed.wait()
-        pgid = int((self.state / ".canary/running").read_text())
+        running = self.state / ".canary/running"
+        pgid = int(running.read_text().split()[0])
         self.addCleanup(subprocess.run, ["kill", "-KILL", f"-{pgid}"], capture_output=True)
         self.assertEqual(self.run_pass(), f"canary: process group {pgid}, an earlier pass's command, still runs; "
                                           "skipping this pass\n")
         self.assertEqual((self.checks, canary.result()), ([], None))
-        os.killpg(pgid, signal.SIGKILL)
+        running.write_text(f"{pgid} {int(time.time()) - 1}\n")
+        self.run_pass()
+        self.assertEqual(len(self.checks), 1, "past the killed pass's deadline, the next pass runs")
+        self.assertFalse(running.exists())
+        deadline = time.monotonic() + 10
         while True:
             try:
                 os.killpg(pgid, 0)
             except ProcessLookupError:
                 break
-            self.assertLess(time.monotonic(), deadline, "the orphan check never ended")
+            self.assertLess(time.monotonic(), deadline, "the orphan check was not killed")
             time.sleep(0.1)
-        self.run_pass()
-        self.assertEqual(len(self.checks), 1, "once it ends, the next pass runs")
-        self.assertFalse((self.state / ".canary/running").exists())
 
     def test_a_command_records_its_process_group_while_it_runs(self):
         root = canary.home()
         root.mkdir(parents=True)
         code, out = canary.command(["sh", "-c", 'echo $$; until [ -s running ]; do sleep 0.05; done; cat running'], root, time.monotonic() + 30)
-        pid, recorded = out.split()
+        pid, recorded, until = out.split()
         self.assertEqual((code, recorded), (0, pid))
+        self.assertAlmostEqual(int(until), time.time() + 30, delta=5, msg="the pass's deadline, on the wall clock")
         self.assertFalse((root / "running").exists(), "it goes when the command ends")
+        (root / "running").write_text(f"{pid} {int(time.time()) + 30}\n")
+        self.assertIsNone(canary.orphan(), "a group that ended is no orphan")
+        self.assertFalse((root / "running").exists())
 
     def test_a_canary_that_has_not_fetched_main_for_an_hour_is_a_problem_until_a_fetch(self):
         self.commit()
