@@ -1,7 +1,7 @@
 """Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
-JSON; `--task -` reads the task's `ledger show --json` from stdin, for the limits a human lifted on it.
+JSON; `--task -` reads the task's `ledger show --json` from stdin, for the efforts a human allowed it.
 """
 import fnmatch
 import json
@@ -145,31 +145,36 @@ def limits():
 
 
 def approved(task):
-    """The limit rules a human lifted for this task: each `limit_override=<rule>` in an ask to the human, with no
-    options, that a human decision (cos decide) approved. A task field grants nothing, nor an ask with options: cos
-    queue records picking any of them as an approve."""
+    """The (pattern, effort) pairs a human allowed for this task: each `limit_override=<pattern>:<effort>` in an ask to
+    the human, with no options, that a human decision (cos decide) approved. A task field grants nothing, nor an ask
+    with options: cos queue records picking any of them as an approve."""
     history = (task or {}).get("history") or []
     asks = {e.get("seq"): e.get("text") or "" for e in history
             if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
-    return {rule for e in history
+    return [(pattern, effort) for e in history
             if e.get("kind") == "decision" and e.get("by") == "human" and e.get("verdict") == "approve"
-            and e.get("n") in asks for rule in re.findall(r"limit_override=(\S+)", asks[e["n"]])}
+            and e.get("n") in asks
+            for pattern, effort in re.findall(r"limit_override=(\S+):([a-z]+)", asks[e["n"]]) if effort in EFFORTS]
 
 
 def check_limits(model, effort, task):
-    """Refuses the model at an effort over any rule that matches it, once the rules a human lifted for this task are
-    set aside."""
+    """Refuses the model at an effort over its cap: the highest effort a human allowed this task for it, else the
+    strictest rule that matches it, where a pattern that is exactly `*` caps only a model no other pattern matches."""
     path, caps = limits()
-    lifted = approved(task)
-    caps = {p: cap for p, cap in caps.items() if f"{p}:{cap}" not in lifted}
-    # A pattern that is exactly `*` caps only a model no other pattern left matches.
-    matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
-    broken = [f"{p}:{caps[p]}" for p in matched if EFFORTS.index(caps[p]) < EFFORTS.index(effort)]
+    grants = [(p, cap) for p, cap in approved(task) if fnmatch.fnmatchcase(model, p)]
+    if grants:
+        pattern, cap = max(grants, key=lambda g: EFFORTS.index(g[1]))
+        rules = [(f"limit_override={pattern}:{cap}, approved for this task", pattern, cap)]
+    else:
+        matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
+        rules = [(f"{p}:{caps[p]}", p, caps[p]) for p in matched]
+    broken = sorted((r for r in rules if EFFORTS.index(r[2]) < EFFORTS.index(effort)), key=lambda r: EFFORTS.index(r[2]))
     if broken:
-        overrides = " ".join(f"limit_override={rule}" for rule in broken)
-        ask = f'ledger ask {(task or {}).get("id") or "<task>"} "{overrides} <reason>" --to human'
-        raise Error(f"{model} at effort {effort} is over the limits in {path}: {', '.join(broken)}; "
-                    f"only the human lifts one, for one task: {ask}")
+        pattern = model if broken[0][1] == "*" else broken[0][1]
+        ask = (f'ledger ask {(task or {}).get("id") or "<task>"} "limit_override={pattern}:{effort} {model} at {effort}: '
+               f'<why>" --to human')
+        raise Error(f"{model} at effort {effort} is over the limits in {path}: {', '.join(r[0] for r in broken)}; "
+                    f"only the human allows more, for one task: {ask}")
 
 
 def state_root():

@@ -244,8 +244,9 @@ class ResolveTests(unittest.TestCase):
     def test_the_default_limits_cap_fable_at_high_and_every_model_at_xhigh(self):
         path = self.config / "cos/limits.json"
         self.assertEqual(self.refused("claude:opus:max"),
-                         f"claude-opus-5-5 at effort max is over the limits in {path}: *:xhigh; only the human lifts "
-                         f'one, for one task: ledger ask <task> "limit_override=*:xhigh <reason>" --to human')
+                         f"claude-opus-5-5 at effort max is over the limits in {path}: *:xhigh; only the human allows "
+                         f'more, for one task: ledger ask <task> "limit_override=claude-opus-5-5:max claude-opus-5-5 '
+                         f'at max: <why>" --to human')
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("claude:opus:ultra"))
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("codex:gpt-6.1-sol:max"))
         self.assertIn(f"over the limits in {path}: claude-fable-*:high;", self.refused("claude:fable:xhigh"))
@@ -289,27 +290,34 @@ class ResolveTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(profiles.main(["resolve"]), 1, text)
 
-    def test_only_a_human_approved_override_lifts_a_rule_for_its_own_task(self):
-        ask = {"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-fable-*:high the design is subtle",
-               "options": []}
+    def test_only_a_human_approved_override_allows_its_effort_for_its_own_task(self):
+        path = self.config / "cos/limits.json"
+        ask = {"kind": "ask", "seq": 5, "to": "human", "options": [],
+               "text": "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}
         approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
         task = {"id": "t1", "fields": {}, "history": [ask, approve]}
         self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
-        # A lifted rule is set aside before the match: `*` then caps fable, so fable at max needs `*:xhigh` lifted too.
+        # The human allowed xhigh and nothing higher: `*` is set aside for fable, and the grant caps it.
         self.assertEqual(self.refused("claude:fable:max", task),
-                         f"claude-fable-5-2 at effort max is over the limits in {self.config / 'cos/limits.json'}: "
-                         f'*:xhigh; only the human lifts one, for one task: ledger ask t1 "limit_override=*:xhigh '
-                         f'<reason>" --to human')
-        both = dict(task, history=[dict(ask, text="limit_override=claude-fable-*:high limit_override=*:xhigh"), approve])
-        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=both)["effort"], "max")
-        self.assertIn('ledger ask t2 "limit_override=claude-fable-*:high <reason>" --to human',
+                         f"claude-fable-5-2 at effort max is over the limits in {path}: "
+                         f"limit_override=claude-fable-*:xhigh, approved for this task; only the human allows more, "
+                         f'for one task: ledger ask t1 "limit_override=claude-fable-*:max claude-fable-5-2 at max: '
+                         f'<why>" --to human')
+        # A grant above `*` holds for its model alone, and the highest of two grants wins.
+        maxed = dict(task, history=[dict(ask, text="limit_override=claude-fable-*:max fable at max: proof"), approve,
+                                    dict(ask, seq=7, text="limit_override=claude-fable-*:high"), dict(approve, n=7)])
+        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=maxed)["effort"], "max")
+        self.assertIn(": *:xhigh;", self.refused("claude:opus:max", maxed))
+        self.assertIn('ledger ask t2 "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: <why>" --to human',
                       self.refused("claude:fable:xhigh", {"id": "t2", "fields": {}, "history": []}))
         for label, history, fields in (
-                ("a task field", [], {"limit_override": "claude-fable-*:high"}),
+                ("a task field", [], {"limit_override": "claude-fable-*:xhigh"}),
                 ("no decision", [ask], {}),
                 ("a rejection", [ask, dict(approve, verdict="reject")], {}),
                 ("another item", [ask, dict(approve, n=4)], {}),
                 ("an ask to the chief", [dict(ask, to="driver"), approve], {}),
+                ("an unknown effort", [dict(ask, text="limit_override=claude-fable-*:huge"), approve], {}),
+                ("a lower effort", [dict(ask, text="limit_override=claude-fable-*:high"), approve], {}),
                 # cos queue records picking any option as an approve, with the option's id as its reason.
                 ("an ask with options", [dict(ask, options=["lift: run it", "keep: stay at high"]),
                                          dict(approve, reason="keep")], {})):
@@ -317,7 +325,7 @@ class ResolveTests(unittest.TestCase):
                                                                                  "history": history}), label)
 
     def test_resolve_reads_the_task_from_stdin(self):
-        task = {"id": "t1", "history": [{"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=*:xhigh"},
+        task = {"id": "t1", "history": [{"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-opus-*:max"},
                                         {"kind": "decision", "by": "human", "verdict": "approve", "n": 5}]}
         for stdin, want in ((json.dumps(task), 0), ("", 1), ('{"error": "unknown_task"}', 1), ("[]", 1)):
             with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(io.StringIO()), \

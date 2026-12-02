@@ -15,8 +15,10 @@ codex profiles refusing them.
 The limits: the packaged default refuses every model over `xhigh` and Fable over `high`, naming the file and each rule broken (`*` only for a model no other pattern matches, else the strictest matching rule; Astra at `max` under the human's file), a profile's harness included;
 a user `limits.json` replaces it, a `none` cap parses and a model no pattern matches is uncapped;
 a malformed file (bad JSON, not an object, a version other than the integer 1, `max_effort` missing or not an object, an unknown effort) refuses every launch naming its path, `profiles.py resolve` exiting 1.
-A human's approval of an ask to the human naming `limit_override=<rule>` lifts that rule for that task alone (`*` then caps the model: Fable at `max` with only `claude-fable-*:high` lifted is refused for `*:xhigh`, naming the task in its ask line, and runs once both are lifted;
+A human's approval of an ask to the human naming `limit_override=<pattern>:<effort>` lets that task alone run a model the pattern matches up to that effort,
+in place of the file's rules (Fable at `xhigh` runs with `claude-fable-*:xhigh` approved, and Fable at `max` is refused naming the approved override and printing the ask for `max`;
+a grant of `max` holds for Fable alone, Opus still capped by `*:xhigh`, and the higher of two grants wins;
 another task's refusal names that task);
-a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item, an approved ask to the chief and an approved ask with options (`cos queue` records picking one as an approve) lift nothing;
+a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item, an approved ask to the chief, an unknown or lower effort and an approved ask with options (`cos queue` records picking one as an approve) allow nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
 A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4, and a given harness's is checked before the profile is read, so a profile that is gone still raises it.

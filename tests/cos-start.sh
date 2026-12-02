@@ -669,7 +669,7 @@ start w --profile trial >/dev/null ||
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\",\"wtonly\":\"off\"}," "$tmp/log" ||
   fail "worktree skill: not turned off: $(cat "$tmp/log")"
 printf 'Try fable.\n' >"$tmp/brief u.md"
-over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human lifts one, for one task: ledger ask <task> \"limit_override=claude-fable-*:high <reason>\" --to human"
+over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human allows more, for one task: ledger ask <task> \"limit_override=claude-fable-*:max claude-fable-5-2 at max: <why>\" --to human"
 refuses "harness over the limits" "$over" u --repo "$repo" --branch feat-u --title "Lead u" --brief "$tmp/brief u.md" --done D \
   --profile trial --harness claude:fable:max --why "a hard design"
 [[ ! -e $tmp/tasks/u ]] && ! git -C "$repo" rev-parse -q --verify feat-u >/dev/null || fail "harness over the limits: changed state"
@@ -680,10 +680,10 @@ grep -qF -- "profile=trial harness=claude:fable:high model=claude-fable-5-2 effo
   fail "harness override: field $(cat "$tmp/log")"
 # Only a human's approval of an ask to the human that names the rule lifts it, for that task.
 printf 'Try fable at xhigh.\n' >"$tmp/brief fx.md"
-jq -n '{id: "fx", state: "todo", fields: {limit_override: "claude-fable-*:high"}, history: [{kind: "ask", seq: 5, at: "T",
-  to: "human", text: "limit_override=claude-fable-*:high the design is subtle"}]}' >"$tmp/tasks/fx.json"
+jq -n '{id: "fx", state: "todo", fields: {limit_override: "claude-fable-*:xhigh"}, history: [{kind: "ask", seq: 5, at: "T",
+  to: "human", text: "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}]}' >"$tmp/tasks/fx.json"
 refuses "an override no human approved" \
-  "cos-start: claude-fable-5-2 at effort xhigh is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human lifts one, for one task: ledger ask fx \"limit_override=claude-fable-*:high <reason>\" --to human" \
+  "cos-start: claude-fable-5-2 at effort xhigh is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human allows more, for one task: ledger ask fx \"limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: <why>\" --to human" \
   fx --repo "$repo" --branch feat-fx --title "Lead fx" --brief "$tmp/brief fx.md" --done D --harness claude:fable:xhigh --why "subtle design"
 jq '.history += [{kind: "decision", seq: 6, at: "T", by: "human", verdict: "approve", n: 5}]' "$tmp/tasks/fx.json" >"$tmp/fx.new" &&
   mv "$tmp/fx.new" "$tmp/tasks/fx.json"
