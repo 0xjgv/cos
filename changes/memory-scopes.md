@@ -6,3 +6,4 @@ a Codex lead launches with `memories.generate_memories=false`, so it adds nothin
 Profile memory is gone: a profile's `memory` key is ignored, `cos start` and `cos profile` make no `profiles/<name>/memory` folder, the `tester` terms record testing procedures as `lesson:` lines, and the `humanlayer` terms no longer name a shared memory.
 A lead already running keeps the settings it launched with until it is relaunched, though a Claude lead's `cos terms --hook` hands it the new terms at its next restart or compaction.
 The profile memory folders already under `~/.local/state/cos/profiles/` stay on disk untouched: a chief may read their notes and promote what holds into its repo's memory, then delete them by hand.
+A lead gets the caller's state root (`COS_STATE`, else `$XDG_STATE_HOME/cos`), so its `cos terms --hook` reads the same repo memory its launch did.

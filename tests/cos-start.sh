@@ -940,6 +940,11 @@ start tc >/dev/null || fail "terms on Claude Code: exited $?"
   fail "terms on Claude Code: fields $(jq -c .fields "$tmp/tasks/tc.json")"
 grep -qF -- "--env COS_TERMS=$(digest "$tmp/brief tc.terms.md") " "$tmp/log" || fail "terms on Claude Code: launched without its digest"
 same_terms tc "$tmp/brief tc.terms.md" || fail "terms on Claude Code: cos terms renders other terms: $(hook tc 0123456789abcdef)"
+printf 'State root.\n' >"$tmp/brief ts.md"
+COS_STATE="$tmp/state root" start ts >/dev/null || fail "state root: exited $?"
+grep -qF -- "--env COS_STATE=$tmp/state root " "$tmp/log" || fail "state root: the lead lost the caller's COS_STATE: $(cat "$tmp/log")"
+grep -qF -- "Edit(/$tmp/state root/memory/**)" "$tmp/log" ||
+  fail "state root: deny rule not under it: $(cat "$tmp/log")"
 
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"

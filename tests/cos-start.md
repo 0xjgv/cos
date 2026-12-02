@@ -74,6 +74,7 @@ by `--recover` too,
 never by `--dry-run`,
 and with no `--settings` in rex-agents one line and no flag;
 no memory folder made, the profile's old one or the repo's, and a user profile's `memory` key ignored;
+a caller's `COS_STATE` passed on to the lead, with the deny rules under it, so `cos terms --hook` reads the same repo memory;
 a user profile's harness,
 skills and plugins in the launch and its `harness=` field,
 `--harness` overriding it,
