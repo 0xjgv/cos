@@ -4,7 +4,6 @@ Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the units whose name
 """
 import argparse
 import json
-import math
 import os
 import signal
 import subprocess
@@ -38,17 +37,13 @@ def units():
             found.append((f.removesuffix(".py"), discover))
         else:
             found += [(n, [*discover, "-k", n + "."]) for n in names]
-    # Longest first, by a cheap proxy: the .sh files and the durable classes, then the rest by their test count.
     tests = {n: count for names in classes.values() for n, count in names.items()}
-    return sorted(found, key=lambda u: (-math.inf if u[0].endswith(".sh") or u[0].startswith("test_durable")
-                                        else -tests.get(u[0], 0), u[0]))
+    first = lambda name: name.endswith(".sh") or name.startswith("test_durable")
+    return sorted(found, key=lambda u: (not first(u[0]), -tests.get(u[0], 0), u[0]))
 
 
 def run(todo, jobs, done):
-    """Run todo's units, jobs at a time, adding each one's (name, exit, seconds, output) to done as it ends.
-    The units stay in this process's group, so a kill of the group (the canary's, past its limit) ends them too.
-    Whatever stops run early (KeyboardInterrupt, which SIGTERM and SIGHUP raise too) ends the running units first:
-    SIGTERM, so a .sh file's EXIT trap stops its background servers, then SIGKILL 5 s later."""
+    """Units stay in this process's group, so the canary's group kill ends them; an interrupt ends them here."""
     running = []
     try:
         while todo or running:

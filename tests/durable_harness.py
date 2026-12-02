@@ -222,10 +222,7 @@ class Harness:
             raise
 
     def start(self, env, attempts=3):
-        """restate-server and the endpoint, on four ports free_port found free a moment before. Every Harness of a
-        parallel run picks its ports so, and another one, or a test's stub server, can bind one first; the server
-        told to bind it then exits within a second (restate-server 1.8.1 exit 1, "failed binding to address ...
-        Address already in use"; uvicorn exit 3), and the whole start runs again on fresh ports."""
+        """A parallel run can take a port free_port picked; its server then exits at once, so retry on fresh ports."""
         exits = []
         for _ in range(attempts):
             ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
@@ -256,7 +253,6 @@ class Harness:
         raise AssertionError(f"no start in {attempts} attempts, each on fresh ports:\n" + "\n".join(exits))
 
     def running(self):
-        """True while restate-server and the endpoint run; Exited, with its log, once either has exited."""
         servers = (("restate-server", "restate", self.server), ("cos durable serve", "durable", self.endpoint))
         for name, log, proc in servers:
             if proc is not None and proc.poll() is not None:
@@ -331,7 +327,6 @@ class Harness:
                     todo.append(call["invocation_id"])
 
     def end(self):
-        """End every process the harness spawned, the last first."""
         for proc in reversed(self.procs):
             if proc.poll() is None:
                 proc.terminate()
