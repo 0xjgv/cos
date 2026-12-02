@@ -594,9 +594,9 @@ rm "$tmp/no-reason"
 grep -qE -- "owner=claude-code:chief-conv parent=$" "$tmp/log" || fail "no parent: fields $(cat "$tmp/log")"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name p10 "* ]] || fail "no parent: $(tail -n 1 "$tmp/argv")"
 grep -qF 'is at the Reason address `none`' "$tmp/brief p10.terms.md" &&
-  grep -qF 'Your parent is gone when its address is `none`' "$tmp/brief p10.terms.md" &&
-  grep -qF 'ledger ask - "$LEDGER_AS: <the full message>" --to driver' "$tmp/brief p10.terms.md" ||
-  fail "no parent: terms do not send to the inbox: $(head -c 600 "$tmp/brief p10.terms.md")"
+  grep -qF 'send every message with `cos tell "<message>"`' "$tmp/brief p10.terms.md" &&
+  grep -qF 'When `cos tell` prints `no live chief reached`' "$tmp/brief p10.terms.md" ||
+  fail "no parent: terms do not send through cos tell: $(head -c 600 "$tmp/brief p10.terms.md")"
 long=$(printf 'l%.0s' {1..64})
 [[ $(cd "$root/bin" && python3 -c 'import leadpane, sys; print(leadpane.leads_label("/x/" + sys.argv[1]))' "$long") =~ ^l{48}-[0-9a-f]{8}-leads$ ]] ||
   fail "a 64-character ledger name: no bounded leads label"

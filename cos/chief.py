@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
+from .bin.claim import end_mark
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
 from .bin.profiles import state_root
 from .bin.terms import chief as chief_terms, digest
@@ -228,6 +229,27 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
+def resumed(ledger, harness, args):
+    """args, with `--resume <conv>` first when they name no conversation and the ledger's last chief on this harness
+    exited uncleanly: no process of it runs and its conversation left no clean-exit mark (cos claim-hook's
+    SessionEnd). agy fires no SessionEnd, so its chief, like one that exited cleanly, starts anew."""
+    rec = recorded(ledger)
+    opts = args[:args.index("--")] if "--" in args else args
+    named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session") if harness == "claude" else \
+        ("--resume",)
+    if harness == "agy" or not rec or (rec.get("harness") or "claude") != harness or not rec.get("conv") \
+            or any(a.split("=", 1)[0] in named or harness == "claude" and a.startswith("-r") for a in opts) \
+            or end_mark(f"{KINDS[harness]}:{rec['conv']}").exists() or alive(rec) != []:
+        return args
+    # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
+    config = Path(rec.get("config") or Path.home() / ".claude")
+    if harness == "claude" and not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
+        return args
+    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) exited uncleanly; resuming it. "
+          "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
+    return ["--resume", rec["conv"], *args]
+
+
 def check(ledger, conv):
     """(None when a chief may start as conv and be recorded, "join" when it may start as another process of the
     live chief's conversation, "unrecorded" when it may start but the record stays, or the refusal). The recorded
@@ -244,9 +266,11 @@ def check(ledger, conv):
               file=sys.stderr)
         return "unrecorded"
     if not procs:
-        print(f"cos chief: {ledger.name}'s last chief has exited; "
-              f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
-              file=sys.stderr)
+        # Resuming the recorded chief starts no new one.
+        if not conv or conv != rec.get("conv"):
+            print(f"cos chief: {ledger.name}'s last chief has exited; "
+                  f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
+                  file=sys.stderr)
         return None
     live, native = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
@@ -476,9 +500,11 @@ def launch(args):
             print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
     args = list(args)
-    with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
-    if not with_side:
-        args.remove("--no-side")
+    # cos chief's own flags, never passed to the harness.
+    own = {a for a in (args[:args.index("--")] if "--" in args else args) if a in ("--no-side", "--fresh")}
+    for a in own:
+        args.remove(a)
+    with_side = "--no-side" not in own
     root, name, ledger = repo_ledger(harness)
     target, before = ledger / "chief.json", None
     try:
@@ -505,11 +531,11 @@ def launch(args):
             if BACKGROUND & set(args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
-            conv, args = conversation(list(args), harness)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
+            conv, args = conversation(args if "--fresh" in own else resumed(ledger, harness, args), harness)
             verdict = check(ledger, conv)
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":

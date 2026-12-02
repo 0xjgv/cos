@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 from test_side import FAKE_REX  # noqa: E402  (the stateful fake Rex `cos side --open` meets)
@@ -534,9 +535,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
 
-    def record(self, live=True, conv="old-chief", **more):
-        """A chief record: live names this test's own process with its start time, dead the same pid with another."""
+    def record(self, live=True, conv="old-chief", transcript=True, **more):
+        """A chief record: live names this test's own process with its start time, dead the same pid with another;
+        transcript: its Claude Code transcript exists, as once the chief took a turn."""
         (self.root / "ledger").mkdir(exist_ok=True)
+        if transcript and conv:
+            (self.root / "config" / "projects" / "p").mkdir(parents=True, exist_ok=True)
+            (self.root / "config" / "projects" / "p" / f"{conv}.jsonl").write_text("{}\n")
         rec = {"procs": [{"pid": os.getpid(),
                           "start": self.ps_start(os.getpid()) if live else "Mon Jan  1 00:00:00 2001"}],
                "conv": conv, "pane": "block:old", "session": "session:chief", "cwd": str(self.root),
@@ -586,6 +591,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                      f"LEDGER_DIR={shlex.quote(os.path.realpath(self.root / 'ledger'))} cos chief --resume held"):
             self.assertIn(want, second.stderr)
         first.communicate("\n", timeout=5)
+        self.ended("held")  # the mark its /exit leaves: the stub runs no hooks
         third = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
         self.launched(third)
         self.assertIn("cos chief --resume held", third.stderr)
@@ -606,6 +612,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
         self.record(live=False)
+        self.ended("old-chief")
         result = self.cli("chief", "--report")
         self.launched(result)
         self.assertIn("cos chief --resume old-chief", result.stderr)
@@ -663,6 +670,85 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.launched(self.cli("chief", "--report", "--resume", "old-chief"))
         self.assertEqual((self.recorded()["conv"], self.recorded()["pane"], self.recorded()["previous"]),
                          ("old-chief", "block:first", None))
+
+    def ended(self, conv, kind="claude-code", ledger=None):
+        """The clean-exit mark the chief's own SessionEnd hook leaves, under the LEDGER_DIR it runs with."""
+        from cos.bin import claim
+        with mock.patch.dict(os.environ, {"LEDGER_DIR": str(ledger or self.root / "ledger")}):
+            mark = claim.end_mark(f"{kind}:{conv}")
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("prompt_input_exit")
+
+    def test_a_chief_that_exited_uncleanly_is_resumed(self):
+        self.record(live=False)
+        result = self.cli("chief", "--report")
+        args = self.launched(result)
+        self.assertEqual(args[args.index("--resume"):args.index("--resume") + 2], ["--resume", "old-chief"])
+        self.assertNotIn("--session-id", args)
+        self.assertIn("last chief (old-chief) exited uncleanly; resuming it. `cos chief --fresh` starts a new "
+                      "conversation.", result.stderr)
+        self.assertNotIn("Starting a new chief", result.stderr)
+        self.assertEqual((self.recorded()["conv"], self.recorded()["pane"]), ("old-chief", "block:first"))
+
+    def test_a_chief_that_died_before_its_first_turn_starts_a_new_conversation(self):
+        self.record(live=False, transcript=False)
+        args = self.launched(self.cli("chief", "--report"))
+        self.assertNotIn("--resume", args)
+        self.assertEqual(self.recorded()["previous"], "old-chief")
+
+    def test_a_chief_that_exited_cleanly_starts_a_new_conversation(self):
+        self.record(live=False)
+        self.ended("old-chief")
+        result = self.cli("chief", "--report")
+        args = self.launched(result)
+        self.assertNotIn("--resume", args)
+        self.assertEqual((self.recorded()["conv"], self.recorded()["previous"]),
+                         (args[args.index("--session-id") + 1], "old-chief"))
+        self.assertIn("Starting a new chief", result.stderr)
+        # With no LEDGER_DIR, cos chief reads the mark where the chief's hook, which gets LEDGER_DIR, wrote it.
+        state = self.root / "state"
+        ledger = state / "cos-r"
+        ledger.mkdir(parents=True)
+        (ledger / "chief.json").write_text((self.root / "ledger" / "chief.json").read_text())
+        self.ended(self.recorded()["conv"], ledger=ledger.resolve())
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        done = subprocess.run([*CLI, "chief", "--report"], env=dict(env, COS_STATE=str(state)), cwd=self.repo("r"),
+                              capture_output=True, text=True, timeout=8)
+        self.assertNotIn("--resume", self.launched(done))
+
+    def test_fresh_starts_a_new_conversation_after_an_unclean_exit_and_is_not_passed_on(self):
+        self.record(live=False)
+        args = self.launched(self.cli("chief", "--report", "--fresh"))
+        self.assertNotIn("--resume", args)
+        self.assertNotIn("--fresh", args)
+        rec = self.recorded()
+        self.assertEqual((rec["conv"], rec["previous"]), (args[args.index("--session-id") + 1], "old-chief"))
+        self.assertNotIn("--fresh", rec["args"])
+
+    def test_a_conversation_named_in_the_args_is_the_one_started_after_an_unclean_exit(self):
+        for given, conv in ((["--resume", "other"], "other"), (["-r", "other"], "other"),
+                            (["--resume=other"], "other"), (["--session-id", "mine"], "mine"), (["--continue"], None)):
+            with self.subTest(given):
+                self.record(live=False)
+                args = self.launched(self.cli("chief", "--report", *given))
+                self.assertNotIn("old-chief", args)
+                self.assertEqual(self.recorded()["conv"], conv)
+
+    def test_a_codex_chief_that_exited_uncleanly_is_resumed_with_codex_resume(self):
+        self.script("codex", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:]]))\n")
+        self.record(live=False, conv="t-1", harness="codex", config=None)
+        args = self.launched(self.cli("chief", "--harness", "codex", "--report"))
+        self.assertEqual(args[:2], ["resume", "t-1"])
+        self.record(live=False, conv="t-1", harness="codex", config=None)
+        self.ended("t-1", kind="codex")
+        self.assertNotIn("resume", self.launched(self.cli("chief", "--harness", "codex", "--report")))
+
+    def test_an_agy_chief_that_exited_is_never_resumed_by_cos_chief(self):
+        self.stub_agy()
+        self.record(live=False, conv="g-1", harness="agy", config=None)
+        result = self.cli("chief", "--harness", "agy", "--report")
+        self.assertNotIn("g-1", self.launched(result))
+        self.assertIn("Starting a new chief", result.stderr)
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()

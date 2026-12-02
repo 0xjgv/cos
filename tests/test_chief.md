@@ -18,13 +18,24 @@ Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
 a Codex chief's `developer_instructions` and an agy chief's agent file name that folder and say `MEMORY.md is empty`, then, once it has a line, hold that line.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
-a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
+a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts anew once it exits cleanly;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
 a program in an exited chief's old pane does not block;
 `ps` failing warns and starts, leaving the record and without naming the override;
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
+with no conversation named,
+a chief that exited uncleanly (no clean-exit mark) is resumed with `--resume <conv>`,
+saying so and not that a new chief starts,
+while one whose `SessionEnd` hook left the mark starts a new conversation,
+and so does a Claude chief that died before its first turn,
+with no transcript to resume,
+the mark found where the hook writes it with `LEDGER_DIR` set or not;
+`--fresh` starts a new conversation after an unclean exit and reaches neither claude nor the record;
+`--resume`, `-r`, `--resume=`, `--session-id` or `--continue` keep the conversation they name;
+a Codex chief that exited uncleanly is resumed as `codex resume <conv>`, and one with a clean mark is not;
+an exited agy chief, which records no clean exit, starts anew;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
 `--bg` and `--background` are refused;

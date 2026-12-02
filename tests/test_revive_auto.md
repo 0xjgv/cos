@@ -19,3 +19,28 @@ a pending pop-up is not sent once the branch has a PR;
 `tracked()` on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex;
 `branch_has_pr` (stub `gh` and a real repo, through `lead_pr`) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
 `popup` notifies this machine's person and reports a failed send.
+The chief pass runs with `chief.json`, the transcript and the clean-exit mark on disk, and `restart.alive`, the ledger inbox and `rex new` patched.
+A Claude Code chief whose recorded process is dead,
+with no clean-exit mark,
+not live on Reason or in the process table,
+and with an open item to `driver` from a lead filed after its transcript's last write,
+is reopened 3 minutes after it is first seen so,
+by `rex new <ledger> --interactive -c <cwd> --json -- zsh -c '<line>'`,
+the line `cd <cwd> && env CLAUDE_CONFIG_DIR=<its transcript's config> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> <text>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
+and its try is in `chief-revives.json`.
+Each of these reopens nothing: no record,
+a Codex or agy chief,
+a search-term or null conversation,
+a recorded process that runs,
+a clean exit,
+a live Reason session,
+a process running its id,
+an unread Reason or process table,
+an unread inbox,
+no transcript,
+and mail that is answered,
+to someone else,
+from `driver` or older than the transcript's last write.
+A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
+seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
+and `auto_chief_revive: off` in `machine.json` reopens nothing.

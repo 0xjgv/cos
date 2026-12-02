@@ -12,6 +12,8 @@ from pathlib import Path
 import deliver
 import effects
 import leadpane
+import machine
+import prstate
 import profiles
 from claim import end_mark, state_root
 from deliver import popup
@@ -20,6 +22,8 @@ from identities import OWNER, as_conversation, other_model, owner_hash, worker_c
 USAGE = "usage: cos revive [--all] [--dry-run] | cos revive --auto"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
         '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+CHIEF_TEXT = ("cos: your last session ended uncleanly and leads wrote to you since: {n} open in ledger inbox. "
+              "cos serve reopened it; run ledger inbox and act on them.")
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
 # --auto: a no-PR lead seen dead GRACE_S is resumed. After the 1st and 2nd
 # resume in an hour the next waits RETRY_S[0] and RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd),
@@ -56,6 +60,32 @@ def look(t, live):
     if state is None:
         return "failed", "its pane cannot be read"
     return ("gone", mine[0]) if state else ("live", None)
+
+
+def flags(args):
+    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
+    conversation, which a reopen gives as --resume; [] for a record from before cos kept them."""
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        return []
+    out, skip = [], False
+    for a in args:
+        if skip and not a.startswith("-"):
+            skip = False
+        elif a in ("--resume", "-r", "--session-id"):
+            skip = True
+        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
+            skip = False
+            out.append(a)
+    return out
+
+
+def chief_line(ledger, rec, conv, text, config):
+    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
+    and text as its first prompt, on the Claude config directory config ("" for the default account): cos failover
+    types it into the chief's pane, the --auto chief pass runs it in a new Rex session."""
+    env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
+    return f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
+        ["env", *env, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", conv, text])
 
 
 def resume_argv(t, text, config=None):
@@ -315,12 +345,76 @@ def auto_ledger(ledger, live, recs, save):
         del recs[c]
 
 
+def auto_chief(ledger, recs, save):
+    """One --auto pass over a ledger's chief, keyed by the ledger in recs: a Claude Code chief that died uncleanly
+    is reopened in a new Rex session once a lead wrote to it after its transcript's last write. A Codex or agy chief
+    is left to `cos chief`, which resumes one that exited uncleanly."""
+    import restart  # here, not at the top: restart imports revive
+    label = Path(ledger).name
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return
+    if not isinstance(rec, dict) or (rec.get("harness") or "claude") != "claude" or not isinstance(rec.get("conv"), str):
+        return
+    native, conv = rec["conv"], f"claude-code:{rec['conv']}"
+    if any(restart.alive(p.get("pid"), str(p.get("start"))) for p in rec.get("procs") or [] if isinstance(p, dict)):
+        alive(recs, ledger)
+        return
+    if end_mark(conv).exists():
+        return
+    home = deliver.transcript_home(native)
+    try:
+        died = next(Path(home).glob(f"projects/*/{native}.jsonl")).stat().st_mtime
+    except (TypeError, StopIteration, OSError):  # no transcript here: nothing to resume
+        return
+    inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
+                              env=dict(os.environ, LEDGER_DIR=ledger))
+    if inbox is None:
+        print(f"{label} chief: ledger inbox read failed")
+        return
+    # The chief's own held notes are from driver; an item older than its last write it may have seen.
+    mail = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
+            and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) > died]
+    if not mail:
+        return
+    address = effects.conversation_address(conv)
+    elsewhere = None if address is effects.READ_FAILED else bool(address) or effects.running(native)
+    if elsewhere is None:  # Reason or ps unread: no decision, and the record stays
+        return
+    if elsewhere:
+        alive(recs, ledger)
+        return
+    line = chief_line(ledger, rec, native, CHIEF_TEXT.format(n=len(mail)),
+                      "" if home == str(Path.home() / ".claude") else home)
+    say = lambda msg: print(f"{label} chief: {msg}")
+
+    def act(r):
+        try:
+            # --keep-open: a cos chief that refuses leaves its reason on screen.
+            made = leadpane.rex("new", label, "--interactive", "--keep-open", "-c", rec.get("cwd") or str(Path.home()),
+                                "--json", "--", "zsh", "-c", line)
+        except leadpane.Error as exc:
+            return say(f"failed: Rex did not open a session for it: {exc}")
+        say(f"reopened in Rex session {(made or {}).get('session_id')}")
+    gate(recs, save, ledger, ledger, GRACE_S, act,
+         f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour while leads' mail waits, so cos "
+         f"stopped reopening it; reopen it by hand: {line}", say)
+
+
 def main(argv):
     if any(a not in ("--all", "--dry-run") for a in argv) and argv != ["--auto"]:
         print(USAGE, file=sys.stderr)
         return 2
     if argv == ["--auto"]:
         since()
+        if (machine.read() or {}).get("auto_chief_revive") != "off":
+            with records("chief-revives.json") as (recs, save):
+                for ledger in effects.ledgers()[1]:
+                    try:
+                        auto_chief(ledger, recs, save)
+                    except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
+                        print(f"{Path(ledger).name} chief: cos revive --auto failed: {type(exc).__name__}: {exc}")
         live = effects.live_workers()
         if live is None:
             print("cos revive --auto: rex-agents status --all failed", file=sys.stderr)

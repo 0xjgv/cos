@@ -122,23 +122,6 @@ def target(account, caps):
     return next((a for a in order[i + 1:] + order[:i] if a not in caps), None)
 
 
-def flags(args):
-    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which the move gives as --resume; [] for a record from before cos kept them."""
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        return []
-    out, skip = [], False
-    for a in args:
-        if skip and not a.startswith("-"):
-            skip = False
-        elif a in ("--resume", "-r", "--session-id"):
-            skip = True
-        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
-            skip = False
-            out.append(a)
-    return out
-
-
 def copy(transcript, to):
     """The transcript, and the directory of the same name beside it if any, copied into the account to under the same
     project directory, private as the original; the original stays as it is."""
@@ -178,7 +161,7 @@ def move(s, at, uuid, to, moved, save, dry):
     if dry:
         say(f"would move from {src} to {dst}")
         return True
-    config = ["-u", "CLAUDE_CONFIG_DIR"] if to == "default" else [f"CLAUDE_CONFIG_DIR={to}"]
+    config = "" if to == "default" else to
     if s["kind"] == "lead":
         found = deliver.lead_of(s["conv"])
         if found is effects.READ_FAILED or not found or found[1].get("state") in ("done", "dropped"):
@@ -195,18 +178,14 @@ def move(s, at, uuid, to, moved, save, dry):
             return True
         # What reopen runs, as its owner, before leadpane places it.
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
-                              *revive.resume_argv(t, text, "" if to == "default" else to)])
+                              *revive.resume_argv(t, text, config)])
     else:
         ledger = s["ledger"]
         try:
             rec = json.loads((Path(ledger) / "chief.json").read_text())
         except (OSError, ValueError):
             rec = {}
-        rec = rec if isinstance(rec, dict) else {}
-        cwd = rec.get("cwd") or str(Path.home())
-        by_hand = f"cd {shlex.quote(cwd)} && " + shlex.join(
-            ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", s["sid"],
-             text])
+        by_hand = revive.chief_line(ledger, rec if isinstance(rec, dict) else {}, s["sid"], text, config)
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
     start = restart.lstart(s["pid"])  # read before /exit, so a pid reused after it reads as exited
     if start is None:
@@ -235,8 +214,7 @@ def move(s, at, uuid, to, moved, save, dry):
         # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
         closed = restart.until(lambda: exited(s), EXIT_S) and not revive.husk(s["pane"])
         notes = []
-        if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append,
-                             "" if to == "default" else to):
+        if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
             popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
             say(f"failed: {'; '.join(notes)}")
             return False

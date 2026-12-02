@@ -439,5 +439,14 @@ LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, a claude ch
 jq -e '.conv == "claude-c"' "$tmp/agy-ledger/chief.json" >/dev/null ||
   fail "agy SessionStart: chief.json $(cat "$tmp/agy-ledger/chief.json")"
 [[ ! -s $log ]] || fail "agy SessionStart sent $(cat "$log")"
+# A Claude Code chief's record follows its conversation too: a /clear starts a new one, which a crash then resumes.
+mkdir -p "$tmp/claude-ledger"
+jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-1", previous: null, pane: "block:c", session: "s",
+                          cwd: "/w", config: null}' >"$tmp/claude-ledger/chief.json"
+LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear" \
+  '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
+jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+  fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+[[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"
