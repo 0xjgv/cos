@@ -20,6 +20,8 @@ Every probe is a script in `harness-conformance/probes/`; `env.sh` gives it a sc
 | 8. Resume (`rex-agents resume`, `leadpane.py`) | **pass**: `claude --resume <id>` from the record; `leadpane` places it whatever the harness. `resume.txt` | **pass**: `codex resume … -- <id> <task>` (rex-agents `core.py:778,810`); the deliver test closes a Codex-recorded lead. No live Codex resume ran. `resume.txt` | **fail**: `deliver.resume` → `no resume here for a antigravity session with no rex-agents record`. `resume.txt` |
 | 9. Account | **pass**: `COS_LEAD_CONFIG` becomes the lead's `CLAUDE_CONFIG_DIR`; without it rex-agents passes on the driver's. `account.txt` | **gap**: `CODEX_HOME` reaches the lead only when it is set in `cos start`'s own environment. There is no lead-only setting like `COS_LEAD_CONFIG`. `account.txt` | **gap** (unsettled): `agy --help` names no config-dir or account setting (`--project` picks a project); the account is the user's agy login under `~/.gemini`. Inferred, not measured. `account.txt`, `agy-cli.txt` |
 
+Row 1 quotes the agy refusal measured at a4cfa8b; at this PR's head `profiles.py` refuses `--harness agy:…` with `cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes`.
+
 ## Lead harness verdict
 
 - **Claude Code: can lead.** 126 real-ledger leads, 88 closed (82 done, 6 dropped); the cos cost median is 2,471,871 units per merged PR (`history.txt`).
