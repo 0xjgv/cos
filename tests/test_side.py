@@ -256,6 +256,11 @@ class Render(unittest.TestCase):
         self.assertTrue(any(line.startswith("▶ ? question 3") for line in lines), lines)
         self.assertIn(" 1 ★ yes: do it (recommended)", lines)
         self.assertIn(" 2 no", lines)
+        # An owner whose requests are all cut is not left alone above the … row.
+        lines = self.render(mine, asked=["a:", "  r1", "  r2", "  r3", "b:", "  r4", "  r5"], size=(80, 10))
+        self.assertEqual(lines[:lines.index("─" * 80)], ["TO-DO  a 3 · b 2", "  … 5 more"])
+        lines = self.render(mine, asked=["a:", "  r1", "  r2", "b:", "  r4", "  r5"], size=(80, 18))
+        self.assertEqual(lines[:lines.index("─" * 80)], ["TO-DO  a 2 · b 2", "a:", "  r1", "  r2", "  … 2 more"])
         # So short a pane that the selected row needs every row: the to-do gives them up.
         for rows in (5, 6, 8):
             self.assertTrue(any(line.startswith("▶ ? question 3")
@@ -274,6 +279,10 @@ class Render(unittest.TestCase):
             self.assertEqual(self.render([i])[-1], want)
         self.assertEqual(self.render([])[-1], "q quit · ? keys")
         self.assertEqual(self.render([self.item(1), self.item(2)])[-1], KEYS_MOVE)
+        # Too narrow for two rows: the first row and ? keys, so the selected item keeps its rows.
+        lines = self.render([self.item(1), self.item(2)], size=(20, 8))
+        self.assertEqual(lines[-2:], ["Enter ★ · 1-2 pick", "? keys"])
+        self.assertIn("> question 1", lines)
         # A narrow pane breaks it between keys, never inside one.
         self.assertEqual(self.render([self.item(1), self.item(2)], size=(40, 40))[-2:],
                          ["Enter ★ · 1-2 pick · r reject · n note", "s skip · j/k move · ? keys"])

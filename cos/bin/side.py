@@ -4,9 +4,9 @@ cos-side:<ledger>. It shows, top to bottom: the ledger's open requests (the to-d
 most), a row naming the selected item's recommended action and its key, a line counting other ledgers' items, cos
 queue's items one row each (the selected one marked, j/k or the arrows move it), the selected one in full, and the keys
 it takes in words (? shows them all). It decides the selected item with --next's keys, through the same code. It reads
-the ledgers beside its
-own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
-status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
+the ledgers beside its own: each one's events.jsonl once a second, and their boards and inboxes again when one
+changes; Rex (rex-agents status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh
+call, no model turn.
 Only the human decides: it refuses inside an agent.
 
 Runs under the system python3 (3.9); stdlib only.
@@ -173,14 +173,15 @@ def hints(i, many):
 
 
 def fit(parts, width):
-    """parts joined by " · " in rows of width, broken between parts, never inside one."""
+    """parts joined by " · " in rows of width, broken between parts, never inside one; past two rows, the first and
+    the last part (? keys), so the keys never take the selected item's rows."""
     rows = []
     for p in parts:
         if rows and len(rows[-1]) + 3 + len(p) <= width:
             rows[-1] += " · " + p
         else:
             rows.append(p)
-    return rows
+    return rows if len(rows) <= 2 else [rows[0], parts[-1]]
 
 
 def keys_table(width):
@@ -230,8 +231,11 @@ def to_do(asked, rows):
         return block
     if rows <= 2:
         return block[:1] if rows > 0 else []
-    left = sum(line.startswith("  ") for line in block[rows - 1:])
-    return block[:rows - 1] + [f"  … {left} more"]
+    keep = rows - 1
+    if not block[keep - 1].startswith("  "):  # an owner line with none of its requests under it
+        keep -= 1
+    left = sum(line.startswith("  ") for line in block[keep:])
+    return block[:keep] + [f"  … {left} more"]
 
 
 def render(mine, sel, others, asked, keys, problems, note, size):
@@ -372,6 +376,8 @@ def run(ledger):
                 what, note = review_queue.press(item, k, state)
             finally:
                 tty.setcbreak(fd)
+            if note == review_queue.HELP:  # --next's key list, not this pane's
+                note = f"key {k!r} does nothing here: ? shows the keys"
             if what == "quit":
                 return 0
             drawn = None  # the key's prompts and echo give way to the pane again
