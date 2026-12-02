@@ -33,7 +33,7 @@ cat >"$tmp/bin/rex" <<'SH'
 shift  # --autostart=false
 case "$1 $2" in
   "block call") f=$STUB/$6.$( [ "$7" = process ] && echo process || echo status ); [ -e "$f" ] && cat "$f" ;;
-  "block close") echo "$5" >>"$STUB/closed" ;;
+  "block close") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }; echo "$5" >>"$STUB/closed" ;;
   "--timeout 8s") [ -e "$STUB/pane-down" ] && { echo "Error: rex is down" >&2; exit 1; }
     case $3 in
       ls) echo '{"sessions": []}' ;;
@@ -88,13 +88,14 @@ cat >"$tmp/workers.json" <<JSON
 {"workers": [
   {"name": "live", "owner": "$h", "session": "s1", "block": "b-live"},
   {"name": "husk", "owner": "$h", "session": "s1", "block": "b-husk"},
+  {"name": "retired", "owner": "$h", "session": "s1", "block": "b-retired"},
+  {"name": "other", "owner": "$h", "session": "s1", "block": "b-other"},
   {"name": "theirs", "owner": "$ho", "session": "s1", "block": "b-theirs"}
 ]}
 JSON
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 echo '{"records": [{"state": "working", "updated_at": "2026-11-21T10:00:00Z"}]}' >"$tmp/b-live.status"
-echo '{"foreground": {"name": "-zsh"}}' >"$tmp/b-husk.process"
-echo '{"records": []}' >"$tmp/b-husk.status"
+for b in b-husk b-retired b-other; do echo '{"foreground": {"name": "-zsh"}}' >"$tmp/$b.process"; echo '{"records": []}' >"$tmp/$b.status"; done
 touch "$tmp/lost-lost"
 echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
 
@@ -119,7 +120,9 @@ grep -q '^cos-a/gone: resume as claude-code:aaaa' <<<"$out" || fail "dry run res
 rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 [[ $rc == 1 ]] || fail "a lost conversation must exit 1, got $rc: $out"
 grep -q '^cos-a/live: live$' <<<"$out" || fail "live lead: $out"
-[[ $(cat "$tmp/closed") == b-husk ]] || fail "closed: $(cat "$tmp/closed")"
+# A lead revive stops on (a retired model, another model's record) has its husk closed too: the cos start --recover
+# that relaunches it refuses a lead rex-agents still lists.
+[[ $(sort "$tmp/closed") == $'b-husk\nb-other\nb-retired' ]] || fail "closed: $(cat "$tmp/closed")"
 grep -q '^cos-a/husk: resumed$' <<<"$out" || fail "husk resumed: $out"
 grep -q '^cos-a/gone: resumed$' <<<"$out" || fail "gone resumed: $out"
 [[ $(sort "$tmp/resumed") == $'gone aaaa\nhusk aaaa\nlost aaaa' ]] || fail "resumed as owner: $(cat "$tmp/resumed")"
@@ -154,6 +157,8 @@ touch "$tmp/pane-down"
 rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 [[ $rc == 1 && ! -e $tmp/closed && ! -e $tmp/resumed ]] || fail "rex down: closed a husk or resumed: $rc $out"
 grep -qxF 'cos-a/husk: failed: no place in the playground: Error: rex is down' <<<"$out" || fail "rex down: $out"
+grep -qxF "cos-a/other: failed: its conversation runs claude-opus-5-5 at effort medium, not the task's claude-sonnet-5-5 at effort low; relaunch it on the task's: LEDGER_DIR=$a cos start --recover other; closing its husk: Error: rex is down" <<<"$out" ||
+  fail "rex down, other model: $out"
 rm "$tmp/pane-down"
 
 rm -f "$tmp/resumed" "$tmp/closed" "$tmp/lost-lost" "$tmp/b-live.process"
