@@ -688,6 +688,16 @@ class AckTests(Wakes, unittest.TestCase):
         wait_until(lambda: len(self.woken(170)) == 2)
         self.assertEqual(self.state(170)["delivered"].get(new["wake_key"]), conv(170, 1))
 
+    def test_a_no_ack_subscriber_is_offered_the_next_wake_key(self):
+        self.missed(175, 1)
+        self.assertEqual(self.statuses(175), [("1", "offline", "no ack")])
+        self.observe(175, "c2")
+        self.assertEqual(len(self.woken(175)), 1, "the wake it did not ack is not offered again")
+        new = self.observe(175, "c3", sha="bbbbbbb2")
+        wait_until(lambda: len(self.woken(175)) == 2)
+        self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
+        self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
+
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)
         self.assertEqual(self.ack(171, 1, "merge now?", ask=True), {"acked": True, "key": s["wake_key"], "popped": True})
