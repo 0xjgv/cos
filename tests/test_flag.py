@@ -161,6 +161,12 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 
+    def test_a_directory_on_disk_comes_before_a_ledger_it_shares_a_name_with(self):
+        named_x = self.ledger("x", self.src)
+        self.assertIn("filed #1 in cos-x;", self.flag("x", "x breaks", cwd=self.tmp).stdout)
+        self.assertIn("filed #1 in x;", self.flag("x", "x breaks").stdout)
+        self.assertEqual((len(self.items(self.cos_x)), len(self.items(named_x))), (1, 1))
+
     def test_a_repo_with_two_ledgers_is_refused_naming_both(self):
         self.ledger("cos-x.codex", self.x)
         before = self.events()
