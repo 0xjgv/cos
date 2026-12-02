@@ -347,6 +347,17 @@ print(dest)
         self.assertEqual(self.entry(PR)["owner"]["conversation"]["id"], "one")
         self.assertEqual(self.entry("next")["owner"]["conversation"]["id"], "two")
 
+    def test_a_request_is_no_entry(self):
+        self.new_task("task")
+        self.run_cos("ledger", "request", "--", "Ship the fix")
+        self.set("task", "request=req-2")
+        self.run_cos("ledger", "request", "--", "Closed by hand")
+        self.set("req-4", "state=dropped")
+        section, = self.listing("--all")
+        self.assertEqual([e["task"] for e in section["entries"]], ["task"])
+        section, = self.listing("--all", "--archive")
+        self.assertEqual(section["entries"], [])
+
     def test_restate_subscribers_show_with_resolved_addresses(self):
         key = "https://github.com/owner/repo/pull/17"
         self.admin.rows = (state_rows("PR", key, owner="claude-code:new-lead", pending={"key": "k", "to": "me/new-lead"},

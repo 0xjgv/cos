@@ -115,6 +115,8 @@ parent=$(env ${as_caller[@]+"${as_caller[@]}"} "$HOME/.reason/bin/reason-network
   { parent=""; echo "cos-start: this session has no Reason address: the lead's messages wait in the ledger inbox" >&2; }
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
+  [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
+    die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
   (( ! recover )) || die "no task $lead in $LEDGER_DIR"
   state=""

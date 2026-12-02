@@ -406,6 +406,28 @@ class Queue(unittest.TestCase):
         self.assertEqual((item["task"], item["to"], item["status"]), (None, "driver", "open"))
         self.assertEqual(self.sends(), [])
 
+    def test_an_ask_on_a_request_names_the_request_and_its_answer_reaches_the_chief(self):
+        req = "req-20"
+        self.append(kind="new", task=req, title="Pick a db", lead=None,
+                    fields={"kind": "request", "from": "human", "text": "Pick a db"})
+        n = self.append(kind="ask", task=req, to="human", text="Which db?", options=[])
+        got = self.cos("queue")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertRegex(got.stdout, rf"cos-x:ask:#{n} +\S+ +{req} +- +Which db\?")
+        # No live chief: the answer waits in the request's told item, and a later run delivers it to the chief.
+        out = self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "postgres", code=1)
+        self.assertIn("the chief was not reached (left as inbox item #24", out)
+        self.assertEqual(self.decision(), {"actor": "human", "by": "human", "task": req, "item": f"cos-x:ask:#{n}",
+                                           "item_kind": "ask", "verdict": "reject", "reason": "postgres", "sha": "",
+                                           "n": n})
+        self.assertEqual({k: self.item(24)[k] for k in ("task", "to", "status")},
+                         {"task": req, "to": "driver", "status": "open"})
+        self.chief()
+        self.assertIn("delivered #24 to the chief: sent to its session",
+                      self.decide("cos-x:ready:g", "note", "--reason", "later"))
+        self.assertEqual(self.sends(), ['me/chief@m cos decide: the human decided cos-x:ask:#21 '
+                                        '(your question "Which db?"): reject, reason: postgres'])
+
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
         old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],

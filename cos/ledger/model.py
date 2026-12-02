@@ -10,6 +10,10 @@ FLOW = {
     "dropped": {"todo"},
 }
 ENDED = ("done", "dropped")
+# A request's own states: filed (todo), reopened by the human (active), closed (done, dropped). The rest of its
+# status comes from its children (request_view).
+REQUEST_FLOW = {"todo": {"active", "done", "dropped"}, "active": {"done", "dropped"}, "done": {"active"},
+                "dropped": {"todo", "active"}}
 RECALL_TAGS = ("decision", "lesson", "assumption")
 TAG = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,18}):\s*")
 
@@ -65,7 +69,44 @@ def _apply(s, e):
 
 def _new(s, e, lead):
     s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
-                          "fields": {}, "created": e["at"], "updated": e["at"]}
+                          "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
+
+
+def is_request(t):
+    return t["fields"].get("kind") == "request"
+
+
+def request_views(s):
+    """Each request's status, owners and children, by id: one pass over the tasks and items, not one per request."""
+    kids, items = {}, {}
+    for c in s.tasks.values():
+        kids.setdefault(c["fields"].get("request"), []).append(c)
+    for i in s.items.values():
+        items.setdefault(i["task"], []).append(i)
+    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []))
+            for t in s.tasks.values() if is_request(t)}
+
+
+def request_view(t, kids, items):
+    """Request t's status and owners, derived from its children: kids, the tasks whose request field names it, and
+    items, the inbox items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live
+    children work; then a reopened request, or one with no done child task, is the chief's (an answered ask hands it
+    back to the chief: a decision alone is not the work done); else it is done. A closed request has no owner."""
+    children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
+    asks = {i["to"] for i in items if i["status"] == "open"}
+    live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}
+    finished = any(c["state"] == "done" for c in kids)
+    if t["state"] in ENDED:
+        status, owner = t["state"], []
+    elif asks:
+        status, owner = "waiting", sorted(asks)
+    elif live:
+        status, owner = "working", sorted(live)
+    elif t["state"] == "active" or not finished:
+        status, owner = "pending", ["chief"]
+    else:
+        status, owner = "done", []
+    return {"status": status, "owner": owner, "children": children}
 
 
 def _set(s, e, fields):

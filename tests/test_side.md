@@ -12,7 +12,7 @@ the open requests,
 never wider or taller than the terminal,
 the problems and the last key's result winning the rows,
 and below 60 columns the counts and the top item only.
-The open requests come from `board.requests_lines` given the ledger's board, with a placeholder while it is not installed, `no open requests` when it returns none and a read failure named.
+The open requests come from `board.requests_lines` given the ledger's board, `no open requests` when it returns none and a read failure named.
 Refreshing it,
 with `review_queue.queue` stubbed: a pass is held by the item's instance (its id, head and time),
 so a ready PR skipped at one head shows again at the next though no refresh missed it,
