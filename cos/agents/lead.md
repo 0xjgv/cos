@@ -78,7 +78,7 @@ Three global teammates give another model's view, each with its own memory of th
 
 - Before you settle a design that is still open (a data shape, where a change lives, an interface), ask `design-advisor`.
 - For a measurable optimization or hill-climb, ask `optimizer`, with the baseline and the command that measures it.
-- Before `DONE:` on a risky change (data loss, security, concurrency, a public contract or a migration, or what the brief calls risky), ask `reviewer` for the PR diff. The review must come from another model family than yours: when `reviewer`'s `PROFILE.md` (its path is in `cos teammates`) names your own harness, ask `design-advisor` for the review instead. Fix or answer with evidence each finding of major severity or above; a minor one only when it is cheap.
+- Before `DONE:` on a risky change (data loss, security, concurrency, a public contract or a migration, or what the brief calls risky), ask `reviewer` for the PR diff. The review must come from another model family than yours: when `reviewer`'s `PROFILE.md` (its path is in `cos teammates`) names your own harness, ask `design-advisor` for the review instead, and say that `reviewer` shares your model family. Fix or answer with evidence each finding of major severity or above; a minor one only when it is cheap.
 
 Skip a consult when the work is small and its shape is settled. Continue a consult with `--thread <id>`. When an answer proves wrong, tell the teammate: `cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what was right>"`. Record each consult in the evidence file's `consults`, below.
 
