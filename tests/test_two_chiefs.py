@@ -16,7 +16,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import deliver  # noqa: E402
-import effects  # noqa: E402
 import identities  # noqa: E402
 import review_queue  # noqa: E402
 
