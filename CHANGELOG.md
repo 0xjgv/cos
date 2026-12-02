@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.12.0
+
+- For open-ended work, the chief’s brief now identifies the outcome a proposed approach must achieve and which constraints the lead can revisit.
+  Leads consider how a changed requirement affects the design, look for logic to remove or reuse, and test the assumption behind two fixes that fail the same check.
+- `cos distill` fails with a notice and keeps its cursor when retro reads no closed task while a ledger shows tasks closed since the last good run, and `cos distill --dry-run` lists the closed tasks retro read.
+  `cos serve` stamps `.distill-ran` only when `cos distill` exits 0, writes a failed day and its attempts to `.distill-failed` and runs it again an hour later, 3 runs a day at most, and `cos doctor` on the orchestrator reports a failed distill or a last good run over 8 days old.
+  On the orchestrator `cos serve` runs a canary every 15 minutes: the installed `cos check` (`make test`) on a clean clone of the cos repo's main in `<state root>/.canary/`, once per installed version and main SHA;
+  `cos doctor` reports a failure with its log, or main not fetched for an hour, `--alert` pops it up once, and `cos machine --write --auto-canary off` stops it.
+  A pass skips while a `cos check` an earlier pass left running (a `cos serve` restart mid-pass) still runs, until that pass's hour is up, when it kills it and runs, and `cos serve --host-only` removes the canary stamp a machine kept from its orchestrator days.
+- When the chief has questions for you, it puts them at the bottom of its message as one numbered list.
+- `cos side` shows the to-do at the top, always open but on a short pane, a third of the rows at most so the selected item still shows; `t` is gone.
+  Its last row names, in words, only the keys the selected item takes, and `?` shows every key with its meaning.
+  An ask's options and its next row are never cut: on a pane too short for them it says `options hidden: enlarge the pane` above the keys, leaves Enter and `1`-`9` out of them and refuses them and `a` until the options fit; below 60 columns a long option wraps instead of ending in `…`.
+  `make test` empties `COS_INVOKED_AS`, so it passes under `cos check`, which set it and failed `tests/cos-start.sh`'s rerun line.
+
 ## 0.11.0
 
 - `cos side` reads at a glance: its first row names the selected item's recommended action and its key, a list shows each item in one row with the selected one marked, and the selected item shows in full below it.
