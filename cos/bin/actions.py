@@ -324,9 +324,13 @@ def window(recs, w, nth, close):
 
 
 def homes():
-    """The Claude Code config homes that hold transcripts: CLAUDE_CONFIG_DIR (else ~/.claude) and COS_LEAD_CONFIG."""
-    found = {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), os.environ.get("COS_LEAD_CONFIG")}
-    return sorted(x for x in found if x)
+    """The Claude Code config homes that hold transcripts: CLAUDE_CONFIG_DIR (else ~/.claude), COS_LEAD_CONFIG,
+    ~/.claude, then each ~/.claude-* directory (an account a lead runs on, such as ~/.claude-work, which this
+    process's environment may not name)."""
+    home = os.path.expanduser("~/.claude")
+    found = [os.environ.get("CLAUDE_CONFIG_DIR") or home, os.environ.get("COS_LEAD_CONFIG"), home,
+             *sorted(d for d in glob.glob(glob.escape(home) + "-*") if os.path.isdir(d))]
+    return list(dict.fromkeys(h for h in found if h))
 
 
 def transcript(conv):

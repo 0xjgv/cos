@@ -45,6 +45,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import actions
 import effects
 import identities
 import ingress
@@ -228,13 +229,8 @@ def closing(url, conv, notice, pane):
 
 
 def transcript_home(native):
-    """The Claude config directory holding the transcript of native, or None: ~/.claude, CLAUDE_CONFIG_DIR,
-    COS_LEAD_CONFIG, then each ~/.claude-* directory (a session started with its own CLAUDE_CONFIG_DIR, such as
-    ~/.claude-work, which this process's environment does not name)."""
-    homes = dict.fromkeys(h for h in (str(Path.home() / ".claude"), os.environ.get("CLAUDE_CONFIG_DIR"),
-                                      os.environ.get("COS_LEAD_CONFIG"),
-                                      *sorted(str(d) for d in Path.home().glob(".claude-*") if d.is_dir())) if h)
-    return next((h for h in homes if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
+    """The Claude config directory holding the transcript of native, of actions.homes(), or None."""
+    return next((h for h in actions.homes() if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
 
 
 def open_tab(conv, cwd, argv):

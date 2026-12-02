@@ -1,4 +1,4 @@
-`tests/test_cost.py`: `cos cost` (`cos/bin/cost.py`) on hand-written transcripts in temp `CLAUDE_CONFIG_DIR` and `COS_LEAD_CONFIG` homes,
+`tests/test_cost.py`: `cos cost` (`cos/bin/cost.py`) on hand-written transcripts in temp `CLAUDE_CONFIG_DIR` and `COS_LEAD_CONFIG` homes and a temp `HOME`,
 a temp state root with two ledgers and `.sessions/stops.jsonl`,
 a stub admin `/query` and a stub `gh`: each call charged once (one per message id, the larger output of a repeated id) by its own `cwd` and `gitBranch`,
 a cwd in a ledger task's worktree to that task's PR on its branch,
@@ -13,6 +13,7 @@ ledger and `PR` object decisions;
 `stops.jsonl` rows as nudges and would-nudges (a torn line skipped);
 the `PR` object's `acks`;
 a transcript older than `--since` not read until the date reaches it;
+a transcript under `~/.claude-work`, which neither variable names, read;
 the summary (median and p90 units, human prompts and decisions per merged PR, the in-wakes share, the units on PRs closed unmerged);
 the cohort (calls read equal to those charged plus those on no PR's branch, an unreadable transcript and the codex sessions counted apart, the top places on no PR's branch);
 the text report;
