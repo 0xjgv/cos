@@ -1,15 +1,38 @@
 name: Test
 
+# Leads prove `make test` locally with `cos check` before each push (README's Local check), so Linux runs on demand:
+# a pull request when it gets the `ci` label, any branch by hand, and main nightly when it moved since its last green run.
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [labeled]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
 
 permissions:
   contents: read
 
 jobs:
+  moved:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      tested: ${{ steps.find.outputs.tested }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh run list -R "$GITHUB_REPOSITORY" -w test.yml -b main -s success -L 100 --json headSha -q '.[].headSha' |
+              grep -qx "$GITHUB_SHA"; then
+            echo tested=true >>"$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: moved
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.label.name == 'ci') && needs.moved.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -77,6 +77,33 @@ evidence
 task
 evidence
 
+# The local check: with a check field, a passing cos check log for that command at the PR head.
+jq '.fields.check = "make test"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+clog="$wt/.cos/check/$sha.log"
+checklog() {  # checklog <command> <exit>: the log cos check writes at the PR head
+  mkdir -p "${clog%/*}"
+  printf '# sha: %s\n# tree: t\n# command: %s\n# host: h\n# started: 2026-12-01T12:00:00Z\nok\n# exit: %s wall_seconds: 42\n' \
+    "$sha" "$1" "$2" >"$clog"
+}
+refuses "no check log" "cos-evidence: a: check: no passing make test log at 1111111; run cos check"
+checklog "make test" 1
+refuses "red check log" "cos-evidence: a: check: make test failed at 1111111; see $clog"
+checklog "make ci" 0
+refuses "check log for another command" "cos-evidence: a: check: $clog is for another command, not make test; run cos check"
+checklog "make test" 0
+got=$("$root/bin/cos-evidence" a) || fail "green check log: exited $?"
+[[ $got == "ok a: 2 criteria pass at $sha
+check: make test passed at 1111111 in 42s
+unverified: brief check: $sha is not a commit in $wt
+review: bin/x:12: the retry loop ends on the first error
+unproven: not run on Linux" ]] || fail "green check log: got '$got'"
+echo 2222222222222222222222222222222222222222 >"$tmp/head"
+refuses "green check log, not at the PR head" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222
+cos-evidence: a: check: no passing make test log at 2222222; run cos check"
+echo "$sha" >"$tmp/head"
+rm -r "$wt/.cos/check"
+task
+
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
 refuses "stale sha" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222"
 echo "$sha" >"$tmp/head"
@@ -193,4 +220,10 @@ for lead in "claude-code:$(sed 's/1111/9999/' <<<"$conv")" "codex:$conv"; do
   [[ $(sed -n 2p <<<"$got") == "unverified: brief check: no Claude Code transcript of a's lead on this machine" ]] ||
     fail "transcript not here ($lead): got '$got'"
 done
+
+# End to end: the log cos check writes at the head passes.
+jq '.fields.check = "echo checked"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
+"$root/bin/cos-check" a >/dev/null || fail "cos check: exited $?"
+got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
+[[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
 echo "cos-evidence: ok"

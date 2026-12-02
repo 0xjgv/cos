@@ -49,6 +49,8 @@ When the dependency you wait on is done, `CHIEF` sets you active, clears `wait_f
 
 Use the brief's verified test runner and resource limits. Diagnose a setup failure before repeating the suite, and record the working command. Keep full output in a file tagged with the tested SHA. Preserve the test exit status through pipes and cleanup (`pipefail` for pipelines; save the status before cleanup). Re-run checks only for a relevant change, a failure or an unresolved concern.
 
+When `ledger show "$LEDGER_AS"` carries `check`, the repo's one CI check, commit, then run `cos check` in the background (it takes minutes, and checks the worktree itself, so leave it untouched until it ends) before every push, so a passing `.cos/check/<sha>.log` exists at each head you push: `cos evidence` refuses a PR head without one. Fix a red check before you push; never push to see whether CI agrees.
+
 Before publishing changes, review the work you own. A new feature needs its full PR diff reviewed. For a thread fix, review the fix and affected callers; for a merge, record the pre-merge and upstream SHAs and review conflict resolutions and follow-up edits in their surrounding code. Give every reviewer this exact scope and the questions it must answer.
 
 Follow repository-required review gates. For new work, run these in order before opening the PR. For maintenance of an existing PR, self-review the assigned changes and run the brief check (step 3) on them; add a fresh reviewer only for material new behavior, unresolved risk, or a required gate.
@@ -110,6 +112,6 @@ Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, 
 On each wake:
 
 1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, set `state=blocked wait_for=<fix task>`.
-2. Push once; each push draws a bot review. With nothing to push, answer with `cos ack` instead.
+2. Push once, after `cos check` passes at the head when your task carries `check`; each push draws a bot review. With nothing to push, answer with `cos ack` instead.
 3. Reply to and resolve the threads. Do not re-request reviewers: once you push and every thread a reviewer opened is resolved, cos re-requests them.
 4. End your turn. Send nothing to `CHIEF` for a routine fix; message it only with `DONE:`, `FAILED:` or `QUESTION:`.
