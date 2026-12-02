@@ -1,6 +1,6 @@
 # One poller on Restate: design
 
-The `Lead` object below is now `Owner`; see [one-owner.md](one-owner.md).
+The `Lead` object below is now `Owner`; README's `cos/durable/` row describes it. The retired heartbeat and one-owner design notes are in git history.
 
 Status: PR 1 and PR 3 landed (#91, #96), and both PRs below landed first (#89, #90). The rest is built as the fresh-machine stack in section 7, and P5 retires the heartbeat: `cos durable serve` is the one poller. Base at writing: main @ 9fc9238. It assumed two PRs in flight would land first:
 
