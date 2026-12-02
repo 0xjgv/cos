@@ -21,6 +21,8 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
+# An account name, as actions.accounts() reads ~/.claude-<name>: a copy such as ~/.claude-work.bak is none.
+account_re='^[a-z0-9][a-z0-9_-]*$'
 repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness="" account_flag="" requires="" check=""
 while (( $# )); do
   case $1 in
@@ -38,7 +40,7 @@ while (( $# )); do
     --profile) profile=$2 ;;
     --harness) harness=$2 ;;
     --account)
-      [[ $2 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "--account takes default or an account name, [a-z0-9][a-z0-9_-]*: '$2'"
+      [[ $2 =~ $account_re ]] || die "--account takes default or an account name, [a-z0-9][a-z0-9_-]*: '$2'"
       account_flag=$2 ;;
     --requires)
       [[ $2 =~ ^[a-z0-9][a-z0-9:-]*(,[a-z0-9][a-z0-9:-]*)*$ ]] ||
@@ -110,7 +112,10 @@ if (( ! recover )); then
     account=$HOME/.claude-$account_flag
     if [[ ! -f $account/.claude.json ]]; then
       known=default
-      for f in "$HOME"/.claude-*/.claude.json; do [[ -f $f ]] && f=${f%/.claude.json} && known+=", ${f##*/.claude-}"; done
+      for f in "$HOME"/.claude-*/.claude.json; do
+        n=${f%/.claude.json} && n=${n##*/.claude-}
+        [[ -f $f && $n =~ $account_re ]] && known+=", $n"
+      done
       die "no account '$account_flag': no $account/.claude.json; accounts: $known"
     fi
   fi
