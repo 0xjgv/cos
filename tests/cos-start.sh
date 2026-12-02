@@ -678,7 +678,7 @@ start u --profile trial --harness claude:fable:high --why "a hard design" >/dev/
 grep -qF -- "--model claude-fable-5-2 --effort high --permission-mode" "$tmp/log" || fail "harness override: $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:fable:high model=claude-fable-5-2 effort=high why=a hard design owner=" "$tmp/log" ||
   fail "harness override: field $(cat "$tmp/log")"
-# Only a human's approval of an ask to the human that names the rule lifts it, for that task.
+# Only a human's approval of an ask to the human naming the override and its effort allows it, for that task.
 printf 'Try fable at xhigh.\n' >"$tmp/brief fx.md"
 jq -n '{id: "fx", state: "todo", fields: {limit_override: "claude-fable-*:xhigh"}, history: [{kind: "ask", seq: 5, at: "T",
   to: "human", text: "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}]}' >"$tmp/tasks/fx.json"
