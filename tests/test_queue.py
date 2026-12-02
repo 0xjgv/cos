@@ -1008,6 +1008,28 @@ class Queue(unittest.TestCase):
                                     tool_input={"questions": qs}, prompt_id="p1"))
         self.assertIn("t1", json.loads(state.read_text())["cleared"])
 
+    def test_a_question_whose_dialog_closed_ends_its_wait(self):
+        # The chief's registry reads waiting while its dialog shows, then busy once the human answered or pressed Esc.
+        config = self.tmp / "claude"
+        (config / "sessions").mkdir(parents=True)
+        entry = config / "sessions" / f"{os.getpid()}.json"
+        entry.write_text(json.dumps({"pid": os.getpid(), "sessionId": "chief-s", "status": "waiting"}))
+        own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
+                "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
+        body = json.dumps({"hook_event_name": "PermissionRequest", "session_id": "chief-s", "cwd": str(self.tmp),
+                           "tool_name": "AskUserQuestion", "tool_input": {"questions": own}, "prompt_id": "p1"})
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['claim-hook', '--harness', 'claude-code']!r}))"
+        waiting = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   text=True, env=dict(self.chief_env(), COS_ASK_MIN="1", CLAUDE_CONFIG_DIR=str(config)))
+        waiting.stdin.write(body)
+        waiting.stdin.close()
+        self.addCleanup(waiting.kill)
+        time.sleep(2)
+        self.assertIsNone(waiting.poll())
+        entry.write_text(json.dumps({"pid": os.getpid(), "sessionId": "chief-s", "status": "busy"}))
+        self.assertEqual(waiting.wait(timeout=10), 0)
+        self.assertEqual(waiting.stdout.read(), "")
+
     def test_a_question_outside_a_chief_is_never_closed(self):
         lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1", COS_ASK_MIN="0.02")
         self.assertIsNone(self.hook("PermissionRequest", lead, tool_name="AskUserQuestion",

@@ -530,6 +530,15 @@ def cleared(kind, conv, hook):
     return None
 
 
+def status(entry, session):
+    """The status a Claude Code registry entry gives session, else None."""
+    try:
+        reg = json.loads(entry.read_text())
+    except (OSError, ValueError):
+        return None
+    return reg.get("status") if isinstance(reg, dict) and reg.get("sessionId") == session else None
+
+
 def unanswered(kind, conv, hook):
     """A Claude Code chief's AskUserQuestion, its dialog open, waits on the human for COS_ASK_MIN minutes, since the
     open dialog holds the chief's turn and so every lead waiting on it: the message that closes it unanswered, else
@@ -556,10 +565,18 @@ def unanswered(kind, conv, hook):
             return []
         return waiting(state) if isinstance(state, dict) else []
 
+    # The chief's Claude Code registry entry, which reads "waiting" while the dialog shows (measured on 2.1.334): once
+    # seen, any other status means the human answered or pressed Esc, so the wait ends and no late deny can reach a
+    # later dialog. Unreadable, a cos question ends on its record alone, and the chief's own waits the whole time.
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions"
+    session = conv.split(":", 1)[1]
+    entry = next((f for f in (home / f"{pid}.json" for pid in ancestors()) if status(f, session)), None)
+    shown = False
     deadline = time.monotonic() + minutes * 60
     while time.monotonic() < deadline:
-        # The chief's own question has no record of its answer: it waits the whole time, and a late deny is ignored.
-        if ids and not unread():
+        now = entry and status(entry, session)
+        shown = shown or now == "waiting"
+        if shown and now != "waiting" or ids and not unread():
             return None
         time.sleep(1)
     if not ids:

@@ -57,6 +57,7 @@ a cleared question left unanswered closed by the `PermissionRequest` hook after 
 the hook's wait ending, with no output, once the human's answer is recorded;
 a call whose answers are still being recorded left cleared;
 the chief's own untagged question closed with its own message, the turn's cos questions still offered;
+the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
 and no wait outside a chief;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;

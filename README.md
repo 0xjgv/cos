@@ -285,6 +285,7 @@ which closes the dialog with no `PostToolUse`,
 so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
 Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish; an answer that races the close records nothing, as the call is uncleared before the deny.
 The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
+Any wait also ends once the chief's Claude Code registry entry, which reads `waiting` while the dialog shows, reads anything else, so a closed dialog leaves no hook waiting and no late deny.
 Only a chief started by this build has the `PermissionRequest` hook; one started before keeps its dialog open until you answer or press Esc.
 Claude Code's own `askUserQuestionTimeout` is no substitute: by its description it submits whatever is selected, and passed through `--settings` it closed nothing (measured).
 Nothing cos types reaches an open dialog: keys typed there answer it (Enter picks the highlighted option, a lone digit picks that option), and `cos restart-me`'s typing first checks that the chief's registry reads `idle` with no `waitingFor`, while an open dialog reads `waiting`.
