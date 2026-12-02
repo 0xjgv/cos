@@ -447,11 +447,15 @@ LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after 
   '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
 jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
-# A headless `claude -p` run from the chief's shell starts its own session under the chief's process: not the chief's.
-LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart startup under the chief" \
-  '{"hook_event_name": "SessionStart", "session_id": "c-3", "source": "startup", "cwd": "/w"}' ""
-jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
-  fail "claude SessionStart startup under the chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 [[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
+# A session the chief starts from its shell (`claude -p`, `claude --resume <other>`) runs its hooks under the chief's
+# process too, but under its own claude first: not the chief's. The fake claude is bash under a link named claude.
+mkdir -p "$tmp/child" && ln -s "$(command -v bash)" "$tmp/child/claude"
+for source in startup resume; do
+  printf '{"hook_event_name": "SessionStart", "session_id": "c-3", "source": "%s", "cwd": "/w"}' "$source" |
+    LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief "$tmp/child/claude" -c 'python3 "$1/bin/claim.py"; true' _ "$root" >/dev/null 2>&1
+  jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+    fail "claude SessionStart $source in a child session of the chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+done
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"

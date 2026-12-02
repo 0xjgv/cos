@@ -13,7 +13,7 @@ a Codex chief keeps a caller's `-m` and bypass flag as the only ones (codex refu
 Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a stub restate ingress: `gh pr merge` is denied in that harness's reply shape and `git status` is not;
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;
-`SessionStart` under the chief's process writes the conversation into `chief.json` on every harness, a Claude Code chief's only after a `/clear`: its captured `startup`, which a headless `claude -p` under the chief sends, leaves the record alone;
+`SessionStart` under the chief's process writes the conversation into `chief.json` on every harness;
 the captured `SessionEnd` of Claude Code (`/exit`) and of Codex (`/quit`, reason `other`, which Codex sends only on a deliberate exit) marks a clean exit, and a Claude Code `SessionEnd` with reason `other` does not.
 Requests,
 fed each harness's per-prompt payload (`UserPromptSubmit`, agy's `PreInvocation` with `invocationNum` 0) under a chief's environment with the source tree's `ledger` on PATH: a human prompt files one request `req-1` holding the text,

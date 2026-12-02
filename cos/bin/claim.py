@@ -318,10 +318,9 @@ def ancestors():
 
 
 def record_chief(kind, native):
-    """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs under the chief
-    process the record holds: the first one for a harness that takes no conversation id at launch (Codex, agy), and
-    a claude /clear or /resume's new one (main passes no other claude source), so the record names the conversation
-    `cos chief` resumes after a crash."""
+    """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs in the chief's own
+    session (chiefs_own): the first one for a harness that takes no conversation id at launch (Codex, agy), and a
+    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -334,11 +333,23 @@ def record_chief(kind, native):
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return
         if rec.get("harness", "claude") != HARNESSES[kind]["cli"] or rec.get("conv") == native \
-                or not pids & ancestors():
+                or not chiefs_own(pids):
             return
         tmp = path.with_name("chief.json.tmp")
         tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
         tmp.replace(path)
+
+
+def chiefs_own(pids):
+    """Whether the nearest agent process above this hook is one of pids, the chief's: a session the chief starts from
+    its shell (`claude -p`, `claude --resume`) runs its hooks under the chief's process too, but under its own first."""
+    import human
+    try:
+        rows = human.table()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    chain, _ = human.lineage(rows or {}, os.getpid())
+    return next((p in pids for p in chain[1:] if p in pids or rows[p][2] in human.AGENTS), False)
 
 
 def stopped(conv, decision="block"):
@@ -693,10 +704,7 @@ def main(kind=None):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                      "permissionDecisionReason": GATED_REASON}}))
         return
-    # A claude chief's own start is recorded at launch (--session-id): a startup here is a headless `claude -p` from
-    # its shell, never the chief.
-    if event == "SessionStart" and conversation(conv) and (
-            not harness["preset_id"] or hook.get("source") in ("clear", "resume")):
+    if event == "SessionStart" and conversation(conv):
         record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands.
