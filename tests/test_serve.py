@@ -207,7 +207,7 @@ class ServeTests(unittest.TestCase):
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
                                                          "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
-                                                         "COS_AUTO_CANARY")}
+                                                         "COS_AUTO_FAILOVER", "COS_AUTO_CANARY")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -301,7 +301,8 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["canary", "distill", "doctor --alert", "endpoint 19080", "revive --auto", "watchdog --auto"])
+                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "revive --auto",
+                          "watchdog --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
@@ -362,6 +363,15 @@ sys.exit(serve.main(["--host-only"]))
         stopped, revives = count("watchdog"), count("revive")
         wait_for(lambda: count("revive") >= revives + 3)
         self.assertEqual(count("watchdog"), stopped, "off in machine.json stops the watchdog with no restart")
+
+    def test_failover_runs_each_tick_and_machine_json_off_stops_it_at_its_next_tick(self):
+        count = self.ticks()
+        wait_for(lambda: count("failover") >= 2)
+        (self.dir / "state/machine.json").write_text(json.dumps({"reason": "air", "auto_failover": "off"}))
+        time.sleep(0.5)
+        stopped, revives = count("failover"), count("revive")
+        wait_for(lambda: count("revive") >= revives + 3)
+        self.assertEqual(count("failover"), stopped, "off in machine.json stops failover with no restart")
 
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):

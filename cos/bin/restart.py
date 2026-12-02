@@ -142,11 +142,11 @@ def reloads(pid, config=None):
 
 
 def transcript(pid, config=None):
-    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl, under config or actions.homes(), or None."""
-    sid = (registry(pid, config) or {}).get("sessionId")
-    dirs = [config] if config else actions.homes()
-    found = [p for home in dirs for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
-    return found[0] if found else None
+    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl in its config dir (home_of), or None: a
+    session cos failover moved left an older copy in the account it left."""
+    home = home_of(pid, config)
+    sid = (registry(pid, home) or {}).get("sessionId") if home else None
+    return next(home.glob(f"projects/*/{sid}.jsonl"), None) if sid else None
 
 
 def binary(pid):
@@ -466,10 +466,15 @@ def restart(s, landed, goal):
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def alive(pid, start):
-    """Whether pid is the process cos chief recorded: its start as ps prints it in UTC (cos/chief.py started())."""
+def lstart(pid):
+    """pid's start as ps prints it in UTC (cos/chief.py started()), or None when ps finds no such process or fails."""
     ok, out, _ = effects.run("ps", "-o", "lstart=", "-p", str(pid), env=dict(os.environ, TZ="UTC", LC_ALL="C"))
-    return ok and out.strip() == start
+    return out.strip() if ok else None
+
+
+def alive(pid, start):
+    """Whether pid is the process that started at start, so a reused pid is not: chief.json's start, say."""
+    return lstart(pid) == start
 
 
 def chiefs():
@@ -489,8 +494,11 @@ def chief_sessions(ledger):
         if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
             # Its registry names the conversation it runs now; chief.json's can predate a /clear.
             reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
+            # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
+            # block ID wherever a session goes.
+            pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
             if reg:
-                found.append(session(reg, None, "chief"))
+                found.append(session(reg, pane, "chief"))
     return found
 
 
