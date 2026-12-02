@@ -290,8 +290,13 @@ class ResolveTests(unittest.TestCase):
         approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
         task = {"id": "t1", "fields": {}, "history": [ask, approve]}
         self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
-        # The override lifts the rule that caps fable, and `*` never applies to a model another pattern matches.
-        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=task)["effort"], "max")
+        # A lifted rule is set aside before the match: `*` then caps fable, so fable at max needs `*:xhigh` lifted too.
+        self.assertEqual(self.refused("claude:fable:max", task),
+                         f"claude-fable-5-2 at effort max is over the limits in {self.config / 'cos/limits.json'}: "
+                         f'*:xhigh; only the human lifts one, for one task: ledger ask t1 "limit_override=*:xhigh '
+                         f'<reason>" --to human')
+        both = dict(task, history=[dict(ask, text="limit_override=claude-fable-*:high limit_override=*:xhigh"), approve])
+        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=both)["effort"], "max")
         self.assertIn('ledger ask t2 "limit_override=claude-fable-*:high <reason>" --to human',
                       self.refused("claude:fable:xhigh", {"id": "t2", "fields": {}, "history": []}))
         for label, history, fields in (
