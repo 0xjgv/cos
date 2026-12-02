@@ -1,7 +1,7 @@
 # Cross-family review: does a second model family find defects a same-family reviewer misses?
 
 Status: method and threshold fixed on 2026-12-02, before any reviewer ran.
-Results are added below the line "Results" only after the runs; nothing above that line changes after the first review starts, except the corpus table, which is filled from ground truth written before any review.
+Results are added below the line "Results" only after the runs; nothing above that line changes after the first review starts, except the corpus table, which is filled from ground truth written before any review, and the two dated amendments the human approved.
 
 ## Question
 
@@ -158,6 +158,7 @@ API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $6
   On d13 and the clean controls c01-c05 (70 findings split on materiality) it did not run, and the pre-set fallback applies: with two votes, a finding takes the lower of the two grades, and it matches a known defect only when both adjudicators map it there.
   On a disputed finding the median of three votes lies between the first two, whatever the third, so every result is also shown under two bounds that need no Gemini vote: `strict` (material only if both the Claude and the Codex adjudicator say so) and `lenient` (material if either does).
   No verdict changes between the bounds.
+  The chief approved this fallback on 2026-12-02, after the quota ran out and before the results were written.
 - d09's Gemini tie-break ended its JSON with a trailing comma (`}, ]`); the scorer drops trailing commas and parses it, the only repaired output.
 - The leak audit was narrower than the method says: it searched the tool-call inputs only (not whole transcripts, where the repository's own text matches) for `gh pr`, `gh api`, `gh issue`, `github.com`, `curl`, `git fetch` and the real checkout's path.
   A later search of the same inputs for the corpus's PR numbers (#151-#189) found only reviewers' probes with a fake `o/r/pull/184` URL, on d02.
@@ -184,7 +185,7 @@ The bounds differ most on Codex: on the 17 held-out diffs the Codex adjudicator 
 The corpus holds only defects someone found, and the finder was often a Codex reviewer (the GitHub bot or dx's Codex panel), so a Codex reviewer may re-find what a Codex reviewer found before.
 Recall is therefore split by the family that first found each known defect, and defects found by neither family (live operation, the human, tests) are counted apart.
 
-| Pair | All | Excl. outside | First found by Claude (20) | First found by Codex (20) | Found by neither family (6) | Mixed (1) |
+| Pair | All | Excl. outside | First found by Claude (20) | First found by Codex (20) | Found by neither family (6) | Mixed (1, d11-k3: flagged by dx's Codex reviewers only) |
 |---|---|---|---|---|---|---|
 | claude-a alone | 19/47 | 19/43 | 6/20 | 10/20 | 2/6 | 1/1 |
 | claude-b alone | 19/47 | 19/43 | 5/20 | 12/20 | 2/6 | 0/1 |
@@ -268,7 +269,7 @@ Adjudication: Claude 19 runs, $10.14, median 96 s; Codex 19 runs, $15.87, median
 ### Adjudicator lean
 
 The pilot's own-family lean holds for both adjudicators, by similar margins: the Claude adjudicator graded its own family's findings material 0.25 more often than Codex's, the Codex adjudicator 0.20 more often for its own.
-On the 203 findings where the Claude and the Codex adjudicators split on materiality, the Codex adjudicator said material on 189: all 142 splits on Codex findings and 47 of 61 on Claude findings.
+On the 203 Claude or Codex findings where the Claude and the Codex adjudicators split on materiality (207 with four of Gemini's pilot findings), the Codex adjudicator said material on 189: all 142 splits on Codex findings and 47 of 61 on Claude findings.
 So the Codex adjudicator calls findings material more often across the board, most of all its own family's; the Claude adjudicator less often, least of all on Codex's.
 Gemini, on the splits it voted on, called material 46 of 91 Codex findings (an even split, so the data cannot say which adjudicator is miscalibrated) and 15 of 42 Claude findings, backing the Claude adjudicator's material calls on Claude findings 3 times in 12.
 Because the Claude adjudicator leans against Codex, the strict bound is conservative for Codex.
