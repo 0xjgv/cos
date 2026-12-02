@@ -30,6 +30,7 @@ FRESH_S = 600
 END_S = 0.8
 STOP_S = 1.5
 PROMPT_S = 3
+PERMISSION_S = 120  # past rex-agents' longest permission wait (MAX_PERMISSION_WAIT, 100 s)
 # Prompts no human typed, told apart by their text since no payload field does: Claude Code's background-task and
 # Reason wakes, compaction and clearing, and the lines cos types into a chief itself (the doorbell's, a resumed agy
 # chief's first), which all start "cos: ".
@@ -438,14 +439,41 @@ def tags(given):
             and (m := TAG.search(q["question"]))] if isinstance(found, list) else []
 
 
+def owed(ledger, conv):
+    """What waits on the chief: its ledger's open inbox items for it from anyone else (a lead's DONE, FAILED or
+    QUESTION, a flag, a heartbeat alert) and its leads' permission prompts rex-agents relayed to it, as one phrase,
+    else None. An unreadable inbox counts as nothing, so a broken ledger never keeps the human's decisions back."""
+    me = os.environ.get("LEDGER_AS") or "driver"
+    try:
+        done = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True, timeout=PROMPT_S,
+                              env=dict(os.environ, LEDGER_DIR=ledger))
+        items = sum(1 for i in json.loads(done.stdout) if i.get("status") == "open" and i.get("to") == me
+                    and i.get("from") != me)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+        items = 0
+    # rex-agents keeps each relayed prompt as requests/<the driver's owner hash>/<request>.json while its worker waits,
+    # at most MAX_PERMISSION_WAIT (100 s); an older file is one a killed relay left.
+    folder = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "rex-agents" / "requests" \
+        / hashlib.sha256(conv.encode()).hexdigest()[:16]
+    try:
+        prompts = sum(1 for f in folder.glob("*.json") if not f.name.endswith(".verdict.json")
+                      and time.time() - f.stat().st_mtime < PERMISSION_S)
+    except OSError:
+        prompts = 0
+    found = [f"{items} open item{'s' if items > 1 else ''} in ledger inbox" if items else "",
+             f"{prompts} lead permission prompt{'s' if prompts > 1 else ''} (rex-agents answer)" if prompts else ""]
+    return ", ".join(f for f in found if f) or None
+
+
 def asking(kind, conv, hook):
     """A Claude Code chief's prompt sets its question state's typed to the prompt when the human typed it, else
     clears it (a lead's message, a WAKE). On the human's prompt, the note that has the chief put its ledger's waiting
-    decisions to the human, or None."""
+    decisions to the human, or None; while its leads wait on it, the note that holds them back instead, since the
+    open dialog holds the chief's turn and so its leads."""
     ledger = chief(kind, conv)
     if not ledger:
         return None
-    human, fresh = typed(hook.get("prompt")), []
+    human, fresh, holding = typed(hook.get("prompt")), [], None
     with asks(ledger, conv) as state:
         if human:
             import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
@@ -453,13 +481,18 @@ def asking(kind, conv, hook):
             # here only as another question (a ready PR at its next head).
             fresh = [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i])
                      if q not in state["asked"]]
+            holding = fresh and owed(ledger, conv)
         state["typed"] = hook.get("prompt_id") if human else None
-        state["offered"] = fresh[:4]
+        # Held, nothing is offered, so PreToolUse refuses a cos question on this turn.
+        state["offered"] = [] if holding else fresh[:4]
     if not fresh:
         return None
     many = len(fresh) > 1
-    return (f"cos: {len(fresh)} decision{'s wait' if many else ' waits'} on the human: end this reply with one "
-            f"AskUserQuestion call passing exactly questions={json.dumps(fresh[:4])}")
+    waiting = f"cos: {len(fresh)} decision{'s wait' if many else ' waits'} on the human"
+    if holding:
+        return (f"{waiting}, held while these wait on you: {holding}. "
+                "Handle them first; the decisions come with the human's next prompt.")
+    return f"{waiting}: end this reply with one AskUserQuestion call passing exactly questions={json.dumps(fresh[:4])}"
 
 
 def cleared(kind, conv, hook):

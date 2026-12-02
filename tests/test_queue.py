@@ -773,8 +773,16 @@ class Queue(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return json.loads(r.stdout) if r.stdout else None
 
+    def handled(self):
+        """The chief answers each open item its leads, the heartbeat and others left it in ledger inbox."""
+        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver")
+        for i in json.loads(self.cos("ledger", "inbox", "--all", "--json", env=env).stdout):
+            if i["status"] == "open" and i["to"] == "driver":
+                self.assertEqual(self.cos("ledger", "answer", str(i["n"]), "handled", env=env).returncode, 0)
+
     def asked(self, prompt_id, env=None):
-        """The questions the chief is told to ask on the human's prompt prompt_id."""
+        """The questions the chief, its inbox handled, is told to ask on the human's prompt prompt_id."""
+        self.handled()
         said = self.hook("UserPromptSubmit", env, prompt="what needs me?", prompt_id=prompt_id)
         note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
         self.assertRegex(note, r"^cos: \d+ decisions? waits? on the human: end this reply with one AskUserQuestion "
@@ -915,6 +923,34 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
         self.assertEqual(self.decisions(), [])
         self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], [])
+
+    def test_the_chief_is_handed_no_question_while_its_leads_wait_on_it(self):
+        # Lead r's DONE and the fixture's two heartbeat alerts wait on the chief (its own note to itself does not):
+        # the dialog would hold the chief's turn with them unread, so the hook names them and hands no question.
+        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r")
+        self.assertEqual(self.cos("ledger", "ask", "r", "DONE: PR #1", "--to", "driver", env=env).returncode, 0)
+        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p1")
+        note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
+        self.assertEqual(note, "cos: 4 decisions wait on the human, held while these wait on you: 3 open items in "
+                               "ledger inbox. Handle them first; the decisions come with the human's next prompt.")
+        qs = self.asked("p2")  # its inbox answered
+        # The held questions were never asked: all 4 come, and one asked on the gated turn is refused.
+        self.assertEqual(len(qs), 4)
+        self.assertEqual(self.ask("PreToolUse", qs, "t1")["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
+        # A lead's permission prompt relayed to the chief (rex-agents' pending request under the chief's owner hash).
+        folder = self.tmp / "xdg/rex-agents/requests" / hashlib.sha256(b"claude-code:chief-s").hexdigest()[:16]
+        folder.mkdir(parents=True)
+        (folder / f"{'a' * 32}.json").write_text("{}")
+        (folder / f"{'a' * 32}.verdict.json").write_text("{}")
+        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p3")
+        self.assertIn("held while these wait on you: 1 lead permission prompt (rex-agents answer). Handle",
+                      said["hookSpecificOutput"]["additionalContext"])
+        # One older than rex-agents' longest wait was left by a killed relay: no prompt waits.
+        old = time.time() - 300
+        os.utime(folder / f"{'a' * 32}.json", (old, old))
+        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p4")
+        self.assertIn("end this reply with one AskUserQuestion call", said["hookSpecificOutput"]["additionalContext"])
 
     def test_with_restate_down_the_chief_is_asked_the_asks_alone(self):
         env = dict(self.chief_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
