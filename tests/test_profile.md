@@ -1,4 +1,4 @@
-`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `none` to `ultra`, dx-go's errors),
+`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors),
 a user profile winning a name clash,
 and the settings from `skills` (every other found skill off, `agent-browser` and `teammates` kept),
 `skills_on` (each name on, alone and over the `skills` list, the packaged `poteto`'s four wrapper skills),

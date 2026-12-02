@@ -105,8 +105,10 @@ def parse_harness(spec):
     harness, model, effort = parts[0].lower(), parts[1], parts[2] if len(parts) == 3 else "medium"
     if harness not in ("claude", "codex"):
         raise Error(f"unknown harness '{parts[0]}'. Use one of: claude, codex")
-    if effort not in EFFORTS:
-        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(EFFORTS)}")
+    # `none` and `minimal` are Codex's alone: `claude --effort` takes neither.
+    efforts = [e for e in EFFORTS if harness == "codex" or e not in ("none", "minimal")]
+    if effort not in efforts:
+        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(efforts)}")
     model_id = CLAUDE_MODELS.get(model, model) if harness == "claude" else model
     if harness == "claude" and not model_id.startswith("claude-"):
         raise Error(f"unknown claude model '{model}': use {', '.join(CLAUDE_MODELS)} or a claude-* ID")
