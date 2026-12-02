@@ -1,0 +1,38 @@
+`tests/test_failover.py`: `cos failover` (`cos/bin/failover.py`) with HOME a temp dir holding the default account (`~/.claude`, `~/.claude.json`),
+`~/.claude-work` (with `.claude.json`) and `~/.claude-old` (without, so no account),
+Claude Code's registry entries and transcripts written there,
+a model of each session's Rex pane (its prompt, `/exit`, and what Rex shows after: a lead's pane closed, a chief's shell),
+the ledger boards,
+the resume guard,
+the human's pop-up and the clock patched,
+and `rex-agents`,
+`ledger`,
+`rex` and `claude` stubs on PATH that log their arguments and whether `CLAUDE_CONFIG_DIR` was in their environment,
+so nothing real runs.
+`tests/failover/` holds the real records Claude Code 2.1.334 wrote against a local mock API (the scratch capture of `feat/account-failover`): `cap.jsonl`,
+`rate.jsonl` and `overloaded.jsonl`,
+each error record verbatim,
+and each `*.transcript.jsonl`,
+its whole transcript without the attachment and request-shape records.
+Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
+the real per-minute 429 is `rate` and the real 529 `overloaded`;
+the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
+a normal reply, a metadata record and no record are none.
+The transcript scan: each real transcript reads as its error past the metadata records after it; a later normal reply clears the cap; no transcript, a missing file or an unreadable line is none.
+Leads: a capped idle lead gets `/exit`, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
+then `ledger set <task> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json`;
+a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
+the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
+a busy lead gets no key and no record, and moves at a later pass once idle;
+a human's text in its prompt keeps it where it is;
+the real 429 and 529 move nothing and record no cap;
+a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
+three capped at once, one busy, each move once to the same account across two passes, while the two moved first read their copied cap and it counts for neither account;
+with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
+once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
+a lead that does not exit after `/exit` pops up the human once, nothing resumes, and the next pass types nothing;
+`--dry-run` prints the move and types, runs and writes nothing;
+bad usage is refused.
+Chiefs: a capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> <text>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
+a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
+a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.

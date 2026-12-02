@@ -57,12 +57,17 @@ def look(t, live):
     return ("gone", mine[0]) if state else ("live", None)
 
 
-def reopen(ledger, t, pane, text, say):
+def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
-    resumed."""
+    resumed. config: the Claude Code config dir it resumes on from now, "" for the default account (none); None keeps
+    the one rex-agents recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner = f["owner"]
     resume = ["rex-agents", "resume", "--name", lead, "--task", text]
+    if config is not None:
+        resume += ["--env", f"CLAUDE_CONFIG_DIR={config}"]
+        # rex-agents puts its caller's own CLAUDE_CONFIG_DIR back over an empty one.
+        env.pop("CLAUDE_CONFIG_DIR", None)
     close = pane and ["rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"]]
 
     def run(argv):
