@@ -239,9 +239,10 @@ class World(unittest.TestCase):
         c = Claude(self, 100 + n, n, account, "chief", kind="chief", transcript=transcript)
         self.claudes.append(c)
         config = str(self.config(account))
-        proc = {"pid": c.pid, "start": "s", "pane": c.pane["block"], "session": c.pane["session"], "config": config}
+        # session null, as cos chief records it: Rex sets REX_BLOCK in a pane, not REX_SESSION.
+        proc = {"pid": c.pid, "start": "s", "pane": c.pane["block"], "session": None, "config": config}
         (self.ledger / "chief.json").write_text(json.dumps({
-            "procs": [proc], "conv": c.sid, "previous": None, "pane": c.pane["block"], "session": c.pane["session"],
+            "procs": [proc], "conv": c.sid, "previous": None, "pane": c.pane["block"], "session": None,
             "cwd": str(self.tmp / "repo"), "config": config}))
         return c
 

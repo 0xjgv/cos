@@ -426,8 +426,9 @@ def chief_sessions(ledger):
         if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
             # Its registry names the conversation it runs now; chief.json's can predate a /clear.
             reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
-            pane = {"session": proc["session"], "block": proc["pane"]} if proc.get("session") and proc.get("pane") \
-                else None
+            # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
+            # block ID wherever a session goes.
+            pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
             if reg:
                 found.append(session(reg, pane, "chief"))
     return found

@@ -40,7 +40,8 @@ a lead whose process exited but whose pane Rex left open with no shell gets that
 `--dry-run` prints the move and types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.
-Chiefs: a capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> <text>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
+Chiefs: each `chief.json` records `session` null, as `cos chief` does under Rex, which sets `REX_BLOCK` but not `REX_SESSION`, so the pane is reached by its block alone.
+A capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> <text>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
 a chief whose human has text in its prompt gets no key;
 a chief on Remote Control still moves, and the human gets one pop-up naming its new account and telling them to reconnect Remote Control;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
