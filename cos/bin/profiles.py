@@ -146,14 +146,15 @@ def limits():
 
 def approved(task):
     """The (pattern, effort) pairs a human allowed for this task: each `limit_override=<pattern>:<effort>` in an ask to
-    the human, with no options, that a human decision (cos decide) approved. A task field grants nothing, nor an ask
-    with options: cos queue records picking any of them as an approve."""
+    the human, with no options, that a human decision (cos decide) approved with no reason. A task field grants
+    nothing, nor an ask with options (cos queue records picking any of them as an approve), nor an approve with a
+    reason (the chief's AskUserQuestion records the human's own text as one)."""
     history = (task or {}).get("history") or []
     asks = {e.get("seq"): e.get("text") or "" for e in history
             if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
     return [(pattern, effort) for e in history
             if e.get("kind") == "decision" and e.get("by") == "human" and e.get("verdict") == "approve"
-            and e.get("n") in asks
+            and not e.get("reason") and e.get("n") in asks
             for pattern, effort in re.findall(r"limit_override=(\S+):([a-z]+)", asks[e["n"]]) if effort in EFFORTS]
 
 
