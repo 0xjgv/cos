@@ -12,7 +12,7 @@ and a mode outside `claude --permission-mode`'s choices refused,
 `profiles.py resolve` exiting 3 for it),
 `inline` (`PLUGIN/` and absolute files in order, the packaged `poteto`'s skill and adapter, a missing or relative file refused),
 codex profiles refusing them.
-The limits: the packaged default refuses every model over `xhigh` and Fable over `high`, naming the file and each rule broken (every matching rule applies), a profile's harness included;
+The limits: the packaged default refuses every model over `xhigh` and Fable over `high`, naming the file and each rule broken (`*` only for a model no other pattern matches, else the strictest matching rule; Astra at `max` under the human's file), a profile's harness included;
 a user `limits.json` replaces it, a `none` cap parses and a model no pattern matches is uncapped;
 a malformed file (bad JSON, not an object, a version other than the integer 1, `max_effort` missing or not an object, an unknown effort) refuses every launch naming its path, `profiles.py resolve` exiting 1.
 A human's approval of an ask to the human naming `limit_override=<rule>` lifts that rule for that task alone (another rule it breaks still refuses, and another task's refusal names that task in its ask line);

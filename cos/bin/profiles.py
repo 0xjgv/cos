@@ -155,8 +155,9 @@ def approved(task):
 def check_limits(model, effort, task):
     """Refuses the model at an effort over any rule that matches it, unless a human lifted that rule for this task."""
     path, caps = limits()
-    rules = [f"{pattern}:{cap}" for pattern, cap in caps.items()
-             if fnmatch.fnmatchcase(model, pattern) and EFFORTS.index(cap) < EFFORTS.index(effort)]
+    # A pattern that is exactly `*` caps only a model no other pattern matches.
+    matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
+    rules = [f"{p}:{caps[p]}" for p in matched if EFFORTS.index(caps[p]) < EFFORTS.index(effort)]
     lifted = approved(task)
     broken = [rule for rule in rules if rule not in lifted]
     if broken:

@@ -244,8 +244,8 @@ class ResolveTests(unittest.TestCase):
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("claude:opus:ultra"))
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("codex:gpt-6.1-sol:max"))
         self.assertIn(f"over the limits in {path}: claude-fable-*:high;", self.refused("claude:fable:xhigh"))
-        # Every matching rule applies: fable at max breaks both.
-        self.assertIn(": claude-fable-*:high, *:xhigh;", self.refused("claude:fable:max"))
+        # `*` applies only to a model no other pattern matches: fable at max breaks its own rule alone.
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:max"))
         for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet"):
             self.assertEqual(profiles.resolve(harness=spec)["harness"], spec if spec.count(":") == 2 else spec + ":medium")
         self.profile("big", "harness: claude:opus:max\n")
@@ -261,6 +261,17 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve(harness="claude:fable:ultra")["effort"], "ultra")
         self.assertEqual(profiles.resolve(harness="codex:gpt-6.1-sol:none")["effort"], "none")
         self.assertEqual(profiles.resolve(harness="claude:opus:low")["effort"], "low")
+
+    def test_star_caps_only_a_model_no_other_pattern_matches(self):
+        self.limits('{"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}')
+        self.assertEqual(profiles.resolve(harness="codex:gpt-6.2-astra:max")["effort"], "max")
+        self.assertIn(": gpt-6.2-astra*:max;", self.refused("codex:gpt-6.2-astra:ultra"))
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:xhigh"))
+        self.assertIn(": *:xhigh;", self.refused("claude:opus:max"))
+        # Among the other matching patterns the strictest cap wins.
+        self.limits('{"version": 1, "max_effort": {"gpt-*": "max", "gpt-6.2-astra*": "high", "*": "low"}}')
+        self.assertIn(": gpt-6.2-astra*:high;", self.refused("codex:gpt-6.2-astra:xhigh"))
+        self.assertEqual(profiles.resolve(harness="codex:gpt-6.2-astra:high")["effort"], "high")
 
     def test_a_malformed_limits_file_refuses_every_launch(self):
         path = self.config / "cos/limits.json"
@@ -278,8 +289,8 @@ class ResolveTests(unittest.TestCase):
         approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
         task = {"id": "t1", "fields": {}, "history": [ask, approve]}
         self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
-        # The override lifts that rule alone: fable at max still breaks *:xhigh.
-        self.assertIn(": *:xhigh;", self.refused("claude:fable:max", task))
+        # The override lifts the rule that caps fable, and `*` never applies to a model another pattern matches.
+        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=task)["effort"], "max")
         self.assertIn('ledger ask t2 "limit_override=claude-fable-*:high <reason>" --to human',
                       self.refused("claude:fable:xhigh", {"id": "t2", "fields": {}, "history": []}))
         for label, history, fields in (

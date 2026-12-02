@@ -263,7 +263,10 @@ The file is yours: cos never writes it, and a chief or lead never edits it.
 ```
 
 Each key of `max_effort` is an `fnmatch` pattern on the resolved model ID (`claude-fable-5-2`, never the alias `fable`), and its value the highest effort the pattern allows, in the order `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`.
-Every rule whose pattern matches applies, so the strictest wins, and a model no pattern matches is uncapped.
+A pattern that is exactly `*` caps only a model no other pattern matches; among the other patterns that match, every rule applies, so the strictest wins.
+A model no pattern matches is uncapped.
+So `{"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}` lets Astra run at `max`, Fable at `high` and every other model at `xhigh`.
+A lifted rule lifts that model's cap: `*` does not apply in its place.
 A rule's name is `<pattern>:<cap>`, such as `claude-fable-*:high`.
 With no file, cos applies the default above: Fable at `high` at most, every other model at `xhigh`, so no `max` or `ultra`.
 A malformed file (bad JSON, a `version` other than 1, `max_effort` missing or not an object, an unknown effort) refuses every launch, naming its path.
