@@ -41,7 +41,7 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
 | `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
 | `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
-| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open; an ack delay (`COS_ACK_S`, 3 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again. | `PR.report`'s delayed `Owner.reap` and deliver's close request. |
+| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open; an ack delay (`COS_ACK_S`, 4 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again. | `PR.report`'s delayed `Owner.reap` and deliver's close request. |
 | `test_a_closed_prs_gone_lead_is_dropped_after_the_fallback` (`AutoCloseTests`) | A closed PR whose lead is gone (the end notice `failed`) counts it told, and the close still runs: task `dropped`, worktree removed. | The same. |
 | `test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why` (`AutoCloseTests`) | A dirty worktree refuses the close: pane, worktree and task stay, and the driver gets one ledger item naming the uncommitted changes, and a second reap for the same end reruns nothing. | The refusal's `ledger ask --key`. |
 | `test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human` (`AutoCloseTests`) | With an unreadable ledger on `far` and no lead task found, the close reads `unknown`; it reaps three times in all, then pops up the human once. A reap from an earlier end (another `told`) does nothing. | `Owner.reap`'s retry, pop-up and `told` guard. |
@@ -65,8 +65,7 @@ COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 pyth
 Three runs took 4.91 s to 4.97 s.
 Starting `restate-server` and the endpoint takes 1.4 s, starting `far`'s host takes 0.5 s, and each test takes 0.35 s to 1.0 s.
 A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails in seconds.
-`AutoCloseTests` starts its own server and host and waits out its 3 s ack delay in each test, three of them in the retry test, so it adds about 40 s.
-Its one check that must beat that delay, the lead's task still open after the end notices, ran 0.09 s to 0.34 s after the lead was told in five runs at load 8, with at least 2.65 s to spare.
+`AutoCloseTests` starts its own server and host and waits out its 4 s ack delay in each test, three of them in the retry test, so it adds about 50 s.
 
 ## Not covered
 
