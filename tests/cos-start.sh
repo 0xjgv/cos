@@ -669,7 +669,7 @@ start w --profile trial >/dev/null ||
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\",\"wtonly\":\"off\"}," "$tmp/log" ||
   fail "worktree skill: not turned off: $(cat "$tmp/log")"
 printf 'Try fable.\n' >"$tmp/brief u.md"
-over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high, *:xhigh; only the human lifts one, for one task: ledger ask <task> \"limit_override=claude-fable-*:high limit_override=*:xhigh <reason>\" --to human"
+over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human lifts one, for one task: ledger ask <task> \"limit_override=claude-fable-*:high <reason>\" --to human"
 refuses "harness over the limits" "$over" u --repo "$repo" --branch feat-u --title "Lead u" --brief "$tmp/brief u.md" --done D \
   --profile trial --harness claude:fable:max --why "a hard design"
 [[ ! -e $tmp/tasks/u ]] && ! git -C "$repo" rev-parse -q --verify feat-u >/dev/null || fail "harness over the limits: changed state"
