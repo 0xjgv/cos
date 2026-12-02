@@ -20,6 +20,7 @@ there by its launchd job, answers those questions one at a time. Without a `mach
 it is asked, as before. The host also runs the orchestrator's deliver action on this machine's cos-actions session
 (cos/bin/deliver.py), in its own thread.
 """
+import ast
 import contextlib
 import fcntl
 import fnmatch
@@ -155,10 +156,18 @@ def worktree(cwd=None):
 
 
 def git_dirs(repo):
-    """The git dirs outside the work tree at repo that its git reads: a linked worktree's own and the .git it shares
-    with its main checkout, a --separate-git-dir checkout's, a submodule's; none for a main checkout."""
-    found = git(repo, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").splitlines()
-    return [d for d in dict.fromkeys(Path(f).resolve() for f in found) if not d.is_relative_to(Path(repo).resolve())]
+    """Each git dir and object store the git at repo reads, resolved, wherever it lies: its own git dir and the one it
+    shares (a linked worktree's .git, a --separate-git-dir checkout's or a submodule's), that one's objects and each
+    store a --shared or --reference clone borrows, as git count-objects lists them, relative and chained ones resolved.
+    Each path is a query of its own, since a dir's name may hold a newline."""
+    one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
+    common = one("--git-common-dir")
+    listed = git(repo, "count-objects", "-v").splitlines()
+    borrowed = [line[len("alternate: "):] for line in listed if line.startswith("alternate: ")]
+    # git C-quotes a path that holds a control char or a byte past ASCII, as a Python bytes literal reads it.
+    borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
+    return list(dict.fromkeys(Path(d).resolve() for d in (one("--absolute-git-dir"), common, f"{common}/objects",
+                                                           *borrowed)))
 
 
 def lesson_dirs(asker_dir):
@@ -168,7 +177,8 @@ def lesson_dirs(asker_dir):
     if not asker_dir:
         return {}
     repo = main_checkout(asker_dir)
-    checkout = repo and repo / ".git" in git_dirs(asker_dir) and worktree(repo) == repo
+    outside = repo and [d for d in git_dirs(asker_dir) if not d.is_relative_to(Path(asker_dir).resolve())]
+    checkout = repo and repo / ".git" in outside and worktree(repo) == repo
     return {"dir": str(asker_dir), **({"repo": str(repo)} if checkout else {})}
 
 
@@ -377,29 +387,44 @@ def claude_reply(done):
 
 def codex_argv(home, terms, harness, prompt, resume, copies):
     """codex exec with no user config, rules (a ~/.codex/rules allow runs its command outside the sandbox), apps, hooks
-    or web search. Its permissions profile writes only memory/ and the temp dir (workspace-write would open the cwd)
-    and reads the disk but the secrets and the repos the snapshots copy, with each git dir a repo keeps outside it
-    (git_dirs), which hold each commit, a credential HEAD dropped included; of ~, as a claude teammate reads only its
-    working dirs, it reads the snapshots, its own folder, CODEX_READS and the codex on PATH. The most specific rule
-    wins, so a repo is denied whole and the teammate's folder in it still reads. Under ~, and under a repo that holds a
-    snapshot or codex's own files, each other entry on the way down to them is denied instead, since a deny of a dir
-    above a snapshot denies its stat, which git needs; the secret globs stay denied under each repo too, for a .env made
-    there during the run. git gets no global config, since it dies on one it cannot read, and zsh makes a here-doc's
-    temp file in $TMPDIR, the temp dir codex grants (none when unset), not at /tmp/zsh, where the redirect empties its
-    file and then fails. Each -c value is TOML; a JSON string is one. A thread resumes with `resume <id>` after the
-    options, which then still apply."""
+    or web search. Its permissions profile writes only memory/ and a temp dir of its own (workspace-write would open
+    the cwd) and reads the disk but the secrets, each worktree of the repos the snapshots copy (another branch's files
+    and untracked ones), and each git dir and object store those repos read wherever it lies (git_dirs), which hold
+    each commit, a credential HEAD dropped included; of ~, as a claude teammate reads only its working dirs, it reads
+    the snapshots, its own folder, CODEX_READS and the codex on PATH. The most specific rule wins, so a worktree is
+    denied whole and the teammate's folder in it still reads. Under ~, and under a worktree that holds a snapshot or
+    codex's own files, each other entry on the way down to them is denied instead, since a deny of a dir above a
+    snapshot denies its stat, which git needs; the secret globs stay denied under each repo too, for a .env made there
+    during the run. A path to deny with a control or glob character in it, which codex ignores, refuses the run. git
+    gets no global config, since it dies on one it cannot read. The shell's TMPDIR is tmp/ in the teammate's state
+    folder, emptied at each run, and zsh makes a here-doc's temp file there, not at /tmp/zsh, where the redirect empties
+    its file and then fails: codex's own temp dir is the asker's $TMPDIR, which may be unset (codex then grants none) or
+    in a repo. Each -c value is TOML; a JSON string is one. A thread resumes with `resume <id>` after the options, which
+    then still apply."""
     toml = lambda value: json.dumps(value, ensure_ascii=False)
+    tmp = state(home.name) / "tmp"
+    shutil.rmtree(tmp, ignore_errors=True)  # what the last run left: under run.lock no other run has one
+    tmp.mkdir(parents=True)
     exe = shutil.which("codex")
-    reads = [*copies, home, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
+    reads = [*copies, home, tmp, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
     repos = list(map(Path, copies.values()))
-    closed = [*beside(Path.home(), reads), *(entry for repo in repos for entry in beside(repo, set(reads) - {home})),
+    # A --separate-git-dir checkout lists its git dir as its main worktree, so each repo is named too.
+    trees = [*repos, *(Path(field[len("worktree "):]) for repo in repos
+                       for field in git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
+                       if field.startswith("worktree "))]
+    closed = [*beside(Path.home(), reads), *(entry for tree in dict.fromkeys(trees)
+                                             for entry in beside(tree, set(reads) - {home})),
               *(d for repo in repos for d in git_dirs(repo))]
+    # codex ignores a rule on a path with a control or glob character in it (measured on codex-cli 0.173.0): it reads.
+    if unfenced := [p for p in closed if re.search(r"[\x00-\x1f\x7f*?[\]]", str(p))]:
+        raise profiles.Error(f"a codex teammate cannot be kept from {str(unfenced[0])!r}, since codex's sandbox "
+                             f"ignores a rule on a path with a control or glob character in it; rename it, or run the "
+                             f"teammate on claude")
     filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
-                  **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), ":tmpdir": "write",
+                  **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), str(tmp): "write",
                   str(home / "memory"): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
-    tmp = os.environ.get("TMPDIR")
-    shell = {"GIT_CONFIG_GLOBAL": "/dev/null", **({"TMPPREFIX": f"{tmp.rstrip('/')}/zsh"} if tmp else {})}
+    shell = {"GIT_CONFIG_GLOBAL": "/dev/null", "TMPDIR": str(tmp), "TMPPREFIX": f"{tmp}/zsh"}
     env = ",".join(f"{name}={toml(value)}" for name, value in shell.items())
     return ["codex", "exec", "-m", harness["model"], "-c", f"model_reasoning_effort={toml(harness['effort'])}",
             "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "hooks",

@@ -530,9 +530,14 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Its `developer_instructions` are the contract, the role and its memory (where notes go, then `memory/MEMORY.md`, which cos reads outside the sandbox and so never through a link), as agy's agent body is.
   It reads a snapshot of the repo, as agy does (below), never the repo itself: git reads each commit in the repo's `.git`, so a credential an older commit holds would reach it past any deny (`git cat-file -p HEAD~1:.env`).
   So its git holds HEAD's commit alone, and `git diff <base>...HEAD` finds no base: give it the diff of committed work.
-  Its permissions profile writes only `memory/` and the temp dir (`workspace-write` would open the teammate's directory) and reads the disk but the credentials (the same list as paths, the file globs under the snapshot, the repo and the teammate's directory) and the repo.
+  Its permissions profile writes only `memory/` and its own temp dir (`workspace-write` would open the teammate's directory) and reads the disk but the credentials (the same list as paths, the file globs under the snapshot, the repo and the teammate's directory) and each worktree of the repo.
+  So the main checkout and each sibling worktree, which hold other branches and untracked files, are denied too.
+  The temp dir is `${COS_STATE:-~/.local/state/cos}/teammates/<name>/tmp/`, emptied at each run, and is its shell's `TMPDIR` with zsh's `TMPPREFIX` in it.
+  The asker's `$TMPDIR` may be unset, as on Linux, where codex grants no temp dir, or inside a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.
   Of your home, as a claude teammate reads only its working dirs, it reads only the snapshot, the teammate's directory and codex's own files.
-  Each other entry on the way down to them, under your home and under the repo, is denied as the run starts, as is the `.git` a worktree shares with its main checkout: a deny of the home or the repo itself would deny the stat of the dirs above the teammate's directory, which git needs.
+  Each other entry on the way down to them, under your home and under the repo, is denied as the run starts: a deny of the home or the repo itself would deny the stat of the dirs above the teammate's directory, which git needs.
+  Each git dir and object store the repo reads is denied too, wherever it lies: the `.git` a worktree shares with its main checkout, a `--separate-git-dir` checkout's even inside the teammate's directory, and each store a `--shared` or `--reference` clone borrows (`git count-objects -v`).
+  codex's sandbox ignores a rule on a path with a control or glob character in it (a newline, `*`, `?`, `[`, `]`; measured on codex-cli 0.173.0), so a path to deny with one refuses the run before codex starts.
   git runs with no global config (`GIT_CONFIG_GLOBAL=/dev/null`), since it dies on one it cannot read.
   Under the `~/.codex` deny it reads back only `~/.codex/packages/`, where `~/.local/bin/codex` links and whose binary its sandbox runs again to load `AGENTS.md`, and `~/.codex/AGENTS.md`, since the most specific rule wins; it reads the `codex` on `PATH` too, the path that run names.
   `--thread` resumes with `codex exec <options> resume <id>`, so the options still apply.
