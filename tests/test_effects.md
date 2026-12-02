@@ -25,3 +25,4 @@ Reason included (an unread PR `unknown`; a closed one, another conversation, one
 and resumes otherwise;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.
 `MakeTestEnv`, under `make test`'s environment only: `REASON_NETWORK` names nothing that runs, so `deliver.popup` with a notify person sends nothing.
+`COS_INVOKED_AS` is empty there, so `cos check`'s own invocation never shows in a script's rerun line.

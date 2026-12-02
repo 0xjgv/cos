@@ -4,19 +4,29 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-Drawing it, as a function of the items, the selected one, the to-do section's state and the terminal's size: a first row naming the selected item's recommended action and its key (an ask with and without options, a ready PR, a held one, a prompt, a stalled PR, none);
+Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
+with four asks of four options each,
+every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so) with no next row,
+the notice above the keys at 80x6,
+107x9,
+40x6 and 40x7 and no Enter or `1-N pick` among them,
+below 60 columns the question drawn whenever its options are,
+the question's text and the list giving way before the to-do at 80x14;
+a list cut to one row showing the selected row alone, and at two rows with a `+N more` row;
+on a 24-row pane with 20 requests the to-do cut to a third of the rows with a `… 15 more` row, the selected row and its options still drawn, and on a pane of 5, 6 or 8 rows the to-do giving up its rows to the selected row;
+a row naming the selected item's recommended action and its key (an ask with and without options, a ready PR, a held one, a prompt, a stalled PR, none);
 one row per item with its kind's icon, short title, age and task, `▶` on the selected one and `⏸ held` in place of a held PR's task;
 a task too wide for the row cut to leave the title 10 columns;
 a long list windowed around the selection with a `+N more` row;
 on a pane of 5, 6 or 8 rows (two problems at 8) the selected third row drawn;
 the line counting other ledgers' items;
 the selected item in full below the list (its short title, id, task, PR, status and diff, whole text (all of it when the title is cut to the width), options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
-the to-do section folded to one line counting each owner's requests, or the line it shows when there are none, and opened in place of the detail;
-the key help on the last row;
+the key line on the last row, in words, only the keys the selected item takes (an ask with two options, three, none; a ready PR; a held one; a prompt; a stalled PR; none selected), `j/k move` with two items, and broken between keys at 40 columns;
+`?` showing every key (Enter, 1-9, a, r, n, /, s, j/k, q) in place of the selected item at 100 and 40 columns;
 never wider or taller than the terminal;
-at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut), the opened to-do section's long request title included;
+at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut), the to-do's long request title and the key table included;
 the problems, the last key's result and the key help winning the rows;
-and below 60 columns the first row in two rows at most, the counts and the selected item's title and options.
+and below 60 columns the to-do's count line, the next row in two rows at most, the counts and the selected item's title and options.
 The open requests come from `board.requests_lines` given the ledger's board, uncut, `no open requests` when it returns none and a read failure named.
 After a refresh the selection follows its item where it moved, then its id to a new head, else stays at its place.
 Reading a key through a pipe: an escape sequence (an arrow, an SS3 arrow, Shift+Up, F5) is one key whole, two arrows in one read are two keys, and a lone ESC and an Alt key are one each.
@@ -37,4 +47,6 @@ an ask filed on its ledger, and one on another ledger beside it (as the count li
 a key pressed as a refresh brings an item to the selection is not applied, and says so;
 Shift+Up and F5 on an ask with five options decide nothing, leave the selection and say so, and a `k` after them moves it;
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
-`j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, and `t` opens the to-do section.
+`j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
+then `t` decides nothing and says it does nothing here, pointing at `?`;
+at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1` and Enter decide nothing and say so.
