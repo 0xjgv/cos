@@ -196,6 +196,13 @@ class Board(unittest.TestCase):
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
 
+    def test_the_restate_line_names_each_open_task_whose_pr_is_not_read(self):
+        self.restate()
+        self.admin.rows += rows("PR", URL.format(1), last=last(1, read_s=3 * 330))  # read 3 polls ago
+        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stdout.splitlines()[0], "restate: oldest PR read 16m ago; a not read 16m; e never read")
+
     def test_an_undelivered_answer_and_a_dash_ask_show_with_no_open_task(self):
         self.restate()
         self.make("cos-y", [("z", {"state": "done"})], asks=[

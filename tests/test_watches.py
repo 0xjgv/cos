@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,13 +24,17 @@ def stub(folder, name, body):
     path.chmod(0o755)
 
 
+def iso(ago_s):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago_s))
+
+
 def snap(n, branch, state="OPEN", flags=()):
     return {"state": state, "number": n, "title": f"PR {n}", "url": URL.format(n), "task_url": URL.format(n),
             "branch": branch, "head_repo": "o/r", "sha": f"{n}" * 40, "review": "REVIEW_REQUIRED",
             "mergeable": "MERGEABLE", "flags": list(flags), "threads": [{"id": "t"}] if "review-threads" in flags else [],
             "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []}, "cycle": "1",
             "updated_at": "2026-11-25T10:00:00Z", "committed_at": "2026-11-25T09:00:00Z",
-            "checked_at": "2026-11-25T10:00:00Z"}
+            "checked_at": iso(60)}
 
 
 class Admin(BaseHTTPRequestHandler):
@@ -180,6 +185,21 @@ class Watches(unittest.TestCase):
         self.assertEqual([e["kind"] for e in d["events"]], ["outcome", "wake", "alert"])
         self.assertNotIn("w4", {e.get("id") for e in d["events"]}, "the .sessions wake log is not read")
         self.assertEqual((d["events"][-1]["pr"], d["events"][-1]["alert"]), (URL.format(2), "no-worker:b"))
+
+    def test_a_pr_read_two_polls_ago_or_never_is_flagged_and_a_branch_row_never_is(self):
+        self.admin.lasts = last_rows(dict(snap(1, "a"), checked_at=iso(3 * 330)), dict(snap(2, "b"), checked_at=iso(600)))
+        self.admin.rows = (state_rows("PR", URL.format(11), subscribers=[subscriber("claude-code:live", via="watch")])
+                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone", "declined")])
+                           + state_rows("Branch", "o/r old", subscribers=[subscriber("claude-code:gone")]))
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual(rows["o/r#1"]["flags"], ["not read 16m"], "3 polls (COS_POLL_S, 330 s) since its last read")
+        self.assertEqual(rows["o/r#2"]["flags"], ["ledger task owner gone"], "read 10m ago: under two polls")
+        self.assertEqual(rows["o/r#11"]["flags"], ["never read"])
+        self.assertEqual(rows["o/r#5"]["flags"], [], "a PR no session gets the wakes of is not watched")
+        self.assertEqual((rows["o/r:old"]["watch"][0]["status"], rows["o/r:old"]["flags"]), ("gone", []),
+                         "a pushed branch with no PR wakes no one")
+        self.assertTrue(self.cos("watches").stdout.startswith("o/r#2  LEDGER TASK OWNER GONE"))
 
     def test_a_lead_pane_with_no_reason_session_is_flagged(self):
         (self.tmp / "who-conv-a").unlink()
