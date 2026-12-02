@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from . import memory
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
 from .bin.profiles import state_root
 
@@ -389,6 +390,16 @@ def codex_command(args, conv, prompt, env, dirs):
               if not given(f)), *rest]
 
 
+def repo():
+    """(the repo's root, git's top level of the cwd or else the cwd; its ledger name, cos-<repo dir>)."""
+    try:
+        root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
+    except (OSError, subprocess.CalledProcessError):
+        root = os.getcwd()
+    return root, ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
+
+
 def launch(args):
     harness = "claude"
     if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
@@ -401,12 +412,7 @@ def launch(args):
     with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
     if not with_side:
         args.remove("--no-side")
-    try:
-        root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
-    except (OSError, subprocess.CalledProcessError):
-        root = os.getcwd()
-    name = ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
+    root, name = repo()
     ledger = Path(os.environ["LEDGER_DIR"]).resolve() if os.environ.get("LEDGER_DIR") else home(name, harness)
     target, before = ledger / "chief.json", None
     try:
@@ -418,6 +424,11 @@ def launch(args):
         # The terms hold on every harness; the harness's preface, first, says how it does what they name.
         prompt = "\n\n".join((PKG / "agents" / p).read_text().rstrip("\n")
                              for p in (f"harness/{KINDS[harness]}.md", "cos.md"))
+        # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
+        # from their prompt.
+        memory_dir = memory.folder(root, name)
+        if harness != "claude":
+            prompt += "\n\n" + memory.context(memory_dir)
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
@@ -477,7 +488,7 @@ def launch(args):
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
-        settings = {"outputStyle": "Concise", "advisorModel": "off",
+        settings = {"outputStyle": "Concise", "advisorModel": "off", "autoMemoryDirectory": str(memory_dir),
                     "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
