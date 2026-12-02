@@ -37,7 +37,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .bin import profiles
 from .bin.identities import SESSION_ENV
@@ -53,12 +53,16 @@ TOOLS = "Read,Grep,Glob,Edit,Write,Bash,Agent,Skill"
 SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.reason/**)", "Read(~/.codex/**)",
            "Read(~/.docker/**)", "Read(~/.claude.json)", "Read(~/.netrc)", "Read(**/.credentials.json)",
            "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
-# The names SECRETS denies anywhere, which an agy teammate refuses to read, and the dirs its check skips: git's own,
-# installed packages (whose fixtures carry such names) and, as os.walk does, each linked dir.
+# The names SECRETS denies anywhere, which an agy teammate refuses to read.
 SECRET_NAMES = [rule[len("Read(**/"):-1] for rule in SECRETS if rule.startswith("Read(**/")]
-UNCHECKED = {".git", "node_modules", ".venv", "venv"}
 # Tracked templates of an env file, which hold names and no values: an agy teammate may read them.
 TEMPLATES = {".env.example", ".env.sample", ".env.template"}
+# What points git at a repo, index or object store (`git rev-parse --local-env-vars`, and GIT_NAMESPACE): a
+# snapshot's git runs without the asker's, since a clone run under a hook's GIT_INDEX_FILE empties that index.
+REPO_ENV = {"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+            "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+            "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+            "GIT_COMMON_DIR", "GIT_NAMESPACE"}
 # What codex reads of ~/.codex despite that deny, since its sandbox lets the most specific rule win: its install, which
 # ~/.local/bin/codex links into and its sandbox re-runs to load AGENTS.md, and the human's AGENTS.md. The codex on
 # PATH, which that re-run names, reads too (codex_argv).
@@ -407,16 +411,14 @@ def codex_reply(done):
 def agy_argv(home, terms, harness, prompt, resume, repos):
     """agy -p as AGY_AGENT, written into the teammate's state folder, in the terminal sandbox: print mode refuses
     each edit no allow rule names, so memory/ is the one write, and no MCP tool runs. No `command(...)` allow and no
-    --dangerously-skip-permissions: either runs a command outside the sandbox. The repos are snapshots, read with the
-    git dir each shares, where git finds its own; agy reads a file a read_file deny glob names, so of the secrets it
-    gets only the paths."""
+    --dangerously-skip-permissions: either runs a command outside the sandbox. The repos are snapshots, each a clone
+    with its own .git; agy reads a file a read_file deny glob names, so of the secrets it gets only the paths."""
     folder = state(home.name) / "agy"
     (folder / ".agents/agents").mkdir(parents=True, exist_ok=True)
     (folder / ".agents/agents/cos-teammate.md").write_text(AGY_AGENT + terms + notes(home) + "\n")
-    reads = dict.fromkeys([*repos, *filter(None, map(shared_git_dir, repos))])
     settings = {"agentMode": "", "toolPermission": "proceed-in-sandbox", "enableTerminalSandbox": True,
                 "allowNonWorkspaceAccess": False,
-                "permissions": {"allow": [*(f"read_file({path})" for path in reads), f"write_file({home / 'memory'})"],
+                "permissions": {"allow": [*(f"read_file({path})" for path in repos), f"write_file({home / 'memory'})"],
                                 "deny": ["mcp(*)", f"write_file({home / 'PROFILE.md'})", f"write_file({folder})",
                                          *(f"read_file({p})" for p in secret_paths(home, repos) if "*" not in p)]}}
     return ["agy", "-p", prompt, "--add-dir", str(folder), "--agent", "cos-teammate", "--model", harness["model"],
@@ -440,14 +442,15 @@ def in_place(home, repos):
 @contextlib.contextmanager
 def snapshots(home, repos):
     """{snapshot: repo} for each repo an agy teammate reads, since agy cannot be kept from a file in a dir it reads: a
-    detached worktree of the repo's HEAD in the teammate's state folder, the repo's uncommitted changes to tracked
-    files copied in, so no untracked file (a .env) is in it. Refused before agy starts for a dir that is no git work
-    tree's top, and when a snapshot or the teammate's own folder holds a file with a name SECRETS denies. Each is
-    removed after the run, and one a killed run left, at the next."""
+    clone of the repo's HEAD alone in the teammate's state folder, with no remote, the repo's uncommitted changes to
+    tracked files copied in, so no older commit, stash, remote URL or untracked file (a .env) is in it, and nothing
+    of the repo's .git is read. Refused before agy starts for a dir that is no git work tree's top, and when HEAD,
+    a snapshot or the teammate's own folder holds a file with a name SECRETS denies. Each is removed after the run,
+    and those a killed run left, at the next."""
     root = state(home.name) / "snapshots"
-    for left in root.glob("*"):
-        drop(left)
-    made = {}
+    shutil.rmtree(root, ignore_errors=True)  # those a killed run left: under run.lock no other run has one
+    root.mkdir(parents=True)
+    made, found = {}, []
     try:
         for repo in map(Path, repos):
             if worktree(repo) != repo.resolve():
@@ -455,48 +458,71 @@ def snapshots(home, repos):
                                      f"snapshot of one; run the teammate on claude or codex to read {repo}")
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
-            git(repo, "worktree", "add", "-q", "--detach", str(snapshot), "HEAD")
-            changed = git(repo, "diff", "HEAD", "--name-only", "-z", "--no-renames", "--ignore-submodules")
-            for name in filter(None, changed.split("\0")):
-                (snapshot / name).unlink(missing_ok=True)
-                if os.path.lexists(repo / name):
+            # diff-index, unlike diff, never rewrites the repo's index. git says D for a path out of the index, gone
+            # from the work tree or under a link.
+            fields = git(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules")
+            fields = fields.split("\0")
+            changed = list(zip(fields[::2], fields[1::2]))
+            # file://, since a clone of a path ignores --depth.
+            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot))
+            git(snapshot, "remote", "remove", "origin")
+            # Every change out first, then each one git still tracks back in, so nothing is written under a link.
+            for _, name in changed:
+                mode = plain(snapshot, name)
+                if stat.S_ISDIR(mode):
+                    shutil.rmtree(snapshot / name)
+                elif mode:
+                    (snapshot / name).unlink()
+            for status, name in changed:
+                mode = plain(repo, name)
+                if status != "D" and (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
                     (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(repo / name, snapshot / name, follow_symlinks=False)
-        found = [repo / p.relative_to(snapshot) for snapshot, repo in made.items() for p in secret_files(snapshot)]
-        found += secret_files(home)
+            # agy's git reads HEAD's files too, a credential the changes delete included.
+            found += [repo / name for name in git(snapshot, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")
+                      if secret(PurePosixPath(name).name)]
+            found += [repo / p.relative_to(snapshot) for p in secret_files(snapshot)]
+        found = list(dict.fromkeys(found + secret_files(home)))
         if found:
             raise profiles.Error(f"an agy teammate would read {found[0]}"
                                  + (f" and {len(found) - 1} more" if found[1:] else "")
-                                 + ", since agy ignores read_file deny globs; take it out of the repo's tracked files "
-                                   "or the teammate's folder, or run the teammate on claude or codex")
+                                 + ", since agy ignores read_file deny globs; take it out of the repo's HEAD and "
+                                   "tracked files or the teammate's folder, or run the teammate on claude or codex")
         yield made
     finally:
         for snapshot in made:
-            drop(snapshot)
+            shutil.rmtree(snapshot, ignore_errors=True)
 
 
 def git(repo, *args):
-    """git args in repo with its hooks off (a worktree add runs post-checkout): its output, else RuntimeError."""
+    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, else
+    RuntimeError."""
     done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
-                          text=True)
+                          text=True, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
         raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(done.stderr.split())[-200:]}")
     return done.stdout
 
 
-def drop(snapshot):
-    """Remove a snapshot and its registration in the repo it was made from."""
-    subprocess.run(["git", "-C", str(snapshot), "worktree", "remove", "--force", str(snapshot)], capture_output=True)
-    shutil.rmtree(snapshot, ignore_errors=True)
+def plain(top, name):
+    """top/name's lstat mode when no dir above it in top is a link (through one it is a file anywhere), else 0."""
+    with contextlib.suppress(OSError):
+        if (top / name).parent.resolve() == top.resolve() / PurePosixPath(name).parent:
+            return os.lstat(top / name).st_mode
+    return 0
+
+
+def secret(name):
+    """Whether a file's name is one SECRETS denies, but for TEMPLATES."""
+    return name not in TEMPLATES and any(fnmatch.fnmatchcase(name, g) for g in SECRET_NAMES)
 
 
 def secret_files(top):
-    """Each file in top, or in a dir under it but UNCHECKED, with a name SECRETS denies, but for TEMPLATES."""
+    """Each file in top, or in a dir under it but git's own, with a secret name."""
     found = []
     for folder, subdirs, names in os.walk(top):
-        subdirs[:] = sorted(d for d in subdirs if d not in UNCHECKED)
-        found += [Path(folder, n) for n in sorted(names)
-                  if n not in TEMPLATES and any(fnmatch.fnmatchcase(n, g) for g in SECRET_NAMES)]
+        subdirs[:] = sorted(d for d in subdirs if d != ".git")
+        found += [Path(folder, n) for n in sorted(names) if secret(n)]
     return found
 
 
@@ -533,7 +559,7 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with reads(home, repos) as copies:
             told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
-                           f"and no untracked file: read {repo}'s files there, and name them by their path in {repo}. {repo} itself is closed to you, and a "
+                           f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, and name them by their path in {repo}. {repo} itself is closed to you, and a "
                            f"read there with your file tool ends your run with no answer."
                            for copy, repo in copies.items() if copy != repo)
             done = subprocess.run(argv(home, terms, harness, prompt + told, resume, list(copies)), cwd=home,

@@ -502,16 +502,20 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `--thread` resumes with `codex exec <options> resume <id>`, so the options still apply.
   On agy it runs one `agy -p --sandbox` as the agent `cos-teammate`, written at each run into `${COS_STATE:-~/.local/state/cos}/teammates/<name>/agy/` with the contract, the role and its memory as its body.
   agy reads a file that a `read_file` deny glob names (measured on agy 1.5.22), so it never reads the repo itself, whose untracked `.env` it could not be kept from.
-  It reads a snapshot: a detached `git worktree` of the repo's HEAD in `teammates/<name>/snapshots/` beside that folder, the repo's uncommitted changes to tracked files copied in, and no untracked file.
-  An ask whose snapshot holds a tracked file named as a credential (`.env*`, `*.pem`, `*.key`, `auth.json`, `.credentials.json`, but not `.env.example`, `.env.sample` or `.env.template`) is refused before agy starts.
-  The prompt names each snapshot and the repo it copies, the answer names the repo's paths in place of the snapshot's, and the snapshot and its worktree are removed after the run (one a killed run left, at the next); a snapshot of the cos repo takes under a second.
+  It reads a snapshot: a clone of the repo's HEAD alone (`git clone --depth 1 --no-tags file://<repo>`) in `teammates/<name>/snapshots/` beside that folder, its remote removed, then the repo's uncommitted changes to tracked files copied in.
+  So the snapshot holds no older commit, stash, tag, remote URL or untracked file, `git log` there shows HEAD's commit alone, and agy reads nothing of the repo's own `.git`.
+  cos runs git for it with hooks off and without the variables that point git at a repo or an index (`git rev-parse --local-env-vars`, and `GIT_NAMESPACE`): a clone run under a hook's `GIT_INDEX_FILE` empties that index.
+  It reads the changes with `git diff-index`, which never rewrites the repo's index, copies a changed path only when git still tracks it and no dir above it is a link, and writes nothing in the snapshot through a link.
+  The prompt names each snapshot and the repo it copies, the answer names the repo's paths in place of the snapshot's, and the snapshot is removed after the run (those a killed run left, at the next); a snapshot of the cos repo takes about 0.25 s, most of it the clone.
   Before agy starts,
   cos refuses,
   with one line and an `error` in the log,
-  a repo that tracks a file named as a credential (`.env*`, `*.pem`, `*.key`, `auth.json`, `.credentials.json`, but not under `.git`, `node_modules`, `.venv`, `venv` or a linked dir),
+  a repo whose HEAD or snapshot holds a file named as a credential (`.env*`, `*.pem`, `*.key`, `auth.json`, `.credentials.json`, in any dir but `.git`, `node_modules` and `venv` included, but not `.env.example`, `.env.sample` or `.env.template`),
+  even one deleted but not committed,
+  since agy's git reads HEAD,
   such a file in the teammate's own folder,
   and a dir that is not the top of a git work tree: run that teammate on claude or codex.
-  Its `--settings` allow reading the snapshots and the `.git` each shares, where git finds the snapshot's own, and writing `memory/`, deny MCP tools, `PROFILE.md`, that folder and the credential paths under your home, and run shell commands in the terminal sandbox;
+  Its `--settings` allow reading the snapshots and writing `memory/`, deny MCP tools, `PROFILE.md`, that folder and the credential paths under your home, and run shell commands in the terminal sandbox;
   never `--dangerously-skip-permissions` or a `command(...)` allow, either of which runs a command outside it.
   Measured on agy 1.5.22, its shell and file tools write only `memory/`, reach no network, and read neither the repo nor the rest of your home; a file-tool read that no rule allows ends the run with no answer.
   git runs with no global config (`GIT_CONFIG_GLOBAL=/dev/null`), as on codex.

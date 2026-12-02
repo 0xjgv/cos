@@ -202,6 +202,13 @@ def copies(args):
     return dict(re.findall(r"\n\n(\S+) is a copy of (\S+) at its HEAD", args[args.index("-p") + 1]))
 
 
+def held(snapshot):
+    """{path: text, or -> its target for a link} of each file in a snapshot, its .git aside."""
+    return {p.relative_to(snapshot).as_posix(): f"-> {os.readlink(p)}" if p.is_symlink() else p.read_text()
+            for p in Path(snapshot).rglob("*")
+            if p.relative_to(snapshot).parts[0] != ".git" and (p.is_symlink() or p.is_file())}
+
+
 def worktrees(repo):
     """Each work tree git has registered for repo."""
     listed = REAL_RUN(["git", "worktree", "list", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout
@@ -354,9 +361,8 @@ class OtherHarnessTest(RepoTest):
                           "allowNonWorkspaceAccess": False})
         (snapshot, repo), = copies(args).items()
         self.assertEqual((Path(snapshot).parent, repo), (self.tmp / "state/teammates/rv/snapshots", str(self.repo)))
-        # git in agy's shell reads the repo's .git, where the snapshot's own git dir lives (measured: else git log fails).
-        self.assertEqual(settings["permissions"]["allow"],
-                         [f"read_file({snapshot})", f"read_file({self.repo}/.git)", f"write_file({self.home}/memory)"])
+        # Nothing of the repo but the snapshot: git in agy's shell reads the snapshot's own .git.
+        self.assertEqual(settings["permissions"]["allow"], [f"read_file({snapshot})", f"write_file({self.home}/memory)"])
         deny = settings["permissions"]["deny"]
         for rule in ("mcp(*)", f"write_file({self.home}/PROFILE.md)", f"write_file({folder})",
                      f"read_file({Path.home()}/.ssh)", f"read_file({Path.home()}/.config)"):
@@ -370,10 +376,11 @@ class OtherHarnessTest(RepoTest):
         (self.repo / "gone.txt").write_text("g\n")
         self.git("add", "gone.txt", cwd=self.repo)
         self.git("commit", "-qm", "two", cwd=self.repo)
-        hook = self.repo / ".git/hooks/post-checkout"
-        hook.parent.mkdir(exist_ok=True)
+        hook = self.tmp / "hooks/post-checkout"
+        hook.parent.mkdir()
         hook.write_text(f"#!/bin/sh\ntouch {self.tmp}/hook-ran\n")
         hook.chmod(0o755)
+        (self.tmp / "gitconfig").write_text(f"[core]\n\thooksPath = {hook.parent}\n")
         (self.repo / "FACT.txt").write_text("changed\n")
         (self.repo / "staged.txt").write_text("s\n")
         self.git("add", "staged.txt", cwd=self.repo)
@@ -384,15 +391,13 @@ class OtherHarnessTest(RepoTest):
 
         def during(args):
             (snapshot, _), = copies(args).items()
-            snapshot = Path(snapshot)
-            seen.update(snapshot=snapshot, fact=(snapshot / "FACT.txt").read_text(),
-                        files=sorted(p.relative_to(snapshot).as_posix() for p in snapshot.rglob("*")
-                                     if p.name != ".git"))
+            seen.update(snapshot=Path(snapshot), held=held(snapshot))
             result.stdout = json.dumps({"conversation_id": "c-1", "status": "SUCCESS",
                                         "response": f"Line 1 of {snapshot}/FACT.txt; see {snapshot}."})
         result = mock.Mock(returncode=0, stderr="")
-        got, args, kwargs = self.run_answer("agy:gemini-4-neon-xhigh", result, during=during)
-        self.assertEqual((seen["files"], seen["fact"]), (["FACT.txt", "staged.txt"], "changed\n"))
+        with mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(self.tmp / "gitconfig")):
+            got, args, kwargs = self.run_answer("agy:gemini-4-neon-xhigh", result, during=during)
+        self.assertEqual(seen["held"], {"FACT.txt": "changed\n", "staged.txt": "s\n"})
         self.assertEqual(got, (f"Line 1 of {self.repo}/FACT.txt; see {self.repo}.", None, "c-1"))
         self.assertIn(f"{seen['snapshot']} is a copy of {self.repo} at its HEAD", args[args.index("-p") + 1])
         self.assertNotIn(f"read_file({self.repo})", args[args.index("--settings") + 1])
@@ -403,12 +408,9 @@ class OtherHarnessTest(RepoTest):
         self.assertEqual(worktrees(self.repo), [str(self.repo)])
 
     def test_an_agy_teammate_is_refused_before_it_runs_when_it_would_read_a_secret_file_or_no_repo(self):
-        vendored = self.repo / "node_modules/pkg/.env"
-        vendored.parent.mkdir(parents=True)
-        vendored.write_text("x\n")
         (self.repo / ".env.example").write_text("SECRET=\n")  # a tracked template holds no secret
-        self.git("add", "-f", "node_modules", ".env.example", cwd=self.repo)
-        self.git("commit", "-qm", "vendored", cwd=self.repo)
+        self.git("add", ".env.example", cwd=self.repo)
+        self.git("commit", "-qm", "template", cwd=self.repo)
         (self.repo / ".env").write_text("SECRET=1\n")
         self.assertEqual(self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)[0][0], "ANSWER: 7")
 
@@ -423,15 +425,20 @@ class OtherHarnessTest(RepoTest):
             self.assertEqual(worktrees(self.repo), [str(self.repo)])
             return str(caught.exception)
         key = self.repo / "config/prod.pem"
-        key.parent.mkdir()
-        key.write_text("x\n")
-        self.git("add", "config/prod.pem", cwd=self.repo)
+        token = self.repo / "venv/auth.json"  # an installed package's dir is read like any other
+        for path in (key, token):
+            path.parent.mkdir()
+            path.write_text("x\n")
+        self.git("add", "-f", "config/prod.pem", "venv/auth.json", cwd=self.repo)
         self.git("commit", "-qm", "key", cwd=self.repo)
         refused = refusal(self.home)
-        self.assertIn(f"would read {key}", refused)
+        self.assertIn(f"would read {key} and 1 more", refused)
         self.assertIn("agy ignores read_file deny globs", refused)
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
-        self.git("rm", "-q", "config/prod.pem", cwd=self.repo)  # uncommitted: the snapshot drops it too
+        self.git("rm", "-q", "config/prod.pem", cwd=self.repo)  # uncommitted: agy's git still reads it at HEAD
+        self.assertIn(f"would read {key} and 1 more", refusal(self.home))
+        self.git("rm", "-q", "venv/auth.json", cwd=self.repo)
+        self.git("commit", "-qm", "no key", cwd=self.repo)
         (self.home / ".env.local").write_text("x\n")
         self.assertIn(f"would read {self.home / '.env.local'}", refusal(self.home))
         plain = write_profile(self.tmp / "plain/teammates/pl/PROFILE.md", "description: d\n").parent
@@ -439,7 +446,7 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_snapshot_a_killed_run_left_is_removed_by_the_next_run_and_a_failed_run_leaves_none(self):
         left = self.tmp / "state/teammates/rv/snapshots/left"
-        self.git("worktree", "add", "-q", "--detach", str(left), "HEAD", cwd=self.repo)
+        self.git("clone", "-q", self.repo.as_uri(), str(left), cwd=self.tmp)
         failed = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"status": "ERROR", "error": "quota exhausted"}))
         with self.assertRaisesRegex(RuntimeError, "quota exhausted"):
             self.run_answer("agy:gemini-4-neon-xhigh", failed)
@@ -450,6 +457,75 @@ class OtherHarnessTest(RepoTest):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN, during=timeout)
         self.assertEqual((list(left.parent.iterdir()), worktrees(self.repo)), ([], [str(self.repo)]))
+
+    def test_a_snapshot_leaves_the_askers_index_and_remote_alone_under_a_hooks_git_variables(self):
+        (self.repo / "staged.txt").write_text("s\n")
+        self.git("add", "staged.txt", cwd=self.repo)
+        self.git("remote", "add", "origin", "https://example.com/r.git", cwd=self.repo)
+        # A git hook's environment names the repo and its index: a clone run under it empties that index (measured),
+        # and the snapshot's remote removal would remove the repo's.
+        with mock.patch.dict(os.environ, GIT_INDEX_FILE=str(self.repo / ".git/index"), GIT_DIR=str(self.repo / ".git")):
+            self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)
+        git = lambda *a: REAL_RUN(["git", *a], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertEqual((git("diff", "--cached", "--name-only"), git("remote")), ("staged.txt\n", "origin\n"))
+
+    def test_a_snapshot_holds_heads_commit_alone_with_no_older_commit_stash_remote_or_worktree(self):
+        (self.repo / ".env").write_text("SECRET=old-77\n")
+        self.git("add", ".env", cwd=self.repo)
+        self.git("commit", "-qm", "env", cwd=self.repo)
+        self.git("tag", "-a", "v1", "-m", "v1", cwd=self.repo)
+        self.git("update-ref", "refs/stash", "HEAD", cwd=self.repo)  # a stash entry is a commit under refs/stash
+        self.git("rm", "-q", ".env", cwd=self.repo)
+        self.git("commit", "-qm", "no env", cwd=self.repo)
+        self.git("remote", "add", "origin", "https://u:tok-55@example.com/r.git", cwd=self.repo)
+        seen = {}
+
+        def during(args):
+            (snapshot, _), = copies(args).items()
+            snap = lambda *a: REAL_RUN(["git", "-C", snapshot, *a], capture_output=True).stdout.decode(errors="replace")
+            seen.update(log=snap("log", "--format=%s"),
+                        refs=[r for r in snap("for-each-ref", "--format=%(refname)").split() if "/heads/" not in r],
+                        remotes=snap("remote", "-v"),
+                        old_blob="old-77" in snap("cat-file", "--batch-all-objects", "--batch"),
+                        token="tok-55" in snap("config", "--list"), worktrees=worktrees(self.repo))
+        self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN, during=during)
+        self.assertEqual(seen, {"log": "no env\n", "refs": [], "remotes": "", "old_blob": False, "token": False,
+                                "worktrees": [str(self.repo)]})
+
+    def test_a_file_out_of_the_index_is_out_of_the_snapshot(self):
+        (self.repo / "config.json").write_text("{}\n")
+        self.git("add", "config.json", cwd=self.repo)
+        self.git("commit", "-qm", "config", cwd=self.repo)
+        self.git("rm", "-q", "--cached", "config.json", cwd=self.repo)
+        (self.repo / "config.json").write_text('{"token": "tok-55"}\n')  # kept, now untracked
+        seen = {}
+        self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN, during=lambda args: seen.update(held(*copies(args))))
+        self.assertEqual(seen, {"FACT.txt": "one\n"})
+
+    def test_nothing_is_copied_through_a_link_in_the_repo_nor_written_through_one_in_the_snapshot(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "a.txt").write_text("OUTSIDE\n")
+        (outside / "x").write_text("victim\n")
+        for path in ("conf/a.txt", "d/x"):
+            (self.repo / path).parent.mkdir()
+            (self.repo / path).write_text("in\n")
+        (self.repo / "lnk").symlink_to(outside)
+        self.git("add", "conf", "d", "lnk", cwd=self.repo)
+        self.git("commit", "-qm", "dirs and a link", cwd=self.repo)
+        shutil.rmtree(self.repo / "conf")
+        (self.repo / "conf").symlink_to(outside)  # untracked: git sees conf/a.txt deleted
+        self.git("rm", "-rq", "--cached", "d", "lnk", cwd=self.repo)
+        shutil.rmtree(self.repo / "d")
+        (self.repo / "d").symlink_to(outside)  # staged: d/x deleted under a link to outside/x
+        (self.repo / "lnk").unlink()
+        (self.repo / "lnk").mkdir()
+        (self.repo / "lnk/y").write_text("y\n")  # staged: lnk, a link in HEAD, a dir
+        self.git("add", "d", "lnk", cwd=self.repo)
+        seen = {}
+        self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN, during=lambda args: seen.update(held(*copies(args))))
+        self.assertEqual(seen, {"FACT.txt": "one\n", "d": f"-> {outside}", "lnk/y": "y\n"})
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["a.txt", "x"])
 
     def test_a_memory_index_or_memory_dir_that_is_a_link_is_no_index(self):
         # cos reads the index outside the sandbox, where a link the teammate's shell made reaches any file.
@@ -934,8 +1010,7 @@ class GlobalAskTest(RepoTest):
         (snapshot, repo), = copies(args).items()
         self.assertEqual(repo, str(self.wt))
         permissions = json.loads(args[args.index("--settings") + 1])["permissions"]
-        self.assertEqual(permissions["allow"],
-                         [f"read_file({snapshot})", f"read_file({self.repo}/.git)", f"write_file({self.home}/memory)"])
+        self.assertEqual(permissions["allow"], [f"read_file({snapshot})", f"write_file({self.home}/memory)"])
         self.assertEqual(worktrees(self.repo), [str(self.repo), str(self.wt)])
         (self.tmp / "out").mkdir()
         os.chdir(self.tmp / "out")  # asked from ~, it would read all of ~
@@ -990,8 +1065,7 @@ class GlobalAskTest(RepoTest):
         args = self.tidy("agy:gemini-4-neon-xhigh")
         self.assertEqual(list(copies(args).values()), [str(self.wt), str(other)])
         permissions = json.loads(args[args.index("--settings") + 1])["permissions"]
-        self.assertEqual(permissions["allow"], [*(f"read_file({s})" for s in copies(args)), f"read_file({self.repo}/.git)",
-                                                f"read_file({other}/.git)", f"write_file({self.home}/memory)"])
+        self.assertEqual(permissions["allow"], [*(f"read_file({s})" for s in copies(args)), f"write_file({self.home}/memory)"])
 
     def test_a_lesson_from_a_worktree_that_is_gone_by_its_tidy_reads_the_repos_main_checkout(self):
         self.ask("claude:sonnet:high")
