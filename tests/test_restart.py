@@ -12,8 +12,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import deliver  # noqa: E402
 import effects  # noqa: E402
 import restart  # noqa: E402
+import review_queue  # noqa: E402
 
 REAL_REGISTRY = restart.registry
 
@@ -141,7 +143,14 @@ class Base(unittest.TestCase):
         self.c.log.write_text("")
         self.pane = {"name": "lead-a", "owner": "0123456789abcdef", "session": "session:s", "block": "block:b"}
         self.told = []
+        # The alert's reach: the task a worker leads (none by default), its chief and the human's pop-up.
+        self.lead, self.chief, self.popped = None, [], []
+        self.chief_ok = self.popup_ok = True
         patches = [
+            mock.patch.object(deliver, "lead_of", lambda conv: self.lead),
+            mock.patch.object(review_queue, "send_chief", lambda ledger, text: (
+                self.chief.append((ledger, text)), (self.chief_ok, "sent to its session"))[1]),
+            mock.patch.object(restart, "popup", lambda text: (self.popped.append(text), self.popup_ok)[1]),
             mock.patch.object(restart, "now", lambda: self.t),
             mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
             mock.patch.object(restart, "installed", lambda: NEW),
@@ -588,6 +597,113 @@ class Pass(Base):
         self.assertEqual(self.told[0][0], "claude-code:c41ef000-0000-4000-8000-000000000002")  # its registry's, not chief.json's
         self.assertIn("2.1.332", self.told[0][1])
         self.assertEqual(chief.keys, [])
+
+
+class Alert(Base):
+    """A stale worker cos cannot restart: its chief is told, else the human by pop-up, once per session, installed
+    version and kind of stall."""
+
+    CONV = "claude-code:5e551011-0000-4000-8000-000000000001"
+
+    def setUp(self):
+        super().setUp()
+        self.lead = ("/state/cos-x", {"id": "t1", "lead": "lead-a"})
+
+    def shell(self, held_s):
+        self.c.status, self.c.idle_since = "shell", self.t - held_s
+
+    def record(self):
+        return json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())[self.CONV]
+
+    def test_a_long_shell_tells_its_chief_once_per_installed_version(self):
+        self.shell(restart.SHELL_S)
+        _, out = self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(len(self.chief), 1)
+        ledger, text = self.chief[0]
+        self.assertEqual(ledger, "/state/cos-x")
+        for want in ("cos restart-stale:", "lead-a", self.CONV, OLD, NEW, "background shell or Monitor", "cos-x"):
+            self.assertIn(want, text)
+        self.assertNotIn("\n", text)
+        self.assertIn("lead-a: alerted its chief", out)
+        self.assertEqual((self.popped, self.c.keys), ([], []))
+        with mock.patch.object(restart, "installed", lambda: "2.1.334"):
+            self.run_main("--auto")
+        self.assertEqual(len(self.chief), 2)
+
+    def test_no_task_or_no_chief_reached_pops_up_the_human_once(self):
+        self.shell(restart.SHELL_S)
+        for lead, chief_ok in ((None, True), (self.lead, False)):
+            self.lead, self.chief_ok, self.popped = lead, chief_ok, []
+            (Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").unlink(missing_ok=True)
+            _, out = self.run_main("--auto")
+            self.run_main("--auto")
+            self.assertEqual(len(self.popped), 1, lead)
+            self.assertIn("background shell or Monitor", self.popped[0])
+            self.assertIn("lead-a: alerted the human by pop-up", out)
+
+    def test_a_short_shell_sends_nothing(self):
+        self.shell(restart.SHELL_S - 1)
+        self.run_main("--auto")
+        self.assertEqual((self.chief, self.popped), ([], []))
+
+    def test_reaching_cap_tries_alerts_once_with_the_last_why(self):
+        self.c.rc = False
+        self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
+        for _ in range(restart.CAP + 3):
+            self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual(len(self.chief), 1)
+        self.assertIn(f"still not on {NEW}", self.chief[0][1])
+        self.assertIn(f"{restart.CAP} tries", self.chief[0][1])
+
+    def test_a_session_without_restart_alerts_once(self):
+        self.c.has_restart = False
+        for _ in range(restart.CAP + 2):
+            self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual(len(self.chief), 1)
+        self.assertIn("no /restart", self.chief[0][1])
+
+    def test_nobody_reached_records_nothing_and_the_next_pass_tries_again(self):
+        self.shell(restart.SHELL_S)
+        self.chief_ok = self.popup_ok = False
+        self.run_main("--auto")
+        self.assertNotIn("alerted", self.record())
+        self.popup_ok = True
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual((len(self.chief), len(self.popped)), (2, 2))
+        self.assertEqual(self.record()["alerted"], ["shell"])
+
+    def test_an_unread_ledger_pops_up_the_human_once(self):
+        self.shell(restart.SHELL_S)
+        self.lead = effects.READ_FAILED  # no chief can be found without the board
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual((self.chief, len(self.popped)), ([], 1))
+        self.assertNotIn("It leads", self.popped[0])
+        self.assertEqual(self.record()["alerted"], ["shell"])
+
+    def test_a_worker_missed_one_pass_is_not_alerted_again(self):
+        self.shell(restart.SHELL_S)
+        self.run_main("--auto")
+        with mock.patch.object(restart, "foreground", lambda pane: None):  # one failed pane read
+            self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(len(self.chief), 1)
+        self.t += restart.FORGET_S + 1  # unseen a day: forgotten
+        with mock.patch.object(restart, "foreground", lambda pane: None):
+            self.run_main("--auto")
+        recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
+        self.assertNotIn(self.CONV, recs)
+
+    def test_dry_run_sends_nothing_and_a_name_pass_alerts(self):
+        self.shell(restart.SHELL_S)
+        self.run_main("--dry-run")
+        self.assertEqual((self.chief, self.popped), ([], []))
+        self.run_main("--name", "lead-a")
+        self.assertEqual(len(self.chief), 1)
 
 
 if __name__ == "__main__":

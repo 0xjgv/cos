@@ -1,0 +1,4 @@
+An agy chief's Stop gate refuses one stop per wake again: agy 1.5.21 sends the stop after a continued one with `continuationActive: false`, so the hook now also reads `executionNum` above 0 as a stop it already refused.
+A Codex chief's hooks run the `cos` on the launch's `PATH`: Codex runs a hook with `zsh -c`, which reads `~/.zshenv` first, so each hook is now `PATH=<the launch's PATH> cos claim-hook --harness codex || true`; a Codex lead's names the `PATH` `cos start` gives it.
+An agy chief's preface says its shell commands start in its first workspace folder in path order, often `<ledger>/agy`, so it `cd`s into the repository for `git` and `gh`; `cos claim-hook` already resolved a push from where agy ran it.
+README says what reads a Codex or agy chief's `chief.json` before its first prompt, when it names no conversation yet, and that each reader waits.

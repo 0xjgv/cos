@@ -92,7 +92,7 @@ class Board(unittest.TestCase):
         self.ledger = self.make("cos-x", [
             ("a", {"pr": URL.format(1), "branch": "b1"}), ("b", {"pr": URL.format(2), "branch": "b2"}),
             ("c", {}), ("d", {}), ("e", {"pr": URL.format(5)}), ("g", {}), ("m", {"pr": URL.format(7)}),
-            ("f", {"pr": URL.format(6), "state": "done"})],
+            ("f", {"pr": URL.format(6), "state": "done"}), ("h", {}), ("k", {})],
             asks=[{"task": None, "to": "human", "text": "Which port?"}])
 
     def make(self, name, tasks, asks=()):
@@ -119,11 +119,12 @@ class Board(unittest.TestCase):
             + rows("PR", URL.format(6), last=dict(last(6, state="MERGED"), read_at=iso(3600)))
             + rows("PR", URL.format(7), last=last(7, ci="FAILURE"))
             + rows("Owner", "codex:o", prs={URL.format(1): {"wake": {"key": "x@y", "at": int(time.time()) - 5}}}))
-        # Panes in Rex: a, b, c, g and m live (c on a prompt, g hung); d and e gone.
+        # Panes in Rex: a, b, c, g, h, k and m live (c on a prompt, g hung, h idle, k in error); d and e gone.
         (self.tmp / "workers.json").write_text(json.dumps({"workers": [
-            {"name": n, "owner": H, "session": "s", "block": f"b-{n}"} for n in ("a", "b", "c", "g", "m")]}))
+            {"name": n, "owner": H, "session": "s", "block": f"b-{n}"} for n in ("a", "b", "c", "g", "h", "k", "m")]}))
         for n, state, ago_s, msg in (("a", "working", 5, ""), ("b", "idle", 5, ""), ("c", "blocked", 5, "Allow edit\nof x.py?"),
-                                     ("g", "working", 3600, ""), ("m", "working", 5, "")):
+                                     ("g", "working", 3600, ""), ("h", "done", 5, ""), ("k", "error", 5, ""),
+                                     ("m", "working", 5, "")):
             (self.tmp / f"b-{n}.status").write_text(json.dumps({"records": [
                 {"state": state, "msg": msg, "updated_at": iso(ago_s)}]}))
 
@@ -175,10 +176,13 @@ class Board(unittest.TestCase):
             f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=idle "
             "next: human merges",
             "  c - active no PR worker=waiting_input next: human answers prompt: Allow edit of x.py?",
+            "leads stuck:",
+            "  g - active no PR worker=working (no Rex status update for 30+ min) next: lead hung",
+            "  h - active no PR worker=idle next: lead idle",
+            "  k - active no PR worker=error next: lead error",
             "leads working:",
             f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=FAILURE review=REVIEW_REQUIRED threads=0 worker=working "
             "next: lead fixing ci-failed",
-            "  g - active no PR worker=working (no Rex status update for 30+ min) next: lead working",
             f"  m - active [#7 PR 7]({URL.format(7)}) ci=FAILURE review=APPROVED threads=0 worker=working "
             "next: lead fixing ci-failed",
             "quiet:",

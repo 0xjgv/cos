@@ -1,3 +1,5 @@
+import contextlib
+import fcntl
 import json
 import os
 import platform
@@ -28,21 +30,26 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
-           "restart-stale": "restart.py", "doorbell": "doorbell.py", "side": "side.py",
+           "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
-JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"),
+DOCTOR_JOB = ("com.0xjgv.cos-doctor", "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos "
+                                      "serve is seen")
+JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"), DOCTOR_JOB,
                          (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor, revive and distill")),
-        "other": ((COS_LABEL, "cos serve --host-only: the host, doctor and revive"),)}
+        "other": (DOCTOR_JOB, (COS_LABEL, "cos serve --host-only: the host, doctor and revive"))}
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
+# --alert calls no launchctl, so a hint that restarts cos serve names both domains: a LaunchAgent, or an admin's
+# LaunchDaemon.
+KICK = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
+        f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{COS_LABEL}`)")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
-RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-doctor",
-                  "com.0xjgv.cos-durable")
+RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-durable")
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
@@ -51,7 +58,7 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
-            "reason-network MCP server, an unloaded or retired job, more "
+            "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation; on "
@@ -62,11 +69,15 @@ HELP = (
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up "
-            "once per problem, again only once it has cleared and come back")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart <value>]...]",
+            "once per problem, again only once it has cleared and come back",
+            "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
+            "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
+            "pass, and one late past its deadline is a problem, its age on a clock that stops in sleep and restarts "
+            "at boot")),
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -76,16 +87,19 @@ HELP = (
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
             "`--write` keeps it, and the next stop reads it",
-            "`--auto-revive off` and `--auto-restart off` stop `cos serve` running `cos revive --auto` and "
-            "`cos restart-stale --auto` here from its next minute, with no restart; `on`, as with none, runs them. "
-            "COS_AUTO_REVIVE or COS_AUTO_RESTART at 1 or 0 in `cos serve`'s environment overrides either")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, and restate-server on the orchestrator",
+            "`--auto-revive off`, `--auto-restart off` and `--auto-watchdog off` stop `cos serve` running "
+            "`cos revive --auto`, `cos restart-stale --auto` and `cos watchdog --auto` here from its next minute, with "
+            "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART or COS_AUTO_WATCHDOG at 1 or "
+            "0 in `cos serve`'s environment overrides its switch")),
+        ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
-            "machine's person as orchestrator), and on the orchestrator com.0xjgv.restate-server keeps restate-server",
-            "run it again when PATH, REX_SERVER or COS_RESTATE_INGRESS changes: com.0xjgv.cos keeps this shell's values",
+            "machine's person as orchestrator), com.0xjgv.cos-doctor runs `cos doctor --alert` every 15 minutes "
+            "outside it, and on the orchestrator com.0xjgv.restate-server keeps restate-server",
+            "run it again when PATH, REX_SERVER or COS_RESTATE_INGRESS changes: com.0xjgv.cos and "
+            "com.0xjgv.cos-doctor keep this shell's values",
             "first stops this install's heartbeat loops and retired commands and removes its retired jobs "
-            "(distill, cos-durable, cos-doctor, cos-teammates, heartbeat); a job loaded with the same file keeps running",
+            "(distill, cos-durable, cos-teammates, heartbeat); a job loaded with the same file keeps running",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
             "installs this role's jobs with their PATH, REX_SERVER, COS_RESTATE_INGRESS and restate-server state dir, "
             "and restarts `cos serve` on the new code",
@@ -98,10 +112,15 @@ HELP = (
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start and every 15 minutes, `cos revive --auto` and `cos restart-stale --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday and Sunday from 10:00, once a day",
-            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto` and "
-            "`cos restart-stale --auto`",
-            "exits 1 when any part stops, so launchd starts it again; `cos install-launchd` installs its job")),
+            "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto` and "
+            "`cos watchdog --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday "
+            "and Sunday from 10:00, once a day",
+            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
+            "`cos restart-stale --auto` and `cos watchdog --auto`",
+            "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: "
+            "`cos doctor` reports one late past its deadline",
+            "exits 1 when any part stops, so launchd starts it again; launchd leaves one that hangs alone, so "
+            "com.0xjgv.cos-doctor checks the stamps from outside; `cos install-launchd` installs both jobs")),
         ("durable", "serve|register|status|ui", "run the Restate endpoint that holds PR subscriptions", "w",
          ("durable serve [--port N]", "durable register [--port N]", "durable status", "durable ui"), (
             "`cos serve` runs the endpoint on the orchestrator, on 127.0.0.1:19080 beside restate-server",
@@ -285,6 +304,19 @@ HELP = (
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
+        ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
+         ("watchdog [--auto]",), (
+            "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
+            "long, and what `--auto` would do; it writes and sends nothing",
+            "it watches a lead whose task is active with no pr and no wait_for, with no open inbox item on its task, "
+            "from it or to it, that runs in one live pane here",
+            "idle 4 minutes nudges the lead once; waiting on a prompt or a Rex pane in error 150 s, or busy or shell "
+            "with no status change, transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
+            "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
+            "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
+            "minute",
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-watchdog off`, keeps its "
+            "record in <state root>/.sessions/watchdog.json")),
     )),
     ("LEARN", (
         ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
@@ -316,8 +348,7 @@ HELP = (
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
          ("ledger <verb> [args]",), (
-            "`cos ledger -h` lists the verbs: new request set say ask remind answer decide inbox board show stats "
-            "recall",
+            "`cos ledger -h` lists the verbs: new request set say ask answer decide inbox board show stats recall",
             "without LEDGER_DIR it uses the ledger of the git repo you are in")),
     )),
 )
@@ -340,7 +371,7 @@ ENV = """the environment cos reads
   COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
                           `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
-  REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
+  REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos and cos-doctor jobs
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
                           copies it into com.0xjgv.cos, whose host replies to the orchestrator's there
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
@@ -350,7 +381,8 @@ ENV = """the environment cos reads
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
-  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
+  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30),
+                          and with no write before `cos watchdog` tells a busy lead's chief
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
 
@@ -806,18 +838,15 @@ def _restate_problems(alert=False):
     except ingress.Error as e:
         return {"admin": f"restate admin: {e}"}
     problems = {}
-    # --alert calls no launchctl, so the hint names both domains: a LaunchAgent, or an admin's LaunchDaemon.
-    kick = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
-            f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{COS_LABEL}`)")
     # restate-server calls the endpoint it registered; while that is down, no handler runs.
     for d in served:
         uri = str(d.get("uri") or "").rstrip("/")
         try:
             ingress.request(f"{uri}/health", method="GET", timeout=5)
         except ingress.Error as e:
-            problems["endpoint"] = f"the Restate endpoint does not answer ({e}): no Restate handler runs: {kick}"
+            problems["endpoint"] = f"the Restate endpoint does not answer ({e}): no Restate handler runs: {KICK}"
     if not served:
-        problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + kick
+        problems["endpoint"] = "no deployment serves PR: run `cos durable register`, or " + KICK
     if "endpoint" not in problems and (running := _skew()):
         problems["build"] = (f"the Restate endpoint runs {running}, but cos {_build(__version__, __commit__)} is "
                              "installed: cos serve kept the code it started with; run `cos install-launchd --refresh` "
@@ -922,39 +951,72 @@ def _machine_problems(procs):
     return problems
 
 
+def _sweep_problems():
+    """The `cos serve` loops late, as one problem {"sweep": text}, since one hung cos serve stalls them all: a loop is
+    late when its <state root>/.sweeps/<name> stamp (`serve.stamp`) is older than the deadline it holds by
+    `serve.uptime()`, which stops while the machine sleeps and restarts at boot, since a machine asleep or off runs no
+    loop. A stamp that holds no deadline and uptime is skipped, and no stamp (cos serve never ran here) is no
+    problem."""
+    late, now = [], serve_loop.uptime()
+    for found in sorted((profile_config.state_root() / ".sweeps").glob("*")):
+        try:
+            deadline, at = found.read_text().split()
+            deadline, at, done = int(deadline), float(at), found.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        # An uptime past now's means a boot since the stamp: count from the boot.
+        if (now - at if at <= now else now) > deadline:
+            late.append(f"{found.name} (last pass {time.strftime('%Y-%m-%d %H:%M', time.localtime(done))}, "
+                        f"deadline {deadline} s)")
+    if not late:
+        return {}
+    loops = " and ".join([", ".join(late[:-1]), late[-1]] if len(late) > 1 else late)
+    return {"sweep": f"cos serve is hung or down here: its loop{'s' if len(late) > 1 else ''} {loops} "
+                     f"{'are' if len(late) > 1 else 'is'} late; its log is ~/.local/state/cos/cos-launchd.log; "
+                     f"restart it with {KICK}"}
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
     machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
     keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
-    so the next run sends it again."""
+    so the next run sends it again. cos serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock
+    beside the record holds its read to its write: two runs at once pop a problem up once. A lock it cannot take (an
+    unwritable state root) costs one line, not the problems."""
     record = profile_config.state_root() / ".doctor-alerted.json"
-    try:
-        alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
-    except (OSError, ValueError, TypeError):
-        alerted = set()
-    try:
-        person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
-            if set(problems) - alerted else None
-    except (TypeError, ValueError, AttributeError):
-        person = None
-    kept = alerted & set(problems)
-    for key, text in problems.items():
-        print(f"PROBLEM {text}")
-        if key in alerted:
-            continue
-        if isinstance(person, str) and person \
-                and _reason("send", "--notify", person, f"cos doctor: {text}") is not None:
-            kept.add(key)
-        else:
-            print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
-    if kept != alerted:
-        tmp = record.with_name(record.name + ".tmp")
+    with contextlib.ExitStack() as held:
         try:
             record.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(sorted(kept)) + "\n")
-            os.replace(tmp, record)
+            fcntl.flock(held.enter_context(record.with_suffix(".lock").open("a")), fcntl.LOCK_EX)
         except OSError as e:
-            print(f"cos doctor --alert: {e}", file=sys.stderr)
+            # The problems still print, and pop up, unlocked: two runs at once may pop one up twice.
+            print(f"cos doctor --alert: no lock ({e}); going on without it", file=sys.stderr)
+        try:
+            alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
+        except (OSError, ValueError, TypeError):
+            alerted = set()
+        try:
+            person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
+                if set(problems) - alerted else None
+        except (TypeError, ValueError, AttributeError):
+            person = None
+        kept = alerted & set(problems)
+        for key, text in problems.items():
+            print(f"PROBLEM {text}")
+            if key in alerted:
+                continue
+            if isinstance(person, str) and person \
+                    and _reason("send", "--notify", person, f"cos doctor: {text}") is not None:
+                kept.add(key)
+            else:
+                print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
+        if kept != alerted:
+            tmp = record.with_name(record.name + ".tmp")
+            try:
+                tmp.write_text(json.dumps(sorted(kept)) + "\n")
+                os.replace(tmp, record)
+            except OSError as e:
+                print(f"cos doctor --alert: {e}", file=sys.stderr)
     return 1 if problems else 0
 
 
@@ -1042,7 +1104,7 @@ def doctor(args):
     if args:
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs)})
+                       **_machine_problems(procs), **_sweep_problems()})
     problems = []
 
     def line(text, problem=False):
@@ -1114,7 +1176,7 @@ def doctor(args):
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
-    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale")):
+    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale"), ("auto_watchdog", "watchdog")):
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
     rex = shutil.which("rex")
@@ -1135,7 +1197,7 @@ def doctor(args):
              "run `reason-network setup` from this shell", problem=not on)
     for text, problem in _launch_lines():
         line(text, problem)
-    for text in {**_session_problems(procs), **_machine_problems(procs)}.values():
+    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems()}.values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

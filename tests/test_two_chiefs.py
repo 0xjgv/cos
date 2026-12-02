@@ -69,6 +69,21 @@ class TwoChiefsTests(unittest.TestCase):
         self.assertEqual(review_queue.chief_conversations(state / "cos-repo"), ["antigravity:a"])
         self.assertEqual(review_queue.chief_conversations(state / "cos-repo.codex"), ["codex:c"])
 
+    def test_a_chief_with_no_conversation_yet_is_not_sent_the_humans_answer(self):
+        # A Codex or agy chief's SessionStart fires at the human's first prompt, so until then chief.json names no
+        # conversation: the answer waits in the inbox, and never goes to the conversation before it.
+        os.environ["COS_STATE"] = str(self.root / "state")
+        me = {"pid": os.getpid(), "start": chief.started(os.getpid())}
+        for harness in ("agy", "codex"):
+            with self.subTest(harness), contextlib.redirect_stderr(io.StringIO()):
+                where = chief.home("cos-repo", harness)
+                where.mkdir(parents=True, exist_ok=True)
+                chief.write(where, {"procs": [me], "conv": None, "previous": "old", "harness": harness})
+                self.assertEqual(review_queue.chief_conversations(where), [])
+                with mock.patch.object(review_queue.effects, "conversation_address",
+                                       side_effect=AssertionError("no conversation to address")):
+                    self.assertEqual(review_queue.send_chief(where, "approve"), (False, ""))
+
     def race(self, rng, base):
         os.environ["COS_STATE"] = str(base / "state")
         # Two chiefs on two harnesses start in either order; each records itself, as `cos chief` does.

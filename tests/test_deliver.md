@@ -7,6 +7,16 @@ against stub `rex`,
 found through `session inspect` and read scoped to its session,
 with a live Reason session `delivered` with one send to its address looked up as its own conversation,
 and failed with no Reason session or a failed send;
+the pane's session off Reason sent nothing,
+its packet one `ledger ask <task> ... --to <lead> --key wake:<conv>:<id>` on the open task it leads (`LEDGER_DIR` its ledger, no `LEDGER_AS`),
+a new item for each request,
+and one `reason-network send --notify` pop-up to this machine's person naming the conversation,
+its ledger and task,
+the pane and `/mcp`,
+not sent again while kept;
+a session leading no task, or only a done one, only the pop-up;
+an unreadable ledger no item, said in the reply;
+a failed pop-up not kept, so the next request sends it;
 no pane,
 or a bare shell with no status records,
 and no Reason session resumed with `claude --resume <id> -- <packet>` in a new tab of the Rex session `cos-sessions` (the session made once, then a tab in it),
@@ -47,7 +57,8 @@ an unreadable board with no task found `unknown`, and a close that is null or no
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>`,
 `--stop-gate block|off`,
-`--auto-revive on|off` and `--auto-restart on|off` recorded with this machine's Reason person (each null until set),
+`--auto-revive on|off`,
+`--auto-restart on|off` and `--auto-watchdog on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`) refused with nothing changed;
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`; `--auto-watchdog` with no value or `0`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity.

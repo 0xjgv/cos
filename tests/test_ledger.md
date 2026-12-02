@@ -15,7 +15,8 @@ the SessionStart hook,
 `recall` of tagged notes,
 `ask --key` (an open item reused, conflicts refused, six concurrent processes opening one item),
 an event that is not v3 refused with its line and seq,
-`remind` (open reminders on the board, dropped when the task ends, bad input refused),
+the removed `remind` refused as an unknown verb,
+an old `remind` event in the log still loading (no `reminders` on the board, `show` rendering it),
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
 a `decision` event with `by: human` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written, `show` rendering it),
 and `ledger update` pointing at cos.
