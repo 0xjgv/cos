@@ -317,7 +317,8 @@ It takes a third of the rows at most, cut with a `… N more` row, and on a pane
 An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question, and a long option wraps under its own text): the question's text, then the list, then the to-do give way;
 a pane too short for the options even so drops them and the next row, shows `options hidden: enlarge the pane` above the keys, which then leave out Enter and `1`-`9`, and those and `a` record nothing and say so until the options fit.
 **Merge order** comes next: the ledger's open PRs in the order to merge them, one row each with its position, PR number, short title and status.
-PRs `cos queue` counts ready (ready by their PR object's last read, no `after=` hold, not held) come first, then the rest, each after the open tasks it waits on (`after=`, `wait_for`), ties by PR number; a merged or closed PR drops out.
+PRs that can merge now (ready by their PR object's last read, as `cos queue` reads it, with no `after=` hold, not held and not waiting) come first, then the rest, each after the open tasks it waits on (`after=`, a blocked task's `wait_for`, through tasks with no PR too), ties by PR number;
+a merged or closed PR drops out, and a PR rejected at its head shows `ready` until the chief marks it held or its head moves.
 The status is `held`, `conflict`, `failing`, `changes requested`, `threads open`, `comments open`, `checks running`, `waiting <task>`, `after <task>`, `ready`, `in review`, or `not read` before Restate has read the PR.
 It comes from the ledger's board and the Restate read the pane makes already, so it updates on the same ledger events and costs no `gh` call.
 The section is read-only: no key acts on its rows.
