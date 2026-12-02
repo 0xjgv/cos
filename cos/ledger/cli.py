@@ -1,5 +1,6 @@
 """ledger: tasks, leads, states, messages, and an inbox, kept per repo for a driver agent and its leads."""
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -15,10 +16,14 @@ from .. import __version__
 from . import model
 from .store import Store, Corrupt
 
+# By its path: a human.py earlier on sys.path (PYTHONPATH) must not stand in for the check.
+_spec = importlib.util.spec_from_file_location("human", Path(__file__).resolve().parents[1] / "bin" / "human.py")
+human = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(human)
+
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
-AGENT_MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
 
@@ -206,9 +211,40 @@ def cmd_answer(store, a):
     return {"item": a.item}, f"#{a.item} answered"
 
 
+def cleared(store, tid, item):
+    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
+    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
+    for path in (store.root / "asks").glob("*.json"):
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
+            continue
+        asked = state["ids"].get(tid)
+        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list) \
+                and item in asked:
+            return True
+    return False
+
+
+def under_chief(store):
+    """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
+    another session or a pane does not."""
+    try:
+        pids = {p.get("pid") for p in json.loads((store.root / "chief.json").read_text())["procs"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(pids & human.ancestors())
+
+
 def cmd_decide(store, a):
-    agent = next((k for k in AGENT_MARKERS if os.environ.get(k)), None)
-    need(not agent, "not_human", f"Only the human decides, and {agent} is set: an agent runs this; nothing recorded.")
+    if a.dialog is None:
+        why = human.not_human()
+        need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
+    else:
+        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
+             "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
@@ -224,7 +260,10 @@ def cmd_decide(store, a):
             need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
-        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human", "task": task, "item": a.id,
+        if a.check:
+            return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
+        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
+                                        "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
         written = [e]
@@ -458,7 +497,9 @@ def parser():
         A("--kind", required=True, choices=ITEM_KINDS), A("--reason"), A("--sha", help="the PR head it was made on"),
         A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
-        A("--text", help="the message --tell's item holds"))
+        A("--text", help="the message --tell's item holds"),
+        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
+        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))
