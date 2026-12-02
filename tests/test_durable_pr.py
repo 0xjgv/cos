@@ -613,11 +613,13 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(len(pops), 1)
         self.assertIn("cd /w/109/1 && claude --resume c109-1", pops[0])
         self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
+        self.settled(109, 2)
+        wait_until(lambda: self.state(109).get("missed", {}).get("key", s["wake_key"]) != s["wake_key"])
         self.assertEqual(len([e for e in self.sends(109) if e.startswith("send --notify")]), 1)
-        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send a109")]), 1)
-        self.assertNotEqual(self.state(109)["missed"]["key"], s["wake_key"])
+        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send a109")]), 2, "a new key reaches it")
         self.observe(109, "c3", sha="ccccccc3")
-        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send --notify")]), 2)
+        self.settled(109, 3)
+        wait_until(lambda: len([e for e in self.sends(109) if e.startswith("send --notify")]) == 2)
         self.assertEqual(set(self.state(109)["notified"]), {"aaaaaaa1", "ccccccc3"})
 
     def test_a_pr_that_turns_healthy_before_the_timeout_does_not_fail_over(self):

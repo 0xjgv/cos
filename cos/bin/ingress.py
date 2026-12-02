@@ -108,11 +108,6 @@ def objects(*names, keys=KEYS):
     return out
 
 
-OFFLINE = ("deliver failed", "gone", "send failed", "session ended", "resume failed", "no ack")
-BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME = ("no ack",)
-REVIVABLE = tuple(why for why in OFFLINE if why not in BACK_BY_ITS_OWN_PUSH_TAKE_OR_RESUME)
-
-
 class Push(TypedDict):
     sha: str
     at: int
@@ -175,8 +170,9 @@ def subscribers(state) -> List[Subscriber]:
 
 
 def walk(subs, owner, tried=(), first=None):
-    found = [s for s in subs if s["owner"] not in tried and (s["status"] == "active" or s["status"] == "offline"
-                                                            and (s.get("offline") or {}).get("why") in REVIVABLE)]
+    """The subscribers to offer a wake, in order: each not declined and not tried for it, an offline one too (its
+    session may be back), first first, then the owner while active."""
+    found = [s for s in subs if s["owner"] not in tried and s["status"] != "declined"]
     return sorted(found, key=lambda s: (s["owner"] != first, not (s["owner"] == owner and s["status"] == "active")))
 
 
