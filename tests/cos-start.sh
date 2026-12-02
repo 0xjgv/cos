@@ -346,7 +346,7 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 grep -q '^{ cat ' <<<"$out" && fail "rerun: rewrote the terms file: $out"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha owner=claude-code:chief-conv parent=me/cos-chief-home
+ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --settings $guard --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 # No playground yet: the lead opens a new one, cos-chief-leads, not the parent's tab.
@@ -461,7 +461,7 @@ done
 refuses "account Work" "cos-start: --account takes default or an account name, [a-z0-9][a-z0-9_-]*: 'Work'" \
   "${acct_args[@]}" --account Work
 refuses "account, codex lead" "cos-start: --account picks a Claude Code account: a codex lead takes none" \
-  "${acct_args[@]}" --account work --harness codex:gpt-6.1-sol
+  "${acct_args[@]}" --account work --harness codex:gpt-6.1-sol --why "a codex trial"
 [[ ! -e $tmp/tasks/acct ]] && ! git -C "$repo" rev-parse -q --verify feat-acct >/dev/null || fail "account refusals: changed state"
 rm -f "$tmp/log" "$tmp/config"
 CLAUDE_CONFIG_DIR="$tmp/chief config" start acct --account work >/dev/null || fail "--account work: exited $?"
@@ -586,7 +586,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $guard --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -602,7 +602,7 @@ done
 printf 'Run the skills.\n' >"$tmp/brief s.md"
 rm -f "$tmp/log"
 start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
-grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
 
 grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
@@ -613,7 +613,7 @@ done
 printf 'Prove it locally.\n' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"
-grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
 profile_heading='## Profile: poteto'
@@ -649,7 +649,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p --profile poteto >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=poteto harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "profile: no profile field: $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Poteto lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
@@ -682,8 +682,12 @@ printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\
   >"$HOME/.config/cos/profiles/trial/PROFILE.md"
 printf 'Try it.\n' >"$tmp/brief t.md"
 t_args=(t --repo "$repo" --branch feat-t --title "Lead t" --brief "$tmp/brief t.md" --done D)
-refuses "bad harness" "cos-start: unknown harness 'gpt'. Use one of: claude, codex" "${t_args[@]}" --profile trial --harness gpt:x
-refuses "harness, no model" "cos-start: invalid harness spec 'claude': expected harness:model[:effort]" "${t_args[@]}" --harness claude
+refuses "bad harness" "cos-start: unknown harness 'gpt'. Use one of: claude, codex" "${t_args[@]}" --profile trial --harness gpt:x --why trial
+refuses "harness, no model" "cos-start: invalid harness spec 'claude': expected harness:model[:effort]" "${t_args[@]}" --harness claude --why trial
+refuses "harness, no why" 'cos-start: --harness needs --why "<reason>": the pick and its reason go on the task' "${t_args[@]}" --harness claude:sonnet
+for bad in "" "  " $'one\ntwo'; do
+  refuses "--why '$bad'" "cos-start: --why takes the reason for the pick on one line: '$bad'" "${t_args[@]}" --harness claude:sonnet --why "$bad"
+done
 rm -f "$tmp/log"
 start t --profile trial >/dev/null || fail "user profile: exited $?"
 tmemory="$HOME/.config/cos/profiles/trial/memory"
@@ -691,7 +695,8 @@ grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPer
   fail "user profile: not its harness: $(cat "$tmp/log")"
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}]}} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
-grep -qF -- "profile=trial harness=claude:sonnet:high owner=" "$tmp/log" || fail "user profile: no harness field: $(cat "$tmp/log")"
+grep -qF -- "profile=trial harness=claude:sonnet:high model=claude-sonnet-5-5 effort=high owner=" "$tmp/log" ||
+  fail "user profile: no harness, model or effort field: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
 git -C "$repo" worktree add -q -b feat-w "$repo/.worktrees/feat-w"
 mkdir -p "$repo/.worktrees/feat-w/.claude/skills/wtonly"
@@ -703,16 +708,34 @@ start w --profile trial >/dev/null ||
 grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\",\"wtonly\":\"off\"}," "$tmp/log" ||
   fail "worktree skill: not turned off: $(cat "$tmp/log")"
 printf 'Try fable.\n' >"$tmp/brief u.md"
+over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human allows more, for one task: ledger ask <task> \"limit_override=claude-fable-*:max claude-fable-5-2 at max: <why>\" --to human"
+refuses "harness over the limits" "$over" u --repo "$repo" --branch feat-u --title "Lead u" --brief "$tmp/brief u.md" --done D \
+  --profile trial --harness claude:fable:max --why "a hard design"
+[[ ! -e $tmp/tasks/u ]] && ! git -C "$repo" rev-parse -q --verify feat-u >/dev/null || fail "harness over the limits: changed state"
 rm -f "$tmp/log"
-start u --profile trial --harness claude:fable:max >/dev/null || fail "harness override: exited $?"
-grep -qF -- "--model claude-fable-5-2 --effort max --permission-mode" "$tmp/log" || fail "harness override: $(cat "$tmp/log")"
-grep -qF -- "profile=trial harness=claude:fable:max owner=" "$tmp/log" || fail "harness override: field $(cat "$tmp/log")"
+start u --profile trial --harness claude:fable:high --why "a hard design" >/dev/null || fail "harness override: exited $?"
+grep -qF -- "--model claude-fable-5-2 --effort high --permission-mode" "$tmp/log" || fail "harness override: $(cat "$tmp/log")"
+grep -qF -- "profile=trial harness=claude:fable:high model=claude-fable-5-2 effort=high why=a hard design owner=" "$tmp/log" ||
+  fail "harness override: field $(cat "$tmp/log")"
+# Only a human's approval of an ask to the human naming the override and its effort allows it, for that task.
+printf 'Try fable at xhigh.\n' >"$tmp/brief fx.md"
+jq -n '{id: "fx", state: "todo", fields: {limit_override: "claude-fable-*:xhigh"}, history: [{kind: "ask", seq: 5, at: "T",
+  to: "human", text: "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}]}' >"$tmp/tasks/fx.json"
+refuses "an override no human approved" \
+  "cos-start: claude-fable-5-2 at effort xhigh is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human allows more, for one task: ledger ask fx \"limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: <why>\" --to human" \
+  fx --repo "$repo" --branch feat-fx --title "Lead fx" --brief "$tmp/brief fx.md" --done D --harness claude:fable:xhigh --why "subtle design"
+jq '.history += [{kind: "decision", seq: 6, at: "T", by: "human", verdict: "approve", n: 5}]' "$tmp/tasks/fx.json" >"$tmp/fx.new" &&
+  mv "$tmp/fx.new" "$tmp/tasks/fx.json"
+rm -f "$tmp/log"
+start fx --harness claude:fable:xhigh --why "subtle design" >/dev/null || fail "an approved override: exited $?"
+grep -qF -- "--model claude-fable-5-2 --effort xhigh --permission-mode" "$tmp/log" || fail "an approved override: $(cat "$tmp/log")"
 printf 'Try codex.\n' >"$tmp/brief v.md"
 rm -f "$tmp/log"
-start v --harness codex:gpt-6.1-sol >/dev/null || fail "codex harness: exited $?"
+start v --harness codex:gpt-6.1-sol --why "a codex trial" >/dev/null || fail "codex harness: exited $?"
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
-grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium owner=" "$tmp/log" || fail "codex harness: field $(cat "$tmp/log")"
+grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
+  fail "codex harness: field $(cat "$tmp/log")"
 cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md") ||
   fail "codex harness: terms not the Codex preface and lead.md: $(head -c 300 "$tmp/brief v.terms.md")"
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
@@ -738,7 +761,7 @@ got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}
 touch "$tmp/no-config"
 printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
 refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \
-  vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol
+  vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol --why trial
 rm "$tmp/no-config"
 # A profile's permission_mode sets the lead's (identities.py records it on the task from the worker's record,
 # covered in tests/test_directory.py).
@@ -769,11 +792,12 @@ grep -q 'profile=' <<<"$plain" && fail "plain dry run: a profile field: $plain"
   fail "default profile dry run: not --profile poteto's"
 [[ $(COS_DEFAULT_PROFILE=poteto start dp --profile trial --dry-run) == "$(start dp --profile trial --dry-run)" ]] ||
   fail "default profile: --profile trial did not win"
-grep -qF -- "profile=poteto harness=claude:fable:max owner=" <<<"$(COS_DEFAULT_PROFILE=poteto start dp --harness claude:fable:max --dry-run)" ||
+grep -qF -- "profile=poteto harness=claude:fable:high model=claude-fable-5-2 effort=high why=trial owner=" <<<"$(COS_DEFAULT_PROFILE=poteto start dp --harness claude:fable:high --why trial --dry-run)" ||
   fail "default profile: --harness did not override its harness"
 rm -f "$tmp/log"
 COS_DEFAULT_PROFILE=poteto start dp >/dev/null || fail "default profile: exited $?"
-grep -qF -- "sha=$sha profile=poteto harness=claude:opus:medium owner=" "$tmp/log" || fail "default profile: fields $(cat "$tmp/log")"
+grep -qF -- "sha=$sha profile=poteto harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=" "$tmp/log" ||
+  fail "default profile: fields $(cat "$tmp/log")"
 grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode" "$tmp/log" || fail "default profile: harness $(cat "$tmp/log")"
 grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "default profile: launch $(cat "$tmp/log")"
@@ -814,7 +838,8 @@ grep -qF -- "--model gpt-6.2-sol --effort high --task-file $tmp/brief sol.md --a
   fail "Sol: missing developer instructions: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "Sol: got a Claude flag"
 grep -qF -- "--env CODEX_HOME=$CODEX_HOME" "$tmp/log" || fail "Sol: lost the caller's Codex configuration"
-grep -qF -- "profile=poteto-sol harness=codex:gpt-6.2-sol:high owner=" "$tmp/log" || fail "Sol: missing ledger fields"
+grep -qF -- "profile=poteto-sol harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high owner=" "$tmp/log" ||
+  fail "Sol: missing ledger fields: $(cat "$tmp/log")"
 grep -qxF -- '## Poteto lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
 grep -qF -- "$sol_skill" "$tmp/brief sol.terms.md" || fail "Sol: missing Codex plugin path"
 cmp -s <(tail -n 3 "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n") || fail "Sol: inlined files out of order"
@@ -1037,13 +1062,25 @@ grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile rec
 ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
 grep -qF -- "--model claude-opus-5-5 --effort medium" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
 grep -qF -- "--settings $psettings" "$tmp/log" || fail "profile recover: no settings: $(cat "$tmp/log")"
-# --recover keeps the task's harness and refuses --harness.
+# --recover keeps the task's harness and refuses --harness and --why; a task with no model and effort recorded (one
+# started before cos recorded them) relaunches on its harness and records them.
 refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable
-jq '.fields.harness = "claude:sonnet:low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+refuses "recover --why" "cos-start: $usage" --recover r --why trial
+[[ $(jq -r '"\(.fields.model) \(.fields.effort)"' "$tmp/tasks/r.json") == "claude-opus-5-5 medium" ]] ||
+  fail "recover: no model and effort recorded: $(jq -c .fields "$tmp/tasks/r.json")"
+jq '.fields.harness = "claude:sonnet:low" | del(.fields.model, .fields.effort)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+grep -qF -- "model=claude-sonnet-5-5 effort=low owner=" "$tmp/log" || fail "harness recover: model and effort not recorded: $(cat "$tmp/log")"
+# The model ID and effort the task recorded win over its harness's alias.
+jq '.fields.harness = "claude:opus:medium" | .fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" &&
+  mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover >/dev/null || fail "recorded model recover: exited $?"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "recorded model recover: $(cat "$tmp/log")"
 # --recover takes the permission mode from the task's profile.
 jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
@@ -1091,6 +1128,14 @@ touch "$tmp/resumable"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
 [[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
+# A record on another model than the task's is relaunched, not resumed, so the unknown mode refuses before the refresh.
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-opus-5-5", "effort": "medium"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+: >"$tmp/workers"
+err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode, another model: exited 0"
+[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
+  fail "recover, unknown mode, another model: stderr $err"
+[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode, another model: refreshed the worktree"
 rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 # A task with no owner resumes as the caller, so the caller's record decides.
 jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
@@ -1130,4 +1175,45 @@ recover >/dev/null 2>"$tmp/err" || fail "recover, wt-impl fails: exited $?"
 [[ $(head -1 "$tmp/err") == "cos-start: wt-impl did not refresh $rwt: wt: fetch origin/feat-r failed" ]] ||
   fail "recover, wt-impl fails: stderr $(cat "$tmp/err")"
 rm "$tmp/wt-down"
+# A retired recorded model stops --recover before the refresh and any resume (a resume reruns its model too), and asks
+# the human which harness to relaunch on, once per key; --dry-run asks nothing.
+jq '.fields.model = "claude-3-opus-20240229" | .fields.effort = "high"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+gone="claude-3-opus-20240229 is retired, so the relaunch of r stopped; reply with the harness to relaunch on, then the chief sets model= and effort= on the task and reruns cos start --recover r"
+touch "$tmp/resumable"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+status=0
+err=$(recover --dry-run 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: $gone" && ! -e $tmp/log ]] || fail "retired model, dry run: exited $status with '$err', ran $(cat "$tmp/log" 2>/dev/null)"
+status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model: exited $status with '$err'"
+[[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
+  fail "retired model: want only the ask, ran $(cat "$tmp/log")"
+# A deleted profile stops it too: the model is checked before the profile is read.
+jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model, deleted profile: exited $status with '$err'"
+[[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
+  fail "retired model, deleted profile: want only the ask, ran $(cat "$tmp/log")"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+# Once the chief sets the human's pick on the task, a conversation whose rex-agents record runs another model or effort
+# is relaunched on the task's, not resumed (a resume reruns the record's); one on the task's resumes.
+jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-3-opus-20240229", "effort": "high"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+out=$(recover) || fail "another model recover: exited $?"
+grep -qxF "cos-start: r's conversation runs claude-3-opus-20240229 at effort high, not the task's claude-sonnet-5-5 at effort low: relaunching it, not resuming it" <<<"$out" ||
+  fail "another model recover: no reason: $out"
+grep -q '^rex-agents resume' "$tmp/log" && fail "another model recover: resumed: $(cat "$tmp/log")"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "another model recover: $(cat "$tmp/log")"
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-sonnet-5-5", "effort": "low"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "same model recover: not resumed"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 echo "cos-start: ok"

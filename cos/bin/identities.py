@@ -95,6 +95,16 @@ def worker_conversation(owner, name):
     return record_conversation(worker_record(owner, name))
 
 
+def other_model(owner, name, model, effort):
+    """The model and effort a resume of the worker reruns, from its record ("<model> at effort <effort>"), when they
+    are not model and effort; None when they are, or when model, effort or the record's model is missing."""
+    rec = worker_record(owner, name)
+    ran = rec.get("model"), rec.get("effort")
+    if not (model and effort and isinstance(ran[0], str) and ran[0]) or ran == (model, effort):
+        return None
+    return f"{ran[0]} at effort {ran[1]}"
+
+
 def task_worker(ledger, task):
     fields = task["fields"]
     name = task.get("lead") or task["id"]

@@ -22,6 +22,9 @@ class HarnessTests(unittest.TestCase):
         for spec, want in (("claude:fable:high", ("claude-fable-5-2", "high")),
                            ("claude:sonnet", ("claude-sonnet-5-5", "medium")),
                            ("Claude:claude-opus-5-5:max", ("claude-opus-5-5", "max")),
+                           ("claude:opus:ultra", ("claude-opus-5-5", "ultra")),
+                           ("codex:gpt-6.1-sol:none", ("gpt-6.1-sol", "none")),
+                           ("codex:gpt-6.1-sol:minimal", ("gpt-6.1-sol", "minimal")),
                            ("codex:gpt-6.1-sol:xhigh", ("gpt-6.1-sol", "xhigh"))):
             got = profiles.parse_harness(spec)
             self.assertEqual((got["model"], got["effort"]), want, spec)
@@ -32,7 +35,11 @@ class HarnessTests(unittest.TestCase):
                             ("claude:opus:high:x", "invalid harness spec 'claude:opus:high:x': expected harness:model[:effort]"),
                             ("claude::high", "invalid harness spec 'claude::high': empty segment"),
                             ("cursor:x", "unknown harness 'cursor'. Use one of: claude, codex"),
-                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of low, medium, high, xhigh, max"),
+                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            # `none` and `minimal` are Codex's: `claude --effort` takes neither.
+                            ("claude:opus:none", "invalid harness spec 'claude:opus:none': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("claude:fable:minimal", "invalid harness spec 'claude:fable:minimal': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("codex:gpt-6.1-sol:huge", "invalid harness spec 'codex:gpt-6.1-sol:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
                             ("claude:gpt-6", "unknown claude model 'gpt-6': use fable, opus, sonnet, haiku or a claude-* ID"),
                             ("codex:opus", "unknown codex model 'opus': use a gpt-* ID")):
             with self.assertRaises(profiles.Error, msg=spec) as caught:
@@ -221,9 +228,127 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual([p["user"] for p in profiles.listing() if p["name"] == "poteto"], [True])
 
     def test_harness_alone_and_override(self):
-        self.assertEqual(profiles.resolve(harness="claude:fable:max")["settings"], {})
+        self.assertEqual(profiles.resolve(harness="claude:fable:high")["settings"], {})
         self.profile("trial", "harness: claude:sonnet:high\n")
         self.assertEqual(profiles.resolve("trial", harness="claude:haiku:low")["model"], "claude-haiku-5-5")
+
+    def limits(self, text):
+        (self.config / "cos").mkdir(parents=True, exist_ok=True)
+        (self.config / "cos/limits.json").write_text(text)
+
+    def refused(self, spec, task=None):
+        with self.assertRaises(profiles.Error, msg=spec) as caught:
+            profiles.resolve(harness=spec, task=task)
+        return str(caught.exception)
+
+    def test_the_default_limits_cap_fable_at_high_and_every_model_at_xhigh(self):
+        path = self.config / "cos/limits.json"
+        self.assertEqual(self.refused("claude:opus:max"),
+                         f"claude-opus-5-5 at effort max is over the limits in {path}: *:xhigh; only the human allows "
+                         f'more, for one task: ledger ask <task> "limit_override=claude-opus-5-5:max claude-opus-5-5 '
+                         f'at max: <why>" --to human')
+        self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("claude:opus:ultra"))
+        self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("codex:gpt-6.1-sol:max"))
+        self.assertIn(f"over the limits in {path}: claude-fable-*:high;", self.refused("claude:fable:xhigh"))
+        # `*` applies only to a model no other pattern matches: fable at max breaks its own rule alone.
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:max"))
+        for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet"):
+            self.assertEqual(profiles.resolve(harness=spec)["harness"], spec if spec.count(":") == 2 else spec + ":medium")
+        self.profile("big", "harness: claude:opus:max\n")
+        with self.assertRaisesRegex(profiles.Error, "over the limits"):
+            profiles.resolve("big")
+
+    def test_a_user_limits_file_replaces_the_default(self):
+        path = self.config / "cos/limits.json"
+        self.limits('{"version": 1, "max_effort": {"claude-opus-*": "medium", "gpt-*": "none"}}')
+        self.assertIn(f"over the limits in {path}: claude-opus-*:medium;", self.refused("claude:opus:high"))
+        self.assertIn(": gpt-*:none;", self.refused("codex:gpt-6.1-sol:minimal"))
+        # A model no pattern matches is uncapped.
+        self.assertEqual(profiles.resolve(harness="claude:fable:ultra")["effort"], "ultra")
+        self.assertEqual(profiles.resolve(harness="codex:gpt-6.1-sol:none")["effort"], "none")
+        self.assertEqual(profiles.resolve(harness="claude:opus:low")["effort"], "low")
+
+    def test_star_caps_only_a_model_no_other_pattern_matches(self):
+        self.limits('{"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}')
+        self.assertEqual(profiles.resolve(harness="codex:gpt-6.2-astra:max")["effort"], "max")
+        self.assertIn(": gpt-6.2-astra*:max;", self.refused("codex:gpt-6.2-astra:ultra"))
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:xhigh"))
+        self.assertIn(": *:xhigh;", self.refused("claude:opus:max"))
+        # Among the other matching patterns the strictest cap wins.
+        self.limits('{"version": 1, "max_effort": {"gpt-*": "max", "gpt-6.2-astra*": "high", "*": "low"}}')
+        self.assertIn(": gpt-6.2-astra*:high;", self.refused("codex:gpt-6.2-astra:xhigh"))
+        self.assertEqual(profiles.resolve(harness="codex:gpt-6.2-astra:high")["effort"], "high")
+
+    def test_a_malformed_limits_file_refuses_every_launch(self):
+        path = self.config / "cos/limits.json"
+        for text in ("{", "[]", '{"version": 2, "max_effort": {}}', '{"version": true, "max_effort": {}}',
+                     '{"version": 1}', '{"version": 1, "max_effort": ["*"]}',
+                     '{"version": 1, "max_effort": {"*": "huge"}}', '{"version": 1, "max_effort": {"*": 3}}'):
+            self.limits(text)
+            message = self.refused("claude:opus:low")
+            self.assertIn(str(path), message, text)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(profiles.main(["resolve"]), 1, text)
+
+    def test_only_a_human_approved_override_allows_its_effort_for_its_own_task(self):
+        path = self.config / "cos/limits.json"
+        ask = {"kind": "ask", "seq": 5, "to": "human", "options": [],
+               "text": "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}
+        approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
+        task = {"id": "t1", "fields": {}, "history": [ask, approve]}
+        self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
+        # The human allowed xhigh and nothing higher: `*` is set aside for fable, and the grant caps it.
+        self.assertEqual(self.refused("claude:fable:max", task),
+                         f"claude-fable-5-2 at effort max is over the limits in {path}: "
+                         f"limit_override=claude-fable-*:xhigh, approved for this task; only the human allows more, "
+                         f'for one task: ledger ask t1 "limit_override=claude-fable-*:max claude-fable-5-2 at max: '
+                         f'<why>" --to human')
+        # A grant above `*` holds for its model alone, and the highest of two grants wins.
+        maxed = dict(task, history=[dict(ask, text="limit_override=claude-fable-*:max fable at max: proof"), approve,
+                                    dict(ask, seq=7, text="limit_override=claude-fable-*:high"), dict(approve, n=7)])
+        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=maxed)["effort"], "max")
+        self.assertIn(": *:xhigh;", self.refused("claude:opus:max", maxed))
+        self.assertIn('ledger ask t2 "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: <why>" --to human',
+                      self.refused("claude:fable:xhigh", {"id": "t2", "fields": {}, "history": []}))
+        for label, history, fields in (
+                ("a task field", [], {"limit_override": "claude-fable-*:xhigh"}),
+                ("no decision", [ask], {}),
+                ("a rejection", [ask, dict(approve, verdict="reject")], {}),
+                ("another item", [ask, dict(approve, n=4)], {}),
+                ("an ask to the chief", [dict(ask, to="driver"), approve], {}),
+                ("an unknown effort", [dict(ask, text="limit_override=claude-fable-*:huge"), approve], {}),
+                ("a lower effort", [dict(ask, text="limit_override=claude-fable-*:high"), approve], {}),
+                # The chief's AskUserQuestion records the human's own text as an approve with it as the reason.
+                ("an approve with a reason", [ask, dict(approve, reason="no, keep it at high")], {}),
+                # cos queue records picking any option as an approve, with the option's id as its reason.
+                ("an ask with options", [dict(ask, options=["lift: run it", "keep: stay at high"]),
+                                         dict(approve, reason="keep")], {})):
+            self.assertIn("over the limits", self.refused("claude:fable:xhigh", {"id": "t1", "fields": fields,
+                                                                                 "history": history}), label)
+
+    def test_resolve_reads_the_task_from_stdin(self):
+        task = {"id": "t1", "history": [{"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-opus-*:max"},
+                                        {"kind": "decision", "by": "human", "verdict": "approve", "n": 5}]}
+        for stdin, want in ((json.dumps(task), 0), ("", 1), ('{"error": "unknown_task"}', 1), ("[]", 1)):
+            with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(profiles.main(["resolve", "--harness", "claude:opus:max", "--task", "-"]), want, stdin)
+
+    def test_a_retired_model_is_unavailable(self):
+        for spec in ("claude:claude-3-opus-20240229", "claude:claude-2.1:high", "claude:claude-instant-1.2:max"):
+            with self.assertRaises(profiles.Unavailable, msg=spec) as caught:
+                profiles.resolve(harness=spec, task={"id": "t1", "history": []})
+            self.assertIn(spec.split(":")[1] + " is retired", str(caught.exception))
+            self.assertIn("cos start --recover t1", str(caught.exception))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(profiles.main(["resolve", "--harness", spec]), 4, spec)
+            self.assertIn("is retired", err.getvalue())
+        self.assertFalse(profiles.retired("claude-opus-5-5"))
+        self.assertTrue(profiles.retired("claude-3-opus-20240229"))
+        # A given harness is checked before the profile is read, so a recover whose profile is gone still stops.
+        with self.assertRaises(profiles.Unavailable):
+            profiles.resolve("no-such", harness="claude:claude-3-opus-20240229:low")
 
 
 if __name__ == "__main__":

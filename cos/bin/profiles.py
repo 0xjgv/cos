@@ -1,7 +1,9 @@
 """Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
 
-`profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>]` prints the launch cos start needs, as JSON.
+`profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
+JSON; `--task -` reads the task's `ledger show --json` from stdin, for the efforts a human allowed it.
 """
+import fnmatch
 import json
 import os
 import re
@@ -12,7 +14,11 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
+# The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
+LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
+# shortcut: models their maker no longer serves; add one when it retires.
+RETIRED = ("claude-2*", "claude-instant-*", "claude-3-*")
 # shortcut: hand map, update when a model ships.
 CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
                  "haiku": "claude-haiku-5-5"}
@@ -30,6 +36,10 @@ class Error(Exception):
 
 class ModeError(Error):
     """An unknown permission_mode: profiles.py resolve exits 3, so cos start --recover can refuse it alone."""
+
+
+class Unavailable(Error):
+    """A retired model: profiles.py resolve exits 4, so cos start --recover asks the human before it resumes."""
 
 
 def user_config():
@@ -95,14 +105,77 @@ def parse_harness(spec):
     harness, model, effort = parts[0].lower(), parts[1], parts[2] if len(parts) == 3 else "medium"
     if harness not in ("claude", "codex"):
         raise Error(f"unknown harness '{parts[0]}'. Use one of: claude, codex")
-    if effort not in EFFORTS:
-        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(EFFORTS)}")
+    # `none` and `minimal` are Codex's alone: `claude --effort` takes neither.
+    efforts = [e for e in EFFORTS if harness == "codex" or e not in ("none", "minimal")]
+    if effort not in efforts:
+        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(efforts)}")
     model_id = CLAUDE_MODELS.get(model, model) if harness == "claude" else model
     if harness == "claude" and not model_id.startswith("claude-"):
         raise Error(f"unknown claude model '{model}': use {', '.join(CLAUDE_MODELS)} or a claude-* ID")
     if harness == "codex" and not model_id.startswith("gpt-"):
         raise Error(f"unknown codex model '{model}': use a gpt-* ID")
     return {"harness": f"{harness}:{model}:{effort}", "kind": harness, "model": model_id, "effort": effort}
+
+
+def retired(model):
+    return any(fnmatch.fnmatchcase(model, pattern) for pattern in RETIRED)
+
+
+def unavailable_text(task, model):
+    """The ask to the human when a relaunch's model is retired; cos start --recover and cos revive file it."""
+    return (f"{model} is retired, so the relaunch of {task} stopped; reply with the harness to relaunch on, then the "
+            f"chief sets model= and effort= on the task and reruns cos start --recover {task}")
+
+
+def limits():
+    """The limits file's path and its caps, {pattern: effort}: the human's file, else LIMITS."""
+    path = user_config() / "limits.json"
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        data = LIMITS
+    except (OSError, ValueError) as e:
+        raise Error(f"cannot read the limits in {path}, so cos launches nothing: {e}")
+    version = data.get("version") if isinstance(data, dict) else None
+    caps = data.get("max_effort") if type(version) is int and version == 1 else None  # JSON true is no version
+    if not isinstance(caps, dict) or not all(cap in EFFORTS for cap in caps.values()):
+        raise Error(f"malformed limits in {path}, so cos launches nothing: want "
+                    f"{{\"version\": 1, \"max_effort\": {{\"<model pattern>\": \"<{'|'.join(EFFORTS)}>\"}}}}")
+    return path, caps
+
+
+def approved(task):
+    """The (pattern, effort) pairs a human allowed for this task: each `limit_override=<pattern>:<effort>` in an ask to
+    the human, with no options, that a human decision (cos decide) approved with no reason. A task field grants
+    nothing, nor an ask with options (cos queue records picking any of them as an approve), nor an approve with a
+    reason (the chief's AskUserQuestion records the human's own text as one)."""
+    history = (task or {}).get("history") or []
+    asks = {e.get("seq"): e.get("text") or "" for e in history
+            if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
+    return [(pattern, effort) for e in history
+            if e.get("kind") == "decision" and e.get("by") == "human" and e.get("verdict") == "approve"
+            and not e.get("reason") and e.get("n") in asks
+            for pattern, effort in re.findall(r"limit_override=(\S+):([a-z]+)", asks[e["n"]]) if effort in EFFORTS]
+
+
+def check_limits(model, effort, task):
+    """Refuses the model at an effort over its cap: the highest effort a human allowed this task for it, else the
+    strictest rule that matches it, where a pattern that is exactly `*` caps only a model no other pattern matches."""
+    path, caps = limits()
+    grants = [(p, cap) for p, cap in approved(task) if fnmatch.fnmatchcase(model, p)]
+    if grants:
+        pattern, cap = max(grants, key=lambda g: EFFORTS.index(g[1]))
+        rules = [(f"limit_override={pattern}:{cap}, approved for this task", pattern, cap)]
+    else:
+        matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
+        rules = [(f"{p}:{caps[p]}", p, caps[p]) for p in matched]
+    broken = sorted((r for r in rules if EFFORTS.index(r[2]) < EFFORTS.index(effort)), key=lambda r: EFFORTS.index(r[2]))
+    if broken:
+        pattern = model if broken[0][1] == "*" else broken[0][1]
+        ask = (f'ledger ask {(task or {}).get("id") or "<task>"} "limit_override={pattern}:{effort} {model} at {effort}: '
+               f'<why>" --to human')
+        raise Error(f"{model} at effort {effort} is over the limits in {path}: {', '.join(r[0] for r in broken)}; "
+                    f"only the human allows more, for one task: {ask}")
 
 
 def state_root():
@@ -208,14 +281,22 @@ def inline_files(name, entries, plugin):
     return found
 
 
-def resolve(name="", harness=None, worktree=None):
+def resolve(name="", harness=None, worktree=None, task=None):
+    def launchable(spec):
+        out = parse_harness(spec)
+        if retired(out["model"]):
+            raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
+        return out
+    # A given harness before the profile, so a retired model stops a recover whose profile is gone.
+    out = launchable(harness) if harness else None
     meta, path, terms = {}, None, ""
     if name:
         path = find(name)
         meta, terms = parse(path)
-    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
+    out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
     out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
                permission_mode=meta.get("permission_mode", ""))
+    check_limits(out["model"], out["effort"], task)
     if not name:
         return out
     if out["kind"] != "claude":
@@ -234,13 +315,22 @@ def resolve(name="", harness=None, worktree=None):
 
 
 def main(argv):
-    usage = "usage: profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>]"
+    usage = "usage: profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]"
     if not argv or argv[0] != "resolve":
         print(usage, file=sys.stderr)
         return 2
-    name, opts, rest = "", {}, argv[1:]
+    name, opts, rest, task = "", {}, argv[1:], None
     while rest:
-        if rest[0] in ("--harness", "--worktree") and len(rest) >= 2:
+        if rest[:2] == ["--task", "-"]:
+            try:
+                task = json.loads(sys.stdin.read() or "null")
+            except ValueError:
+                task = None
+            # A new task's ledger show prints {"error": "unknown_task"}: no task yet.
+            if not isinstance(task, dict) or "error" in task:
+                task = None
+            rest = rest[2:]
+        elif rest[0] in ("--harness", "--worktree") and len(rest) >= 2:
             opts[rest[0][2:]], rest = rest[1], rest[2:]
         elif not name and not rest[0].startswith("-"):
             name, rest = rest[0], rest[1:]
@@ -248,10 +338,13 @@ def main(argv):
             print(usage, file=sys.stderr)
             return 2
     try:
-        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"))))
+        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"), task)))
     except ModeError as e:
         print(e, file=sys.stderr)
         return 3
+    except Unavailable as e:
+        print(e, file=sys.stderr)
+        return 4
     except (Error, OSError) as e:
         print(e, file=sys.stderr)
         return 1
