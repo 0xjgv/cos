@@ -24,6 +24,7 @@ class HarnessTests(unittest.TestCase):
                            ("Claude:claude-opus-5-5:max", ("claude-opus-5-5", "max")),
                            ("claude:opus:ultra", ("claude-opus-5-5", "ultra")),
                            ("codex:gpt-6.1-sol:none", ("gpt-6.1-sol", "none")),
+                           ("codex:gpt-6.1-sol:minimal", ("gpt-6.1-sol", "minimal")),
                            ("codex:gpt-6.1-sol:xhigh", ("gpt-6.1-sol", "xhigh"))):
             got = profiles.parse_harness(spec)
             self.assertEqual((got["model"], got["effort"]), want, spec)
@@ -34,7 +35,11 @@ class HarnessTests(unittest.TestCase):
                             ("claude:opus:high:x", "invalid harness spec 'claude:opus:high:x': expected harness:model[:effort]"),
                             ("claude::high", "invalid harness spec 'claude::high': empty segment"),
                             ("cursor:x", "unknown harness 'cursor'. Use one of: claude, codex"),
-                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
+                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            # `none` and `minimal` are Codex's: `claude --effort` takes neither.
+                            ("claude:opus:none", "invalid harness spec 'claude:opus:none': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("claude:fable:minimal", "invalid harness spec 'claude:fable:minimal': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("codex:gpt-6.1-sol:huge", "invalid harness spec 'codex:gpt-6.1-sol:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
                             ("claude:gpt-6", "unknown claude model 'gpt-6': use fable, opus, sonnet, haiku or a claude-* ID"),
                             ("codex:opus", "unknown codex model 'opus': use a gpt-* ID")):
             with self.assertRaises(profiles.Error, msg=spec) as caught:
