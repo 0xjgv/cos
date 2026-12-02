@@ -169,7 +169,7 @@ class Board(unittest.TestCase):
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout.splitlines(), [
-            "restate: oldest PR read 2m ago",
+            "restate: oldest PR read 2m ago; e never read",
             "inbox: human 1",
             "needs the human:",
             "  1 ask for the human, oldest 10m: Which port?; run: cos queue --next",

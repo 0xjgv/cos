@@ -42,6 +42,7 @@ MAX_THREADS = 10
 SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
+POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # the poller's read of each owner's PRs
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
@@ -272,6 +273,17 @@ def ago(seconds):
         if seconds >= size:
             return f"{seconds // size}{unit}"
     return f"{seconds}s"
+
+
+def stale(s, now):
+    """Why a PR's last read s (its PR object's last; None for none) is not current: "never read", or "not read <age>"
+    once it is two of the poller's reads (POLL_S) old; None while current or once a read found it merged or closed."""
+    if (s or {}).get("state") in ("MERGED", "CLOSED"):
+        return None
+    at = epoch((s or {}).get("read_at") or "")
+    if at is None:
+        return "never read"
+    return f"not read {ago(now - at)}" if now - at >= 2 * POLL_S else None
 
 
 def pr_key(url):

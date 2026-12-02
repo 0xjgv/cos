@@ -20,8 +20,10 @@ The Restate rows and each PR's state (its PR object's last read) come from one q
 field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
 Live or gone comes from rex-agents status --all for a lead's pane and reason-network who as the conversation
 for its address; a failed read shows unknown.
-A row is flagged when a session woken for an open (or unread) PR is gone or unknown, or when a woken
-lead's pane is live with no Reason session (cos cannot reach it).
+A PR row is flagged when a session woken for it, open or unread, is gone or unknown, or is a lead whose pane is
+live with no Reason session (cos cannot reach it), and when a session is woken for it and its PR object's last read
+is missing (never read) or two polls (COS_POLL_S) old (not read <age>). A pushed branch with no PR wakes no one, so
+its row is never flagged.
 
 Events, newest first: each ledger's wakes.jsonl line (wakes and their outcomes) and each
 inbox item cos opened as `heartbeat` (alerts such as no-worker:, waiting:, and resume asks).
@@ -40,6 +42,7 @@ import json
 import os
 import secrets
 import sys
+import time
 from http.server import HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -250,25 +253,28 @@ def report():
     for e in events:
         if e["kind"] == "alert" and e["status"] == "open" and e["pr"]:
             alerts.setdefault(e["pr"], []).append(e["alert"])
-    out = []
+    out, now = [], time.time() if objects is not None else None
     for key, row in rows.items():
-        out.append(finish(row, last.get(key), alerts.get(key) or []))
+        out.append(finish(row, last.get(key), alerts.get(key) or [], now))
     out.sort(key=lambda r: (not r["flags"], not r["state"], r["label"].lower()))
     events.sort(key=lambda e: e["at"], reverse=True)
     return out, events, problems, restate
 
 
-def finish(row, wake, alerts):
+def finish(row, wake, alerts, now):
+    """The row's JSON; now is the time of the Restate read, None when it failed (its PR reads are unknown)."""
     s = row["snapshot"] or {}
     m = prstate.URL.search(row["url"])
     label = f"{m[1]}/{m[2]}#{m[3]}" if m else row["url"].split("github.com/", 1)[-1].replace("/tree/", ":")
     hows = [w["how"] for w in row["watch"]]
     for w in row["watch"]:
         w.setdefault("woken", w["how"] == "ledger task")
-    flags = [f"{w['how']} owner {w['status']}" for w in row["watch"]
-             if w["woken"] and w.get("status") in ("gone", "unknown") and s.get("state", "OPEN") == "OPEN"]
-    flags += [f"{w['how']} owner has no Reason session" for w in row["watch"]
-              if w["woken"] and w.get("detail") == "pane live, no Reason session" and s.get("state", "OPEN") == "OPEN"]
+    woken = [w for w in row["watch"] if w["woken"] and m and s.get("state", "OPEN") == "OPEN"]  # a branch wakes no one
+    flags = [f"{w['how']} owner {w['status']}" for w in woken if w.get("status") in ("gone", "unknown")]
+    flags += [f"{w['how']} owner has no Reason session" for w in woken
+              if w.get("detail") == "pane live, no Reason session"]
+    late = prstate.stale(row["snapshot"], now) if woken and now is not None else None
+    flags += [late] if late else []
     return {
         "key": row["key"], "url": row["url"] if m else "", "label": label, "number": int(m[3]) if m else None,
         "title": s.get("title") or "", "branch": s.get("branch") or next(

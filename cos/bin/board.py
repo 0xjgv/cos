@@ -139,7 +139,10 @@ def show_tasks(board, env, objects, live, one_line):
         print("live: PRs from GitHub, read now")
     else:
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
-        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}")
+        now = time.time()
+        late = [f"; {t['id']} {why}" for t, *_ in rows if prstate.pr_key((t.get("fields") or {}).get("pr"))
+                and (why := prstate.stale(prs.get(t["id"]), now))]
+        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
     print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))
     return 0

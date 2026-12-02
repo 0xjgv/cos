@@ -172,9 +172,10 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#2"]["flags"], ["ledger task owner gone"])
         self.assertEqual(rows["o/r#2"]["alerts"], ["no-worker:b"])
         self.assertEqual(rows["o/r#5"]["flags"], [], "a declined subscriber's gone session is not woken")
-        self.assertEqual(rows["o/r:c6"]["flags"], ["restate:push owner unknown"])
+        self.assertEqual(rows["o/r:c6"]["flags"], [], "a pushed branch with no PR wakes no one")
         self.assertEqual(rows["o/r:c6"]["watch"][0]["detail"], "reason-network who failed")
-        self.assertEqual([x["label"] for x in d["rows"]][:2], ["o/r#2", "o/r:c6"])
+        self.assertEqual(rows["o/r#4"]["flags"], ["never read"])
+        self.assertEqual([x["label"] for x in d["rows"]][:2], ["o/r#2", "o/r#4"])
         text = self.cos("watches").stdout.splitlines()
         self.assertTrue(text[0].startswith("o/r#2  LEDGER TASK OWNER GONE  ledger task cos-x/b gone"), text[0])
 
@@ -199,7 +200,7 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#5"]["flags"], [], "a PR no session gets the wakes of is not watched")
         self.assertEqual((rows["o/r:old"]["watch"][0]["status"], rows["o/r:old"]["flags"]), ("gone", []),
                          "a pushed branch with no PR wakes no one")
-        self.assertTrue(self.cos("watches").stdout.startswith("o/r#2  LEDGER TASK OWNER GONE"))
+        self.assertIn("o/r#11  NEVER READ  restate:watch", self.cos("watches").stdout)
 
     def test_a_lead_pane_with_no_reason_session_is_flagged(self):
         (self.tmp / "who-conv-a").unlink()
@@ -244,7 +245,8 @@ class Watches(unittest.TestCase):
         self.assertIn(f"restate:push (owner) active live {live} me/live@m", text)
         self.assertIn(f"PR timeline {timeline} pending k1 to me/live@m", text)
         self.assertEqual(rows["o/r#11"]["how"], "restate:watch")
-        self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone"], "an active subscriber that is gone")
+        self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone", "never read"],
+                         "an active subscriber that is gone")
         self.assertEqual([w["how"] for w in rows["o/r#5"]["watch"]], ["restate:push"])
         two = rows["o/r#2"]
         self.assertEqual((two["how"], two["flags"][-1]), ("ledger task + restate:push", "restate:push owner unknown"),
@@ -267,7 +269,8 @@ class Watches(unittest.TestCase):
                          [("claude-code:gone", "gone", True)], "a ledger's binding with no conversation is dropped")
         self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#9"]["watch"]],
                          [("claude-code:live", "live", True), ("claude-code:gone", "gone", False)])
-        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#9"]["flags"]), (["restate:push owner gone"], []))
+        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#9"]["flags"]),
+                         (["restate:push owner gone", "never read"], ["never read"]))
 
     def test_each_pr_state_is_its_pr_objects_last_read(self):
         self.admin.lasts = last_rows(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))
