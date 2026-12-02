@@ -158,11 +158,13 @@ HELP = (
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]",
+            "[--profile <name>|default] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] [--code-mode] "
+            "[--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
-            "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
+            "`--profile <name>` takes one from `cos profiles`; `--harness <spec> --why <reason>` sets the model and effort, "
+            "within the limits in ~/.config/cos/limits.json",
             "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
