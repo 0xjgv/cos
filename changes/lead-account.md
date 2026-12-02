@@ -1,7 +1,0 @@
-`cos start --account <name>|default` runs a Claude lead on one Claude Code account for its whole life: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all (`~/.claude` and `~/.claude.json`).
-With no `--account`, a lead runs on `COS_LEAD_CONFIG`, else on the caller's `CLAUDE_CONFIG_DIR`, else on `default`, as before.
-An unknown account is refused before any change, naming the missing file and the accounts that exist; `--account` for a Codex lead and with `--recover` is refused too.
-The task records `account=<dir>` or `account=default`, and `cos start --recover` relaunches on it whatever `COS_LEAD_CONFIG` its caller has; before, it took the caller's.
-`cos doctor` checks `COS_LEAD_CONFIG` and each `~/.claude-*` holding `.claude.json` as an account: a problem when not logged in or without `reason-network`, a note without `pstack@cursor-plugins`, besides the claim hooks it checked already.
-`cos cost`, `cos distill` and `cos audit` read transcripts under `~/.claude` and each `~/.claude-*` directory too, from the one list `cos teammate host`'s resume and `cos improve` now share (`actions.homes()`), so `cos improve` reads every `~/.claude-*`, not only `~/.claude-work`.
-`cos restart-stale` and `cos watchdog` find a lead's session registry and transcript under the same homes, so a lead on `~/.claude-work` is restarted when stale and watched when quiet.
