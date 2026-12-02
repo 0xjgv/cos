@@ -59,6 +59,7 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
+on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),

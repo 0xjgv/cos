@@ -7,6 +7,7 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
+import datetime
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -1033,6 +1034,26 @@ class DoctorTests(unittest.TestCase):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
                 self.assertEqual(list(cli._sweep_problems()), want, up)
+
+    def test_a_failed_or_stale_distill_on_the_orchestrator_is_a_problem_popped_up_once(self):
+        day = lambda ago: (datetime.date.today() - datetime.timedelta(days=ago)).isoformat()
+        (self.state / ".distill-ran").write_text(day(8) + "\n")
+        self.assertEqual(self.doctor("--alert").stdout, "", "a run 8 days ago is on time")
+        (self.state / ".distill-failed").write_text("2026-11-28 3\n")
+        failed = f"PROBLEM cos distill failed on 2026-11-28 (3 attempts); see {self.state}/distill/2026-11-28.log"
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout), (1, failed + "\n"))
+        self.assertEqual(self.pops(), ["cos doctor: " + failed.removeprefix("PROBLEM ")])
+        self.assertIn(failed, self.problems(self.doctor()))
+        (self.state / ".distill-failed").unlink()
+        (self.state / ".distill-ran").write_text(day(9) + "\n")
+        stale = (f"PROBLEM cos distill last ran on {day(9)}, over 8 days ago; see cos serve's log "
+                 "~/.local/state/cos/cos-launchd.log")
+        self.assertEqual(self.doctor("--alert").stdout, stale + "\n")
+        self.assertEqual(len(self.pops()), 1, "one key for both: a failed day that turns stale pops up once")
+        (self.state / "machine.json").write_text(LAPTOP)
+        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs distill")
 
     def test_alert_with_an_unwritable_state_root_prints_and_pops_up_unlocked(self):
         self.env["COS_RESTATE_ADMIN"] = closed_port()

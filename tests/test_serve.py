@@ -2,7 +2,7 @@
 `cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
 refused while one runs, the orchestrator also running the endpoint on port 19080
 and distill, revive, restart-stale and the watchdog each minute unless machine.json or the env switches one off, and
-distill's weekend schedule on a fixed clock."""
+distill's weekend schedule on a fixed clock, stamped only on a good run, a failed day retried at most 3 times."""
 
 import contextlib
 import datetime
@@ -40,7 +40,40 @@ class ScheduleTests(unittest.TestCase):
                                (at(sat, 11), sat.isoformat(), False), (at(sun, 10), sat.isoformat(), True),
                                (at(sun, 12), sun.isoformat(), False), (at(sun + datetime.timedelta(days=1), 10), "", False),
                                (at(sat - datetime.timedelta(days=1), 18), "", False)):
-            self.assertEqual(serve.distill_due(now, last), due, (now, last))
+            self.assertEqual(serve.distill_due(now, last, None), due, (now, last))
+
+    def test_a_failed_day_runs_again_an_hour_after_its_last_attempt_at_most_three_times(self):
+        sat, sun = datetime.date(2026, 11, 28), datetime.date(2026, 11, 29)
+        at = lambda day, hour, minute=0: datetime.datetime.combine(day, datetime.time(hour, minute))
+        for now, failed, due in ((at(sat, 10, 59), ("2026-11-28", 1, at(sat, 10)), False),
+                                 (at(sat, 11), ("2026-11-28", 1, at(sat, 10)), True),
+                                 (at(sat, 12), ("2026-11-28", 2, at(sat, 11)), True),
+                                 (at(sat, 23), ("2026-11-28", 3, at(sat, 12)), False),
+                                 (at(sun, 10), ("2026-11-28", 3, at(sat, 12)), True),
+                                 (at(sun, 10, 30), ("2026-11-29", 1, at(sun, 10)), False)):
+            self.assertEqual(serve.distill_due(now, "2026-11-21", failed), due, (now, failed))
+
+
+class DistillLoopTests(unittest.TestCase):
+    def test_only_a_good_run_stamps_the_day_and_a_failed_one_counts_its_attempts_that_day(self):
+        state = Path(tempfile.mkdtemp(prefix="cos distill "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        (state / ".distill-failed").write_text("2026-11-28 3\n")
+        seen, codes = [], [1, 1, 0]
+
+        def due(now, last, failed):
+            seen.append((last, failed and failed[:2]))
+            return True
+        with mock.patch.object(serve, "cos", side_effect=lambda *args: codes.pop(0)), \
+                mock.patch.object(serve, "distill_due", due), \
+                mock.patch.object(serve.time, "sleep", side_effect=[None, None, Stop]), \
+                mock.patch.dict(os.environ, {"COS_STATE": str(state)}), self.assertRaises(Stop):
+            serve.distill()
+        today = datetime.date.today().isoformat()
+        self.assertEqual(seen, [("", ("2026-11-28", 3)), ("", (today, 1)), ("", (today, 2))],
+                         "a new day counts from 1")
+        self.assertEqual((state / ".distill-ran").read_text(), today + "\n")
+        self.assertFalse((state / ".distill-failed").exists(), "a good run clears the failed day")
 
 
 class SupervisedTests(unittest.TestCase):
@@ -240,7 +273,7 @@ def endpoint(port):
 app = types.ModuleType("cos.durable.app")
 app.serve = endpoint
 sys.modules["cos.durable.app"] = app
-serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last: last == "", 0
+serve.cos, serve.distill_due, serve.DOCTOR_FIRST_S = run, lambda now, last, failed: last == "", 0
 teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """

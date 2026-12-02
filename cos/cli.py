@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import fcntl
 import json
 import os
@@ -985,6 +986,25 @@ def _sweep_problems():
                      f"restart it with {KICK}"}
 
 
+def _distill_problems():
+    """cos serve's weekend distill on the orchestrator failed or late, as one problem {"distill": text}: a failed day
+    in .distill-failed (cleared by the next good run), else a last good run in .distill-ran over DISTILL_STALE_DAYS
+    ago. Neither file (distill never ran here) is no problem."""
+    last, failed = serve_loop.distill_record()
+    if failed:
+        day, attempts, _ = failed
+        return {"distill": f"cos distill failed on {day} ({attempts} attempt{'s' * (attempts != 1)}); see "
+                           f"{profile_config.state_root()}/distill/{day}.log"}
+    try:
+        age = (datetime.date.today() - datetime.date.fromisoformat(last)).days
+    except ValueError:
+        return {}
+    if age <= serve_loop.DISTILL_STALE_DAYS:
+        return {}
+    return {"distill": f"cos distill last ran on {last}, over {serve_loop.DISTILL_STALE_DAYS} days ago; see cos "
+                       "serve's log ~/.local/state/cos/cos-launchd.log"}
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
     machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
@@ -1113,7 +1133,8 @@ def doctor(args):
     if args:
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs), **_sweep_problems()})
+                       **_machine_problems(procs), **_sweep_problems(),
+                       **(_distill_problems() if orchestrator else {})})
     problems = []
 
     def line(text, problem=False):
@@ -1206,7 +1227,8 @@ def doctor(args):
              "run `reason-network setup` from this shell", problem=not on)
     for text, problem in _launch_lines():
         line(text, problem)
-    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems()}.values():
+    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
+                 **(_distill_problems() if orchestrator else {})}.values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

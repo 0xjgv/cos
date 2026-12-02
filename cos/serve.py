@@ -24,6 +24,9 @@ SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
 # CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
 CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
 DISTILL_DAYS, DISTILL_HOUR, DISTILL_CHECK_S = (calendar.SATURDAY, calendar.SUNDAY), 10, 60
+# A failed day runs again an hour after its last attempt, 3 attempts in all; `cos doctor` calls a last good run over 8
+# days ago stale, since distill runs every weekend.
+DISTILL_RETRY_S, DISTILL_ATTEMPTS, DISTILL_STALE_DAYS = 3600, 3, 8
 
 
 def cos(*args):
@@ -87,22 +90,50 @@ def supervise(key, *args):
         time.sleep(REVIVE_S)
 
 
-def distill_due(now, last):
-    return now.weekday() in DISTILL_DAYS and now.hour >= DISTILL_HOUR and last != now.date().isoformat()
+def distill_due(now, last, failed):
+    """Whether distill runs at now: on a weekend day from DISTILL_HOUR with no good run that day (last), and on a day
+    whose runs failed (failed: its day, attempts and when the last one ended) only DISTILL_RETRY_S after the last,
+    DISTILL_ATTEMPTS in all."""
+    today = now.date().isoformat()
+    if now.weekday() not in DISTILL_DAYS or now.hour < DISTILL_HOUR or last == today:
+        return False
+    return not failed or failed[0] != today or \
+        failed[1] < DISTILL_ATTEMPTS and (now - failed[2]).total_seconds() >= DISTILL_RETRY_S
+
+
+def distill_record():
+    """What the distill loop recorded in the state root: the day of the last good run (.distill-ran, else ""), and
+    the failed day as (day, attempts, its last attempt's end) from .distill-failed, else None."""
+    root = profiles.state_root()
+    try:
+        last = (root / ".distill-ran").read_text().strip()
+    except OSError:
+        last = ""
+    try:
+        day, attempts = (root / ".distill-failed").read_text().split()
+        failed = (day, int(attempts),
+                  datetime.datetime.fromtimestamp((root / ".distill-failed").stat().st_mtime))
+    except (OSError, ValueError):
+        failed = None
+    return last, failed
 
 
 def distill():
-    stamp = profiles.state_root() / ".distill-ran"
+    """Run `cos distill` when `distill_due`: a good run stamps its day in .distill-ran and clears .distill-failed, a
+    failed one counts its attempts that day there, which `cos doctor` reports."""
+    root = profiles.state_root()
     while True:
-        try:
-            last = stamp.read_text().strip()
-        except OSError:
-            last = ""
+        last, failed = distill_record()
         now = datetime.datetime.now()
-        if distill_due(now, last):
-            cos("distill")
-            stamp.parent.mkdir(parents=True, exist_ok=True)
-            stamp.write_text(now.date().isoformat() + "\n")
+        if distill_due(now, last, failed):
+            today = now.date().isoformat()
+            root.mkdir(parents=True, exist_ok=True)
+            if cos("distill") == 0:
+                (root / ".distill-ran").write_text(today + "\n")
+                (root / ".distill-failed").unlink(missing_ok=True)
+            else:
+                attempts = failed[1] + 1 if failed and failed[0] == today else 1
+                (root / ".distill-failed").write_text(f"{today} {attempts}\n")
         time.sleep(DISTILL_CHECK_S)
 
 

@@ -10,5 +10,6 @@ the orchestrator, its endpoint, host and cos commands stubbed in the child, runn
 one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;
 each loop stamping before its first wait, with no command run yet;
 a stamp that cannot be written printing one line each time while the loop goes on;
-distill's schedule on a fixed clock (Saturday and Sunday from 10:00, once a day);
+distill's schedule on a fixed clock (Saturday and Sunday from 10:00, once a day; a failed day again an hour after its last attempt, 3 attempts in all, and a new day from its first);
+the distill loop, its `cos` and `distill_due` patched, stamping `.distill-ran` and clearing `.distill-failed` only on exit 0, a failure writing its day and attempt there, counted from 1 on a new day;
 bad usage refused.
