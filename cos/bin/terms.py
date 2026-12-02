@@ -63,10 +63,10 @@ def lead(parent, profile="", harness="", worktree="", codemode=False):
 
 def repo_memory(worktree):
     """The memory of worktree's repo, read-only, last: it changes most, and the terms before it stay as they were. The
-    folder its chiefs share, by origin, else by the main checkout's ledger name, never made here."""
+    folder its chiefs share, never made here."""
     # cos start --dry-run names a worktree not made yet: git reads the repo from the nearest folder that exists.
     at = next(p for p in (Path(worktree), *Path(worktree).parents) if p.is_dir())
-    folder = profiles.repo_memory(at, profiles.ledger_name(profiles.main_checkout(at)))
+    folder = profiles.repo_memory(at)
     index = profiles.memory_index(folder)
     return "\n".join(("## Repo memory", "", f"This repo's memory is in `{folder}`, read-only to you.", "",
                       f"MEMORY.md now:\n\n{index}" if index else "MEMORY.md is empty."))

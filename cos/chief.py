@@ -493,7 +493,7 @@ def launch(args):
         # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
         # from their prompt.
         try:
-            memory_dir = memory.folder(root, name)
+            memory_dir = memory.folder(root)
         except OSError as exc:
             memory_dir = None
             print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)

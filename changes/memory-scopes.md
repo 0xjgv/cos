@@ -7,3 +7,4 @@ Profile memory is gone: a profile's `memory` key is ignored, `cos start` and `co
 A lead already running keeps the settings it launched with until it is relaunched, though a Claude lead's `cos terms --hook` hands it the new terms at its next restart or compaction.
 The profile memory folders already under `~/.local/state/cos/profiles/` stay on disk untouched: a chief may read their notes and promote what holds into its repo's memory, then delete them by hand.
 A lead gets the caller's state root (`COS_STATE`, else `$XDG_STATE_HOME/cos`), so its `cos terms --hook` reads the same repo memory its launch did.
+With no `origin`, a chief in a worktree of the repo takes the main checkout's folder (`cos-<main checkout dir>`), the one its leads read, rather than one named for its worktree.

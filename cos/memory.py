@@ -12,9 +12,9 @@ from pathlib import Path
 from .bin.profiles import main_checkout, memory_index, repo_memory
 
 
-def folder(root, name):
+def folder(root):
     """The repo's memory folder (profiles.repo_memory), made."""
-    path = repo_memory(root, name)
+    path = repo_memory(root)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -78,12 +78,12 @@ def place(src, to, label):
             return to / name, True
 
 
-def migrate(root, name, dirs):
+def migrate(root, dirs):
     """Fold each config dir's own memory folder for root (Claude Code's projects/<root, each character but a letter or
     digit a dash>/memory) into the repo's folder, keep it as memory.pre-cos and link its path to the folder. Prints a
     line per action and returns the exit code: 1 when a copy fails, that old folder left as it was. Nothing is deleted,
     and a second run changes nothing."""
-    to = folder(root, name)
+    to = folder(root)
     # shortcut: Claude Code cuts a slug past 200 characters and adds a hash of the path, so such a repo's old folder is
     # not found; match its hash when a repo path that long turns up.
     slug = re.sub(r"[^A-Za-z0-9]", "-", main_checkout(root))

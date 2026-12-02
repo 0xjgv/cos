@@ -544,7 +544,7 @@ def memory(args):
     if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
         print(usage("memory"), file=sys.stderr)
         return 2
-    return chief_memory.migrate(*repo(), given or chief_memory.configs())
+    return chief_memory.migrate(repo()[0], given or chief_memory.configs())
 
 
 def launch_profile(args):

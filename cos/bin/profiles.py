@@ -223,11 +223,13 @@ def ledger_name(root):
     return ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
 
 
-def repo_memory(root, name):
-    """The memory folder every chief of root's repo shares, not made: <state root>/memory/<owner>-<repo> by root's
-    origin remote, so each clone and worktree of the repo shares it; with no remote that parses, <state
-    root>/memory/<name>, the repo's ledger name (cos-<repo dir>), never a harness's own (cos-<repo dir>.<harness>)."""
-    return (state_root() / "memory" / (key(git(root, "remote", "get-url", "origin")) or name)).resolve()
+def repo_memory(root):
+    """The memory folder every chief of root's repo shares and its leads read, not made: <state
+    root>/memory/<owner>-<repo> by root's origin remote, so each clone and worktree of the repo shares it; with no
+    remote that parses, <state root>/memory/<the main checkout's ledger name> (cos-<its dir>), so each worktree shares
+    it, never a harness's own (cos-<repo dir>.<harness>)."""
+    name = key(git(root, "remote", "get-url", "origin")) or ledger_name(main_checkout(root))
+    return (state_root() / "memory" / name).resolve()
 
 
 def memory_index(folder):
