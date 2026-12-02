@@ -3,7 +3,7 @@ stub `rex`,
 `rex-agents` and `reason-network`,
 a Claude Code registry and transcripts in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
-a local HTTP server standing in for restate-server's admin query and ingress,
+a local HTTP server standing in for restate-server's ingress alone (`PR.get` answers each PR's state, and the admin API is a closed port, as on every machine but the orchestrator),
 and the clock patched,
 so nothing real runs.
 Each class at its threshold and nothing below it: a Claude Code lead idle 4 minutes (counted from its last transcript write too) is nudged;
@@ -33,5 +33,6 @@ A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` it
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
-A Restate that does not answer skips that pass with one line and the no-PR leads are still watched.
+With no admin API, a missed wake read through the ingress is filed and rung.
+A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task and the no-PR leads are still watched.
 `cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and for a PR task the subscribe or the item for the chief it would send, and writes and sends nothing; bad usage is refused.

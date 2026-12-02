@@ -13,10 +13,11 @@ LADDER says who is told next when a rung cannot be reached, or when the lead mak
 One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its
 record.
 
-Then, from one read of every PR object in Restate (COS_RESTATE_ADMIN; one line and no PR pass when it does not
-answer), each open task whose PR is not read merged or closed: when the PR object lists no entry for the lead's
-conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any
-session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays declined.
+Then each open task with a PR, its PR object read through the ingress (PR.get on COS_RESTATE_INGRESS, which every
+machine reaches; one line for a task whose read fails), unless it is read merged or closed: when it lists no entry for
+the lead's conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`,
+after any session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays
+declined.
 When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
 live pane), and no other active subscriber owns the PR, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
@@ -207,7 +208,7 @@ def subscribe(t, url, conv, live):
     ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
 
 
-def follow(ledger, tasks, prs, live, recs, save, items, auto):
+def follow(ledger, tasks, live, recs, save, items, auto):
     """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
     subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung. items are the
     ledger's open inbox items: an orphan item on the task's history but not among them was answered."""
@@ -218,7 +219,7 @@ def follow(ledger, tasks, prs, live, recs, save, items, auto):
             continue
         key = f"{label}/{t.get('id')}"
         try:
-            state = prs.get(("PR", url)) or {}
+            state = ingress.call("PR", url, "get", timeout=5) or {}
             s = state["last"] if isinstance(state.get("last"), dict) else {}
             if s.get("state") in ("MERGED", "CLOSED"):
                 continue
@@ -269,9 +270,9 @@ def follow(ledger, tasks, prs, live, recs, save, items, auto):
             print(f"{key}: PR check failed: {type(exc).__name__}: {exc}")
 
 
-def watch(ledger, live, recs, save, auto, prs=None):
+def watch(ledger, live, recs, save, auto):
     """One pass over the ledger's leads: with auto, each due incident acted on and recs kept; else each lead printed.
-    Then, with prs (every PR object's state), the follow-up of its PR tasks."""
+    Then the follow-up of its PR tasks."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) \
@@ -320,17 +321,7 @@ def watch(ledger, live, recs, save, auto, prs=None):
             print(f"{key}: check failed: {type(exc).__name__}: {exc}")
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
-    if prs is not None:
-        follow(ledger, board["tasks"], prs, live, recs, save, items, auto)
-
-
-def read_prs():
-    """Every PR object's state from one admin query, or None, with one line, when Restate does not answer."""
-    try:
-        return ingress.objects("PR")
-    except ingress.Error as exc:
-        print(f"cos watchdog: restate unreachable, PR tasks not checked: {exc}")
-        return None
+    follow(ledger, board["tasks"], live, recs, save, items, auto)
 
 
 def peek():
@@ -352,19 +343,17 @@ def main(argv):
         return 1
     if not argv:
         recs, ledgers = peek(), effects.ledgers()[1]
-        prs = read_prs() if ledgers else None
         for ledger in ledgers:
-            watch(ledger, live, recs, lambda: None, False, prs)
+            watch(ledger, live, recs, lambda: None, False)
         return 0
     with revive.records(RECORD) as (recs, save):
         ledgers = effects.ledgers()[1]
         labels = {Path(ledger).name for ledger in ledgers}
         for key in [k for k in recs if k.partition("/")[0] not in labels]:  # its ledger is gone
             del recs[key]
-        prs = read_prs() if ledgers else None
         for ledger in ledgers:
             try:
-                watch(ledger, live, recs, save, True, prs)
+                watch(ledger, live, recs, save, True)
             except Exception as exc:  # the next ledgers run, and the record keeps what this pass told
                 print(f"{Path(ledger).name}: cos watchdog --auto failed: {type(exc).__name__}: {exc}")
     return 0
