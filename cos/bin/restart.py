@@ -17,6 +17,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import actions
 import deliver
 import effects
 from revive import popup, records
@@ -53,15 +54,10 @@ def installed():
     return target.name if target.parent.name == "versions" and target.is_file() else None
 
 
-def homes():
-    """The Claude Code config dirs cos runs sessions under: its own, the leads' (COS_LEAD_CONFIG) and the default."""
-    found = [os.environ.get("CLAUDE_CONFIG_DIR"), os.environ.get("COS_LEAD_CONFIG"), str(Path.home() / ".claude")]
-    return [h for i, h in enumerate(found) if h and h not in found[:i]]
-
-
 def registry(pid, config=None):
-    """Claude Code's registry entry for its process pid, under config or the first of homes() that has one, or None."""
-    for home in [config] if config else homes():
+    """Claude Code's registry entry for its process pid, under config or the first of actions.homes() with one,
+    or None."""
+    for home in [config] if config else actions.homes():
         try:
             reg = json.loads((Path(home) / "sessions" / f"{pid}.json").read_text())
         except (OSError, ValueError):
@@ -75,7 +71,7 @@ def vim(pid):
     """Whether the session's prompt has vim keys: editorMode in the user settings of the config dir holding its
     registry entry. shortcut: project, local and --settings files are not read; read them when a session sets
     editorMode there."""
-    for home in homes():
+    for home in actions.homes():
         if (Path(home) / "sessions" / f"{pid}.json").is_file():
             try:
                 return json.loads((Path(home) / "settings.json").read_text()).get("editorMode") == "vim"
@@ -87,7 +83,7 @@ def vim(pid):
 def transcript(pid):
     """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl, or None."""
     sid = (registry(pid) or {}).get("sessionId")
-    found = [p for home in homes() for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
+    found = [p for home in actions.homes() for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
     return found[0] if found else None
 
 

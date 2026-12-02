@@ -889,7 +889,12 @@ A chief is never resumed by `--auto`: a dead chief stays down until you start it
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.
 `cos serve` runs `cos restart-stale --auto` each minute on every machine unless `cos machine --write --auto-restart off` (read each minute, so with no restart) or `COS_AUTO_RESTART=0` in its environment switches it off; `COS_AUTO_RESTART=1` keeps it on whatever `machine.json` says.
 A session is a rex-agents worker pane running Claude Code (leads, role workers, the agents a lead launches) or a ledger's chief from `<ledger>/chief.json`; a pane the human started, with no rex-agents label, is never touched.
-Its version and state come from Claude Code's own registry, `<config>/sessions/<pid>.json` under `CLAUDE_CONFIG_DIR`, `COS_LEAD_CONFIG` or `~/.claude`, for the pid in the pane's foreground (`rex block call ... process`), compared with the version `~/.local/bin/claude` links to.
+Its version and state come from Claude Code's own registry,
+`<config>/sessions/<pid>.json` under `CLAUDE_CONFIG_DIR`,
+`COS_LEAD_CONFIG`,
+`~/.claude` or a `~/.claude-*` account,
+for the pid in the pane's foreground (`rex block call ... process`),
+compared with the version `~/.local/bin/claude` links to.
 A worker is restarted only when that registry says `idle` and has said so for 2 minutes (an entry with no time waits); `busy` (mid-turn), `shell` (a background shell or Monitor runs) and `waiting` (a question or permission prompt open) wait, and each pass says why.
 A worker it cannot restart is reported once per session, installed version and kind of stall: `shell` held an hour, 3 failed tries (with the last failure's why), or a Claude Code with no `/restart`.
 The report goes to the live chief of the ledger the worker's task is in (`cos queue`'s chief lookup, so a Claude Code, Codex or agy chief), else to you as a pop-up.
