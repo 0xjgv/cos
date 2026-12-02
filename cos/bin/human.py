@@ -1,0 +1,74 @@
+"""Whether the human runs this process: the check every cos decision passes (ledger decide, and through it cos decide,
+cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the chief.
+
+Runs under the system python3 (3.9); stdlib only.
+"""
+
+import os
+import subprocess
+
+MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
+           ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"),
+           ("COS_ROLE", "a cos agent"))
+# An agent CLI's process name, exact: the Claude desktop app is "Claude".
+AGENTS = {"claude", "codex", "agy"}
+NO_TERMINAL = {"?", "??"}
+
+
+def table():
+    """Every process, {pid: (ppid, tty, name)}, from one ps; None when ps fails. Raises OSError or TimeoutExpired."""
+    done = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,tty=,comm="], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=10)
+    rows = {}
+    for line in done.stdout.splitlines():
+        # comm last, whole: it may hold spaces.
+        cols = line.split(None, 3)
+        if len(cols) == 4 and cols[0].isdigit() and cols[1].isdigit():
+            rows[int(cols[0])] = (int(cols[1]), cols[2], os.path.basename(cols[3]))
+    return rows if done.returncode == 0 else None
+
+
+def lineage(rows, pid):
+    """(pids, broken): pid and each parent above it in rows, up to pid 1; broken, the first pid whose row is missing or
+    comes round again, else None."""
+    pids = []
+    while pid > 1:
+        if pid in pids or pid not in rows:
+            return pids, pid
+        pids.append(pid)
+        pid = rows[pid][0]
+    return pids, None
+
+
+def ancestors():
+    """The pids above this process, up to pid 1; none when its process table cannot be read or traced."""
+    try:
+        rows = table()
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    pids, broken = lineage(rows or {}, os.getpid())
+    return set() if broken else set(pids[1:])
+
+
+def not_human():
+    """None when the human runs this process, else why not: an agent marker set, an agent CLI among its ancestors, no
+    controlling terminal (an agent's tool shell has none), or a process table that cannot be read."""
+    marked = next((f"{key} is set ({who})" for key, who in MARKERS if os.environ.get(key)), None)
+    if marked:
+        return marked
+    try:
+        rows = table()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"its process table cannot be read ({exc})"
+    pid = os.getpid()
+    if rows is None or pid not in rows:
+        return "its process table cannot be read"
+    if rows[pid][1] in NO_TERMINAL:
+        return "it has no terminal"
+    pids, broken = lineage(rows, pid)
+    agent = next((p for p in pids if rows[p][2] in AGENTS), None)
+    if agent:
+        return f"{rows[agent][2]} (pid {agent}) runs it"
+    if broken:
+        return f"pid {broken}'s parents cannot be traced"
+    return None

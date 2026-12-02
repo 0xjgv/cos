@@ -93,9 +93,10 @@ class Queue(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
             "ANTIGRAVITY_CONVERSATION_ID")}
-        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
-                        REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN=restate,
-                        COS_RESTATE_INGRESS=restate)
+        # The fixture's ps shows a human's terminal to the human check (human.py).
+        self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
+                        XDG_STATE_HOME=str(t / "xdg"), REASON_NETWORK=str(bin_ / "reason-network"),
+                        COS_RESTATE_ADMIN=restate, COS_RESTATE_INGRESS=restate)
         h = hashlib.sha256(ME.encode()).hexdigest()[:16]
         (t / "workers.json").write_text(json.dumps({"workers": [
             {"name": n, "owner": h, "session": "s1", "block": f"b-{n}"} for n in ("p", "q", "r", "s")]}))
@@ -594,6 +595,23 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
+    def test_decide_refuses_an_agent_that_unsets_or_empties_its_markers(self):
+        before, clean = len(self.log()), self.env
+        for env, want in (({"FAKE_PS_AGENT": "claude"}, "claude (pid 4194305) runs it"),
+                          ({"FAKE_PS_AGENT": "codex", "CLAUDECODE": ""}, "codex (pid 4194305) runs it"),
+                          ({"FAKE_PS_TTY": "??"}, "it has no terminal")):
+            self.env = dict(clean, **env)
+            self.assertIn(f"only the human decides, and {want}; nothing recorded",
+                          self.decide("cos-x:ask:#13", "approve", code=3))
+            got = self.cos("queue", "--next", input="a")
+            self.assertEqual(got.returncode, 3, env)
+            self.assertIn(f"only the human decides, and {want}", got.stderr)
+        self.assertEqual(len(self.log()), before)
+        self.assertEqual(self.read("sent") + self.read("resumed"), "")
+        self.env = clean
+        self.decide("cos-x:ask:#13", "approve", code=1)  # recorded; no live chief to tell
+        self.assertEqual(next(e for e in reversed(self.log()) if e["kind"] == "decision")["via"], "terminal")
+
     def test_next_shows_one_item_applies_a_keystroke_and_advances(self):
         self.chief()
         # p: skipped. #13: Enter has no pick to take, then a approves. #15: Enter takes the recommended option.
@@ -738,12 +756,14 @@ class Queue(unittest.TestCase):
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
 
     def chief_env(self):
-        """The environment a Claude Code chief's hooks run in; its chief.json, unless the test wrote one, says it asks
-        (as `cos chief` records it)."""
+        """The environment a Claude Code chief's hooks run in, under claude with no terminal, this test's process
+        standing for that claude (as chief); its chief.json, unless the test wrote one, records that process and says
+        it asks (as `cos chief` records it)."""
         record = self.ledger / "chief.json"
         if not record.exists():
-            record.write_text(json.dumps({"procs": [], "asks": True}))
-        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1")
+            record.write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True}))
+        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1",
+                    FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
 
     def hook(self, event, env=None, **payload):
         """cos claim-hook on one payload of a Claude Code conversation, in env (else the chief's environment): the
@@ -800,7 +820,8 @@ class Queue(unittest.TestCase):
                      "cos-x:ready:g: not answered; nothing recorded"):
             self.assertIn(want, said["additionalContext"])
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090"), ("cos-x:ask:#15", "approve", "squash")])
-        self.assertEqual((self.decision()["actor"], self.decision()["by"]), ("human", "human"))
+        self.assertEqual([(e["actor"], e["by"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [("human", "human", "dialog")] * 2)
         self.assertEqual(self.sends(), [
             'me/r@m cos decide: the human decided cos-x:ask:#15 (your question "Squash or merge?"): '
             'approve, option "squash: one commit"'])
@@ -871,6 +892,19 @@ class Queue(unittest.TestCase):
                                             ("cos-x:ready:r", "reject", "split the migration first")])
         self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])
         self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], merges)
+
+    def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):
+        qs = self.asked("p1")
+        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        # Cleared before this build: its state names no ids, so ledger decide --dialog refuses the record.
+        state = next((self.ledger / "asks").glob("*.json"))
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), ids={})))
+        said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge #2 @2222222"})
+        self.assertIn("cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: ledger: Only the human "
+                      "decides", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr " + "merge")], [])
+        self.assertEqual(self.decisions(), [])
 
     def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
         qs = self.asked("p1")

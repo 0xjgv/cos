@@ -1,4 +1,5 @@
-`tests/test_durable_decide.py`: the ready-to-merge path end to end through `tests/durable_harness.py` with a stub `gh` (the poller test's fixtures, plus the merge-method read and `gh pr merge`) and the harness's stub `reason-network`: `cos watch` on an approved,
+`tests/test_durable_decide.py`: the ready-to-merge path end to end through `tests/durable_harness.py` with a stub `gh` (the poller test's fixtures, plus the merge-method read and `gh pr merge`) and the harness's stub `reason-network`,
+`cos` run with `tests/fixtures/bin/ps` showing a human's terminal: `cos watch` on an approved,
 green,
 mergeable PR giving one `--notify` pop-up per head across ticks (to `machine.json`'s notify person's `cos-actions` session when it names another person) and a `watch:ready:` item in `cos queue`;
 `cos decide … reject` recording the decision in `PR` state and sending the reason to the owner;
