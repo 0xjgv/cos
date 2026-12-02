@@ -91,6 +91,6 @@ Every start records the resolved model ID and effort as `model=` and `effort=` (
 The default limits refuse `--harness claude:fable:max` before any change, naming the limits file and the one rule it breaks (`*` yields to `claude-fable-*`);
 a todo task whose ask to the human names `limit_override=claude-fable-*:high` starts on Fable at `xhigh` only once a human decision approves that ask (a `limit_override` task field alone lifts nothing).
 `--recover` relaunches on the recorded model ID and effort over the harness's alias, and a task with none recorded (one started before cos recorded them) relaunches on its harness.
-A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.
+A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's and a deleted profile's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.
 Once the task records another model (the human's pick), a resumable conversation whose rex-agents record runs another model or effort is relaunched on the task's, saying why, with no `rex-agents resume`;
 one whose record matches the task resumes, and an unknown permission mode refuses before the refresh when the record runs another model, since a relaunch needs the profile.

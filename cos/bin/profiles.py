@@ -274,15 +274,20 @@ def inline_files(name, entries, plugin):
 
 
 def resolve(name="", harness=None, worktree=None, task=None):
+    def launchable(spec):
+        out = parse_harness(spec)
+        if retired(out["model"]):
+            raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
+        return out
+    # A given harness before the profile, so a retired model stops a recover whose profile is gone.
+    out = launchable(harness) if harness else None
     meta, path, terms = {}, None, ""
     if name:
         path = find(name)
         meta, terms = parse(path)
-    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
+    out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
     out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
                permission_mode=meta.get("permission_mode", ""))
-    if retired(out["model"]):
-        raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
     check_limits(out["model"], out["effort"], task)
     if not name:
         return out

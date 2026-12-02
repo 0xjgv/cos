@@ -282,6 +282,7 @@ Nor does an approved ask with options (`--option`) lift anything, since `cos que
 `claude-2*`, `claude-instant-*` and `claude-3-*` are retired (`RETIRED` in `cos/bin/profiles.py`), refused at any effort.
 A lead whose task records a retired model is neither relaunched nor resumed,
 since its conversation would rerun that model: `cos start --recover` stops before the `wt-impl` refresh and any resume,
+even when the task's profile is gone,
 `cos revive` before the resume,
 and both ask you which harness to relaunch it on (`ledger ask <task> ... --to human`, keyed `model-unavailable:<task>:<model>`).
 The chief then sets `model=` and `effort=` on the task and reruns `cos start --recover <task>`.
