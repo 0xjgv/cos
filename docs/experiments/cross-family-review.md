@@ -145,7 +145,7 @@ Candidates were rejected for size (over about 1500 lines), no brief, no clean si
 
 ## Results
 
-Run on 2026-12-02 over all 19 diffs: 447 findings, every one graded by the Claude and the Codex adjudicators; 29 are set aside as unverifiable (below), leaving 418 in every count.
+Run on 2026-12-02 over all 19 diffs: 447 findings, every one graded by the Claude and the Codex adjudicators; 31 are set aside as unverifiable (below), leaving 416 in every reviewer count.
 `cross-family-review.findings.jsonl` beside this file holds every finding with its reviewer, each adjudicator's grade, root and evidence, and the final grade; `cross-family-review.metrics.json` holds the per-diff counts the tables below sum.
 API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $60.82), under the approved $190; $51.60 of it is Gemini, including runs the quota cut off.
 
@@ -166,10 +166,10 @@ API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $6
   A later search of the same inputs for the corpus's PR numbers (#151-#189) found only reviewers' probes with a fake `o/r/pull/184` URL, on d02.
   Every hit is benign: the reviewers' own probes of the repository's merge-command parsing (`claim.py`) with fake `github.com/o/r` URLs, or a `grep` for `gh pr create` in the repository's prompts.
   No review was dropped for it.
-- 29 findings (claude-a 9, claude-b 10, codex 10) claim that artifacts the lead keeps out of git are missing: `.cos/evidence.json`, `.cos/` state tables, saved scratch scripts and their outputs.
-  A `git archive` checkout cannot show those either way, so the claims are unverifiable, and they are left out of every count; the adjudicators had graded 12 of them material under the strict bound, 9 as `blocker`.
+- 31 findings (claude-a 10, claude-b 11, codex 10) claim that artifacts the lead keeps out of git are missing: `.cos/evidence.json`, `.cos/` state tables, saved scratch scripts and their outputs.
+  A `git archive` checkout cannot show those either way, so the claims are unverifiable, and they are left out of every count; the adjudicators had graded 14 of them material under the strict bound, 9 as `blocker`.
   Three of them (d14) also rest on d14's brief, which is its task's brief for a Restate audit, while the frozen PR is a claim-hook fix the lead shipped from the same task.
-  Each of the four diffs with strictly material ones (d04, d05, d07, d14) had one from each reviewer, so the r3 and strict unique counts did not move (lenient lost one or two) and no verdict changed.
+  Of the five diffs with strictly material ones, d04, d05, d07 and d14 had one from each reviewer and d09 one from each Claude run, so the r3 and strict unique counts did not move (lenient lost one or two) and no verdict changed.
   The list is `UNVERIFIABLE` in the scorer and `"grade": "unverifiable"` in the findings file (PR #198 review).
 - No review hit the 25-minute limit; the longest was Gemini's at 19 minutes, the longest Codex review 946 s.
 
@@ -180,8 +180,8 @@ Grades are the 2-of-3 majority (`r3`); known-defect recall is identical under bo
 
 | Reviewer | Findings | Material (strict-lenient) | Nit | Wrong | Precision (strict-lenient) | Recall | Recall excl. outside | USD | Wall median s |
 |---|---|---|---|---|---|---|---|---|---|
-| claude-a | 62 | 44 (36-53) | 14 | 4 | 0.71 (0.58-0.85) | 19/47 | 19/43 | 11.33 | 174 |
-| claude-b | 63 | 44 (37-55) | 14 | 5 | 0.70 (0.59-0.87) | 19/47 | 19/43 | 11.32 | 151 |
+| claude-a | 61 | 43 (35-52) | 14 | 4 | 0.70 (0.57-0.85) | 19/47 | 19/43 | 11.33 | 174 |
+| claude-b | 62 | 43 (36-54) | 14 | 5 | 0.69 (0.58-0.87) | 19/47 | 19/43 | 11.32 | 151 |
 | codex | 146 | 100 (58-141) | 42 | 4 | 0.68 (0.40-0.97) | 28/47 | 28/43 | 19.49 | 528 |
 
 Codex found more known defects alone (28 against 19 severity-weighted; 24 against 17 defects) and wrote more than twice the findings, at about the same precision under the majority.
@@ -256,7 +256,7 @@ Bar 3 counts `wrong` under the majority grade in every column.
 
 Codex clears every bar for bug-fix and feature under all three gradings.
 The strict column counts a Codex root cause only when the Claude adjudicator, which graded Codex findings material least often, also did; Codex still adds one more material root cause per diff than a second Claude run, five times bar 1.
-Other gradings, computed after the fact, also pass bar 1: new root causes only, strict (all 0.76 per diff, bug-fix 0.80, feature 0.82); the Claude adjudicator alone (all 0.82, bug-fix 0.60, feature 1.00).
+Other gradings, computed after the fact, also pass bar 1: new root causes only, strict (all 0.76 per diff, bug-fix 0.80, feature 0.82); the Claude adjudicator alone (all 0.88, bug-fix 0.80, feature 1.00).
 Bar 1 is driven partly by volume: Codex writes twice the findings, and more findings reach more root causes.
 Bar 2 is far from binding: Codex costs $0.64 more per diff than a Claude review at list price.
 Bars 2 and 3 do not price nits: Codex writes 3.5 nits per held-out defect diff (a Claude review 1.2) and 8 per clean control (Claude 1-2).
@@ -283,13 +283,13 @@ Because the Claude adjudicator leans against Codex, the strict bound is conserva
 
 | Adjudicator | Graded material: Claude findings | Codex findings | Gemini findings (pilot) | Agrees with the final grade on materiality |
 |---|---|---|---|---|
-| Claude | 120/198 = 0.61 | 84/234 = 0.36 | 10/15 = 0.67 | 347/418 = 0.83 |
-| Codex | 153/198 = 0.77 | 226/234 = 0.97 | 14/15 = 0.93 | 291/418 = 0.70 |
+| Claude | 120/198 = 0.61 | 84/234 = 0.36 | 10/15 = 0.67 | 345/416 = 0.83 |
+| Codex | 153/198 = 0.77 | 226/234 = 0.97 | 14/15 = 0.93 | 289/416 = 0.69 |
 | Gemini (pilot: all findings) | 12/24 = 0.50 | 17/30 = 0.57 | 14/15 = 0.93 | - |
 
-The material shares and split counts cover all 447 graded findings, the unverifiable ones included, since they measure the adjudicators; the agreement column covers the 418 counted.
+The material shares and split counts cover all 447 graded findings, the unverifiable ones included, since they measure the adjudicators; the agreement column covers the 416 counted.
 In the pilot, where all three graded every finding, each of Codex and Gemini graded its own family's findings highest; Claude graded Gemini's highest, then its own, then Codex's.
-The Claude adjudicator's higher agreement with the final grade partly reflects the fallback: on the 70 split findings with no Gemini vote, the final grade is the lower one, usually Claude's.
+The Claude adjudicator's higher agreement with the final grade partly reflects the fallback: on the 67 counted split findings with no Gemini vote, the final grade is the lower one, usually Claude's.
 
 Two-adjudicator result beside the 2-of-3 one: known-defect recall does not move, precision and unique root causes move within the strict-lenient bounds above, and the verdict is the same under all three.
 

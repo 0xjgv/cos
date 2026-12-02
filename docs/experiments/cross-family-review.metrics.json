@@ -2307,14 +2307,12 @@
   },
   "r3": {
    "claude-a": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 91,
     "exit": 0,
@@ -2323,14 +2321,12 @@
     "leaks": []
    },
    "claude-b": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 89,
     "exit": 0,
@@ -2357,14 +2353,12 @@
   },
   "r2_strict": {
    "claude-a": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 91,
     "exit": 0,
@@ -2373,14 +2367,12 @@
     "leaks": []
    },
    "claude-b": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 89,
     "exit": 0,
@@ -2405,14 +2397,12 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 91,
     "exit": 0,
@@ -2421,14 +2411,12 @@
     "leaks": []
    },
    "claude-b": {
-    "unverifiable": 1,
-    "findings": 2,
-    "material": 1,
+    "unverifiable": 2,
+    "findings": 1,
+    "material": 0,
     "nit": 1,
     "wrong": 0,
-    "roots": {
-     "claude:N1": 1
-    },
+    "roots": {},
     "known_found": [],
     "wall_s": 89,
     "exit": 0,
