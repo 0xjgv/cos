@@ -168,8 +168,11 @@ HELP = (
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
             "and `cos evidence` requires at the PR head",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
-        ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
+        ("profile", "<name> [--harness <spec>]", "open an interactive session with a profile, here", "w",
+         ("profile <name> [--harness <spec>]",), (
             "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
+            "`--harness <spec>` runs it on another harness its overlays allow: "
+            "`cos profile poteto --harness codex:gpt-6.2-sol:high`",
             "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
         ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
          ("profiles [--json]",), (
@@ -455,12 +458,12 @@ def launch_profile(args):
     if args in (["-h"], ["--help"]):
         print(usage("profile"))
         return 0
-    if len(args) != 1 or not args[0] or args[0].startswith("-"):
+    if len(args) not in (1, 3) or not all(args) or args[0].startswith("-") or args[1:2] not in ([], ["--harness"]):
         print(usage("profile"), file=sys.stderr)
         return 2
     name = args[0]
     try:
-        spec = profile_config.resolve(name, worktree=os.getcwd())
+        spec = profile_config.resolve(name, args[2] if len(args) == 3 else None, worktree=os.getcwd())
         terms = spec["terms"]
         if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", terms):
             raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
@@ -502,11 +505,13 @@ def profiles(args):
     if args not in ([], ["--json"]):
         print(usage("profiles"), file=sys.stderr)
         return 2
-    found, rc = [], 0
+    found, rc, when = [], 0, ("use_when", "avoid_when")
     for entry in profile_config.listing():
+        path = Path(entry["path"])
         try:
-            meta, _ = profile_config.parse(Path(entry["path"]))
+            meta, _ = profile_config.parse(path)
             harness = profile_config.parse_harness(meta.get("harness") or profile_config.DEFAULT_HARNESS)["harness"]
+            overlays = {kind: profile_config.parse(file)[0] for kind, file in profile_config.overlays(path).items()}
         except (profile_config.Error, OSError, ValueError) as e:
             print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
             rc = 1
@@ -515,16 +520,23 @@ def profiles(args):
             print(f"cos profiles: {entry['name']}: no description in {entry['path']}", file=sys.stderr)
             rc = 1
         found.append({**entry, "description": meta.get("description", ""), "harness": harness,
-                      "use_when": meta.get("use_when", ""), "avoid_when": meta.get("avoid_when", "")})
+                      **{key: meta.get(key, "") for key in when},
+                      "overlays": {kind: {key: keys.get(key, "") for key in when} for kind, keys in overlays.items()}})
     if args:
         print(json.dumps(found))
         return rc
     for p in found:
         print(f"{p['name']}{' (user)' if p['user'] else ''}: {p['description']}")
         print(f"  harness: {p['harness']}")
-        for key in ("use_when", "avoid_when"):
+        for key in when:
             if p[key]:
                 print(f"  {key.replace('_', ' ')}: {p[key]}")
+        if p["overlays"]:
+            print(f"  runs on: {', '.join(p['overlays'])}")
+        for kind, keys in p["overlays"].items():
+            for key, text in keys.items():
+                if text:
+                    print(f"  {kind} {key.replace('_', ' ')}: {text}")
     return rc
 
 
@@ -1042,27 +1054,47 @@ CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
 
 
 def _launch_lines():
-    """(text, problem) per line on what a lead launch needs: its profiles, rex-agents and the claim hooks."""
+    """(text, problem) per line on what a lead launch needs: its profiles on their default harness and on each other
+    harness their overlays allow, rex-agents and the claim hooks."""
     out, resolved = [], []
     default = os.environ.get("COS_DEFAULT_PROFILE", "")  # as cos start reads it: `default` is the plain lead
     default = "" if default == "default" else default
-    user = {entry["name"]: entry["user"] for entry in profile_config.listing()}
+    entries = {entry["name"]: entry for entry in profile_config.listing()}
     skills = profile_config.config_dir() / "skills"
-    for name in sorted(user.keys() | {default} - {""}):
+
+    def refused(name, e, kind=""):
+        prefix = f"profile {name}"
+        rest = str(e)[len(prefix):] if str(e).startswith(prefix) else f": {e}"
+        return f"{prefix}{f' on {kind}' if kind else ''}{rest}"
+
+    for name in sorted(entries.keys() | {default} - {""}):
+        user = name in entries and entries[name]["user"]
         try:
             spec = profile_config.resolve(name)
         except (profile_config.Error, OSError, ValueError) as e:
-            text = str(e) if str(e).startswith(f"profile {name}") else f"profile {name}: {e}"
+            spec, seen, text = None, str(e), refused(name, e)
             if name == default:
                 out.append((f"{text}; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses", True))
             else:
-                out.append((text if user[name] else f"{text} (unavailable here)", user[name]))
-            continue
-        resolved.append(name)
-        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
-                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
-        if missing:
-            out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+                out.append((text if user else f"{text} (unavailable here)", user))
+        else:
+            seen = ""
+            resolved.append(name)
+            missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                       if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+            if missing:
+                out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+        # A `cos start --harness` of another kind its overlays allow: what it would refuse. The default harness's own
+        # refusal is not repeated.
+        for kind in profile_config.overlays(Path(entries[name]["path"])) if name in entries else ():
+            if spec and kind == spec["kind"]:
+                continue
+            try:
+                profile_config.fit(name, kind)
+            except (profile_config.Error, OSError, ValueError) as e:
+                if str(e) != seen:
+                    text = refused(name, e, kind)
+                    out.append((text if user else f"{text} (unavailable here)", user))
     if resolved:
         out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
 

@@ -764,7 +764,8 @@ grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=poteto --settings $psettings 
   fail "default profile: launch $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$profile_heading" "$tmp/brief dp.terms.md") == 1 ]] || fail "default profile: terms $(cat "$tmp/brief dp.terms.md")"
 
-# Codex profiles with inline files require the developer-instruction channel, even with a legacy brief.
+# poteto on a Codex harness takes its Codex overlay; a Codex profile with inline files requires the
+# developer-instruction channel, even with a legacy brief.
 export CODEX_HOME="$tmp/codex settings"
 sol_skill="$CODEX_HOME/plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
 mkdir -p "$sol_skill/references"
@@ -781,27 +782,32 @@ printf '%s\n' "$repo" >"$tmp/plugin-cwd"
 printf 'Try Sol.\n' >"$tmp/brief sol.md"
 sed 's/CHIEF/old\/chief/g' "$root/agents/lead.md" >>"$tmp/brief sol.md"
 cp "$tmp/brief sol.md" "$tmp/legacy-sol.md"
-sol_args=(sol --repo "$repo" --branch feat-sol --title "Lead sol" --brief "$tmp/brief sol.md" --done D)
+sol=(--profile poteto --harness codex:gpt-6.2-sol:high --why sol)
+sol_args=(sol --repo "$repo" --branch feat-sol --title "Lead sol" --brief "$tmp/brief sol.md" --done D "${sol[@]}")
 printf '{"installed":[]}\n' >"$tmp/codex-plugins.json"
-refuses "Sol, no plugin" "cos-start: profile poteto-sol needs the installed and enabled Codex plugin pstack@pstack-claude" "${sol_args[@]}" --profile poteto-sol
+refuses "Sol, no plugin" "cos-start: profile poteto needs the installed and enabled Codex plugin pstack@pstack-claude" "${sol_args[@]}"
 printf '{"installed":[{"pluginId":"pstack@pstack-claude","version":"0.9","enabled":true}]}\n' >"$tmp/codex-plugins.json"
 touch "$tmp/old-rex"
-refuses "Sol, old rex" "cos-start: profile poteto-sol needs rex-agents launch --append-system-prompt-file: update rex-agents" "${sol_args[@]}" --profile poteto-sol
+refuses "Sol, old rex" "cos-start: profile poteto needs rex-agents launch --append-system-prompt-file: update rex-agents" "${sol_args[@]}"
 [[ ! -e $tmp/tasks/sol && ! -e $repo/.worktrees/feat-sol ]] || fail "Sol refusals changed state"
 rm "$tmp/old-rex"
 sol_worktree="$repo/.worktrees/feat-sol"
 git -C "$repo" worktree add -q -b feat-sol "$sol_worktree"
 printf '%s\n' "$sol_worktree" >"$tmp/plugin-cwd"
-start sol --profile poteto-sol --dry-run >/dev/null || fail "Sol profile: dry run exited $?"
+start sol "${sol[@]}" --dry-run >/dev/null || fail "Sol profile: dry run exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/sol ]] || fail "Sol dry run changed state"
-start sol --profile poteto-sol >/dev/null || fail "Sol profile: exited $?"
+start sol "${sol[@]}" >/dev/null || fail "Sol profile: exited $?"
 grep -qF -- "--model gpt-6.2-sol --effort high --task-file $tmp/brief sol.md --append-system-prompt-file $tmp/brief sol.terms.md" "$tmp/log" ||
   fail "Sol: missing developer instructions: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings "$tmp/log" && fail "Sol: got a Claude flag"
 grep -qF -- "--env CODEX_HOME=$CODEX_HOME" "$tmp/log" || fail "Sol: lost the caller's Codex configuration"
-grep -qF -- "profile=poteto-sol harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high owner=" "$tmp/log" ||
+grep -qF -- "profile=poteto harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high why=sol owner=" "$tmp/log" ||
   fail "Sol: missing ledger fields: $(cat "$tmp/log")"
 grep -qxF -- '## Poteto lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
+[[ $(grep -cxF -- "$profile_heading" "$tmp/brief sol.terms.md") == 1 ]] || fail "Sol: profile heading not once"
+grep -q '^Work in poteto-mode' "$tmp/brief sol.terms.md" || fail "Sol: missing the Codex overlay's terms"
+grep -q -e '^You work in poteto-mode' -e '^codex_plugin:' -e '^inline:' -e PLUGIN "$tmp/brief sol.terms.md" &&
+  fail "Sol: the Claude terms, a frontmatter line or a placeholder in the terms"
 grep -qF -- "$sol_skill" "$tmp/brief sol.terms.md" || fail "Sol: missing Codex plugin path"
 cmp -s <(tail -n 3 "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n") || fail "Sol: inlined files out of order"
 cmp -s "$tmp/brief sol.md" "$tmp/legacy-sol.md" || fail "Sol: changed the legacy brief"
@@ -1083,7 +1089,16 @@ touch "$tmp/resumable"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, deleted profile: not resumed"
 rm "$tmp/resumable"
-jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+# --recover of a poteto lead last launched on Sol relaunches it on Codex, with poteto's Codex overlay.
+cp "$tmp/tasks/r.json" "$tmp/r.keep"
+jq '.fields += {profile: "poteto", model: "gpt-6.2-sol", effort: "high"}' "$tmp/r.keep" >"$tmp/tasks/r.json"
+printf '%s\n' "$rwt" >"$tmp/plugin-cwd"
+: >"$tmp/workers"
+dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto on Sol: dry run exited $?"
+grep -qF -- "$root/agents/profiles/poteto/codex.md" <<<"$dry" || fail "recover, poteto on Sol: no Codex overlay: $dry"
+grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" && grep -qF -- "--append-system-prompt-file" <<<"$dry" ||
+  fail "recover, poteto on Sol: launch $dry"
+jq '.fields.profile = "trial"' "$tmp/r.keep" >"$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"

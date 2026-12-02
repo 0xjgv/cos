@@ -5,10 +5,17 @@
 `cos board` running `board.py`,
 `cos pr` from one GraphQL call and no Restate read (a lead, a number, a PR URL, and a PR URL with no ledger),
 `cos prompt`,
-`cos profiles` (each packaged and user profile with its harness and when to use it, a user profile winning a clash, a missing description reported, `--json`),
+`cos profiles` (each packaged and user profile with its harness and when to use it, the harnesses the packaged `poteto`'s overlays run on and its Codex overlay's `use_when`, a user profile winning a clash, a missing description reported, `--json` carrying the overlays),
 `cos profile` refusing an unknown `permission_mode` before it launches anything,
+`cos profile poteto --harness codex:…` opening Codex with poteto's shared and Codex terms,
+the plugin's path filled in and its skill and Codex adapter inlined,
+and a malformed `--harness` refused,
 `cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem naming its host, though the same login succeeds on another host, while the others still list;
-a user profile that fails to resolve a problem, a packaged one an `unavailable here` line, one `COS_DEFAULT_PROFILE` names that fails or does not exist a problem naming the refused `cos start`, and `default` none;
+a user profile that fails to resolve a problem,
+a packaged one an `unavailable here` line,
+on its harness and on each other harness its overlays run on (`profile poteto on codex: …`),
+one `COS_DEFAULT_PROFILE` names that fails or does not exist a problem naming the refused `cos start`,
+and `default` none;
 a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;

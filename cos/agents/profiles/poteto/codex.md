@@ -1,12 +1,8 @@
 ---
-description: Runs poteto-mode on GPT-6.2 Sol. Delegates to Sol at medium effort, with high effort for the hardest or subtlest work.
 use_when: A feature needs design, a fix failed, or a refactor or performance problem crosses a boundary.
-avoid_when: A small change is fully specified or an existing PR needs routine maintenance.
-harness: codex:gpt-6.2-sol:high
 codex_plugin: pstack@pstack-claude
 inline: PLUGIN/skills/poteto-mode/SKILL.md, PLUGIN/skills/poteto-mode/references/codex-tools.md
 ---
-## Profile: poteto-sol
 
 Work in poteto-mode from the pstack plugin at `PLUGIN`. The full skill and its Codex adapter follow these terms. Resolve the skill's relative paths from `PLUGIN/skills/poteto-mode/`. Read any playbook or skill it routes to from the installed plugin.
 

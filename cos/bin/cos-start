@@ -97,7 +97,7 @@ set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
@@ -243,9 +243,13 @@ terms_steps() {
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
   fi
   if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
-    local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
-    [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
-    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
+    # PROFILE.md, the harness's overlay, then LEAD.md. sed numbers lines across its files, so each file with
+    # frontmatter gets a sed of its own.
+    local fill=(-e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g") lead_terms=${profile_terms%/*}/LEAD.md
+    local parts="sed $(q -e '1,/^---$/d' "${fill[@]}" "$profile_terms");"
+    [[ -z $overlay_terms ]] || parts+=" sed $(q -e '1,/^---$/d' "${fill[@]}" "$overlay_terms");"
+    [[ ! -f $lead_terms ]] || parts+=" sed $(q "${fill[@]}" "$lead_terms");"
+    step profile-terms "{ $parts } >> $(q "$dest")"
     # Each inlined file follows a blank line, as cos profile joins them.
     (( ! ${#inline[@]} )) || step profile-inline "awk $(q 'FNR == 1 { print "" } 1') $(q "${inline[@]}") >> $(q "$dest")"
   fi

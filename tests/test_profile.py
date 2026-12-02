@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos.bin import profiles  # noqa: E402
 
+AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
+       "models); see docs/experiments/harness-conformance.md")
+
 
 class HarnessTests(unittest.TestCase):
     def test_good_specs(self):
@@ -34,6 +37,8 @@ class HarnessTests(unittest.TestCase):
                             ("claude:opus:high:x", "invalid harness spec 'claude:opus:high:x': expected harness:model[:effort]"),
                             ("claude::high", "invalid harness spec 'claude::high': empty segment"),
                             ("cursor:x", "unknown harness 'cursor'. Use one of: claude, codex"),
+                            ("agy:gemini-3-pro", AGY),
+                            ("Antigravity:gemini-3-pro:high", AGY),
                             ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
                             ("claude:gpt-6", "unknown claude model 'gpt-6': use fable, opus, sonnet, haiku or a claude-* ID"),
                             ("codex:opus", "unknown codex model 'opus': use a gpt-* ID")):
@@ -70,6 +75,9 @@ class ResolveTests(unittest.TestCase):
         (self.config / "cos/profiles" / name).mkdir(parents=True)
         (self.config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{frontmatter}---\n## Profile: {name}\n")
 
+    def overlay(self, name, kind, frontmatter, terms):
+        (self.config / "cos/profiles" / name / f"{kind}.md").write_text(f"---\n{frontmatter}---\n{terms}\n")
+
     def test_no_lists_keeps_the_users_skills_and_plugins_and_gives_the_profile_its_memory(self):
         self.profile("bare", "description: d\n")
         got = profiles.resolve("bare")
@@ -94,8 +102,8 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("alone")["settings"]["skillOverrides"], {"other": "on", "absent": "on"})
         self.profile("both", "skills: craft\nskills_on: other\n")
         self.assertEqual(profiles.resolve("both")["settings"]["skillOverrides"], {"other": "on"})
-        self.assertEqual(profiles.parse(profiles.find("poteto"))[0]["skills_on"],
-                         ["how", "why", "blast-radius", "benchmark-checklist"])
+        self.assertEqual(profiles.resolve("poteto")["settings"]["skillOverrides"],
+                         {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on"})
 
     def test_inline_names_plugin_and_absolute_files_in_order(self):
         extra = self.tmp / "extra.md"
@@ -112,7 +120,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("none")["settings"]["enabledPlugins"],
                          {"pstack@cursor-plugins": False, "wio@wio": False})
 
-    def test_poteto_sol_uses_the_enabled_codex_plugins_reported_version(self):
+    def test_poteto_on_codex_takes_its_codex_overlay_and_the_enabled_codex_plugins_reported_version(self):
         codex_home = self.tmp.resolve() / "codex settings"
         os.environ["CODEX_HOME"] = str(codex_home)
         cache = codex_home / "plugins/cache/pstack-claude/pstack"
@@ -128,7 +136,7 @@ class ResolveTests(unittest.TestCase):
         worktree.mkdir()
         with mock.patch.object(profiles.subprocess, "run") as run:
             run.return_value.stdout = json.dumps({"installed": [entry]})
-            got = profiles.resolve("poteto-sol", worktree=worktree)
+            got = profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high", worktree=worktree)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0], ["codex", "plugin", "list", "--marketplace", "pstack-claude", "--json"])
             self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
@@ -137,13 +145,35 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
             self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in files])
             self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
+            self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/poteto/codex.md"))
+            self.assertRegex(got["terms"], r"^## Profile: poteto\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
+            self.assertNotIn("You work in poteto-mode", got["terms"])
             (cache / "0.9.155" / files[1]).unlink()
             with self.assertRaisesRegex(profiles.Error, "no file .*codex-tools.md to inline"):
-                profiles.resolve("poteto-sol")
+                profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high")
             for installed in ([], [{**entry, "enabled": False}]):
                 run.return_value.stdout = json.dumps({"installed": installed, "available": [entry]})
                 with self.assertRaisesRegex(profiles.Error, "needs the installed and enabled Codex plugin"):
-                    profiles.resolve("poteto-sol")
+                    profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high")
+
+    def test_a_profile_with_overlays_runs_on_their_harnesses_alone_with_their_keys_and_terms(self):
+        self.profile("split", "description: d\n")
+        self.overlay("split", "claude", "permission_mode: plan\n", "Claude terms.")
+        got = profiles.resolve("split")
+        self.assertEqual((got["permission_mode"], got["overlay"], got["terms"]),
+                         ("plan", str(self.config / "cos/profiles/split/claude.md"), "## Profile: split\nClaude terms.\n"))
+        with self.assertRaises(profiles.Error) as caught:
+            profiles.resolve("split", harness="codex:gpt-6.2-sol")
+        self.assertEqual(str(caught.exception), "profile split runs on claude; not codex")
+        # An overlay's keys pass the checks PROFILE.md's pass on its harness.
+        self.overlay("split", "codex", "permission_mode: plan\n", "Codex terms.")
+        with self.assertRaises(profiles.Error) as caught:
+            profiles.resolve("split", harness="codex:gpt-6.2-sol")
+        self.assertEqual(str(caught.exception),
+                         "profile split: permission_mode apply to claude harnesses only, not codex:gpt-6.2-sol:medium")
+        self.assertEqual(profiles.resolve("poteto")["overlay"], str(ROOT / "cos/agents/profiles/poteto/claude.md"))
+        self.profile("bare", "description: d\n")
+        self.assertEqual(profiles.resolve("bare")["overlay"], "")
 
     def test_codex_profile_can_inline_an_absolute_file_without_a_plugin(self):
         file = self.tmp / "extra.md"
@@ -210,9 +240,9 @@ class ResolveTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(profiles.main(["resolve", "yolo-empty"]), 3)
 
-    def test_poteto_leaves_subagent_models_to_the_users_pstack_rule(self):
-        meta, terms = profiles.parse(profiles.find("poteto"))
-        for text in (meta["description"], terms):
+    def test_poteto_on_claude_leaves_subagent_models_to_the_users_pstack_rule(self):
+        meta = profiles.parse(profiles.find("poteto"))[0]
+        for text in (meta["description"], profiles.resolve("poteto")["terms"]):
             self.assertNotRegex(text, r"(?i)pstack-models|subagents? .*(opus|effort)|effort: ")
         self.assertEqual(meta["harness"], "claude:opus:medium")
 

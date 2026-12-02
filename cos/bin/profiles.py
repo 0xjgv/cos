@@ -1,4 +1,6 @@
-"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms).
+"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms), and
+optionally an overlay per harness kind, `claude.md` or `codex.md`: its keys merge over PROFILE.md's and its terms follow
+them when a launch runs on that harness. A profile with overlays runs on their harnesses alone.
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
 JSON; `--task -` reads the task's `ledger show --json` from stdin, for the limits a human lifted on it.
@@ -14,6 +16,9 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
+KINDS = ("claude", "codex")
+AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
+       "models); see docs/experiments/harness-conformance.md")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
 LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
@@ -103,8 +108,10 @@ def parse_harness(spec):
     if "" in parts:
         raise Error(f"invalid harness spec '{spec}': empty segment")
     harness, model, effort = parts[0].lower(), parts[1], parts[2] if len(parts) == 3 else "medium"
-    if harness not in ("claude", "codex"):
-        raise Error(f"unknown harness '{parts[0]}'. Use one of: claude, codex")
+    if harness in ("agy", "antigravity"):
+        raise Error(AGY)
+    if harness not in KINDS:
+        raise Error(f"unknown harness '{parts[0]}'. Use one of: {', '.join(KINDS)}")
     if effort not in EFFORTS:
         raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(EFFORTS)}")
     model_id = CLAUDE_MODELS.get(model, model) if harness == "claude" else model
@@ -269,31 +276,49 @@ def inline_files(name, entries, plugin):
     return found
 
 
-def resolve(name="", harness=None, worktree=None, task=None):
-    meta, path, terms = {}, None, ""
-    if name:
-        path = find(name)
-        meta, terms = parse(path)
-    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
-               permission_mode=meta.get("permission_mode", ""))
-    if retired(out["model"]):
-        raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
-    check_limits(out["model"], out["effort"], task)
-    if not name:
-        return out
-    if out["kind"] != "claude":
+def overlays(path):
+    """The overlay files beside a PROFILE.md, {kind: path}, in KINDS order."""
+    return {kind: path.parent / f"{kind}.md" for kind in KINDS if (path.parent / f"{kind}.md").is_file()}
+
+
+def fit(name, kind, harness="", worktree=None):
+    """What profile `name` needs on a harness kind: PROFILE.md's keys with the kind's overlay merged over them, checked
+    for that kind. `harness` names the launch's spec in a refusal, else the kind."""
+    path = find(name)
+    meta, terms = parse(path)
+    out = {"path": str(path), "overlay": "", "plugin_dir": "", "settings": {}}
+    found = overlays(path)
+    if found:
+        if kind not in found:
+            raise Error(f"profile {name} runs on {', '.join(found)}; not {kind}")
+        keys, body = parse(found[kind])
+        meta, terms, out["overlay"] = {**meta, **keys}, terms + body, str(found[kind])
+    harness = harness or kind
+    if kind != "claude":
         given = [k for k in CLAUDE_ONLY if k in meta]
         if given:
-            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {out['harness']}")
+            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {harness}")
         if "codex_plugin" in meta:
             out["plugin_dir"] = codex_plugin_dir(name, meta["codex_plugin"], worktree)
     else:
         if "codex_plugin" in meta:
-            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {out['harness']}")
+            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {harness}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
         out["settings"] = settings(meta, name, path, worktree)
-    out["inline"] = inline_files(name, meta.get("inline") or (), out["plugin_dir"])
+    out.update(terms=terms, inline=inline_files(name, meta.get("inline") or (), out["plugin_dir"]),
+               permission_mode=meta.get("permission_mode", ""))
+    return out
+
+
+def resolve(name="", harness=None, worktree=None, task=None):
+    meta = parse(find(name))[0] if name else {}
+    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
+    out.update(name=name, path="", overlay="", terms="", plugin_dir="", settings={}, inline=[], permission_mode="")
+    if retired(out["model"]):
+        raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
+    check_limits(out["model"], out["effort"], task)
+    if name:
+        out.update(fit(name, out["kind"], out["harness"], worktree))
     return out
 
 

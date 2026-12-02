@@ -215,8 +215,12 @@ class PromptTests(unittest.TestCase):
         env = dict(os.environ, XDG_CONFIG_HOME=str(config))
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+$")
-        self.assertRegex(got.stdout, r"(?m)^poteto-sol: .+\n  harness: codex:gpt-6.2-sol:high\n  use when: .+\n  avoid when: .+$")
+        self.assertRegex(got.stdout, r"(?m)^poteto: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+\n"
+                                     r"  runs on: claude, codex\n  codex use when: .+$")
+        poteto = next(p for p in json.loads(cos(["profiles", "--json"], env=env).stdout) if p["name"] == "poteto")
+        self.assertEqual(list(poteto["overlays"]), ["claude", "codex"])
+        self.assertEqual(poteto["overlays"]["claude"], {"use_when": "", "avoid_when": ""})
+        self.assertTrue(poteto["overlays"]["codex"]["use_when"])
         names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
         self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
         self.assertNotIn("---", got.stdout)
@@ -352,7 +356,7 @@ class ProfileLaunchTests(unittest.TestCase):
             "model_reasoning_effort": "xhigh", "developer_instructions": terms + "\n",
         })
 
-    def test_poteto_sol_inlines_the_codex_skill_and_adapter_in_the_standalone_prompt(self):
+    def test_poteto_on_codex_inlines_the_codex_skill_and_adapter_in_the_standalone_prompt(self):
         self.harness("codex")
         codex_home = self.tmp / "codex settings"
         skill = codex_home / "plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
@@ -364,10 +368,10 @@ class ProfileLaunchTests(unittest.TestCase):
             {"pluginId": "pstack@pstack-claude", "version": "0.9", "enabled": True},
         ]}))
         self.env.update(CODEX_HOME=str(codex_home), TEST_CODEX_PLUGINS=str(plugins))
-        got = self.launch("poteto-sol")
+        got = self.launch("poteto", "--harness", "codex:gpt-6.2-sol:high")
         self.assertEqual(got.returncode, 7, got.stderr)
         run = json.loads(got.stdout)
-        self.assertEqual(run["role"], ["profile", "poteto-sol"])
+        self.assertEqual(run["role"], ["profile", "poteto"])
         self.assertEqual(run["cwd"], str(self.cwd))
         args = run["args"]
         self.assertEqual(args[:2], ["--model", "gpt-6.2-sol"])
@@ -377,6 +381,7 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(config, {"model_reasoning_effort": "high"})
         self.assertIn(str(skill), instructions)
         self.assertIn('reasoning_effort: "medium"', instructions)
+        self.assertTrue(instructions.startswith("## Profile: poteto\n\nWork in poteto-mode from the pstack plugin"))
         self.assertTrue(instructions.endswith("\nPstack skill.\n\nCodex adapter.\n"))
         self.assertNotIn("Poteto lead terms", instructions)
         self.assertFalse((self.tmp / "state").exists())
@@ -384,7 +389,11 @@ class ProfileLaunchTests(unittest.TestCase):
     def test_refuses_missing_profiles_and_legacy_lead_terms(self):
         self.assertEqual(self.launch("--help").returncode, 0)
         self.assertEqual(self.launch().returncode, 2)
+        self.assertEqual(self.launch("missing", "--harness").returncode, 2)
+        self.assertEqual(self.launch("poteto", "--harness", "").returncode, 2)
+        self.assertEqual(self.launch("missing", "--model", "gpt-6.2-sol").returncode, 2)
         self.assertIn("no profile 'missing'", self.launch("missing").stderr)
+        self.assertIn("unknown harness 'nope'", self.launch("poteto", "--harness", "nope:x").stderr)
         self.profile("legacy", "description: Existing lead.\n", "Report to CHIEF.")
         got = self.launch("legacy")
         self.assertEqual(got.returncode, 1)
@@ -581,7 +590,7 @@ class DoctorTests(unittest.TestCase):
                      "profile poteto needs the Claude Code plugin pstack@cursor-plugins: claude plugin install "
                      "pstack@cursor-plugins (unavailable here)\n"):
             self.assertIn(want, got.stdout)
-        self.assertRegex(got.stdout, r"(?m)^profile poteto-sol: cannot read installed plugins.* \(unavailable here\)$")
+        self.assertRegex(got.stdout, r"(?m)^profile poteto on codex: cannot read installed plugins.* \(unavailable here\)$")
         refuses = "; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses"
         for default, want in (("poteto", "PROBLEM profile poteto needs the Claude Code plugin pstack@cursor-plugins: "
                                          "claude plugin install pstack@cursor-plugins" + refuses),
