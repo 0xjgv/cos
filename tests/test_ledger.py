@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from cos.ledger import model  # noqa: E402
 LEDGER = [sys.executable, "-c",
           f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
+MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")
 
 
 class Ledger(unittest.TestCase):
@@ -36,6 +37,12 @@ class Ledger(unittest.TestCase):
 
     def json(self, *argv, who=None):
         return json.loads(self.run_l(*argv, "--json", who=who).stdout)
+
+    def human(self, **env):
+        """self.env as a human's terminal: no agent marker, and the fixture's ps (tests/fixtures/bin), its table
+        shaped by env (FAKE_PS_TTY, FAKE_PS_AGENT), which may set markers again."""
+        self.env = {k: v for k, v in self.env.items() if k not in MARKERS}
+        self.env.update(PATH=f"{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", **env)
 
     def log(self):
         return [json.loads(line) for line in (self.repo / ".git/ledger/events.jsonl").read_text().splitlines()]
@@ -360,7 +367,7 @@ class Ledger(unittest.TestCase):
         self.assertIn("Keys are", self.run_l("ask", "x", "a", "--key", "k1\n", ok=False).stderr)
 
     def test_decide_records_a_decision_and_answers_its_item(self):
-        self.env = {k: v for k, v in self.env.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
+        self.human()
         self.run_l("new", "x", "X")
         self.run_l("ask", "x", "Ship it?", "--to", "human")
         e = self.json("decide", "x", "reject", "--id", "l:ask:#2", "--kind", "ask", "--reason", "split it",
@@ -370,6 +377,7 @@ class Ledger(unittest.TestCase):
                          {"seq": 3, "v": 3, "actor": "human", "by": "human", "kind": "decision", "task": "x",
                           "item": "l:ask:#2",
                           "item_kind": "ask", "verdict": "reject", "reason": "split it", "sha": "abc1234def", "n": 2})
+        self.assertEqual(e["via"], "terminal")
         self.assertEqual(self.log()[3]["kind"], "answer")
         item = self.json("show", "#2")
         self.assertEqual((item["status"], item["answer"], item["by"]), ("answered", "reject: split it", "human"))
@@ -383,7 +391,7 @@ class Ledger(unittest.TestCase):
             self.assertIn(want, r.stderr)
         self.assertEqual(len(self.log()), 4)
         clean = self.env
-        for key in ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        for key in MARKERS:
             self.env = dict(clean, **{key: "1"})
             r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--json", ok=False)
             self.assertIn("not_human", r.stderr)
@@ -395,7 +403,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("show", "x")["state"], "todo")
 
     def test_decide_tell_files_the_askers_item_in_the_same_write(self):
-        self.env = {k: v for k, v in self.env.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID")}
+        self.human()
         self.run_l("new", "x", "X")
         self.run_l("ask", "x", "Ship it?", "--to", "human")
         e = self.json("decide", "x", "approve", "--id", "l:ask:#2", "--kind", "ask", "--answer", "2",
@@ -410,6 +418,58 @@ class Ledger(unittest.TestCase):
                            "--json", ok=False)
             self.assertIn("bad_tell", r.stderr)
         self.assertEqual(len(self.log()), 5)
+
+    def test_decide_is_the_humans_alone_whatever_its_environment_says(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--json")
+        clean = self.env
+        # An agent that unsets its markers (env -u) or empties them (CLAUDECODE=), or a process with no terminal (a
+        # double fork to launchd, at).
+        for env, want in (({"FAKE_PS_AGENT": "claude"}, "claude (pid 4194305) runs it"),
+                          ({"FAKE_PS_AGENT": "codex", "CLAUDECODE": ""}, "codex (pid 4194305) runs it"),
+                          ({"FAKE_PS_AGENT": "agy", "CODEX_THREAD_ID": ""}, "agy (pid 4194305) runs it"),
+                          ({"FAKE_PS_TTY": "??"}, "it has no terminal")):
+            self.env = dict(clean, **env)
+            r = self.run_l(*argv, ok=False)
+            self.assertEqual(r.returncode, 1, env)
+            self.assertEqual(json.loads(r.stderr)["error"], "not_human", env)
+            self.assertIn(want, r.stderr)
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
+        # The Claude desktop app is no agent CLI.
+        self.env = dict(clean, FAKE_PS_AGENT="Claude")
+        e = self.json(*argv[:-1], "--as", "human")
+        self.assertEqual((e["by"], e["via"]), ("human", "terminal"))
+
+    def test_decide_dialog_records_only_an_item_its_cleared_call_asked_from_under_the_chief(self):
+        # The chief's dialog hook: under claude, with no terminal and the chief's markers set.
+        self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="chief", LEDGER_AS="driver")
+        self.run_l("new", "x", "X")
+        ledger = self.repo / ".git/ledger"
+        (ledger / "asks").mkdir()
+        (ledger / "asks/chief-s.json").write_text(json.dumps(
+            {"typed": None, "cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
+        (ledger / "asks/torn.json").write_text("{")
+        argv = ("decide", "x", "approve", "--kind", "ready", "--as", "human", "--json")
+        good, chief = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
+
+        def refused(*extra, env=chief):
+            self.env = env
+            r = self.run_l(*argv, *extra, ok=False)
+            self.env = chief
+            self.assertEqual(json.loads(r.stderr)["error"], "not_human", extra)
+            self.assertNotIn("dialog", r.stderr)  # the refusal names no way around it
+
+        refused(*good)  # no chief.json: no chief to run under
+        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))  # the fixture ps's claude
+        refused("--id", "l:ready:x", "--dialog", "toolu_2")
+        refused("--id", "l:ready:x", "--dialog=")
+        refused("--id", "l:ready:x")
+        refused("--id", "l:ready:y", "--dialog", "toolu_1")  # an item the cleared call did not ask
+        refused(*good, env=dict(chief, FAKE_PS_AGENT_PID="4194306"))  # a lead's claude, with a tid read from asks/
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
+        e = self.json(*argv[:-1], *good)
+        self.assertEqual((e["actor"], e["by"], e["via"]), ("human", "human", "dialog"))
 
     def test_ask_without_key_is_unchanged(self):
         self.run_l("new", "x", "X")

@@ -42,6 +42,8 @@ class DecideTests(unittest.TestCase):
         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+        # The fixture's ps shows a human's terminal to the human check (human.py).
+        cls.env["PATH"] = f"{ROOT / 'tests/fixtures/bin'}:{cls.env['PATH']}"
 
     @classmethod
     def tearDownClass(cls):
