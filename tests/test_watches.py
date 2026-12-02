@@ -202,6 +202,18 @@ class Watches(unittest.TestCase):
                          "a pushed branch with no PR wakes no one")
         self.assertIn("o/r#11  NEVER READ  restate:watch", self.cos("watches").stdout)
 
+    def test_an_open_pr_any_subscriber_follows_is_held_to_two_polls_and_a_merged_read_never_is(self):
+        # Task b's PR as an earlier build kept it merged: a lifecycle-only read, with no sha.
+        self.admin.rows = (state_rows("PR", URL.format(2), last={"url": URL.format(2), "state": "MERGED",
+                                                                 "read_at": iso(60), "full": False})
+                           + state_rows("PR", URL.format(12), last=dict(snap(12, "feat"), read_at=iso(3 * 330)))
+                           + state_rows("Branch", "o/r feat", subscribers=[subscriber("claude-code:gone", "offline")]))
+        _, d = self.data()
+        rows = {x["label"]: x for x in d["rows"]}
+        self.assertEqual(rows["o/r#2"]["flags"], [], "read merged: not unread, and no session to follow it")
+        self.assertEqual((rows["o/r#12"]["watch"][0]["woken"], rows["o/r#12"]["flags"]), (False, ["not read 16m"]),
+                         "its branch's offline subscriber is not woken, but follows it")
+
     def test_a_lead_pane_with_no_reason_session_is_flagged(self):
         (self.tmp / "who-conv-a").unlink()
         _, d = self.data()

@@ -202,6 +202,11 @@ class Board(unittest.TestCase):
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout.splitlines()[0], "restate: oldest PR read 16m ago; a not read 16m; e never read")
+        # An earlier build's lifecycle-only read (no sha) of e's PR, merged.
+        self.admin.rows += rows("PR", URL.format(5), last={"url": URL.format(5), "state": "MERGED", "read_at": iso(5),
+                                                           "full": False})
+        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual(got.stdout.splitlines()[0], "restate: oldest PR read 16m ago; a not read 16m")
 
     def test_an_undelivered_answer_and_a_dash_ask_show_with_no_open_task(self):
         self.restate()
