@@ -3,7 +3,8 @@ optionally an overlay per harness kind, `claude.md` or `codex.md`: its keys merg
 them when a launch runs on that harness. A profile with overlays runs on their harnesses alone.
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
-JSON; `--task -` reads the task's `ledger show --json` from stdin, for the limits a human lifted on it.
+JSON, for profile <name> (the lead when none); `--task -` reads the task's `ledger show --json` from stdin, for the
+limits a human lifted on it.
 """
 import fnmatch
 import json
@@ -16,6 +17,10 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
+LEAD = "lead"  # the profile of a lead whose cos start names none
+# shortcut: the profiles open tasks recorded before poteto became the lead, as (profile, harness when the task records
+# none); drop one once no open task records it.
+ALIASES = {"poteto": (LEAD, None), "poteto-sol": (LEAD, "codex:gpt-6.2-sol:high")}
 KINDS = ("claude", "codex")
 AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
        "models); see docs/experiments/harness-conformance.md")
@@ -310,15 +315,15 @@ def fit(name, kind, harness="", worktree=None):
     return out
 
 
-def resolve(name="", harness=None, worktree=None, task=None):
-    meta = parse(find(name))[0] if name else {}
+def resolve(name=LEAD, harness=None, worktree=None, task=None):
+    if name in ALIASES and not any((root / name / "PROFILE.md").is_file() for root, _ in roots()):
+        name, harness = ALIASES[name][0], harness or ALIASES[name][1]
+    meta = parse(find(name))[0]
     out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    out.update(name=name, path="", overlay="", terms="", plugin_dir="", settings={}, inline=[], permission_mode="")
     if retired(out["model"]):
         raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
     check_limits(out["model"], out["effort"], task)
-    if name:
-        out.update(fit(name, out["kind"], out["harness"], worktree))
+    out.update(fit(name, out["kind"], out["harness"], worktree), name=name)
     return out
 
 
@@ -346,7 +351,7 @@ def main(argv):
             print(usage, file=sys.stderr)
             return 2
     try:
-        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"), task)))
+        print(json.dumps(resolve(name or LEAD, opts.get("harness"), opts.get("worktree"), task)))
     except ModeError as e:
         print(e, file=sys.stderr)
         return 3

@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -59,10 +59,8 @@ if (( recover )); then
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
   [[ -z $harness || -n $why ]] || die '--harness needs --why "<reason>": the pick and its reason go on the task'
-  # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default is the plain lead.
-  # --recover keeps the task's recorded profile, so it never reads the variable.
-  [[ -n $profile ]] || profile=${COS_DEFAULT_PROFILE-}
-  [[ $profile != default ]] || profile=""
+  [[ $profile != default ]] ||
+    die "--profile default is gone: every lead runs the lead profile, so omit --profile; for small work pass a lower effort with --harness"
 fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
@@ -91,30 +89,26 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-# The profile's terms, harness and Claude Code settings, from profiles.py; with no profile, the default harness.
-# The task (the error for a new one) goes with it, for the limits a human lifted on it.
+# The profile's terms, harness and Claude Code settings, from profiles.py: the lead's with no profile, and the one an old
+# name stands for. The task (the error for a new one) goes with it, for the limits a human lifted on it.
 set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "profile=\(.name) kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
   while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   durable_terms=0
   [[ $kind != codex || ${#inline[@]} == 0 ]] || durable_terms=1
-  [[ -n $profile ]] || return 0
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
 }
 if (( ! recover )); then
-  existing_worktree=""
-  if [[ -n $profile ]] || (( dry )); then
-    existing_worktree=$(git -C "$repo" worktree list --porcelain |
-      awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
-    [[ -d $existing_worktree ]] || existing_worktree=""
-  fi
+  existing_worktree=$(git -C "$repo" worktree list --porcelain |
+    awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
+  [[ -d $existing_worktree ]] || existing_worktree=""
   set_profile "${existing_worktree:-$repo}"
 fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
@@ -242,7 +236,7 @@ terms_steps() {
     old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
   fi
-  if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
+  if ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     # PROFILE.md, the harness's overlay, then LEAD.md. sed numbers lines across its files, so each file with
     # frontmatter gets a sed of its own.
     local fill=(-e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g") lead_terms=${profile_terms%/*}/LEAD.md
@@ -264,8 +258,8 @@ launch_steps() {
   launch+=(--task-file "$2")
   [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
   local lead_path=$pkg/shims:$PATH
-  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead)
-  [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead
+    --env "COS_PROFILE=$profile")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
@@ -422,7 +416,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "profile=$profile" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -449,9 +443,7 @@ else
 fi
 # Claude Code skills come from the worktree the lead launches in.
 [[ $kind != claude ]] || set_profile "$wt"
-harness_field=""
-[[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "profile=$profile" "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

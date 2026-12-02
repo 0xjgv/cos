@@ -158,22 +158,22 @@ HELP = (
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] "
+            "[--profile <name>] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] "
             "[--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
-            "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
+            "no `--profile`: the lead profile, poteto-mode",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
             "and `cos evidence` requires at the PR head",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
         ("profile", "<name> [--harness <spec>]", "open an interactive session with a profile, here", "w",
          ("profile <name> [--harness <spec>]",), (
-            "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
+            "`cos profile lead` opens claude or codex in this directory, as the profile's harness says",
             "`--harness <spec>` runs it on another harness its overlays allow: "
-            "`cos profile poteto --harness codex:gpt-6.2-sol:high`",
+            "`cos profile lead --harness codex:gpt-6.2-sol:high`",
             "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
         ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
          ("profiles [--json]",), (
@@ -373,7 +373,7 @@ ENV = """the environment cos reads
   LEDGER_AS               who you are in the ledger: `driver` for a lead's parent, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
-                          for the chief and for a lead with no profile
+                          for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, profile memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
@@ -381,8 +381,6 @@ ENV = """the environment cos reads
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude)
-  COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
-                          `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos and cos-doctor jobs
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
@@ -474,7 +472,7 @@ def launch_profile(args):
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
-        env.update(COS_ROLE="profile", COS_PROFILE=name)
+        env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
         if "PATH" in env:
             env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
                                           if not part.rstrip("/").endswith("/cos/shims"))
@@ -1058,8 +1056,6 @@ def _launch_lines():
     """(text, problem) per line on what a lead launch needs: its profiles on their default harness and on each other
     harness their overlays allow, rex-agents and the claim hooks."""
     out, resolved = [], []
-    default = os.environ.get("COS_DEFAULT_PROFILE", "")  # as cos start reads it: `default` is the plain lead
-    default = "" if default == "default" else default
     entries = {entry["name"]: entry for entry in profile_config.listing()}
     skills = profile_config.config_dir() / "skills"
 
@@ -1068,14 +1064,14 @@ def _launch_lines():
         rest = str(e)[len(prefix):] if str(e).startswith(prefix) else f": {e}"
         return f"{prefix}{f' on {kind}' if kind else ''}{rest}"
 
-    for name in sorted(entries.keys() | {default} - {""}):
-        user = name in entries and entries[name]["user"]
+    for name in sorted(entries):
+        user = entries[name]["user"]
         try:
             spec = profile_config.resolve(name)
         except (profile_config.Error, OSError, ValueError) as e:
             spec, seen, text = None, str(e), refused(name, e)
-            if name == default:
-                out.append((f"{text}; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses", True))
+            if name == profile_config.LEAD:
+                out.append((f"{text}; every `cos start` with no --profile runs it, so each refuses", True))
             else:
                 out.append((text if user else f"{text} (unavailable here)", user))
         else:
@@ -1087,7 +1083,7 @@ def _launch_lines():
                 out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
         # A `cos start --harness` of another kind its overlays allow: what it would refuse. The default harness's own
         # refusal is not repeated.
-        for kind in profile_config.overlays(Path(entries[name]["path"])) if name in entries else ():
+        for kind in profile_config.overlays(Path(entries[name]["path"])):
             if spec and kind == spec["kind"]:
                 continue
             try:

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos.bin import profiles  # noqa: E402
 
+CODEX_FILES = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
 AGY = ("agy is not a lead harness: rex-agents cannot launch, resume or revive it (it takes only claude-* and gpt-* "
        "models); see docs/experiments/harness-conformance.md")
 
@@ -72,7 +73,7 @@ class ResolveTests(unittest.TestCase):
             "wio@wio": [{"scope": "user", "installPath": str(self.tmp)}]}}))
 
     def profile(self, name, frontmatter):
-        (self.config / "cos/profiles" / name).mkdir(parents=True)
+        (self.config / "cos/profiles" / name).mkdir(parents=True, exist_ok=True)
         (self.config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{frontmatter}---\n## Profile: {name}\n")
 
     def overlay(self, name, kind, frontmatter, terms):
@@ -102,7 +103,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("alone")["settings"]["skillOverrides"], {"other": "on", "absent": "on"})
         self.profile("both", "skills: craft\nskills_on: other\n")
         self.assertEqual(profiles.resolve("both")["settings"]["skillOverrides"], {"other": "on"})
-        self.assertEqual(profiles.resolve("poteto")["settings"]["skillOverrides"],
+        self.assertEqual(profiles.resolve("lead")["settings"]["skillOverrides"],
                          {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on"})
 
     def test_inline_names_plugin_and_absolute_files_in_order(self):
@@ -112,7 +113,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("inl")["inline"], [str(self.plugin / "docs/harness/claude-code.md"), str(extra)])
         self.profile("bare", "description: d\n")
         self.assertEqual(profiles.resolve("bare")["inline"], [])
-        self.assertEqual(profiles.resolve("poteto")["inline"],
+        self.assertEqual(profiles.resolve("lead")["inline"],
                          [str(self.plugin / "skills/poteto-mode/SKILL.md"), str(self.plugin / "docs/harness/claude-code.md")])
 
     def test_an_empty_plugins_list_turns_every_plugin_off(self):
@@ -120,41 +121,44 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("none")["settings"]["enabledPlugins"],
                          {"pstack@cursor-plugins": False, "wio@wio": False})
 
-    def test_poteto_on_codex_takes_its_codex_overlay_and_the_enabled_codex_plugins_reported_version(self):
+    def codex_cache(self):
+        """pstack's Codex plugin cache at two versions, and the entry `codex plugin list` reports for 0.9.155."""
         codex_home = self.tmp.resolve() / "codex settings"
         os.environ["CODEX_HOME"] = str(codex_home)
         cache = codex_home / "plugins/cache/pstack-claude/pstack"
-        files = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
         for version in ("0.9.155", "1.0.0"):
-            for file in files:
+            for file in CODEX_FILES:
                 target = cache / version / file
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(version)
-        entry = {"pluginId": "pstack@pstack-claude", "enabled": True, "version": "0.9.155",
-                 "source": {"path": "/marketplace/checkout"}}
+        return cache, {"pluginId": "pstack@pstack-claude", "enabled": True, "version": "0.9.155",
+                       "source": {"path": "/marketplace/checkout"}}
+
+    def test_the_lead_on_codex_takes_its_codex_overlay_and_the_enabled_codex_plugins_reported_version(self):
+        cache, entry = self.codex_cache()
         worktree = self.tmp / "worktree"
         worktree.mkdir()
         with mock.patch.object(profiles.subprocess, "run") as run:
             run.return_value.stdout = json.dumps({"installed": [entry]})
-            got = profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high", worktree=worktree)
+            got = profiles.resolve("lead", harness="codex:gpt-6.2-sol:high", worktree=worktree)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0], ["codex", "plugin", "list", "--marketplace", "pstack-claude", "--json"])
             self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
             self.assertEqual(run.call_args.kwargs["cwd"], worktree)
             self.assertEqual(got["harness"], "codex:gpt-6.2-sol:high")
             self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
-            self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in files])
+            self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in CODEX_FILES])
             self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
-            self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/poteto/codex.md"))
-            self.assertRegex(got["terms"], r"^## Profile: poteto\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
+            self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/codex.md"))
+            self.assertRegex(got["terms"], r"^## Profile: lead\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
             self.assertNotIn("You work in poteto-mode", got["terms"])
-            (cache / "0.9.155" / files[1]).unlink()
+            (cache / "0.9.155" / CODEX_FILES[1]).unlink()
             with self.assertRaisesRegex(profiles.Error, "no file .*codex-tools.md to inline"):
-                profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high")
+                profiles.resolve("lead", harness="codex:gpt-6.2-sol:high")
             for installed in ([], [{**entry, "enabled": False}]):
                 run.return_value.stdout = json.dumps({"installed": installed, "available": [entry]})
                 with self.assertRaisesRegex(profiles.Error, "needs the installed and enabled Codex plugin"):
-                    profiles.resolve("poteto", harness="codex:gpt-6.2-sol:high")
+                    profiles.resolve("lead", harness="codex:gpt-6.2-sol:high")
 
     def test_a_profile_with_overlays_runs_on_their_harnesses_alone_with_their_keys_and_terms(self):
         self.profile("split", "description: d\n")
@@ -171,7 +175,7 @@ class ResolveTests(unittest.TestCase):
             profiles.resolve("split", harness="codex:gpt-6.2-sol")
         self.assertEqual(str(caught.exception),
                          "profile split: permission_mode apply to claude harnesses only, not codex:gpt-6.2-sol:medium")
-        self.assertEqual(profiles.resolve("poteto")["overlay"], str(ROOT / "cos/agents/profiles/poteto/claude.md"))
+        self.assertEqual(profiles.resolve("lead")["overlay"], str(ROOT / "cos/agents/profiles/lead/claude.md"))
         self.profile("bare", "description: d\n")
         self.assertEqual(profiles.resolve("bare")["overlay"], "")
 
@@ -218,8 +222,7 @@ class ResolveTests(unittest.TestCase):
         self.profile("bare", "description: d\n")
         self.assertEqual(profiles.resolve("plan")["permission_mode"], "plan")
         self.assertEqual(profiles.resolve("bare")["permission_mode"], "")
-        self.assertEqual(profiles.resolve()["permission_mode"], "")
-        self.assertEqual(profiles.resolve("poteto")["permission_mode"], "bypassPermissions")
+        self.assertEqual(profiles.resolve("lead")["permission_mode"], "bypassPermissions")
 
     def test_unknown_permission_mode_is_refused(self):
         self.profile("yolo", "permission_mode: yolo\n")
@@ -240,20 +243,48 @@ class ResolveTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(profiles.main(["resolve", "yolo-empty"]), 3)
 
-    def test_poteto_on_claude_leaves_subagent_models_to_the_users_pstack_rule(self):
-        meta = profiles.parse(profiles.find("poteto"))[0]
-        for text in (meta["description"], profiles.resolve("poteto")["terms"]):
+    def test_the_lead_on_claude_leaves_subagent_models_to_the_users_pstack_rule(self):
+        meta = profiles.parse(profiles.find("lead"))[0]
+        for text in (meta["description"], profiles.resolve("lead")["terms"]):
             self.assertNotRegex(text, r"(?i)pstack-models|subagents? .*(opus|effort)|effort: ")
         self.assertEqual(meta["harness"], "claude:opus:medium")
 
     def test_a_user_profile_wins_a_name_clash(self):
-        self.assertEqual(profiles.find("poteto"), ROOT / "cos/agents/profiles/poteto/PROFILE.md")
-        self.profile("poteto", "description: mine\n")
-        self.assertEqual(profiles.find("poteto"), self.config / "cos/profiles/poteto/PROFILE.md")
-        self.assertEqual([p["user"] for p in profiles.listing() if p["name"] == "poteto"], [True])
+        self.assertEqual(profiles.find("lead"), ROOT / "cos/agents/profiles/lead/PROFILE.md")
+        self.profile("lead", "description: mine\n")
+        self.assertEqual(profiles.find("lead"), self.config / "cos/profiles/lead/PROFILE.md")
+        self.assertEqual([p["user"] for p in profiles.listing() if p["name"] == "lead"], [True])
 
-    def test_harness_alone_and_override(self):
-        self.assertEqual(profiles.resolve(harness="claude:fable:high")["settings"], {})
+    def test_a_launch_that_names_no_profile_runs_the_lead(self):
+        got = profiles.resolve()
+        self.assertEqual((got["name"], got["harness"], got["permission_mode"], got["overlay"]),
+                         ("lead", "claude:opus:medium", "bypassPermissions",
+                          str(ROOT / "cos/agents/profiles/lead/claude.md")))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(profiles.main(["resolve"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["name"], "lead")
+        self.assertEqual(profiles.resolve(harness="claude:fable:high")["name"], "lead")
+        with self.assertRaisesRegex(profiles.Error, "no profile 'default'"):
+            profiles.resolve("default")
+
+    def test_the_names_open_tasks_recorded_for_poteto_resolve_to_the_lead(self):
+        got = profiles.resolve("poteto")
+        self.assertEqual((got["name"], got["harness"], got["path"]),
+                         ("lead", "claude:opus:medium", str(ROOT / "cos/agents/profiles/lead/PROFILE.md")))
+        cache, entry = self.codex_cache()
+        with mock.patch.object(profiles.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps({"installed": [entry]})
+            got = profiles.resolve("poteto-sol", worktree=self.tmp)
+        self.assertEqual((got["name"], got["harness"], got["overlay"]),
+                         ("lead", "codex:gpt-6.2-sol:high", str(ROOT / "cos/agents/profiles/lead/codex.md")))
+        # The harness the task recorded wins over the alias's.
+        self.assertEqual(profiles.resolve("poteto-sol", harness="claude:opus:low")["harness"], "claude:opus:low")
+        # A profile of that name wins over the alias.
+        self.profile("poteto", "description: mine\n")
+        self.assertEqual(profiles.resolve("poteto")["name"], "poteto")
+
+    def test_harness_override(self):
         self.profile("trial", "harness: claude:sonnet:high\n")
         self.assertEqual(profiles.resolve("trial", harness="claude:haiku:low")["model"], "claude-haiku-5-5")
 
@@ -276,8 +307,10 @@ class ResolveTests(unittest.TestCase):
         self.assertIn(f"over the limits in {path}: claude-fable-*:high;", self.refused("claude:fable:xhigh"))
         # Every matching rule applies: fable at max breaks both.
         self.assertIn(": claude-fable-*:high, *:xhigh;", self.refused("claude:fable:max"))
+        self.profile("bare", "description: d\n")
         for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet"):
-            self.assertEqual(profiles.resolve(harness=spec)["harness"], spec if spec.count(":") == 2 else spec + ":medium")
+            self.assertEqual(profiles.resolve("bare", harness=spec)["harness"],
+                             spec if spec.count(":") == 2 else spec + ":medium")
         self.profile("big", "harness: claude:opus:max\n")
         with self.assertRaisesRegex(profiles.Error, "over the limits"):
             profiles.resolve("big")
@@ -288,9 +321,10 @@ class ResolveTests(unittest.TestCase):
         self.assertIn(f"over the limits in {path}: claude-opus-*:medium;", self.refused("claude:opus:high"))
         self.assertIn(": gpt-*:none;", self.refused("codex:gpt-6.1-sol:minimal"))
         # A model no pattern matches is uncapped.
-        self.assertEqual(profiles.resolve(harness="claude:fable:ultra")["effort"], "ultra")
-        self.assertEqual(profiles.resolve(harness="codex:gpt-6.1-sol:none")["effort"], "none")
-        self.assertEqual(profiles.resolve(harness="claude:opus:low")["effort"], "low")
+        self.profile("bare", "description: d\n")
+        self.assertEqual(profiles.resolve("bare", harness="claude:fable:ultra")["effort"], "ultra")
+        self.assertEqual(profiles.resolve("bare", harness="codex:gpt-6.1-sol:none")["effort"], "none")
+        self.assertEqual(profiles.resolve("bare", harness="claude:opus:low")["effort"], "low")
 
     def test_a_malformed_limits_file_refuses_every_launch(self):
         path = self.config / "cos/limits.json"
