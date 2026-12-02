@@ -522,11 +522,17 @@ class Watchdog(unittest.TestCase):
     def subscribes(self):
         return [(path, body) for path, body in self.restate.sent if path.endswith("/subscribe")]
 
-    def items(self):
-        """The ledger's inbox items that carry a key: (to, key, status)."""
+    def inbox(self):
         out = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True, check=True,
                              env=dict(os.environ, LEDGER_DIR=str(self.dir))).stdout
-        return [(i["to"], i["key"], i["status"]) for i in json.loads(out) if i.get("key")]
+        return [i for i in json.loads(out) if i.get("key")]
+
+    def items(self):
+        """The ledger's open inbox items that carry a key: (to, key, status)."""
+        return [(i["to"], i["key"], i["status"]) for i in self.inbox()]
+
+    def item_numbers(self):
+        return [i["n"] for i in self.inbox()]
 
     def test_a_pr_its_pr_object_does_not_list_the_lead_of_gets_one_subscribe(self):
         (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "person": "me"}))
@@ -566,13 +572,14 @@ class Watchdog(unittest.TestCase):
         for part in (self.PR, "needs conflict", "cos-x/a", f"claude --resume {SID}", f"cos watch {self.PR} --take"):
             self.assertIn(part, text)
         self.tick(MIN)
-        subprocess.run(["ledger", "answer", "1", "on it"], check=True, capture_output=True,
+        n = self.item_numbers()[0]
+        subprocess.run(["ledger", "answer", str(n), "on it"], check=True, capture_output=True,
                        env=dict(os.environ, LEDGER_DIR=str(self.dir)))
         self.tick(MIN)
-        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT]), "that key, open or answered, is told once")
+        self.assertEqual((self.items(), self.to()), ([], [CHIEF_AT]), "answered, that key is not filed or rung again")
         again = "c" * 40 + "/conflict/"
-        self.pr_task(last=self.read(flags=("conflict",), sha="c" * 40), subscribers=[gone],
-                     missed={"key": again, "packet": "WAKE conflict"})
+        self.restate.rows = pr_rows(self.PR, last=self.read(flags=("conflict",), sha="c" * 40), subscribers=[gone],
+                                    missed={"key": again, "packet": "WAKE conflict"})
         self.tick(MIN)
         self.assertEqual(self.items()[-1], ("driver", f"orphan:{self.PR}:{again}", "open"))
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])

@@ -401,6 +401,9 @@ HELP = (
             "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
             "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
             "minute",
+            "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
+            "a PR read open whose wake no live session takes (missed, or flagged with its lead's pane gone) files "
+            "one orphan:<PR>:<wake key> item for the chief and rings it once",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-watchdog off`, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
         ("failover", "[--dry-run] | --auto", "move a lead or chief whose Claude account hit its usage cap to the next one",

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""cos watchdog: a lead with no PR that goes quiet gets nudged, then its chief is told, then the human gets a pop-up.
+"""cos watchdog: a lead with no PR that goes quiet gets nudged, then its chief is told, then the human gets a pop-up;
+a lead with a PR is kept on its PR's wakes, and a PR wake no live session takes goes to the chief.
 
   cos watchdog          each watched lead's observation and what --auto would do; it writes and sends nothing
   cos watchdog --auto   act on it, as `cos serve` does each minute unless machine.json's auto_watchdog is off
@@ -11,6 +12,13 @@ from its Rex pane's status records. RULES says when each kind of quiet opens an 
 LADDER says who is told next when a rung cannot be reached, or when the lead makes no progress ANSWER_S after one was.
 One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its
 record.
+
+Then, from one read of every PR object in Restate (COS_RESTATE_ADMIN; one line and no PR pass when it does not
+answer), each open task whose PR is not read merged or closed: when the PR object lists no entry for the lead's
+conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any
+session there, as its push would have; a declined entry stays declined. When the PR, read open, holds a wake no live
+session takes (missed, or flagged while the lead has no live pane), one inbox item keyed orphan:<PR>:<wake key> goes to
+the driver and the chief is rung, once per wake key.
 """
 import json
 import os
@@ -19,11 +27,12 @@ import time
 from pathlib import Path
 
 import effects
+import ingress
 import prstate
 import restart
 import review_queue
 import revive
-from claim import end_mark, state_root
+from claim import end_mark, person, state_root
 from identities import OWNER
 
 USAGE = "usage: cos watchdog [--auto]"
@@ -185,8 +194,72 @@ def plan(r, kind, t0):
     return f"told its {inc['rung']} {prstate.ago(t0 - inc['delivered'])} ago"
 
 
-def watch(ledger, live, recs, save, auto):
-    """One pass over the ledger's leads: with auto, each due incident acted on and recs kept; else each lead printed."""
+def subscribe(t, url, conv, live):
+    """PR.subscribe for t's lead, as its push would have: after any session already there, never declined again."""
+    f = t.get("fields") or {}
+    address, worktree, mine = effects.conversation_address(conv), f.get("worktree") or "", effects.lead_panes(t, live)[1]
+    sub = {"conv": conv, "address": address if isinstance(address, str) else "", "worktree": worktree, "via": "ledger",
+           "person": person(), "pane": mine[0]["block"] if len(mine) == 1 else "",
+           "cwd": os.path.realpath(worktree) if worktree else ""}
+    ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
+
+
+def follow(ledger, tasks, prs, live, auto):
+    """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
+    subscribed, and a PR read open whose wake no live session takes (missed, or flagged with its lead's pane gone) is
+    filed for the chief and rung once per wake key: an item keyed orphan:<PR>:<wake key> on the task's history, open or
+    not, means told (ledger inbox lists open items only)."""
+    env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
+    for t in tasks:
+        url = prstate.pr_key((t.get("fields") or {}).get("pr"))
+        if t.get("state") in ("done", "dropped") or not url:
+            continue
+        key = f"{label}/{t.get('id')}"
+        try:
+            state = prs.get(("PR", url)) or {}
+            s = state["last"] if isinstance(state.get("last"), dict) else {}
+            if s.get("state") in ("MERGED", "CLOSED"):
+                continue
+            conv = effects.lead_conversation(t)
+            if conv and all(x["conv"] != conv for x in ingress.subscribers(state)):
+                if auto:
+                    subscribe(t, url, conv, live)
+                print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
+                continue
+            missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
+            gone = not missed and bool(s.get("flags")) and not effects.lead_panes(t, live)[1]
+            wake = missed or (s.get("wake_key") if gone else None)
+            if s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
+                continue
+            item = effects.item_key(f"orphan:{url}:{wake}")
+            shown = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
+                                      "ledger", "show", t["id"], "--json", env=env)
+            if shown is None:
+                print(f"{key}: {url}: ledger show failed, tried again next pass")
+                continue
+            if any(isinstance(e, dict) and e.get("key") == item for e in shown["history"]):
+                continue
+            why = f"needs {wake.split('/')[1].replace('+', ' ')} and " + (
+                "its lead has no live pane" if gone else "no session can take its wake")
+            if not auto:
+                print(f"{key}: {url} {why}: would file it for its chief and ring it")
+                continue
+            hint = effects.resume_hint({"fields": {"owner": conv, "cwd": t["fields"].get("worktree")}}) if conv else ""
+            text = (f"cos watchdog: {url} {why} (task {key}). Steer or reopen its lead (cos revive"
+                    + (f"; by hand: {hint}" if hint else "") + f"), or take the PR: cos watch {url} --take.")
+            n = effects.ask(t["id"], text, "driver", item, env=env)
+            if n is None:
+                print(f"{key}: {url} {why}: ledger ask failed, tried again next pass")
+                continue
+            rang = review_queue.send_chief(ledger, text)[0]
+            print(f"{key}: {url} {why}: filed #{n}, " + ("rang its chief" if rang else "its chief not reached"))
+        except Exception as exc:  # the ledger's other tasks run
+            print(f"{key}: PR check failed: {type(exc).__name__}: {exc}")
+
+
+def watch(ledger, live, recs, save, auto, prs=None):
+    """One pass over the ledger's leads: with auto, each due incident acted on and recs kept; else each lead printed.
+    Then, with prs (every PR object's state), the follow-up of its PR tasks."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) \
@@ -235,6 +308,17 @@ def watch(ledger, live, recs, save, auto):
             print(f"{key}: check failed: {type(exc).__name__}: {exc}")
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
+    if prs is not None:
+        follow(ledger, board["tasks"], prs, live, auto)
+
+
+def read_prs():
+    """Every PR object's state from one admin query, or None, with one line, when Restate does not answer."""
+    try:
+        return ingress.objects("PR")
+    except ingress.Error as exc:
+        print(f"cos watchdog: restate unreachable, PR tasks not checked: {exc}")
+        return None
 
 
 def peek():
@@ -255,18 +339,20 @@ def main(argv):
         print("cos watchdog: rex-agents status --all failed", file=sys.stderr)
         return 1
     if not argv:
-        recs = peek()
-        for ledger in effects.ledgers()[1]:
-            watch(ledger, live, recs, lambda: None, False)
+        recs, ledgers = peek(), effects.ledgers()[1]
+        prs = read_prs() if ledgers else None
+        for ledger in ledgers:
+            watch(ledger, live, recs, lambda: None, False, prs)
         return 0
     with revive.records(RECORD) as (recs, save):
         ledgers = effects.ledgers()[1]
         labels = {Path(ledger).name for ledger in ledgers}
         for key in [k for k in recs if k.partition("/")[0] not in labels]:  # its ledger is gone
             del recs[key]
+        prs = read_prs() if ledgers else None
         for ledger in ledgers:
             try:
-                watch(ledger, live, recs, save, True)
+                watch(ledger, live, recs, save, True, prs)
             except Exception as exc:  # the next ledgers run, and the record keeps what this pass told
                 print(f"{Path(ledger).name}: cos watchdog --auto failed: {type(exc).__name__}: {exc}")
     return 0
