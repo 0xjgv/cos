@@ -228,6 +228,16 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.call(123, "subscribe", {"sub": sub(123, 1, push={"sha": "c1", "at": 1})})
         self.assertIn("pending", self.state(123))
 
+    def test_a_ledger_subscribe_adds_a_missing_entry_and_changes_no_existing_one(self):
+        self.subscribe(126, 1)
+        before = self.state(126)["subscribers"]
+        late = sub(126, 1, via="ledger", person="other", pane="block:old", cwd="/old", address="")
+        self.assertEqual(self.call(126, "subscribe", {"sub": late}), {"changed": False})
+        self.assertEqual(self.state(126)["subscribers"], before, "the watchdog's late read never moves a live session")
+        self.assertEqual(self.call(126, "subscribe", {"sub": sub(126, 2, via="ledger")}), {"changed": True})
+        self.assertEqual([(s["conv"], s["via"]) for s in self.state(126)["subscribers"]],
+                         [(conv(126, 1), "watch"), (conv(126, 2), "ledger")])
+
     def test_a_malformed_wake_key_fails_terminally(self):
         s = pr_state(124)
         s["wake_key"] = "nope"
