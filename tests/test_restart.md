@@ -3,7 +3,7 @@ its transcript gains a `<command-name>` user line for each local command, as Cla
 The verdict: a session on the installed version is current, busy, shell and waiting wait and say why, an unknown status waits, idle with no time recorded waits, idle restarts only after 120 s, a chief is told and never restarted, and no installed version restarts nothing.
 The prompt line is read between the screen's last two rules, and none shows while a permission or Remote Control dialog is open.
 A dim suggestion on the prompt (a real 2.1.332 VT capture) reads as an empty prompt and a truecolor rule is not dim; cursor-forward is spaces, and private-mode and OSC sequences are dropped.
-A lead's registry under `COS_LEAD_CONFIG` is found.
+A lead's registry under `COS_LEAD_CONFIG` is found, and so are a `~/.claude-<name>` lead's registry and transcript when no variable names that dir.
 A session registered under another account (`~/.claude-work` holding `.claude.json`) is found with no `CLAUDE_CONFIG_DIR` or `COS_LEAD_CONFIG`, and its transcript is that account's copy, not the older one `cos failover` left in `~/.claude`.
 Typing: a dim suggestion is typed over;
 `/restart` is typed after one idle check and entered after a second;

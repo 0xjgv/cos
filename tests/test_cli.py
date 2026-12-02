@@ -588,6 +588,7 @@ class DoctorTests(unittest.TestCase):
         (self.dir / "why/SKILL.md").touch()
         (config / "skills/why").symlink_to(self.dir / "why")
         self.claim_hooks(config)
+        (config / ".claude.json").write_text('{"oauthAccount": {"emailAddress": "l@example.com"}, "mcpServers": {"reason-network": {}}}')
         self.env["COS_LEAD_CONFIG"] = str(config)
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [
@@ -634,7 +635,7 @@ class DoctorTests(unittest.TestCase):
             "them from sessions there; README's hooks block lists them"], got.stdout)
         self.assertNotIn(str(self.dir / "none"), got.stdout)
         self.claim_hooks(mine)
-        leads.mkdir()
+        self.account(leads)
         self.env["COS_LEAD_CONFIG"] = str(leads)
         got = self.doctor()
         self.assertIn(f"claim hooks {mine}/settings.json: PostToolUse, SessionStart, SessionEnd, Stop\n", got.stdout)
@@ -710,6 +711,48 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn(f"claude code {config}/.claude.json: on Reason Network", got.stdout)
+
+    def account(self, config):
+        """config as an account a lead can run on: logged in, on Reason, with pstack."""
+        (config / "plugins").mkdir(parents=True, exist_ok=True)
+        (config / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "w@example.com"},
+                                                         "mcpServers": {"reason-network": {}}}))
+        (config / "plugins/installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"pstack@cursor-plugins": [{"scope": "user", "installPath": "/p"}]}}))
+
+    def test_each_account_a_lead_can_run_on_is_checked(self):
+        # An account is a ~/.claude-<name> holding .claude.json (~/.claude-spare holds none), or COS_LEAD_CONFIG.
+        work, spare = self.home / ".claude-work", self.home / ".claude-spare"
+        work.mkdir(parents=True)
+        spare.mkdir()
+        (work / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
+        got = self.doctor()
+        q = shlex.quote(str(work))
+        self.assertEqual(self.problems(got), [
+            f"PROBLEM account {work}: not logged in, so a lead there stops at its first turn; run "
+            f"`CLAUDE_CONFIG_DIR={q} claude` and /login",
+            f"PROBLEM account {work}: no reason-network MCP server, so cos cannot wake a lead there; run "
+            f"`CLAUDE_CONFIG_DIR={q} reason-network setup`",
+            f"PROBLEM claim hooks {work}/settings.json: no `cos claim-hook` on PostToolUse, SessionStart, SessionEnd, "
+            "Stop, so a push from a session there subscribes it to nothing; README's hooks block lists them"],
+            got.stdout)
+        self.assertIn(f"account {work}: no pstack@cursor-plugins plugin, so a poteto lead there lacks pstack; run "
+                      f"`CLAUDE_CONFIG_DIR={q} claude plugin install pstack@cursor-plugins`\n", got.stdout)
+        self.assertNotIn(str(spare), got.stdout)
+        leads = self.dir / "leads"
+        for config in (work, leads):
+            self.claim_hooks(config)
+            self.account(config)
+        self.env["COS_LEAD_CONFIG"] = str(leads)
+        got = self.doctor()
+        self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
+        for config in (work, leads):
+            for want in ("logged in", "on Reason Network", "pstack@cursor-plugins installed"):
+                self.assertIn(f"account {config}: {want}\n", got.stdout)
+        (leads / ".claude.json").unlink()
+        self.assertEqual(self.problems(self.doctor())[:1], [
+            f"PROBLEM account {leads}: not logged in, so a lead there stops at its first turn; run "
+            f"`CLAUDE_CONFIG_DIR={shlex.quote(str(leads))} claude` and /login"])
 
     def test_jobs_loaded_as_launch_daemons_count_and_a_retired_one_names_its_removal(self):
         stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.cos-doctor|system/com.0xjgv.restate-server|'

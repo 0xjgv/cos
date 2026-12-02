@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+import actions
 import deliver
 import effects
 import identities
@@ -93,23 +94,10 @@ def installed():
     return target.name if target.parent.name == "versions" and target.is_file() else None
 
 
-def accounts():
-    """Each Claude Code account here: "default" (no CLAUDE_CONFIG_DIR: ~/.claude, its login in ~/.claude.json), then
-    each ~/.claude-* directory holding a .claude.json, as its path."""
-    return ["default", *sorted(str(f.parent) for f in Path.home().glob(".claude-*/.claude.json"))]
-
-
-def homes():
-    """The Claude Code config dirs cos runs sessions under: its own, the leads' (COS_LEAD_CONFIG), the default and
-    each other account (cos failover moves sessions between them)."""
-    found = [os.environ.get("CLAUDE_CONFIG_DIR"), os.environ.get("COS_LEAD_CONFIG"), str(Path.home() / ".claude"),
-             *accounts()[1:]]
-    return [h for i, h in enumerate(found) if h and h not in found[:i]]
-
-
 def registry(pid, config=None):
-    """Claude Code's registry entry for its process pid, under config or the first of homes() that has one, or None."""
-    for home in [config] if config else homes():
+    """Claude Code's registry entry for its process pid, under config or the first of actions.homes() with one,
+    or None."""
+    for home in [config] if config else actions.homes():
         try:
             reg = json.loads((Path(home) / "sessions" / f"{pid}.json").read_text())
         except (OSError, ValueError):
@@ -120,10 +108,10 @@ def registry(pid, config=None):
 
 
 def home_of(pid, config=None):
-    """The session's config dir: config, else the one of homes() that holds its registry entry, or None."""
+    """The session's config dir: config, else the one of actions.homes() that holds its registry entry, or None."""
     if config:
         return Path(config)
-    return next((Path(h) for h in homes() if (Path(h) / "sessions" / f"{pid}.json").is_file()), None)
+    return next((Path(h) for h in actions.homes() if (Path(h) / "sessions" / f"{pid}.json").is_file()), None)
 
 
 def vim(pid, config=None):
@@ -138,9 +126,9 @@ def vim(pid, config=None):
 
 def reloads(pid, config=None):
     """What a restart would load anew, as mtimes (ns, None for a missing file): the user settings and installed plugins
-    of the session's config dir, and cos itself. The session's dir, not each of homes(): cos serve and the session
-    have different homes(), and Claude Code reads its own dir alone. shortcut: project settings and skills outside
-    plugins are not read; `cos restart-me --force` asks anyway after a change to one of them."""
+    of the session's config dir, and cos itself. The session's dir, not each of actions.homes(): cos serve and the
+    session have different homes, and Claude Code reads its own dir alone. shortcut: project settings and skills
+    outside plugins are not read; `cos restart-me --force` asks anyway after a change to one of them."""
     home = home_of(pid, config)
     files = [home / "settings.json", home / "plugins" / "installed_plugins.json"] if home else []
     stamps = []
@@ -245,7 +233,7 @@ def tell(conv, text):
 
 
 def session(reg, pane, kind, config=None):
-    """config: the session's Claude Code config dir, when homes() may not hold it."""
+    """config: the session's Claude Code config dir, when actions.homes() may not hold it."""
     return {"pid": reg["pid"], "conv": f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
             "version": reg.get("version"), "status": reg.get("status"), "waiting": reg.get("waitingFor"),
             "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "pane": pane, "kind": kind, "config": config}

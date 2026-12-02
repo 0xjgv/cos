@@ -286,6 +286,14 @@ class Deliver(unittest.TestCase):
         reply, calls, _ = self.deliver(id="d-2", pane=None)
         self.assertEqual(self.acts(calls)[0]["argv"][7:9], ["--", str(self.box / "claude")], "moved back to default")
 
+    def test_claude_config_dir_spelled_with_a_slash_is_still_the_default_home(self):
+        # CLAUDE_CONFIG_DIR=~/.claude/ names ~/.claude: setting it on the resume would read ~/.claude/.claude.json.
+        self.transcript(self.home / ".claude")
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=f"{self.home / '.claude'}/"):
+            reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(reply["result"], "resumed")
+        self.assertNotIn("/usr/bin/env", self.acts(calls)[0]["argv"])
+
     def test_a_gone_session_with_no_transcript_or_no_resume_asked_is_failed(self):
         reply, calls, _ = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))

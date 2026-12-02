@@ -2,7 +2,7 @@
 """cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
 the same conversation.
 
-An account is "default" (no CLAUDE_CONFIG_DIR) or a ~/.claude-* directory holding .claude.json (restart.accounts()),
+An account is "default" (no CLAUDE_CONFIG_DIR) or a ~/.claude-* directory holding .claude.json (actions.accounts()),
 and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
 here) or a chief (a ledger's chief.json). The last assistant record of its transcript says whether its account is
 capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
@@ -23,6 +23,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
+import actions
 import deliver
 import effects
 import identities
@@ -99,7 +100,7 @@ def sessions():
               for ledger in effects.ledgers()[1] for s in restart.chief_sessions(ledger) if s["pane"]]
     out = []
     for kind, name, pid, pane, ledger in found:
-        regs = [(a, restart.registry(pid, str(home(a)))) for a in restart.accounts()] if pid else []
+        regs = [(a, restart.registry(pid, str(home(a)))) for a in actions.accounts()] if pid else []
         account, reg = next(((a, r) for a, r in regs if r), (None, None))
         if account:
             sid = reg["sessionId"]
@@ -111,7 +112,7 @@ def sessions():
 
 def target(account, caps):
     """The next account after account, in accounts() order and round, that is not capped; None when all are."""
-    order = restart.accounts()
+    order = actions.accounts()
     i = order.index(account) if account in order else len(order)
     return next((a for a in order[i + 1:] + order[:i] if a not in caps), None)
 

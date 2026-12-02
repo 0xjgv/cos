@@ -45,6 +45,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import actions
 import effects
 import identities
 import ingress
@@ -228,15 +229,10 @@ def closing(url, conv, notice, pane):
 
 
 def transcript_home(native):
-    """The Claude config directory holding the newest transcript of native, or None, of ~/.claude, CLAUDE_CONFIG_DIR,
-    COS_LEAD_CONFIG, then each ~/.claude-* directory (a session started with its own CLAUDE_CONFIG_DIR, such as
-    ~/.claude-work, which this process's environment does not name)."""
-    homes = dict.fromkeys(h for h in (str(Path.home() / ".claude"), os.environ.get("CLAUDE_CONFIG_DIR"),
-                                      os.environ.get("COS_LEAD_CONFIG"),
-                                      *sorted(str(d) for d in Path.home().glob(".claude-*") if d.is_dir())) if h)
+    """The Claude config directory holding the newest transcript of native, of actions.homes(), or None."""
     # cos failover leaves a copy in each account a session moved from: the newest is the one it runs on.
     found = []
-    for h in homes:
+    for h in actions.homes():
         for p in Path(h).glob(f"projects/*/{native}.jsonl"):
             try:
                 found.append((p.stat().st_mtime, h))
