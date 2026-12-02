@@ -189,6 +189,11 @@ class CanaryTests(unittest.TestCase):
         (root / "running").write_text(f"{pid} {int(time.time()) + 30}\n")
         self.assertIsNone(canary.orphan(), "a group that ended is no orphan")
         self.assertFalse((root / "running").exists())
+        # init's group (1) is never the canary's: another user's group is no orphan, and 0 or 1 is never signalled.
+        for pgid in (1, 0):
+            (root / "running").write_text(f"{pgid} {int(time.time()) + 30}\n")
+            self.assertIsNone(canary.orphan(), pgid)
+            self.assertFalse((root / "running").exists(), pgid)
 
     def test_a_canary_that_has_not_fetched_main_for_an_hour_is_a_problem_until_a_fetch(self):
         self.commit()

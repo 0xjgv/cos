@@ -97,8 +97,11 @@ def orphan():
     path = home() / "running"
     if not path.exists():
         return None
-    with contextlib.suppress(ValueError, ProcessLookupError):
+    # PermissionError: the id now names another user's group, so the canary's own is gone.
+    with contextlib.suppress(ValueError, ProcessLookupError, PermissionError):
         pgid, end = map(int, path.read_text().split())
+        if pgid <= 1:
+            raise ValueError(pgid)
         live = time.time() < end
         os.killpg(pgid, 0 if live else signal.SIGKILL)
         if live:
