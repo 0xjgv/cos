@@ -1,6 +1,7 @@
 `tests/test_terms.py`: `cos/bin/terms.py`, the one renderer of cos's terms, and `cos terms --hook`.
 A lead's terms equal what `cos start`'s bash steps wrote before terms.py (run in bash beside it): the Claude Code preface then `lead.md` under the parent's address, `none` with no parent;
 the Codex preface for a codex harness;
+the same terms for a model over the limits or retired, since rendering is not a launch;
 the packaged `poteto` profile's terms, `LEAD.md`, inline files and `PLUGIN` path, then the Code Mode terms;
 and a user profile's inline files, one without a last newline ending with one and an empty one adding nothing, as awk prints them.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.

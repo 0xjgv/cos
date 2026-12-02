@@ -45,7 +45,7 @@ def lead(parent, profile="", harness="", worktree="", codemode=False):
     """A lead's terms: its harness's preface, lead.md, the profile's terms (PROFILE.md's body, then LEAD.md) and its
     inline files, each after an empty line, then the Code Mode terms. CHIEF is the parent's address (`none` with
     none), PLUGIN the profile's plugin directory."""
-    out = profiles.resolve(profile, harness or None, worktree or None)
+    out = profiles.resolve(profile, harness or None, worktree or None, launch=False)
     chief_at = parent or "none"
     preface = "codex.md" if out["kind"] == "codex" else "claude-code.md"
     parts = [read(f"harness/{preface}") + "\n", ended(read("lead.md")).replace("CHIEF", chief_at)]

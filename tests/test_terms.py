@@ -58,6 +58,14 @@ class RenderTests(Fixture):
             self.assertEqual(terms.lead(parent), bash_terms(parent), parent)
         self.assertIn("the Reason address `none`", terms.lead(""))
 
+    def test_a_model_over_the_limits_or_retired_still_renders_its_terms(self):
+        # Rendering is not a launch: cos terms --hook must not go quiet when the limits or the retired list change.
+        (self.config / "cos").mkdir(parents=True, exist_ok=True)
+        (self.config / "cos" / "limits.json").write_text('{"version": 1, "max_effort": {"*": "low"}}')
+        self.assertEqual(terms.lead("me/x", harness="claude:opus:xhigh"), bash_terms("me/x"))
+        with mock.patch.object(terms.profiles, "RETIRED", ("claude-opus-*",)):
+            self.assertEqual(terms.lead("me/x", harness="claude:opus:medium"), bash_terms("me/x"))
+
     def test_a_codex_lead_gets_the_codex_preface(self):
         self.assertEqual(terms.lead("me/x", harness="codex:gpt-6.1-sol"), bash_terms("me/x", kind="codex"))
 
