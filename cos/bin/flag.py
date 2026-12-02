@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]: any agent on this machine files a defect it
+found in another repo's code, cos's own included, as an open inbox item for that repo's chief, and rings that chief at
+its live Reason address.
+
+The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger
+under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the ledger whose chief's origin it is.
+Several ledgers for one repo, or none, is refused (exit 2): a ledger lives on its chief's machine. So is an empty
+issue or an evidence path that does not exist.
+
+The item (ledger ask - --to driver --as flag) names the sender: its ledger, LEDGER_AS, conversation, repo, branch and
+commit, then each evidence path, made absolute. Its key is --key, else flag:<hash of the ledger and the issue>, so
+the same issue flagged again, by anyone, finds the open item: that is not rung again. A new item rings the ledger's
+live chief (review_queue.send_chief); with none it waits in the inbox, which the chief reads at its next start.
+Exits 0 once the item is written or found, 1 when the ledger refuses it.
+
+Runs under the system python3 (3.9); stdlib only."""
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import sys
+from pathlib import Path
+
+import claim
+import effects
+import identities
+
+USAGE = 'usage: cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]'
+
+
+def chief_cwd(ledger):
+    try:
+        cwd = json.loads((Path(ledger) / "chief.json").read_text()).get("cwd")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
+
+
+def resolve(target):
+    """(the ledger directory target names, None), or (None, why not)."""
+    root, dirs = effects.ledgers()
+    names = {Path(d).name: d for d in dirs}
+    cwds = {d: chief_cwd(d) for d in dirs}
+    # A repo on disk is the most explicit target: it names its own ledger or none, never one it shares a name with.
+    main = effects.main_checkout(target) if os.path.isdir(target) else None
+    found = [d for d, cwd in cwds.items() if main and cwd and effects.main_checkout(cwd) == main]
+    for name in () if main else (target, f"cos-{target}"):
+        if name in names:
+            return names[name], None
+    if not found and not main:
+        m = claim.GITHUB.search(target)
+        repo = (f"{m[1]}/{m[2]}" if m else target).lower()
+        found = [d for d, cwd in cwds.items() if cwd and claim.github_repo(cwd, "origin") == repo] \
+            if claim.REPO.fullmatch(repo) else []
+    if len(found) == 1:
+        return found[0], None
+    if found:
+        return None, f"{target} is the repo of {len(found)} ledgers, {', '.join(Path(d).name for d in found)}: name one"
+    return None, (f"no ledger for {target} on this machine ({root}); a ledger lives on its chief's machine, so run cos "
+                  f"flag there or message its chief over Reason. Ledgers here: {', '.join(names) or 'none'}")
+
+
+def sender():
+    """(who: <ledger>/<task>, the item's first words: FLAG from <who> (<conversation>) in <repo> @ <branch> <sha7>)."""
+    ledger, here = os.environ.get("LEDGER_DIR"), os.getcwd()
+    who = f"{Path(ledger).name if ledger else '-'}/{os.environ.get('LEDGER_AS') or '-'}"
+    top = claim.git(here, "rev-parse", "--show-toplevel") or here
+    branch = claim.git(here, "branch", "--show-current") or "-"
+    sha = claim.git(here, "rev-parse", "--short=7", "HEAD") or "-"
+    return who, f"FLAG from {who} ({identities.current() or '-'}) in {top} @ {branch} {sha}"
+
+
+def ring(ledger, n, who, issue):
+    """The line to print for new item #n: whether the ledger's live chief was told."""
+    import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
+    name, line = Path(ledger).name, issue.splitlines()[0]
+    line = line if len(line) <= 200 else line[:197] + "..."
+    reached, _ = review_queue.send_chief(ledger, f"FLAG #{n} in {name} from {who}: {line}. Read it with "
+                                                 f"`ledger show #{n}`; triage, then `ledger answer {n} \"<what you did>\"`.")
+    return f"filed #{n} in {name}; " + ("rang its chief" if reached else f"no live chief reached, so it waits in "
+                                        f"{name}'s inbox, which its chief reads at its next start")
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="cos flag", usage=USAGE[len("usage: "):], add_help=False)
+    p.add_argument("target")
+    p.add_argument("issue")
+    p.add_argument("--evidence", action="append", default=[])
+    p.add_argument("--key")
+    a = p.parse_args(argv)
+    issue = a.issue.strip()
+    missing = [e for e in a.evidence if not os.path.exists(e)]
+    if not issue or missing:
+        print("cos flag: " + (f"no such evidence: {', '.join(missing)}" if issue else "no issue given"), file=sys.stderr)
+        return 2
+    ledger, why = resolve(a.target)
+    if why:
+        print(f"cos flag: {why}", file=sys.stderr)
+        return 2
+    name = Path(ledger).name
+    who, head = sender()
+    text = f"{head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(os.path.abspath(e)) for e in a.evidence)}"
+                                 if a.evidence else "")
+    key = a.key or "flag:" + hashlib.sha256(f"{name}\n{' '.join(issue.lower().split())}".encode()).hexdigest()[:16]
+    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key", key,
+                               env=dict(os.environ, LEDGER_DIR=ledger))
+    if not ok:
+        print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
+        return 1
+    item = json.loads(out)
+    if item.get("existing"):
+        print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
+        return 0
+    print(ring(ledger, item["seq"], who, issue))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

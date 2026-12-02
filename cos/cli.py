@@ -34,7 +34,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py"}
+           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -289,6 +289,16 @@ HELP = (
             "a new one does",
             "`--ask` also pops your human up once with the reason as its question",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
+        ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
+         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
+            "the target: a ledger's name, `cos-<target>`, a directory (its repo's chief) or owner/repo or a GitHub "
+            "URL (the chief whose origin it is); several or none is refused, since a ledger lives on its chief's "
+            "machine",
+            "files `ledger ask - --to driver` there, naming you (ledger, LEDGER_AS, conversation, repo, branch, "
+            "commit) and each evidence path, keyed by `--key` or the ledger and the issue: the same issue flagged "
+            "again, by anyone, finds the open item and rings no one",
+            "a new item rings the ledger's live chief at its current Reason address, never a session name; with "
+            "none it waits in the inbox, which the chief reads at its next start")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings; "
