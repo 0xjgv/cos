@@ -141,6 +141,20 @@ class Render(unittest.TestCase):
                size=(100, 40)):
         return side.render(mine, sel, others or {}, list(asked), keys, list(problems), note, size)
 
+    def test_a_claude_code_chiefs_pane_shows_the_to_do_and_one_line_counting_what_waits(self):
+        mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
+        asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
+        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
+        self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
+                                 "─" * 100,
+                                 "2 decisions wait: answered in the chief, or `cos queue --next` · 2 more in `cos queue`",
+                                 "restate unreachable", "q quit"])
+        self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
+        # Never more rows than the pane has: the to-do gives way.
+        short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], "", (80, 8))
+        self.assertLessEqual(len(short), 7)
+        self.assertEqual((short[0], short[-1]), ("TO-DO  driver 20", "q quit"))
+
     def test_the_first_row_names_the_key_that_does_the_recommended_thing(self):
         for i, want in ((self.item(853), 'Next: Enter → approve "yes: do it" (#853)'),
                         (self.item(854, options=[]), "Next: a → approve #854, or r → reject with a reason"),
@@ -561,6 +575,23 @@ class Pane(unittest.TestCase):
         self.until(lambda: "Deploy now?" in screen(), seconds=side.READ_S / 4)
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
+
+    def test_on_a_claude_code_chiefs_ledger_it_shows_the_to_do_and_decides_nothing(self):
+        # A chief.json with asks is a Claude Code chief's whose hooks read its questions: it asks the decisions.
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        rec["asks"] = True
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        press, screen, p = self.side()
+        self.until(lambda: "1 decision waits: answered in the chief, or `cos queue --next`" in screen())
+        self.assertNotIn("Which port?", screen())
+        time.sleep(side.GRACE_S)
+        for k in ("a", "\n", "1", "r", "j"):
+            press(k)
+        time.sleep(1)
+        self.assertNotIn("reason: ", screen())
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        press("q")
+        self.assertEqual(p.wait(timeout=10), 0)
 
     def test_a_key_decides_the_top_item_through_decide_and_the_asker_gets_it(self):
         # A wider grace for a loaded machine: at 1.5 s the a below came after it under make test's load.

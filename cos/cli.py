@@ -326,7 +326,27 @@ HELP = (
             "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
-            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version",
+            "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
+        ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me [--force] ["<note>"]',), (
+            "run it from a Claude Code session in a Rex pane, then end your turn: once the session has been idle 5 s, "
+            "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
+            "onto <version>; continue: <note>` over Reason, never into the prompt",
+            "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
+            "and hook code loaded anew; the appended system prompt (the terms) stays as launched until a fresh launch; "
+            "a chief too, on any version",
+            "a second while one is pending keeps the first; a prompt that reaches the session first drops it",
+            "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
+            "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
+            "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
+            "nothing its last restart loaded has changed",
+            "`--force` skips that last check, after a change it does not see: a hook script, a skill, a local plugin, "
+            "a project's .claude/settings",
+            "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
+            "of the task the session leads, else you by pop-up",
+            "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
+            "the window is narrowed, not closed")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -1578,6 +1598,8 @@ def main(argv=None):
         run("board.py", rest, "cos board")
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
+    if command == "restart-me":
+        run("restart.py", rest, "cos restart-me")
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):
