@@ -8,9 +8,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -142,6 +144,72 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual((len(self.checks), record["sha"], record["exit"]), (1, new, 1))
         self.assertIn("ledger new canary", Path(record["log"]).read_text())
         self.assertNotEqual(sha, new)
+
+    def test_a_check_an_earlier_pass_left_running_skips_the_pass_until_it_ends(self):
+        """A `cos serve` killed mid-pass leaves its `cos check` running in its own session: the next pass, with the lock
+        free, leaves the clone and the ledger under it alone while that process group lives."""
+        started = self.state / ".canary/started"
+        self.commit(f"test:\n\t@touch '{started}'; sleep 30\n")
+        killed = subprocess.Popen([sys.executable, "-c", "from cos import canary; canary.run()"],
+                                  stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: killed.poll() is None and (killed.kill(), killed.wait()))
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            self.assertLess(time.monotonic(), deadline, "the killed pass's check never started")
+            time.sleep(0.1)
+        killed.kill()
+        killed.wait()
+        pgid = int((self.state / ".canary/running").read_text())
+        self.addCleanup(subprocess.run, ["kill", "-KILL", f"-{pgid}"], capture_output=True)
+        self.assertEqual(self.run_pass(), f"canary: process group {pgid}, an earlier pass's command, still runs; "
+                                          "skipping this pass\n")
+        self.assertEqual((self.checks, canary.result()), ([], None))
+        os.killpg(pgid, signal.SIGKILL)
+        while True:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                break
+            self.assertLess(time.monotonic(), deadline, "the orphan check never ended")
+            time.sleep(0.1)
+        self.run_pass()
+        self.assertEqual(len(self.checks), 1, "once it ends, the next pass runs")
+        self.assertFalse((self.state / ".canary/running").exists())
+
+    def test_a_command_records_its_process_group_while_it_runs(self):
+        root = canary.home()
+        root.mkdir(parents=True)
+        code, out = canary.command(["sh", "-c", 'echo $$; until [ -s running ]; do sleep 0.05; done; cat running'], root, time.monotonic() + 30)
+        pid, recorded = out.split()
+        self.assertEqual((code, recorded), (0, pid))
+        self.assertFalse((root / "running").exists(), "it goes when the command ends")
+
+    def test_a_canary_that_has_not_fetched_main_for_an_hour_is_a_problem_until_a_fetch(self):
+        self.commit()
+        unfetched = self.state / ".canary/unfetched"
+        git("remote", "set-url", "origin", str(self.dir / "gone.git"), cwd=self.src)
+        out = self.run_pass()
+        line = unfetched.read_text().strip()
+        self.assertEqual(out, f"canary: no main from {self.src}: {line}\n")
+        self.assertTrue(line.startswith("git fetch -q origin main: exit "), line)
+        self.assertEqual(cli._canary_problems(), {}, "an hour's grace")
+        first = int(time.time()) - 3601
+        os.utime(unfetched, (first, first))
+        self.run_pass()
+        self.assertEqual(unfetched.stat().st_mtime, first, "the first failure's time stays")
+        since = time.strftime("%Y-%m-%d %H:%M", time.localtime(first))
+        self.assertEqual(cli._canary_problems(),
+                         {"canary": f"the canary has not fetched main from {self.src} since {since}: {line}"})
+        git("remote", "set-url", "origin", str(self.dir / "origin.git"), cwd=self.src)
+        self.exit = 1
+        self.run_pass()
+        self.assertFalse(unfetched.exists(), "a fetch clears it")
+        failing = cli._canary_problems()
+        self.assertTrue(failing["canary"].startswith("the installed cos check"), failing)
+        git("remote", "set-url", "origin", str(self.dir / "gone.git"), cwd=self.src)
+        self.run_pass()
+        os.utime(unfetched, (first, first))
+        self.assertEqual(cli._canary_problems(), failing, "a failing check wins")
 
     def test_the_installed_cos_check_runs_make_test_on_mains_sha(self):
         """No fake: the canary's ledger task and checkout are what `cos check` needs, and its log is the check's."""

@@ -63,7 +63,8 @@ HELP = (
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
-            "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main; on "
+            "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main or no "
+            "main fetched for an hour; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
@@ -1017,15 +1018,18 @@ def _distill_problems():
 
 
 def _canary():
-    """The canary's last pass for the installed cos (cos/canary.py) as (text, failed), or None: none yet, or one for
-    another version, which the next pass replaces."""
+    """The canary's state (cos/canary.py) as (text, failed), or None: its last pass for the installed cos failing,
+    else no main fetched for canary.UNFETCHED_S, else that pass passing; none yet, or one for another version, which
+    the next pass replaces, says nothing."""
     record = canary.result()
-    if not record or record.get("version") != __version__:
-        return None
-    sha = str(record.get("sha"))[:7]
-    if record.get("exit") == 0:
-        return f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False
-    return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+    record = record if record and record.get("version") == __version__ else None
+    sha = str((record or {}).get("sha"))[:7]
+    if record and record.get("exit") != 0:
+        return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+    if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
+        since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
+        return f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", True
+    return (f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False) if record else None
 
 
 def _canary_problems():

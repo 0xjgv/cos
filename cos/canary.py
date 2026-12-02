@@ -5,8 +5,10 @@ repo's main, once per installed cos version and main SHA. `cos serve` runs a pas
 It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
 each pass with the one task `canary`; logs/<version>-<sha7>.log; result.json, the last pass's {version, sha, exit,
-log, at}; and lock, held by the pass that runs."""
+log, at}; lock, held by the pass that runs; running, the process group of the command a pass runs, which a pass
+killed with `cos serve` leaves behind; and unfetched, the first failure to fetch main since the last fetch."""
 
+import contextlib
 import fcntl
 import json
 import os
@@ -23,6 +25,8 @@ from .bin import profiles
 
 # The longest a pass runs, its git and ledger steps and the check together.
 TIMEOUT_S = 3600
+# How long main goes unfetched before `cos doctor` reports it: a pass that clones or fetches nothing records no result.
+UNFETCHED_S = 3600
 TASK = "canary"
 
 
@@ -40,7 +44,9 @@ def src():
 
 def command(argv, cwd, end, env=None):
     """argv's exit and its stdout and stderr together; past end (a time.monotonic()) its process group is killed and
-    the exit is None."""
+    the exit is None. The group's id is in <.canary>/running while it runs: a pass killed with `cos serve` leaves the
+    group running in its own session, and the file says so to the next pass (`orphan`)."""
+    running = home() / "running"
     with tempfile.TemporaryFile() as out:
         try:
             proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
@@ -48,11 +54,14 @@ def command(argv, cwd, end, env=None):
         except OSError as e:
             return 127, f"{argv[0]}: {e}\n"
         try:
+            running.write_text(f"{proc.pid}\n")
             code = proc.wait(max(end - time.monotonic(), 0))
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
             code = None
+        finally:
+            running.unlink(missing_ok=True)
         out.seek(0)
         text = out.read().decode(errors="replace")
     return code, text if code is not None else text + f"canary: killed at the pass's {TIMEOUT_S} s limit\n"
@@ -81,6 +90,28 @@ def check(env, end):
     return command([sys.executable, "-m", "cos.cli", "check", TASK], home(), end, env)
 
 
+def orphan():
+    """The process group <.canary>/running names while it still runs, else None, the file removed."""
+    path = home() / "running"
+    if not path.exists():
+        return None
+    with contextlib.suppress(ValueError, ProcessLookupError):
+        pgid = int(path.read_text())
+        os.killpg(pgid, 0)
+        return pgid
+    path.unlink()
+    return None
+
+
+def unfetched():
+    """The first failure to fetch main since the last fetch, as (when, its line), or None."""
+    path = home() / "unfetched"
+    try:
+        return path.stat().st_mtime, path.read_text().strip()
+    except OSError:
+        return None
+
+
 def result():
     """The last pass's record, {version, sha, exit, log, at}, or None."""
     try:
@@ -103,6 +134,10 @@ def run():
         except BlockingIOError:
             print(f"canary: another pass holds {root / 'lock'}", file=sys.stderr, flush=True)
             return
+        if pgid := orphan():
+            print(f"canary: process group {pgid}, an earlier pass's command, still runs; skipping this pass",
+                  file=sys.stderr, flush=True)
+            return
         try:
             if not (repo / ".git").is_dir():
                 git("clone", "-q", src(), str(repo), cwd=root, end=end)
@@ -111,8 +146,14 @@ def run():
             git("fetch", "-q", "origin", "main", cwd=repo, end=end)
             sha = git("rev-parse", "FETCH_HEAD", cwd=repo, end=end)
         except Failed as e:
-            print(f"canary: no main from {src()}: {str(e).splitlines()[0]}", file=sys.stderr, flush=True)
+            line = str(e).splitlines()[0]
+            # Its mtime is the first failure's, which `cos doctor` reports after an hour.
+            with contextlib.suppress(FileExistsError):
+                with (root / "unfetched").open("x") as first:
+                    first.write(line + "\n")
+            print(f"canary: no main from {src()}: {line}", file=sys.stderr, flush=True)
             return
+        (root / "unfetched").unlink(missing_ok=True)
         last = result() or {}
         if (last.get("version"), last.get("sha")) == (__version__, sha):
             return
