@@ -67,7 +67,7 @@ task() {
   echo '{"tasks": ['
   task live active "$me"; echo ,
   task husk review "$me"; echo ,
-  task gone blocked "$me" "" https://github.com/o/r/pull/1; echo ,
+  task gone blocked "$me" "" https://github.com/o/r/pull/1 | jq -c '.fields += {model: "claude-opus-5-5", effort: "medium"}'; echo ,
   task merged review "$me" "" https://github.com/o/r/pull/2; echo ,
   task closed blocked "$me" "" https://github.com/o/r/pull/3; echo ,
   task unread active "$me" "" https://github.com/o/r/pull/4; echo ,
@@ -77,6 +77,7 @@ task() {
   task theirs active "$me"; echo ,
   task noowner active ""; echo ,
   task retired active "$me" | jq -c '.fields += {model: "claude-3-opus-20240229", effort: "high"}'; echo ,
+  task other active "$me" | jq -c '.fields += {model: "claude-sonnet-5-5", effort: "low"}'; echo ,
   task idle todo "$me"; echo ,
   task finished done "$me"
   echo ']}'
@@ -101,6 +102,9 @@ export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
 # lost has no record and no recorded conversation: nothing to check, and its resume says it is lost.
 for n in husk gone merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
+# A resume reruns the model and effort a record holds: gone's are its task's, other's are not.
+echo '{"kind": "claude", "id": "c-gone", "model": "claude-opus-5-5", "effort": "medium"}' >"$tmp/xdg/rex-agents/workers/$h/gone.json"
+echo '{"kind": "claude", "id": "c-other", "model": "claude-opus-5-5", "effort": "medium"}' >"$tmp/xdg/rex-agents/workers/$h/other.json"
 revive() { python3 "$root/bin/revive.py" "$@"; }
 mkdir -p "$st/.sessions/ended"; echo prompt_input_exit >"$st/.sessions/ended/claude-code:c-clean"
 touch "$tmp/live-c-far"
@@ -139,6 +143,9 @@ gone="claude-3-opus-20240229 is retired, so the relaunch of retired stopped; rep
 grep -qxF "cos-a/retired: failed: $gone" <<<"$out" || fail "retired: $out"
 [[ $(cat "$tmp/ledger-log") == "ledger ask retired $gone --to human --key model-unavailable:retired:claude-3-opus-20240229" ]] ||
   fail "retired: want the ask, ledger ran $(cat "$tmp/ledger-log")"
+# A lead whose record runs another model or effort than its task's is not resumed: cos start --recover relaunches it.
+grep -qxF "cos-a/other: failed: its conversation runs claude-opus-5-5 at effort medium, not the task's claude-sonnet-5-5 at effort low; relaunch it on the task's: LEDGER_DIR=$a cos start --recover other" <<<"$out" ||
+  fail "other model: $out"
 ! grep -qE '^cos-a/(idle|finished):' <<<"$out" || fail "a task not active/review/blocked acted on: $out"
 grep -qE 'chief:|cos chief' <<<"$out" && fail "a chief line: $out"
 

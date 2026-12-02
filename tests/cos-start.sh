@@ -1067,6 +1067,14 @@ touch "$tmp/resumable"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
 [[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
+# A record on another model than the task's is relaunched, not resumed, so the unknown mode refuses before the refresh.
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-opus-5-5", "effort": "medium"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
+echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
+: >"$tmp/workers"
+err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode, another model: exited 0"
+[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
+  fail "recover, unknown mode, another model: stderr $err"
+[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode, another model: refreshed the worktree"
 rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 # A task with no owner resumes as the caller, so the caller's record decides.
 jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
@@ -1121,5 +1129,20 @@ err=$(recover 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model: exited $status with '$err'"
 [[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
   fail "retired model: want only the ask, ran $(cat "$tmp/log")"
-rm "$tmp/resumable"
+# Once the chief sets the human's pick on the task, a conversation whose rex-agents record runs another model or effort
+# is relaunched on the task's, not resumed (a resume reruns the record's); one on the task's resumes.
+jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-3-opus-20240229", "effort": "high"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+out=$(recover) || fail "another model recover: exited $?"
+grep -qxF "cos-start: r's conversation runs claude-3-opus-20240229 at effort high, not the task's claude-sonnet-5-5 at effort low: relaunching it, not resuming it" <<<"$out" ||
+  fail "another model recover: no reason: $out"
+grep -q '^rex-agents resume' "$tmp/log" && fail "another model recover: resumed: $(cat "$tmp/log")"
+grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "another model recover: $(cat "$tmp/log")"
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-sonnet-5-5", "effort": "low"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "same model recover: not resumed"
+rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 echo "cos-start: ok"
