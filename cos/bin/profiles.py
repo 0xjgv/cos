@@ -281,10 +281,12 @@ def inline_files(name, entries, plugin):
     return found
 
 
-def resolve(name="", harness=None, worktree=None, task=None):
+def resolve(name="", harness=None, worktree=None, task=None, launch=True):
+    """launch=False resolves only what the terms need (cos terms): a retired model or one over the limits is no
+    reason to refuse them."""
     def launchable(spec):
         out = parse_harness(spec)
-        if retired(out["model"]):
+        if launch and retired(out["model"]):
             raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
         return out
     # A given harness before the profile, so a retired model stops a recover whose profile is gone.
@@ -296,7 +298,8 @@ def resolve(name="", harness=None, worktree=None, task=None):
     out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
     out.update(name=name, path=str(path or ""), terms=terms, plugin_dir="", settings={}, inline=[],
                permission_mode=meta.get("permission_mode", ""))
-    check_limits(out["model"], out["effort"], task)
+    if launch:
+        check_limits(out["model"], out["effort"], task)
     if not name:
         return out
     if out["kind"] != "claude":

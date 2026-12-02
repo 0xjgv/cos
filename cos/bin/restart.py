@@ -20,7 +20,8 @@ drops the request. A chief (by its COS_ROLE or a ledger's chief.json) with Remot
 disconnect it, never disconnected. A request gets CAP tries within REQUEST_TTL_S, and none after a FINAL refusal;
 then the chief of the task it leads or the human is told. The stale pass leaves a session with a request alone. A
 restart reloads the Claude Code binary, plugins, skills, settings files and hook code; the appended system prompt (a
-lead's terms) stays as launched."""
+lead's terms) stays as launched, and a session cos launched with `cos terms --hook` is pointed at its current terms
+on restart and compaction when they changed."""
 import json
 import os
 import re
@@ -851,7 +852,8 @@ def me(argv):
           "`cos restart-stale` pass (`cos serve` runs one each minute) types /restart here, and the pass after sends "
           + ("your note" if note else "a line saying it restarted") + " over Reason; a prompt that reaches you "
           "first drops the request. The restart loads the installed Claude Code, plugins, skills, settings files and "
-          "hook code anew; your appended system prompt (your terms) stays as launched until a fresh launch.")
+          "hook code anew; your appended system prompt (your terms) stays as launched, and a session cos launched "
+          "with `cos terms --hook` gets a note at the restart naming a file of cos's current terms when they changed.")
     return 0
 
 

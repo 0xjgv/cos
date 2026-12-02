@@ -192,7 +192,11 @@ class Contract(unittest.TestCase):
                 # Codex's hook shell is zsh, whose startup files may reorder PATH: its hook names the launch's.
                 pin = f"PATH={shlex.quote(env['PATH'])} " if kind == "codex" else ""
                 command = f"{pin}cos claim-hook --harness {kind} || true"
-                self.assertEqual({e: c for e, c in hooks.items()}, {e: [command] for e in CHIEF_EVENTS[kind]})
+                want = {e: [command] for e in CHIEF_EVENTS[kind]}
+                # A Claude Code chief's terms reload: /restart and /compact keep the terms it launched with.
+                if kind == "claude-code":
+                    want["SessionStart"].append("cos terms --hook || true")
+                self.assertEqual(hooks, want)
                 if kind == "codex":
                     self.assertIn("--dangerously-bypass-hook-trust", argv)
 

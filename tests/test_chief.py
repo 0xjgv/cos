@@ -17,6 +17,8 @@ from test_side import FAKE_REX  # noqa: E402  (the stateful fake Rex `cos side -
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
+sys.path.insert(0, str(ROOT))
+from cos.bin import terms  # noqa: E402
 
 
 class ChiefTests(unittest.TestCase):
@@ -53,7 +55,7 @@ from pathlib import Path
 import sys
 if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
-                      os.environ["COS_ROLE"], os.environ.get("COS_PROFILE")]))
+                      os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
@@ -71,7 +73,7 @@ sys.stdin.readline()
         self.script("agy", f"""#!{sys.executable}
 import json, os, sys
 keys = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
-        "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION", "COS_ROLE", "LEDGER_AS", "COS_PROFILE")
+        "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION", "COS_ROLE", "LEDGER_AS", "COS_PROFILE", "COS_TERMS")
 print(json.dumps([sys.argv[1:], {{k: os.environ.get(k) for k in keys}}, os.environ["LEDGER_DIR"]]))
 """)
         self.script("reason-network", f"""#!{sys.executable}
@@ -101,7 +103,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.stub_agy()
         env = dict(self.env, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer", CODEX_THREAD_ID="t",
                    ANTIGRAVITY_CONVERSATION_ID="g-0", REASON_NETWORK_AGENT="claude-code", REASON_NETWORK_SESSION="outer",
-                   COS_PROFILE="p")
+                   COS_PROFILE="p", COS_TERMS="0123456789abcdef")
         result = self.cli("chief", "--harness", "agy", "--report", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, got, ledger = json.loads(result.stdout.splitlines()[-1])
@@ -111,7 +113,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual(got, {"CLAUDECODE": None, "CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None,
                                "ANTIGRAVITY_CONVERSATION_ID": None, "REASON_NETWORK_AGENT": None,
                                "REASON_NETWORK_SESSION": None, "COS_ROLE": "chief", "LEDGER_AS": "driver",
-                               "COS_PROFILE": None})
+                               "COS_PROFILE": None, "COS_TERMS": None})
         agent, hooks, mcp = self.agy_files()
         self.assertTrue(agent.startswith("---\nname: cos-chief\n"), agent[:200])
         self.assertIn("mainAgent: true", agent)
@@ -447,14 +449,17 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         (repo / "child").mkdir()
         env = dict(self.env, XDG_STATE_HOME=str(self.root / "state"))
         del env["LEDGER_DIR"]
-        env["COS_PROFILE"] = "inherited"
+        env["COS_PROFILE"] = env["COS_TERMS"] = "inherited"
         result = subprocess.run([*CLI, "chief", "--report", "--resume", "a b"],
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 0, result.stderr)
-        args, ledger, actor, role, profile = json.loads(result.stdout.splitlines()[-1])
+        args, ledger, actor, role, profile, launched = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args[:9], ["--model", "opus", "--effort", "xhigh", "--name", "cos-myrepo", "--report",
                                  "--resume", "a b"])
-        self.assertIn("# Chief of staff", args[args.index("--append-system-prompt") + 1])
+        prompt = args[args.index("--append-system-prompt") + 1]
+        self.assertIn("# Chief of staff", prompt)
+        # The terms cos terms renders, and their digest, which its hook compares on a restart or compaction.
+        self.assertEqual((prompt, launched), (terms.chief("claude-code"), terms.digest(prompt)))
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
         self.assertEqual(actor, "driver")
         self.assertEqual((role, profile), ("chief", None))
@@ -550,10 +555,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         args = self.launched(result)
         # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
         # human) only.
+        # And cos terms on SessionStart, which points it at changed terms after a restart or compaction.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
-            **{e: [{"hooks": [hook]}] for e in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}})
+            **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd")},
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")

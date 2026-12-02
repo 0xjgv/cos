@@ -7,6 +7,10 @@ the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`,
 no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every event it reads in its settings,
 the tool events matching `Bash|AskUserQuestion`,
 each hook with a 900-second timeout,
+a second `SessionStart` hook,
+`cos terms --hook || true` with a 30-second timeout,
+its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
+over an inherited one,
 `asks` recorded in its `chief.json` and none in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
@@ -52,7 +56,8 @@ and no `CLAUDECODE`,
 `CODEX_THREAD_ID`,
 `ANTIGRAVITY_CONVERSATION_ID`,
 `REASON_NETWORK_AGENT`,
-`REASON_NETWORK_SESSION` or `COS_PROFILE` in its environment;
+`REASON_NETWORK_SESSION`,
+`COS_PROFILE` or an inherited `COS_TERMS` in its environment;
 `<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook --harness antigravity || true` on `SessionStart`, `PreInvocation`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
 Reason's MCP server and hooks come from a stub `reason-network setup --no-service` run under a temporary HOME, and are left out, with no setup run, when the user's `~/.gemini/config/mcp_config.json` already has `reason-network`;
 the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
