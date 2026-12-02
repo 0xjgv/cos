@@ -39,4 +39,5 @@ an ask filed on its ledger, and one on another ledger beside it (as the count li
 a key pressed as a refresh brings an item to the selection is not applied, and says so;
 Shift+Up and F5 on an ask with five options decide nothing, leave the selection and say so, and a `k` after them moves it;
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
-`j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided.
+`j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
+then `t` decides nothing and says it does nothing here, pointing at `?`.

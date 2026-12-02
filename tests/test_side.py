@@ -572,6 +572,11 @@ class Pane(unittest.TestCase):
         press("a")
         self.until(lambda: screen().split("KEYS  any key closes this")[-1].count("cos-x:ask:#1 · task -") >= 1)
         self.assertEqual(len([e for e in self.log() if e["kind"] == "decision"]), 1)
+        # t, the to-do's old toggle, does nothing and points at ?.
+        time.sleep(side.GRACE_S)  # #1 came to the selection after the decision: its grace first
+        press("t")
+        self.until(lambda: "key 't' does nothing here: ? shows the keys" in screen())
+        self.assertEqual(len([e for e in self.log() if e["kind"] == "decision"]), 1)
 
 
 if __name__ == "__main__":
