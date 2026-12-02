@@ -412,7 +412,8 @@ def asks(ledger, conv):
     """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
     changes it: typed, the prompt_id of the human's last typed prompt, else null; offered, the questions that
     prompt's note gave, whole; asked, the questions the human was asked this session (the last 100); cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
-    PostToolUse has not finished recording (ledger decide --dialog reads it)."""
+    PostToolUse has not finished recording; ids, the queue ids each cleared call asks (ledger decide --dialog reads
+    both)."""
     path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
     try:
         state = json.loads(path.read_text())
@@ -422,6 +423,7 @@ def asks(ledger, conv):
         state = {"typed": None, "cleared": []}
     state.setdefault("offered", [])
     state.setdefault("asked", [])
+    state.setdefault("ids", {})
     yield state
     path.parent.mkdir(exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -476,7 +478,9 @@ def cleared(kind, conv, hook):
         if any(q not in state["offered"] for q in given["questions"]
                if isinstance(q, dict) and isinstance(q.get("question"), str) and TAG.search(q["question"])):
             return EDITED
-        state["cleared"].append(hook.get("tool_use_id"))
+        tid = hook.get("tool_use_id")
+        state["cleared"].append(tid)
+        state["ids"][tid] = [qid for _, qid in tags(given)]
     return None
 
 
@@ -510,6 +514,7 @@ def answered(kind, conv, hook):
         with asks(ledger, conv) as state:
             if tid in state["cleared"]:
                 state["cleared"].remove(tid)
+            state["ids"].pop(tid, None)
     return "\n".join(lines) or None
 
 

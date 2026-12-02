@@ -20,7 +20,8 @@ an old `remind` event in the log still loading (no `reminders` on the board, `sh
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
 a `decision` event with `by: human` and `via: terminal` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` and `COS_ROLE` too) refused with nothing written, `show` rendering it;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
-`--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only a call cleared in `<ledger>/asks/` (a torn state file skipped), and refusing another, an empty one or none without naming the flag),
+`--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only an item a call cleared in `<ledger>/asks/` asked (a torn state file skipped), and only under the `claude` `chief.json` records;
+refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `chief.json`, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`)),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);

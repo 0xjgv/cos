@@ -4,4 +4,6 @@ each agent marker set (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVIT
 `claude`, `codex` or `agy` among the parents refuses with no marker set, naming it and its pid;
 no controlling terminal (`??` on macOS, `?` on Linux) refuses;
 and a table it cannot read (`ps` failing, missing, or without this process) or trace (a missing parent, a cycle) refuses.
-`tests/fixtures/bin/ps` is the stub the other tests put first on `PATH` to show the check a human's terminal (`FAKE_PS_TTY` and `FAKE_PS_AGENT` reshape it); it passes every other `ps` to the real one.
+`human.ancestors()`, where `ledger decide --dialog` looks for the chief, on the same stub: the pids above this process up to pid 1, and none when the table cannot be read or traced.
+A `human.py` on `PYTHONPATH` that passes everyone does not replace the check `ledger decide` loads by its path: `CLAUDECODE` set still refuses, with nothing written.
+`tests/fixtures/bin/ps` is the stub the other tests put first on `PATH` to show the check a human's terminal (`FAKE_PS_TTY`, `FAKE_PS_AGENT` and `FAKE_PS_AGENT_PID` reshape it); it passes every other `ps` to the real one.

@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,7 +24,7 @@ TERMINAL = """SELF 500 ttys003 /usr/bin/python3
 class NotHuman(unittest.TestCase):
     """human.not_human() on the process table a stub ps prints, SELF standing for this process's pid."""
 
-    def check(self, table, code=0, ps=True, **env):
+    def check(self, table, code=0, ps=True, fn=human.not_human, **env):
         bin_ = Path(tempfile.mkdtemp())
         (bin_ / "table").write_text(table)
         if ps:
@@ -31,7 +33,7 @@ class NotHuman(unittest.TestCase):
         path = f"{bin_}:{os.environ['PATH']}" if ps else str(bin_)  # no stub: no ps at all
         clean = {k: v for k, v in os.environ.items() if k not in MARKERS}
         with mock.patch.dict(os.environ, dict(clean, PATH=path, **env), clear=True):
-            return human.not_human()
+            return fn()
 
     def test_a_humans_terminal_passes(self):
         self.assertIsNone(self.check(TERMINAL))
@@ -61,6 +63,24 @@ class NotHuman(unittest.TestCase):
                                        "'s parents cannot be traced")):
             with self.subTest(table=table, code=code, ps=ps):
                 self.assertIn(want, self.check(table, code, ps))
+
+    def test_ancestors_are_the_pids_above_it_and_none_when_untraced(self):
+        self.assertEqual(self.check(TERMINAL, fn=human.ancestors), {500, 400, 300})
+        for table, code, ps in ((TERMINAL, 1, True), (TERMINAL, 0, False), ("SELF 500 ttys003 python3\n", 0, True)):
+            self.assertEqual(self.check(table, code, ps, fn=human.ancestors), set())
+
+
+class Loaded(unittest.TestCase):
+    def test_a_human_py_on_pythonpath_does_not_replace_the_ledgers_check(self):
+        shadow, ledger = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        (shadow / "human.py").write_text("def not_human():\n    return None\n")
+        env = {k: v for k, v in os.environ.items() if k not in MARKERS}
+        env.update(PYTHONPATH=str(shadow), LEDGER_DIR=str(ledger), CLAUDECODE="1")
+        main = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"
+        r = subprocess.run([sys.executable, "-c", main, "decide", "-", "approve", "--id", "l:ask:#1", "--kind", "ask",
+                            "--json"], cwd=ledger, env=env, capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stderr)["error"], "not_human")
+        self.assertFalse((ledger / "events.jsonl").exists())
 
 
 if __name__ == "__main__":

@@ -756,13 +756,14 @@ class Queue(unittest.TestCase):
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
 
     def chief_env(self):
-        """The environment a Claude Code chief's hooks run in, under claude with no terminal; its chief.json, unless
-        the test wrote one, says it asks (as `cos chief` records it)."""
+        """The environment a Claude Code chief's hooks run in, under claude with no terminal, this test's process
+        standing for that claude (as chief); its chief.json, unless the test wrote one, records that process and says
+        it asks (as `cos chief` records it)."""
         record = self.ledger / "chief.json"
         if not record.exists():
-            record.write_text(json.dumps({"procs": [], "asks": True}))
+            record.write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True}))
         return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1",
-                    FAKE_PS_AGENT="claude", FAKE_PS_TTY="??")
+                    FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
 
     def hook(self, event, env=None, **payload):
         """cos claim-hook on one payload of a Claude Code conversation, in env (else the chief's environment): the

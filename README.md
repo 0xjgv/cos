@@ -274,7 +274,7 @@ one that is not exactly as its note gave it (text, header, options and their des
 and one on a turn you did not type (a lead's message, a WAKE, a cos notice: you may be away, and the dialog would hold the chief);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
-The hook's `ledger decide` runs inside the chief, so it records only while that call is cleared ([Only the human decides](#only-the-human-decides)).
+The hook's `ledger decide` runs inside the chief, so it records only an item that call asked, while it is cleared ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.
 Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers.
 Codex and agy chiefs have no such dialog: their decisions stay in `cos queue --next`, `cos queue --serve` and the side pane.
@@ -293,12 +293,13 @@ and that they have a controlling terminal, which an agent's tool shell lacks (me
 One `ps -A -o pid=,ppid=,tty=,comm=` reads all three, and a table it cannot read or trace refuses too.
 A command you type into an agent (Claude Code's `!`) runs under it and refuses as well: use your own terminal.
 The chief's dialog hook ([above](#decisions-in-the-chief)) runs inside the chief, under `claude` with no terminal, so its `ledger decide` passes `--dialog <tool_use_id>` instead;
-that records only while the `AskUserQuestion` call is cleared in `<ledger>/asks/`, from its `PreToolUse` letting it through until its `PostToolUse` has recorded it.
+that records only an item the `AskUserQuestion` call asked, only while the call is cleared in `<ledger>/asks/` (from its `PreToolUse` letting it through until its `PostToolUse` has recorded it);
+and only from under a process `<ledger>/chief.json` records, where the chief's hooks run and a lead, another session or a pane does not.
 Each decision event says which way it came, `via: terminal` or `via: dialog`.
-The check stops an agent's shortcut, not deliberate forgery: a process the agent starts in a new terminal outside its own tree (a Rex or tmux pane, a pty it double-forks to launchd);
-a fake `ps` first on its `PATH`;
-a forged hook payload (running `cos claim-hook` itself);
-or a direct write to `events.jsonl` or `<ledger>/asks/`.
+The check refuses a decision from an agent's own tool shell, not deliberate forgery: a pty the agent double-forks to launchd; a fake `ps` first on its `PATH`; a forged hook payload (running `cos claim-hook` itself); or a direct write to `events.jsonl`, `<ledger>/asks/` or `chief.json`.
+Nor does it close three shorter paths: a decide command an agent starts in a new Rex or tmux pane (`rex run`) is one command, and nothing tells it from yours;
+keys sent to the side pane (`rex` send-key), or a request to a running `cos queue --serve` with its token read from the screen, act through your own process;
+and a call left cleared (the chief died, or the dialog was dismissed before its `PostToolUse` ran) stays usable for that call's items by the chief's own model, whose tool shells run under the chief too.
 
 ### Two chiefs for one repo
 
@@ -548,7 +549,7 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 `reject` and `note` need `--reason`.
 A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
-`--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only while that question is cleared in `<ledger>/asks/`, with `via: dialog` (else `terminal`).
+`--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `chief.json` records, with `via: dialog` (else `terminal`).
 `show` lists decisions in the task's history; they change no state.
 `cos retro` reads them as each closed task's `decisions[]`.
 

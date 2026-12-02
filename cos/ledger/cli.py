@@ -1,5 +1,6 @@
 """ledger: tasks, leads, states, messages, and an inbox, kept per repo for a driver agent and its leads."""
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -15,8 +16,10 @@ from .. import __version__
 from . import model
 from .store import Store, Corrupt
 
-sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
-import human  # noqa: E402
+# By its path: a human.py earlier on sys.path (PYTHONPATH) must not stand in for the check.
+_spec = importlib.util.spec_from_file_location("human", Path(__file__).resolve().parents[1] / "bin" / "human.py")
+human = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(human)
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
@@ -208,17 +211,31 @@ def cmd_answer(store, a):
     return {"item": a.item}, f"#{a.item} answered"
 
 
-def cleared(store, tid):
-    """Whether a Claude Code chief's question tid is one its PreToolUse hook let through to the human and its
-    PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
+def cleared(store, tid, item):
+    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
+    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
     for path in (store.root / "asks").glob("*.json"):
         try:
             state = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(state, dict) and isinstance(state.get("cleared"), list) and tid in state["cleared"]:
+        if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
+            continue
+        asked = state["ids"].get(tid)
+        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list) \
+                and item in asked:
             return True
     return False
+
+
+def under_chief(store):
+    """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
+    another session or a pane does not."""
+    try:
+        pids = {p.get("pid") for p in json.loads((store.root / "chief.json").read_text())["procs"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(pids & human.ancestors())
 
 
 def cmd_decide(store, a):
@@ -226,7 +243,7 @@ def cmd_decide(store, a):
         why = human.not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
-        need(a.dialog and cleared(store, a.dialog), "not_human",
+        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
