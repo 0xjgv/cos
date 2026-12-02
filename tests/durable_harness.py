@@ -198,6 +198,10 @@ def wait_until(pred, timeout=15, every=0.1):
         time.sleep(every)
 
 
+class Exited(AssertionError):
+    """restate-server or the endpoint exited while the harness waited on it."""
+
+
 class Harness:
     def __init__(self, env=None):
         self.dir = Path(tempfile.mkdtemp(prefix="cos-durable-"))
@@ -208,28 +212,56 @@ class Harness:
             self.stub(name, f'echo "$*" >>"$STUB/{name}.log"\n[ -e "$STUB/{name}-down" ] && exit 1\n'
                             f'cat "$STUB/{name}.out" 2>/dev/null\nexit 0')
         script(self.bin / "reason-network", REASON, self.stubs)
-        ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
-        self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
-                     "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
-        (self.stubs / "ingress").write_text(self.urls["COS_RESTATE_INGRESS"])
-        self.env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_DIR"},
-                        PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
-                        REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
-                        **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
         self.procs, self.reaper = [], reaper.start()
-        self.patch = mock.patch.dict(os.environ, self.urls)
+        self.patch = mock.patch.dict(os.environ)
         self.patch.start()
         try:
+            self.start(env)
+        except BaseException:
+            self.stop()
+            raise
+
+    def start(self, env, attempts=3):
+        """restate-server and the endpoint, on four ports free_port found free a moment before. Every Harness of a
+        parallel run picks its ports so, and another one, or a test's stub server, can bind one first; the server
+        told to bind it then exits within a second (restate-server 1.8.1 exit 1, "failed binding to address ...
+        Address already in use"; uvicorn exit 3), and the whole start runs again on fresh ports."""
+        exits = []
+        for _ in range(attempts):
+            ingress_port, admin_port, node_port, self.port = (free_port() for _ in range(4))
+            self.urls = {"COS_RESTATE_INGRESS": f"http://127.0.0.1:{ingress_port}",
+                         "COS_RESTATE_ADMIN": f"http://127.0.0.1:{admin_port}"}
+            os.environ.update(self.urls)
+            (self.stubs / "ingress").write_text(self.urls["COS_RESTATE_INGRESS"])
+            self.env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_DIR"},
+                            PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
+                            REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
+                            **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
+            self.endpoint = None
             self.server = self.spawn("restate", ["restate-server", "--no-logo"], dict(
                 self.env, RESTATE_NODE_NAME="cos", RESTATE_BASE_DIR=str(self.dir / "restate"), RESTATE_LISTEN_MODE="tcp",
                 RESTATE_BIND_IP="127.0.0.1", RESTATE_BIND_PORT=str(node_port),
                 RESTATE_INGRESS__BIND_PORT=str(ingress_port), RESTATE_ADMIN__BIND_PORT=str(admin_port),
                 RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE="256 MiB"))
-            wait_until(lambda: ingress.health() is None, timeout=30)
-            self.start_endpoint()
-        except BaseException:
-            self.stop()
-            raise
+            try:
+                wait_until(lambda: self.running() and ingress.health() is None, timeout=30)
+                self.start_endpoint()
+                return
+            except Exited as e:
+                exits.append(str(e))
+                self.end()
+                shutil.rmtree(self.dir / "restate", ignore_errors=True)
+                for name in ("restate", "durable"):
+                    (self.dir / f"{name}.log").unlink(missing_ok=True)
+        raise AssertionError(f"no start in {attempts} attempts, each on fresh ports:\n" + "\n".join(exits))
+
+    def running(self):
+        """True while restate-server and the endpoint run; Exited, with its log, once either has exited."""
+        servers = (("restate-server", "restate", self.server), ("cos durable serve", "durable", self.endpoint))
+        for name, log, proc in servers:
+            if proc is not None and proc.poll() is not None:
+                raise Exited(f"{name} exited {proc.returncode}:\n{self.log(log)}")
+        return True
 
     def spawn(self, name, argv, env, cwd=None):
         log = (self.dir / f"{name}.log").open("ab")
@@ -242,9 +274,7 @@ class Harness:
     def start_endpoint(self):
         self.endpoint = self.spawn("durable", [*python_argv(), "-m", "cos.cli", "durable", "serve", "--port", str(self.port)],
                                    self.env, cwd=ROOT)
-        wait_until(lambda: self.endpoint.poll() is not None or "registered " in self.log("durable"), timeout=120)
-        if self.endpoint.poll() is not None:
-            raise AssertionError(f"cos durable serve exited {self.endpoint.returncode}:\n{self.log('durable')}")
+        wait_until(lambda: self.running() and "registered " in self.log("durable"), timeout=120)
 
     def restart_endpoint(self):
         self.endpoint.terminate()
@@ -300,7 +330,8 @@ class Harness:
                 if not call.get("invoke_time") and target.get("name") in services:
                     todo.append(call["invocation_id"])
 
-    def stop(self):
+    def end(self):
+        """End every process the harness spawned, the last first."""
         for proc in reversed(self.procs):
             if proc.poll() is None:
                 proc.terminate()
@@ -309,6 +340,10 @@ class Harness:
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+        self.procs.clear()
+
+    def stop(self):
+        self.end()
         reaper.stop(self.reaper)
         self.patch.stop()
         shutil.rmtree(self.dir, ignore_errors=True)
