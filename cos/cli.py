@@ -1057,7 +1057,7 @@ def _account_lines(config):
 
     state, q = read(config / ".claude.json"), shlex.quote(str(config))
     servers, plugins = state.get("mcpServers"), read(config / "plugins/installed_plugins.json").get("plugins")
-    # A missing pstack is a note: only a poteto lead needs it, and `cos doctor --alert` must not page for it.
+    # A missing pstack is a note: only a poteto lead needs it.
     checks = ((state.get("oauthAccount"), True, "logged in",
                f"not logged in, so a lead there stops at its first turn; run `CLAUDE_CONFIG_DIR={q} claude` and /login"),
               (isinstance(servers, dict) and "reason-network" in servers, True, "on Reason Network",

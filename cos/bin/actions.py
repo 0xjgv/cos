@@ -330,7 +330,8 @@ def homes():
     home = os.path.expanduser("~/.claude")
     found = [os.environ.get("CLAUDE_CONFIG_DIR") or home, os.environ.get("COS_LEAD_CONFIG"), home,
              *sorted(d for d in glob.glob(glob.escape(home) + "-*") if os.path.isdir(d))]
-    return list(dict.fromkeys(h for h in found if h))
+    # normpath: CLAUDE_CONFIG_DIR=~/.claude/ is ~/.claude, so deliver.transcript_home never resumes under the slash form.
+    return list(dict.fromkeys(os.path.normpath(h) for h in found if h))
 
 
 def transcript(conv):
