@@ -933,11 +933,14 @@ class Queue(unittest.TestCase):
         note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
         self.assertEqual(note, "cos: 4 decisions wait on the human, held while these wait on you: 3 open items in "
                                "ledger inbox. Handle them first; the decisions come with the human's next prompt.")
-        qs = self.asked("p2")  # its inbox answered
-        # The held questions were never asked: all 4 come, and one asked on the gated turn is refused.
+        # Held one prompt at most: an item the chief leaves open never keeps the decisions from the human, and the
+        # held ones were never asked, so all 4 come; one asked on the held turn is refused.
+        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p2")
+        qs = json.loads(said["hookSpecificOutput"]["additionalContext"].split("questions=", 1)[1])
         self.assertEqual(len(qs), 4)
         self.assertEqual(self.ask("PreToolUse", qs, "t1")["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
+        self.handled()
         # A lead's permission prompt relayed to the chief (rex-agents' pending request under the chief's owner hash).
         folder = self.tmp / "xdg/rex-agents/requests" / hashlib.sha256(b"claude-code:chief-s").hexdigest()[:16]
         folder.mkdir(parents=True)
@@ -946,10 +949,11 @@ class Queue(unittest.TestCase):
         said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p3")
         self.assertIn("held while these wait on you: 1 lead permission prompt (rex-agents answer). Handle",
                       said["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("AskUserQuestion", json.dumps(self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p4")))
         # One older than rex-agents' longest wait was left by a killed relay: no prompt waits.
         old = time.time() - 300
         os.utime(folder / f"{'a' * 32}.json", (old, old))
-        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p4")
+        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p5")
         self.assertIn("end this reply with one AskUserQuestion call", said["hookSpecificOutput"]["additionalContext"])
 
     def test_a_question_left_unanswered_is_closed_and_records_nothing(self):
@@ -986,6 +990,23 @@ class Queue(unittest.TestCase):
         self.assertEqual(waiting.wait(timeout=10), 0)
         self.assertEqual(waiting.stdout.read(), "")
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+
+    def test_the_chiefs_own_question_left_unanswered_is_closed_and_a_recording_one_is_not(self):
+        qs = self.asked("p1")
+        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
+        own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
+                "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
+        said = self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": own},
+                         prompt_id="p1")["hookSpecificOutput"]
+        self.assertIn("the human is away. Ask it on their next prompt", said["decision"]["message"])
+        # Its close leaves the turn's cos questions as they were.
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        # A call whose answers PostToolUse is still recording (a merge's gh calls take minutes) is left to finish.
+        state = next((self.ledger / "asks").glob("*.json"))
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))
+        self.assertIsNone(self.hook("PermissionRequest", env, tool_name="AskUserQuestion",
+                                    tool_input={"questions": qs}, prompt_id="p1"))
+        self.assertIn("t1", json.loads(state.read_text())["cleared"])
 
     def test_a_question_outside_a_chief_is_never_closed(self):
         lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1", COS_ASK_MIN="0.02")
