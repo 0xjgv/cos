@@ -50,7 +50,7 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 SH
-printf '#!/bin/sh\n' >"$tmp/bin/osascript"
+printf '#!/bin/sh\necho "$*" >>"$STUB/osascript.log"\n' >"$tmp/bin/osascript"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/cos" HOME="$tmp/home" COS_SRC="$tmp/cos-src"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -109,9 +109,14 @@ cp -R "$root/bin" "$tmp/quiet"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/quiet/retro"
 cp "$cursor" "$tmp/cursor.was"
 log="$COS_STATE/distill/$(date +%Y-%m-%d).log"
+rm -f "$log" "$tmp/osascript.log"
+out=$("$tmp/quiet/distill.py" --dry-run 2>/dev/null) && s=0 || s=$?
+[[ $s -eq 1 && $out == "distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept" ]] &&
+  cmp -s "$cursor" "$tmp/cursor.was" && [[ ! -e $log && ! -e $tmp/osascript.log ]] ||
+  fail "dry run, empty retro with a closed task: exit $s: $out / log $(cat "$log" 2>&1) / notice $(cat "$tmp/osascript.log" 2>&1)"
 out=$("$tmp/quiet/distill.py" 2>/dev/null) && s=0 || s=$?
 [[ $s -eq 1 && $out == "distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept; see $log" ]] &&
-  cmp -s "$cursor" "$tmp/cursor.was" && grep -qF "cos-x/a" "$log" ||
+  cmp -s "$cursor" "$tmp/cursor.was" && grep -qF "cos-x/a" "$log" && grep -qF "cos-x/a" "$tmp/osascript.log" ||
   fail "empty retro with a closed task: exit $s: $out / cursor $(cat "$cursor")"
 echo "2026-11-20T00:00:00Z" >"$cursor"
 mkdir -p "$COS_STATE/cos-req" "$COS_STATE/.hidden"

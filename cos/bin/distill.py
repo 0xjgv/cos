@@ -446,12 +446,16 @@ class Distill:
         # A retro that reads nothing while the ledgers show tasks closed is a broken read, not an empty week.
         closed = [] if nonempty(self.records) else closed_tasks(self.state, self.since)
         if closed:
+            shown = " ".join(closed[:5]) + (" ..." if len(closed) > 5 else "")
+            text = (f"distill: retro read no closed task, but {len(closed)} closed since {self.since} ({shown}); "
+                    "cursor kept")
+            if self.dry:
+                print(text)
+                return 1
             with open(self.log, "a", encoding="utf-8") as log:
                 log.write(f"distill: retro read no closed task, but these closed since {self.since}: "
                           f"{' '.join(closed)}\n")
-            shown = " ".join(closed[:5]) + (" ..." if len(closed) > 5 else "")
-            notify(f"distill: retro read no closed task, but {len(closed)} closed since {self.since} ({shown}); "
-                   f"cursor kept; see {self.log}")
+            notify(f"{text}; see {self.log}")
             return 1
         if self.dry:
             tasks = json_stream(read(self.records))
