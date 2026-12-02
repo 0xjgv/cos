@@ -30,7 +30,10 @@ a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `s
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;
 whether `cos serve` runs `cos revive --auto`,
-`cos restart-stale --auto` and `cos watchdog --auto` and why (on by default, off from `machine.json`'s `auto_revive` or `auto_watchdog`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
+`cos restart-stale --auto`,
+`cos watchdog --auto` and,
+on the orchestrator alone,
+the canary and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog` or `auto_canary`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
@@ -76,6 +79,8 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
+on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
+on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log, popped up once and printed by plain `cos doctor`, a passing one a plain line, and another version's or another machine's none;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),

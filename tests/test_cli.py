@@ -7,6 +7,7 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
+import datetime
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -675,14 +676,16 @@ class DoctorTests(unittest.TestCase):
             "sessions there; README's hooks block lists them"])
 
     def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
-        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG"):
+        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_CANARY"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
         self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: on (default)\n", got.stdout)
-        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off"}')
+        self.assertIn("cos serve runs the canary: on (default)\n", got.stdout)
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
+                                                             '"auto_canary": "off"}')
         # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
@@ -694,7 +697,11 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: off (machine.json auto_watchdog)\n", got.stdout)
+        self.assertIn("cos serve runs the canary: off (machine.json auto_canary)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
+        (self.state / "machine.json").write_text(LAPTOP)
+        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
+        self.assertNotIn("the canary", got.stdout, "only the orchestrator runs the canary")
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
@@ -1069,6 +1076,49 @@ class DoctorTests(unittest.TestCase):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
                 self.assertEqual(list(cli._sweep_problems()), want, up)
+
+    def test_a_failed_or_stale_distill_on_the_orchestrator_is_a_problem_popped_up_once(self):
+        day = lambda ago: (datetime.date.today() - datetime.timedelta(days=ago)).isoformat()
+        (self.state / ".distill-ran").write_text(day(8) + "\n")
+        self.assertEqual(self.doctor("--alert").stdout, "", "a run 8 days ago is on time")
+        (self.state / ".distill-failed").write_text("2026-11-28 3\n")
+        failed = f"PROBLEM cos distill failed on 2026-11-28 (3 attempts); see {self.state}/distill/2026-11-28.log"
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout), (1, failed + "\n"))
+        self.assertEqual(self.pops(), ["cos doctor: " + failed.removeprefix("PROBLEM ")])
+        self.assertIn(failed, self.problems(self.doctor()))
+        (self.state / ".distill-failed").unlink()
+        (self.state / ".distill-ran").write_text(day(9) + "\n")
+        stale = (f"PROBLEM cos distill last ran on {day(9)}, over 8 days ago; see cos serve's log "
+                 "~/.local/state/cos/cos-launchd.log")
+        self.assertEqual(self.doctor("--alert").stdout, stale + "\n")
+        self.assertEqual(len(self.pops()), 1, "one key for both: a failed day that turns stale pops up once")
+        (self.state / "machine.json").write_text(LAPTOP)
+        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs distill")
+
+    def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_a_problem_popped_up_once(self):
+        record = self.state / ".canary/result.json"
+        record.parent.mkdir()
+
+        def write(**fields):
+            record.write_text(json.dumps({"version": __version__, "sha": "a" * 40, "exit": 0, "log": "/c/x.log",
+                                          "at": "2026-12-02T00:00:00Z", **fields}))
+        write()
+        self.assertIn(f"\ncanary: the installed cos check ({__version__}) passes on main @ aaaaaaa\n",
+                      self.doctor().stdout)
+        self.assertEqual(self.doctor("--alert").stdout, "")
+        write(exit=2)
+        problem = f"PROBLEM the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
+        for _ in range(2):
+            self.assertEqual(self.doctor("--alert").stdout, problem + "\n")
+        self.assertEqual(self.pops(), ["cos doctor: " + problem.removeprefix("PROBLEM ")])
+        self.assertIn(problem, self.problems(self.doctor()))
+        write(exit=2, version="0.0.1-old")
+        self.assertEqual(self.doctor("--alert").stdout, "", "another version's failure waits for the next pass")
+        write(exit=2)
+        (self.state / "machine.json").write_text(LAPTOP)
+        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs the canary")
 
     def test_alert_with_an_unwritable_state_root_prints_and_pops_up_unlocked(self):
         self.env["COS_RESTATE_ADMIN"] = closed_port()
