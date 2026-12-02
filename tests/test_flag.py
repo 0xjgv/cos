@@ -166,6 +166,12 @@ class FlagTests(unittest.TestCase):
         self.assertIn("filed #1 in cos-x;", self.flag("x", "x breaks", cwd=self.tmp).stdout)
         self.assertIn("filed #1 in x;", self.flag("x", "x breaks").stdout)
         self.assertEqual((len(self.items(self.cos_x)), len(self.items(named_x))), (1, 1))
+        before = self.events()
+        self.repo("cos-me")  # a repo on disk no chief works in, sharing the name of the ledger cos-me
+        got = self.flag("cos-me", "y breaks", cwd=self.tmp)
+        self.assertEqual(got.returncode, 2)
+        self.assertIn("no ledger for cos-me", got.stderr)
+        self.assertEqual(self.events(), before)
 
     def test_a_repo_with_two_ledgers_is_refused_naming_both(self):
         self.ledger("cos-x.codex", self.x)

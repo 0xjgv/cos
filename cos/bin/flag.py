@@ -3,7 +3,7 @@
 found in another repo's code, cos's own included, as an open inbox item for that repo's chief, and rings that chief at
 its live Reason address.
 
-The target, first hit wins: a directory, for the ledger whose chief.json cwd shares its main checkout; a ledger
+The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger
 under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the ledger whose chief's origin it is.
 Several ledgers for one repo, or none, is refused (exit 2): a ledger lives on its chief's machine. So is an empty
 issue or an evidence path that does not exist.
@@ -43,10 +43,10 @@ def resolve(target):
     root, dirs = effects.ledgers()
     names = {Path(d).name: d for d in dirs}
     cwds = {d: chief_cwd(d) for d in dirs}
-    # A directory on disk is the most explicit target, so it comes before a ledger name it may share.
+    # A repo on disk is the most explicit target: it names its own ledger or none, never one it shares a name with.
     main = effects.main_checkout(target) if os.path.isdir(target) else None
     found = [d for d, cwd in cwds.items() if main and cwd and effects.main_checkout(cwd) == main]
-    for name in () if found else (target, f"cos-{target}"):
+    for name in () if main else (target, f"cos-{target}"):
         if name in names:
             return names[name], None
     if not found and not main:
