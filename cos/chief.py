@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
 from .bin.profiles import state_root
+from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
 # `cos chief --harness <cli>`: the harness's kind, by its command.
@@ -415,9 +416,9 @@ def launch(args):
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
         env.pop("COS_CHIEF_FORCE", None)
+        env.pop("COS_TERMS", None)
         # The terms hold on every harness; the harness's preface, first, says how it does what they name.
-        prompt = "\n\n".join((PKG / "agents" / p).read_text().rstrip("\n")
-                             for p in (f"harness/{KINDS[harness]}.md", "cos.md"))
+        prompt = chief_terms(KINDS[harness])
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
@@ -485,6 +486,11 @@ def launch(args):
                     "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
                                   else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
+        # /restart and /compact replay the terms passed here: cos terms --hook points the chief at the installed
+        # cos's when they differ from these, whose digest is COS_TERMS.
+        settings["hooks"]["SessionStart"].append(
+            {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
+        env["COS_TERMS"] = digest(prompt)
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
         os.execvpe(command[0], command, env)
