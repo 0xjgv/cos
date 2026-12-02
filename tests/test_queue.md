@@ -52,9 +52,11 @@ a question the note did not give (another ledger's id, a relabelled option, swap
 no question handed while open inbox items from others (a lead's `DONE:`, heartbeat alerts; not the chief's own note) or a fresh rex-agents permission request under the chief's owner hash wait on the chief,
 the note naming them,
 a question asked on that turn denied,
-and all of them handed once the inbox is answered (a request file older than rex-agents' longest wait not counted);
+and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
 a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, recording nothing, refused if asked again on that turn and handed again on the next prompt;
 the hook's wait ending, with no output, once the human's answer is recorded;
+a call whose answers are still being recorded left cleared;
+the chief's own untagged question closed with its own message, the turn's cos questions still offered;
 and no wait outside a chief;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;

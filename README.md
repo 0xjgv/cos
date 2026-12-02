@@ -277,12 +277,14 @@ The open dialog holds the chief's turn, and with it every lead waiting on the ch
 So the hook hands no question while something already waits on the chief: an open item in its ledger inbox from anyone else (a lead's `DONE:`, `FAILED:` or `QUESTION:`, a `FLAG`, a heartbeat alert; not the chief's own note to itself),
 or a lead's permission prompt rex-agents relayed to it (a request file under rex-agents' `requests/<the chief's owner hash>/`, younger than rex-agents' longest wait).
 Its note then says how many decisions wait on you and what holds them, the chief handles those first, and the decisions come with your next prompt.
-A dialog you leave open closes by itself after `COS_ASK_MIN` minutes (10; keep it under the hook's 15-minute timeout): the chief's `PermissionRequest` hook,
+It holds them one prompt at most: your next prompt gets them whatever still waits, so an item the chief leaves open never keeps your decisions from you.
+A dialog you leave open closes by itself after `COS_ASK_MIN` minutes (10, at most 14, under the hook's 15-minute timeout): the chief's `PermissionRequest` hook,
 which Claude Code runs while it shows the dialog,
 waits that long and then denies the call,
 which closes the dialog with no `PostToolUse`,
 so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
-Answer a cos question first and the hook's wait ends there; an answer that races the close records nothing, as the call is uncleared before the deny.
+Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish; an answer that races the close records nothing, as the call is uncleared before the deny.
+The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
 Only a chief started by this build has the `PermissionRequest` hook; one started before keeps its dialog open until you answer or press Esc.
 Claude Code's own `askUserQuestionTimeout` is no substitute: by its description it submits whatever is selected, and passed through `--settings` it closed nothing (measured).
 Nothing cos types reaches an open dialog: keys typed there answer it (Enter picks the highlighted option, a lone digit picks that option), and `cos restart-me`'s typing first checks that the chief's registry reads `idle` with no `waitingFor`, while an open dialog reads `waiting`.
