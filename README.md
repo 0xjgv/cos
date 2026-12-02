@@ -917,7 +917,7 @@ A failure is one pop-up for you per (sha, reviewers), not tried again at that he
 
 **Lead accounts.** A lead runs on one Claude Code account for its whole life.
 An account is a Claude Code config dir: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all, so Claude Code reads `~/.claude` and `~/.claude.json` (`CLAUDE_CONFIG_DIR=~/.claude` would read `~/.claude/.claude.json` and lose the login).
-A `<name>` is `[a-z0-9][a-z0-9_-]*`, so a copy such as `~/.claude-work.bak`, `.old`, `~` or `.2026-12-02` is no account: cos reads no transcript, registry entry or memory there, `cos doctor` checks none and `cos start` lists none.
+A `<name>` is `[a-z0-9][a-z0-9_-]*`, so a copy such as `~/.claude-work.bak`, `.old`, `~` or `.2026-12-02` is no account (a copy named with a dash, such as `~/.claude-work-old`, still is): cos reads no transcript, registry entry or memory there, `cos doctor` checks none and `cos start` lists none.
 `cos start --account <name>|default` picks a Claude lead's account.
 With no `--account`, the lead runs on `$COS_LEAD_CONFIG`, else on the caller's `$CLAUDE_CONFIG_DIR`, which rex-agents hands a Claude worker when no `--env` names one, else on `default`.
 An unknown account is refused before any change, naming the missing `.claude.json` and the accounts that exist, and so is `--account` for a Codex lead or with `--recover`.

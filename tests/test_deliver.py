@@ -281,6 +281,12 @@ class Deliver(unittest.TestCase):
         reply, calls, _ = self.deliver(pane=None)
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("no transcript", reply["why"])
+        # A capital letter is no copy: APFS folds case, so cos start --account lead runs ~/.claude-Lead.
+        self.transcript(self.home / ".claude-Lead")
+        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        self.assertEqual(reply["result"], "resumed")
+        self.assertEqual(self.acts(calls)[0]["argv"][7:10],
+                         ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={self.home / '.claude-Lead'}"])
 
     def test_claude_config_dir_spelled_with_a_slash_is_still_the_default_home(self):
         # CLAUDE_CONFIG_DIR=~/.claude/ names ~/.claude: setting it on the resume would read ~/.claude/.claude.json.

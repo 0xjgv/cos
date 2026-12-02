@@ -324,11 +324,12 @@ def window(recs, w, nth, close):
 
 
 def accounts():
-    """Each ~/.claude-<name> directory whose name `cos start --account` takes, [a-z0-9][a-z0-9_-]*: a copy such as
-    ~/.claude-work.bak, .old, ~ or .2026-12-02 is no account."""
+    """Each ~/.claude-<name> directory whose name `cos start --account` takes, [a-z0-9][a-z0-9_-]* in any case (APFS
+    folds it, so --account work runs ~/.claude-Work): a copy such as ~/.claude-work.bak, .old, ~ or .2026-12-02 is no
+    account."""
     home = os.path.expanduser("~/.claude-")
     return sorted(d for d in glob.glob(glob.escape(home) + "*")
-                  if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", d[len(home):]) and os.path.isdir(d))
+                  if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", d[len(home):], re.I) and os.path.isdir(d))
 
 
 def homes():
