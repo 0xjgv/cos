@@ -541,7 +541,8 @@ def choices(item):
         label = o if oid in seen else oid
         if label not in seen:
             seen.add(label)
-            got.append((label, o.partition(":")[2].strip(), "approve", oid))
+            # A repeated id's reason is its whole option, which picked() matches before any id.
+            got.append((label, o.partition(":")[2].strip(), "approve", o if label == o else oid))
     if not got:
         return [("Approve", "tell the asker yes", "approve", ""), reject]
     got[0] = (got[0][0] + RECOMMENDED, *got[0][1:])
@@ -639,8 +640,11 @@ def merge(item):
 
 def picked(item, verdict, reason):
     """(the option an approve picks, the rest of its reason): the page and --next send "<option id>[: <reason>]"."""
+    options = (item.get("options") or []) if verdict == "approve" and reason else []
+    if reason in options:  # a whole option: the chief's question sends one whose id repeats
+        return reason, ""
     head, _, rest = reason.partition(":")
-    for o in (item.get("options") or []) if verdict == "approve" and reason else []:
+    for o in options:
         if (o.split(":")[0].strip() or o) == head.strip():
             return o, rest.strip()
     return None, reason

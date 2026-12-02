@@ -57,6 +57,13 @@ Hold recording nothing,
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
-`questions()`'s shapes: Approve and Reject for no option, a lone option recommended beside Reject, the first 4 options with the first recommended and the rest listed in the text, a repeated option id shown whole, and a ready PR's Merge and Hold.
+`questions()`'s shapes: Approve and Reject for no option,
+a lone option recommended beside Reject,
+the first 4 options with the first recommended and the rest listed in the text,
+a repeated option id shown whole and,
+picked,
+delivering that option,
+not the first with its id,
+and a ready PR's Merge and Hold.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

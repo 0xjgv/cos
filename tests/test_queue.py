@@ -934,6 +934,11 @@ class Questions(unittest.TestCase):
         # A repeated option id shows its whole option, so labels stay unique.
         dup, = review_queue.questions([ask(6, "a: one", "a: two")])
         self.assertEqual([o["label"] for o in dup["options"]], ["a (Recommended)", "a: two"])
+        # Picking it decides it, not the first option with its id: its reason is the whole option.
+        item = ask(6, "a: one", "a: two")
+        for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
+            _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
 
 
 class Keystroke(unittest.TestCase):
