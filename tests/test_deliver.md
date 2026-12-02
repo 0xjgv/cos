@@ -20,7 +20,10 @@ a failed pop-up not kept, so the next request sends it;
 no pane,
 or a bare shell with no status records,
 and no Reason session resumed with `claude --resume <id> -- <packet>` in a new tab of the Rex session `cos-sessions` (the session made once, then a tab in it),
-with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claude-*` directory,
+with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claude-<name>` directory,
+never a copy such as `~/.claude-work.bak`,
+`.old`,
+`~` or `.2026-12-02`,
 and none for one under `~/.claude` while `CLAUDE_CONFIG_DIR` is `~/.claude/`,
 failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
