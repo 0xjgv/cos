@@ -53,9 +53,17 @@ def installed():
     return target.name if target.parent.name == "versions" and target.is_file() else None
 
 
+def accounts():
+    """Each Claude Code account here: "default" (no CLAUDE_CONFIG_DIR: ~/.claude, its login in ~/.claude.json), then
+    each ~/.claude-* directory holding a .claude.json, as its path."""
+    return ["default", *sorted(str(f.parent) for f in Path.home().glob(".claude-*/.claude.json"))]
+
+
 def homes():
-    """The Claude Code config dirs cos runs sessions under: its own, the leads' (COS_LEAD_CONFIG) and the default."""
-    found = [os.environ.get("CLAUDE_CONFIG_DIR"), os.environ.get("COS_LEAD_CONFIG"), str(Path.home() / ".claude")]
+    """The Claude Code config dirs cos runs sessions under: its own, the leads' (COS_LEAD_CONFIG), the default and
+    each other account (cos failover moves sessions between them)."""
+    found = [os.environ.get("CLAUDE_CONFIG_DIR"), os.environ.get("COS_LEAD_CONFIG"), str(Path.home() / ".claude"),
+             *accounts()[1:]]
     return [h for i, h in enumerate(found) if h and h not in found[:i]]
 
 
@@ -85,10 +93,13 @@ def vim(pid):
 
 
 def transcript(pid):
-    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl, or None."""
-    sid = (registry(pid) or {}).get("sessionId")
-    found = [p for home in homes() for p in Path(home).glob(f"projects/*/{sid}.jsonl")] if sid else []
-    return found[0] if found else None
+    """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl in the config dir holding its registry
+    entry, or None: a session cos failover moved left an older copy in the account it left."""
+    for home in homes():
+        reg = registry(pid, home)
+        if reg:
+            return next(Path(home).glob(f"projects/*/{reg['sessionId']}.jsonl"), None)
+    return None
 
 
 def binary(pid):
@@ -410,8 +421,10 @@ def chief_sessions(ledger):
         if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
             # Its registry names the conversation it runs now; chief.json's can predate a /clear.
             reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
+            pane = {"session": proc["session"], "block": proc["pane"]} if proc.get("session") and proc.get("pane") \
+                else None
             if reg:
-                found.append(session(reg, None, "chief"))
+                found.append(session(reg, pane, "chief"))
     return found
 
 

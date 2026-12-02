@@ -18,6 +18,7 @@ import restart  # noqa: E402
 import review_queue  # noqa: E402
 
 REAL_REGISTRY = restart.registry
+REAL_TRANSCRIPT = restart.transcript
 
 OLD, NEW = "2.1.332", "2.1.333"
 RULE = "─" * 58 + " lead-a ─"
@@ -254,6 +255,24 @@ class Homes(Base):
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
             self.assertEqual(restart.registry(101)["sessionId"], self.c.sid)
             self.assertIsNone(restart.registry(102))
+
+    def test_a_session_on_another_account_is_found_and_its_transcript_is_that_accounts_copy(self):
+        home = self.tmp / "home"
+        work = home / ".claude-work"
+        (work / "sessions").mkdir(parents=True)
+        (work / ".claude.json").write_text("{}")
+        (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
+        live, left = (h / "projects" / "-p" / f"{self.c.sid}.jsonl" for h in (work, home / ".claude"))
+        for path in (left, live):  # cos failover leaves a copy in the account it moved the session from
+            path.parent.mkdir(parents=True)
+            path.write_text("{}\n")
+        with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(restart, "registry", REAL_REGISTRY), \
+                mock.patch.object(restart, "transcript", REAL_TRANSCRIPT):
+            for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(key, None)
+            self.assertEqual(restart.registry(101)["sessionId"], self.c.sid)
+            self.assertEqual(restart.transcript(101), live)
+            self.assertIsNone(restart.transcript(102))
 
 
 class Typing(Base):

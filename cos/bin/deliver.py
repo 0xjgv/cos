@@ -228,13 +228,15 @@ def closing(url, conv, notice, pane):
 
 
 def transcript_home(native):
-    """The Claude config directory holding the transcript of native, or None: ~/.claude, CLAUDE_CONFIG_DIR,
+    """The Claude config directory holding the newest transcript of native, or None, of ~/.claude, CLAUDE_CONFIG_DIR,
     COS_LEAD_CONFIG, then each ~/.claude-* directory (a session started with its own CLAUDE_CONFIG_DIR, such as
     ~/.claude-work, which this process's environment does not name)."""
     homes = dict.fromkeys(h for h in (str(Path.home() / ".claude"), os.environ.get("CLAUDE_CONFIG_DIR"),
                                       os.environ.get("COS_LEAD_CONFIG"),
                                       *sorted(str(d) for d in Path.home().glob(".claude-*") if d.is_dir())) if h)
-    return next((h for h in homes if any(Path(h).glob(f"projects/*/{native}.jsonl"))), None)
+    # cos failover leaves a copy in each account a session moved from: the newest is the one it runs on.
+    found = [(p.stat().st_mtime, h) for h in homes for p in Path(h).glob(f"projects/*/{native}.jsonl")]
+    return max(found)[1] if found else None
 
 
 def open_tab(conv, cwd, argv):

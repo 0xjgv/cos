@@ -274,6 +274,18 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
 
+    def test_a_session_cos_failover_moved_resumes_on_the_account_with_its_newest_copy(self):
+        work = self.home / ".claude-work"
+        self.transcript()
+        self.transcript(work)
+        left = self.home / ".claude" / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl"
+        os.utime(left, (1, 1))
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
+        os.utime(work / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl", (0, 0))
+        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        self.assertEqual(self.acts(calls)[0]["argv"][7:9], ["--", str(self.box / "claude")], "moved back to default")
+
     def test_a_gone_session_with_no_transcript_or_no_resume_asked_is_failed(self):
         reply, calls, _ = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
