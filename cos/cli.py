@@ -201,10 +201,14 @@ HELP = (
             "your own go in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/<name>/PROFILE.md and win a name clash",
             "`--json` prints the same list for scripts")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
-         ("teammate new <name> --description <text> [--harness <spec>] [--global]",
+         ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
           "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from a template and nothing else; a commit keeps it",
+            "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
+            "reviewer, `--harness` replacing its own",
+            "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
+            "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
             "`ask` runs the nearest teammates/<name> at or above this repo or dir, else the global one, and prints "
             "its answer, then `thread: <id>`; it takes minutes, so run it in the background",
@@ -531,9 +535,7 @@ def launch_profile(args):
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE=name)
-        if "PATH" in env:
-            env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
-                                          if not part.rstrip("/").endswith("/cos/shims"))
+        teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
             raise profile_config.Error(f"{kind} is required on PATH")
@@ -598,9 +600,8 @@ def teammate(args):
                 opts[rest[0]], rest = rest[1], rest[2:]
             else:
                 break
-        if not rest and "--description" in opts:
-            return teammate_loop.new(args[1], opts["--description"],
-                                     opts.get("--harness", profile_config.DEFAULT_HARNESS), "--global" in opts)
+        if not rest and ("--description" in opts or args[1] in {p.stem for p in teammate_loop.ROLES.glob("*.md")}):
+            return teammate_loop.new(args[1], opts.get("--description"), opts.get("--harness"), "--global" in opts)
     if args[:1] == ["ask"] and len(args) > 2 and profile_config.NAME.fullmatch(args[1]):
         thread, rest = (args[3], args[4:]) if args[2] == "--thread" and len(args) > 3 else (None, args[2:])
         question = " ".join(rest).strip()
