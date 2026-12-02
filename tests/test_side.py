@@ -121,7 +121,9 @@ class Open(unittest.TestCase):
         # checks its block is the chief's, not the side pane's).
         self.assertFalse(side.label(self.ledger).startswith(leadpane.WORKER))
 
-HELP = "Enter ★ · 1-9 pick · j/k move · a r n / s · t to-do · q"
+# The key line under one ask with two options, and under two items.
+KEYS = "Enter ★ · 1-2 pick · r reject · n note · s skip · ? keys"
+KEYS_MOVE = "Enter ★ · 1-2 pick · r reject · n note · s skip · j/k move · ? keys"
 PR = "https://github.com/o/r/pull/"
 LONG_ASK = ("How should cos CI run on pull requests, given that every run costs about five hundred minutes a day and "
             "GitHub Free gives sixty-five? Pick one of the options below")
@@ -135,8 +137,9 @@ class Render(unittest.TestCase):
                      "status": None, "options": ["yes: do it", "no"] if kind == "ask" else [], "rank": n, "n": n},
                     **more)
 
-    def render(self, mine, sel=0, others=None, asked=(), todo=False, problems=(), note="", size=(100, 40)):
-        return side.render(mine, sel, others or {}, list(asked), todo, list(problems), note, size)
+    def render(self, mine, sel=0, others=None, asked=("no open requests",), keys=False, problems=(), note="",
+               size=(100, 40)):
+        return side.render(mine, sel, others or {}, list(asked), keys, list(problems), note, size)
 
     def test_the_first_row_names_the_key_that_does_the_recommended_thing(self):
         for i, want in ((self.item(853), 'Next: Enter → approve "yes: do it" (#853)'),
@@ -148,14 +151,14 @@ class Render(unittest.TestCase):
                          "Next: answer it in its pane: rex block focus -s session:s -b block:b"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"),
                          "Next: n → note to its lead, or s → later (#7 has no GitHub activity)")):
-            self.assertEqual(self.render([i])[0], want)
-            self.assertEqual(self.render([self.item(9), i], sel=1)[0], want)
-        self.assertEqual(self.render([])[0], "Nothing needs you")
+            self.assertEqual(self.render([i])[2], want)
+            self.assertEqual(self.render([self.item(9), i], sel=1)[2], want)
+        self.assertEqual(self.render([])[2], "Nothing needs you")
 
     def test_a_title_cut_to_the_width_leaves_the_whole_question_in_the_detail(self):
         long = "Should the deploy run tonight once every check on the release branch is green and the on-call has said yes"
         lines = self.render([self.item(1, ask=long, text=long)], size=(72, 40))
-        detail = " ".join(lines[lines.index("─" * 72) + 2:])
+        detail = " ".join(lines[len(lines) - lines[::-1].index("─" * 72) + 1:])
         self.assertIn("on-call has said yes", detail)
 
     def test_it_lists_this_ledgers_items_counts_other_ledgers_and_shows_the_selected_one_in_full(self):
@@ -164,16 +167,14 @@ class Render(unittest.TestCase):
                           status={"status": "ok", "detail": "checks SUCCESS · review APPROVED"},
                           diff={"additions": 30, "deletions": 4, "files": 3})
         lines = self.render([self.item(1), ready], others={"cos-y": 3, "watch": 1}, asked=["no open requests"])
-        self.assertTrue(lines[1].startswith("NEEDS YOU (2)") and lines[1].endswith("other ledgers: 4 (cos-y 3, watch 1)"),
-                        lines[1])
-        self.assertTrue(lines[2].startswith("▶ ? question 1") and lines[2].endswith("5m  -"), lines[2])
-        self.assertTrue(lines[3].startswith("  ⇡ merge #184 Harness fixes") and lines[3].endswith("5m  g"), lines[3])
-        self.assertEqual(lines[4], "─" * 100)
-        self.assertEqual(lines[5:10], ["question 1", "cos-x:ask:#1 · task - · PR -", "in full",
-                                       " 1 ★ yes: do it (recommended)", " 2 no"])
-        self.assertEqual(lines[10], "─" * 100)
-        self.assertTrue(lines[11].startswith("TO-DO  no open requests") and lines[11].endswith("t open"), lines[11])
-        self.assertEqual(lines[-1], HELP)
+        self.assertEqual(lines[:3], ["TO-DO  no open requests", "─" * 100, 'Next: Enter → approve "yes: do it" (#1)'])
+        self.assertTrue(lines[3].startswith("NEEDS YOU (2)") and lines[3].endswith("other ledgers: 4 (cos-y 3, watch 1)"),
+                        lines[3])
+        self.assertTrue(lines[4].startswith("▶ ? question 1") and lines[4].endswith("5m  -"), lines[4])
+        self.assertTrue(lines[5].startswith("  ⇡ merge #184 Harness fixes") and lines[5].endswith("5m  g"), lines[5])
+        self.assertEqual(lines[6], "─" * 100)
+        self.assertEqual(lines[7:], ["question 1", "cos-x:ask:#1 · task - · PR -", "in full",
+                                     " 1 ★ yes: do it (recommended)", " 2 no", KEYS_MOVE])
         self.assertTrue(all(len(line) <= 100 for line in lines))
         lines = self.render([self.item(1), ready], sel=1, size=(140, 40))
         self.assertIn(f"cos-x:ready:#184 · task g · PR {PR}184 · ok: checks SUCCESS · review APPROVED · +30 -4 in 3 files",
@@ -190,8 +191,7 @@ class Render(unittest.TestCase):
     def test_a_prompts_detail_ends_with_where_to_answer_it(self):
         lines = self.render([self.item(1, kind="prompt", task="p", session="session:s", block="block:b",
                                        ask="prompt: Allow edit of x.py?", text="prompt: Allow edit of x.py?")])
-        rule = lines.index("─" * 100, 5)
-        self.assertEqual(lines[rule - 1], "answer it in its pane: rex block focus -s session:s -b block:b")
+        self.assertEqual(lines[-2], "answer it in its pane: rex block focus -s session:s -b block:b")
 
     def test_a_wrapped_option_hangs_under_its_own_text(self):
         words = "keep CI on every pull request and pay for the extra minutes each day"
@@ -215,12 +215,12 @@ class Render(unittest.TestCase):
         asked = side.requests({"requests": [{"id": "req-1", "status": "pending", "owner": ["chief"],
                                              "title": "Trim the CI matrix down to the jobs that caught a real bug in "
                                                       "the last quarter"}]})
-        for sel, todo in [(sel, False) for sel in range(len(mine))] + [(0, True)]:
+        for sel, keys in [(sel, False) for sel in range(len(mine))] + [(0, True)]:
             # Every word the pane can show, uncut: a word cut short before its … is not among them.
-            whole = {w for line in self.render(mine, sel=sel, asked=asked, todo=todo, size=(1000, 200))
+            whole = {w for line in self.render(mine, sel=sel, asked=asked, keys=keys, size=(1000, 200))
                      for w in line.split()}
             for width in (72, 40):
-                lines = self.render(mine, sel=sel, asked=asked, todo=todo, size=(width, 60))
+                lines = self.render(mine, sel=sel, asked=asked, keys=keys, size=(width, 60))
                 for line in lines:
                     self.assertLessEqual(len(line), width, line)
                     for cut in re.findall(r"(\S+)…", line):
@@ -234,42 +234,78 @@ class Render(unittest.TestCase):
         self.assertTrue(row.endswith("5m  ⏸ held"), row)
         self.assertNotIn("stuck-alerts", row)
 
-    def test_the_to_do_section_folds_to_counts_and_t_opens_it_in_place_of_the_detail(self):
+    def test_the_to_do_is_first_and_always_open_and_t_does_nothing(self):
         asked = ["human:", "  req-1 waiting Pick a db", "chief:", "  req-2 pending Trim CI", "  req-3 pending Docs"]
-        folded = self.render([self.item(1)], asked=asked)
-        todo, = [line for line in folded if line.startswith("TO-DO")]
-        self.assertTrue(todo.startswith("TO-DO  human 1 · chief 2") and todo.endswith("t open"), todo)
-        self.assertNotIn("req-1", "\n".join(folded))
-        self.assertIn("question 1\ncos-x:ask:#1 · task - · PR -\nin full", "\n".join(folded))
-        opened = self.render([self.item(1)], asked=asked, todo=True)
-        self.assertIn("\n".join(asked), "\n".join(opened))
-        self.assertNotIn("in full", "\n".join(opened))
-        self.assertTrue(any(line.startswith("TO-DO") and line.endswith("t close") for line in opened), opened)
+        lines = self.render([self.item(1)], asked=asked)
+        self.assertEqual(lines[:7], ["TO-DO  human 1 · chief 2", *asked, "─" * 100])
+        self.assertTrue(lines[7].startswith("Next: "), lines[7])
+        self.assertIn("question 1\ncos-x:ask:#1 · task - · PR -\nin full", "\n".join(lines))
+        self.assertNotIn(" t ", " ".join(lines) + " ")
         for placeholder in ("no open requests", "ledger read failed: requests not shown"):
-            todo, = [line for line in self.render([self.item(1)], asked=[placeholder]) if line.startswith("TO-DO")]
-            self.assertTrue(todo.startswith(f"TO-DO  {placeholder}"), todo)
-        # Nothing waiting: t still shows the to-do.
-        self.assertIn("  req-2 pending Trim CI", self.render([], asked=asked, todo=True))
+            self.assertEqual(self.render([self.item(1)], asked=[placeholder])[:2], [f"TO-DO  {placeholder}", "─" * 100])
+        # Nothing waiting: the to-do still shows in full.
+        self.assertEqual(self.render([], asked=asked)[:6], ["TO-DO  human 1 · chief 2", *asked])
+
+    def test_the_to_do_takes_a_third_of_the_rows_at_most_and_the_selected_item_still_shows(self):
+        asked = ["chief:"] + [f"  req-{n} pending Request {n}" for n in range(1, 21)]
+        mine = [self.item(n) for n in range(1, 4)]
+        lines = self.render(mine, sel=2, asked=asked, size=(80, 24))
+        rule = lines.index("─" * 80)
+        self.assertEqual(rule, 24 // 3)
+        self.assertEqual(lines[:rule], ["TO-DO  chief 20", "chief:", *asked[1:6], "  … 15 more"])
+        self.assertTrue(any(line.startswith("▶ ? question 3") for line in lines), lines)
+        self.assertIn(" 1 ★ yes: do it (recommended)", lines)
+        self.assertIn(" 2 no", lines)
+        # So short a pane that the selected row needs every row: the to-do gives them up.
+        for rows in (5, 6, 8):
+            self.assertTrue(any(line.startswith("▶ ? question 3")
+                                for line in self.render(mine, sel=2, asked=asked, size=(80, rows))))
+
+    def test_the_key_line_names_in_words_only_the_keys_the_selected_item_takes(self):
+        ready = self.item(1, kind="ready", task="g", pr=PR + "184")
+        for i, want in ((self.item(1), KEYS),
+                        (self.item(1, options=["a", "b", "c"]), "Enter ★ · 1-3 pick · r reject · n note · s skip · ? keys"),
+                        (self.item(1, options=[]), "a approve · r reject · n note · s skip · ? keys"),
+                        (ready, "a merge · r send back · s skip · ? keys"),
+                        (dict(ready, held=True), "r send back · s skip · ? keys"),
+                        (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
+                         "answer in its pane · s skip · ? keys"),
+                        (self.item(1, kind="stalled", task="s", pr=PR + "7"), "n note · r reject · s skip · ? keys")):
+            self.assertEqual(self.render([i])[-1], want)
+        self.assertEqual(self.render([])[-1], "q quit · ? keys")
+        self.assertEqual(self.render([self.item(1), self.item(2)])[-1], KEYS_MOVE)
+        # A narrow pane breaks it between keys, never inside one.
+        self.assertEqual(self.render([self.item(1), self.item(2)], size=(40, 40))[-2:],
+                         ["Enter ★ · 1-2 pick · r reject · n note", "s skip · j/k move · ? keys"])
+
+    def test_question_mark_shows_every_key_in_place_of_the_detail(self):
+        for size in ((100, 40), (40, 40)):
+            lines = self.render([self.item(1)], keys=True, size=size)
+            text = "\n".join(lines)
+            self.assertNotIn("in full", text)
+            self.assertNotIn("yes: do it (recommended)", text)
+            for k in ("Enter", "1-9", "a", "r", "n", "/", "s", "j/k", "q"):
+                self.assertTrue(any(line.startswith(f"{k} ") for line in lines), (k, lines))
+            self.assertIn("KEYS  any key closes this", lines)
 
     def test_under_60_columns_it_shows_the_next_line_counts_and_the_selected_item_only(self):
         lines = self.render([self.item(1, ask="x" * 200), self.item(2)], others={"cos-y": 3}, asked=["r1"],
                             size=(40, 40))
         self.assertTrue(all(len(line) <= 40 for line in lines), lines)
-        self.assertEqual(lines[:4], ['Next: Enter → approve "yes: do it" (#1)', "needs you 2 · other 3", "> " + "x" * 37 + "…",
-                                     "1 ★ yes: do it"])
+        self.assertEqual(lines[:5], ["TO-DO  r1", 'Next: Enter → approve "yes: do it" (#1)', "needs you 2 · other 3",
+                                     "> " + "x" * 37 + "…", "1 ★ yes: do it"])
         self.assertNotIn("question 2", "\n".join(lines))
-        self.assertEqual(lines[-1], "⏎ 1-9 j k a r n / s t q")
+        self.assertEqual(lines[-1], "s skip · j/k move · ? keys")
         # A long Next line wraps at words, two rows at most.
         lines = self.render([self.item(1, options=[LONG_OPTION])], size=(40, 40))
-        self.assertTrue(lines[1].endswith("…"), lines)
-        self.assertEqual(lines[2], "needs you 1 · other 0")
-        self.assertIn("r1", self.render([self.item(1)], asked=["r1"], todo=True, size=(40, 40)))
+        self.assertTrue(lines[2].endswith("…"), lines)
+        self.assertEqual(lines[3], "needs you 1 · other 0")
 
     def test_it_never_draws_more_rows_than_the_pane_has_and_problems_win_them(self):
         lines = self.render([self.item(n) for n in range(1, 30)], size=(100, 10))
         self.assertLessEqual(len(lines), 9)
         lines = self.render([self.item(1)], problems=["p1", "p2", "p3"], note="n1\nn2\nn3\nn4", size=(100, 6))
-        self.assertEqual(lines, ["n1", "n2", "n3", "n4", HELP])
+        self.assertEqual(lines, ["n1", "n2", "n3", "n4", KEYS])
 
     def test_on_a_short_pane_the_selected_row_is_drawn(self):
         mine = [self.item(n) for n in range(1, 4)]
@@ -277,10 +313,10 @@ class Render(unittest.TestCase):
             lines = self.render(mine, sel=2, problems=problems, size=(80, rows))
             self.assertLessEqual(len(lines), rows - 1)
             self.assertTrue(any(line.startswith("▶ ? question 3") for line in lines), (rows, lines))
-            self.assertEqual(lines[-1 - len(problems):], [*problems, HELP])
+            self.assertEqual(lines[-1 - len(problems):], [*problems, KEYS_MOVE])
 
     def test_a_wide_task_is_cut_to_keep_ten_columns_for_the_title(self):
-        row = self.render([self.item(1, task="t" * 70)], size=(80, 40))[2]
+        row = self.render([self.item(1, task="t" * 70)], size=(80, 40))[4]
         self.assertLessEqual(len(row), 80)
         self.assertTrue(row.startswith("▶ ? question 1"), row)
         self.assertTrue(row.endswith("t…"), row)
@@ -497,7 +533,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().rsplit("▶", 1)[1].startswith(" ? Which port?"))
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
-    def test_j_and_the_arrows_move_the_selection_a_key_acts_on_it_and_t_shows_the_to_do(self):
+    def test_j_and_the_arrows_move_the_selection_a_key_acts_on_it_and_question_mark_shows_the_keys(self):
         self.ask("Deploy now?")
         press, screen, _ = self.side()
         self.until(lambda: "▶ ? Which port?" in screen())
@@ -521,9 +557,12 @@ class Pane(unittest.TestCase):
                          ("cos-x:ask:#2", "reject", "not today"))
         # The item at its place is selected next: the one left.
         self.until(lambda: screen().count("▶ ? Which port?") >= 4)
-        press("t")
-        self.until(lambda: "t close" in screen())
-        self.assertIn("no open requests", screen().split("t close")[-1])
+        press("?")
+        self.until(lambda: "KEYS  any key closes this" in screen())
+        # The next key only closes it: an a here approves nothing.
+        press("a")
+        self.until(lambda: screen().split("KEYS  any key closes this")[-1].count("cos-x:ask:#1 · task -") >= 1)
+        self.assertEqual(len([e for e in self.log() if e["kind"] == "decision"]), 1)
 
 
 if __name__ == "__main__":

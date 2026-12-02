@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """cos side <ledger>: the side pane `cos chief` opens beside the chief, a third of its tab, labelled
-cos-side:<ledger>. It shows what needs the human on this ledger: a first row naming the selected item's recommended
-action and its key, cos queue's items one row each (the selected one marked, j/k or the arrows move it), the selected
-one in full below them, a line counting other ledgers' items, and the ledger's open requests folded to one line that
-t opens. It decides the selected item with --next's keys, through the same code. It reads the ledgers beside its
+cos-side:<ledger>. It shows, top to bottom: the ledger's open requests (the to-do, always open, a third of the rows at
+most), a row naming the selected item's recommended action and its key, a line counting other ledgers' items, cos
+queue's items one row each (the selected one marked, j/k or the arrows move it), the selected one in full, and the keys
+it takes in words (? shows them all). It decides the selected item with --next's keys, through the same code. It reads
+the ledgers beside its
 own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
 status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
 Only the human decides: it refuses inside an agent.
@@ -26,7 +27,7 @@ from identities import REASON_ENV, SESSION_ENV
 
 PREFIX = "cos-side:"
 RATIO = "33"
-COMPACT = 60  # columns below which the pane shows the first row, counts and the selected item only
+COMPACT = 60  # columns below which the pane shows the to-do's counts, the next row, counts and the selected item only
 TICK_S = 1  # each ledger's events.jsonl is stat'ed this often: 0.03% CPU over 6 ledgers, measured
 READ_S = 60  # Rex and Restate are read again this often
 GRACE_S = 1.5  # a key this soon after a refresh brings a new item to the selection is not applied to it
@@ -37,8 +38,11 @@ AGENT_ENV = (*SESSION_ENV, *REASON_ENV)
 CLEAR = "\x1b[H\x1b[2J"
 ICON = {"ask": "?", "ready": "⇡", "prompt": "!", "stalled": "…"}
 MOVES = {"j": 1, "k": -1, "\x1b[B": 1, "\x1b[A": -1, "\x1bOB": 1, "\x1bOA": -1}
-HELP = "Enter ★ · 1-9 pick · j/k move · a r n / s · t to-do · q"
-HELP_COMPACT = "⏎ 1-9 j k a r n / s t q"
+# What ? shows in place of the selected item: every key, as review_queue.press reads it.
+KEYS = (("Enter", "approve the recommended option (★)"), ("1-9", "approve that option"),
+        ("a", "approve; on a ready PR, merge it (asks y first)"), ("r", "reject, or send a PR back, with a reason"),
+        ("n", "note to its lead, with a reason"), ("/", "type the reason first, then the key"),
+        ("s", "skip it until it changes"), ("j/k", "move the selection (or the arrow keys)"), ("q", "close the pane"))
 
 
 def label(ledger):
@@ -118,7 +122,7 @@ def title(ask):
 
 
 def next_line(i):
-    """The first row: the selected item's recommended action and the key that does it."""
+    """The next row: the selected item's recommended action and the key that does it."""
     if i is None:
         return "Nothing needs you"
     pr, options = review_queue.ref(i), i.get("options") or []
@@ -149,6 +153,39 @@ def listing(mine, sel, width, cap):
         room = max(10, width - len(head) - len(tail))
         rows.append(head + cut(title(i["ask"]), room).ljust(room) + tail)
     return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown else [])
+
+
+def hints(i, many):
+    """The keys the selected item i takes, in words: only those that do something to its kind."""
+    options = len((i.get("options") or [])[:9]) if i else 0
+    if i is None:
+        keys = ["q quit"]
+    elif i["kind"] == "ask":
+        keys = ["Enter ★", f"1-{options} pick" if options > 1 else "1 pick"] if options else ["a approve"]
+        keys += ["r reject", "n note", "s skip"]
+    elif i["kind"] == "ready":
+        keys = ([] if i.get("held") else ["a merge"]) + ["r send back", "s skip"]
+    elif i["kind"] == "prompt":
+        keys = ["answer in its pane", "s skip"]
+    else:
+        keys = ["n note", "r reject", "s skip"]
+    return keys + ["j/k move"] * many + ["? keys"]
+
+
+def fit(parts, width):
+    """parts joined by " · " in rows of width, broken between parts, never inside one."""
+    rows = []
+    for p in parts:
+        if rows and len(rows[-1]) + 3 + len(p) <= width:
+            rows[-1] += " · " + p
+        else:
+            rows.append(p)
+    return rows
+
+
+def keys_table(width):
+    """Every key and what it does, each meaning wrapped under its own text."""
+    return ["KEYS  any key closes this"] + [w for k, what in KEYS for w in wrap(what, width, f"{k:<6}", " " * 6)]
 
 
 def detail(i, width):
@@ -184,41 +221,53 @@ def summary(asked):
     return " · ".join(f"{k} {v}" for k, v in counts.items())
 
 
-def render(mine, sel, others, asked, todo, problems, note, size):
+def to_do(asked, rows):
+    """The open requests in rows at most: a line counting each owner's, then cos board's lines, cut with a row
+    counting the requests left out; in two rows or fewer, the count line alone."""
+    # A placeholder (none open, a read failure) is one line, and the count line shows it.
+    block = [f"TO-DO  {summary(asked)}"] + (asked if len(asked) > 1 else [])
+    if len(block) <= rows:
+        return block
+    if rows <= 2:
+        return block[:1] if rows > 0 else []
+    left = sum(line.startswith("  ") for line in block[rows - 1:])
+    return block[:rows - 1] + [f"  … {left} more"]
+
+
+def render(mine, sel, others, asked, keys, problems, note, size):
     """The pane's lines for a terminal of size (columns, rows): mine, this ledger's items in queue order, sel, the
-    selected one's index, others, {ledger: items} elsewhere, asked, the open requests' lines, and todo, whether they
-    show in place of the selected item."""
+    selected one's index, others, {ledger: items} elsewhere, asked, the open requests' lines, and keys, whether every
+    key shows in place of the selected item."""
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
     # The problems, the last key's result and the keys win the rows; past them, their last lines.
-    tail = list(problems) + wrap(note, width) + [HELP_COMPACT if width < COMPACT else HELP]
+    tail = list(problems) + wrap(note, width) + fit(hints(i, len(mine) > 1), width)
+    room = rows - 1 - len(tail)
     if width < COMPACT:
-        lines = wrap(next_line(i), width)
-        if len(lines) > 2:
-            lines = [lines[0], cut(" ".join(lines[1:]), width)]
+        lines = [f"TO-DO  {summary(asked)}"] + wrap(next_line(i), width)
+        if len(lines) > 3:
+            lines = lines[:2] + [cut(" ".join(lines[2:]), width)]
         lines.append(f"needs you {len(mine)} · other {elsewhere}")
-        if todo:
-            lines += ["TO-DO  t close"] + asked
-        else:
-            if i:
-                lines.append("> " + cut(title(i["ask"]), width - 2))
-                lines += [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)]
-            lines.append(f"TO-DO  {summary(asked)}")
+        if keys:
+            lines += keys_table(width)
+        elif i:
+            lines.append("> " + cut(title(i["ask"]), width - 2))
+            lines += [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)]
     else:
+        # A third of the rows at most, and none the selected row needs: its rule, the next row, the count line and
+        # the selected row itself.
+        top = to_do(asked, min(rows // 3, room - 4))
+        lines = top + ["─" * width] * bool(top)
         counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
-        lines = [next_line(i), spread(f"NEEDS YOU ({len(mine)})",
-                                      f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
+        lines += [next_line(i), spread(f"NEEDS YOU ({len(mine)})",
+                                       f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
         # A quarter of the rows, 3 at least, but never so many that the selected row falls below what shows.
-        cap = max(1, min(max(3, rows // 4), rows - 1 - len(tail) - 2))
-        lines += listing(mine, sel, width, cap) + ["─" * width]
-        if todo:
-            lines += [spread("TO-DO", "t close", width)] + asked
-        else:
-            if i:
-                lines += detail(i, width) + ["─" * width]
-            lines.append(spread(f"TO-DO  {summary(asked)}", "t open", width))
-    return [cut(line, width) for line in lines[:max(0, rows - 1 - len(tail))] + tail][-(rows - 1):]
+        cap = max(1, min(max(3, rows // 4), room - len(lines)))
+        lines += listing(mine, sel, width, cap)
+        if keys or i:
+            lines += ["─" * width] + (keys_table(width) if keys else detail(i, width))
+    return [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):]
 
 
 def refresh(ledger, passed, read, reads):
@@ -266,7 +315,7 @@ def run(ledger):
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     state, read, read_at, seen, drawn, reads = {"passed": set(), "typed": ""}, None, float("-inf"), None, None, {}
-    chosen, sel, todo, since, note, owed = None, 0, False, 0.0, "", True
+    chosen, sel, keys, since, note, owed = None, 0, False, 0.0, "", True
     try:
         tty.setcbreak(fd)
         while True:
@@ -284,7 +333,7 @@ def run(ledger):
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
-            lines = render(mine, sel, others, requests(found), todo, problems, note, size)
+            lines = render(mine, sel, others, requests(found), keys, problems, note, size)
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -296,7 +345,12 @@ def run(ledger):
             if not select.select([fd], [], [], TICK_S)[0]:
                 continue
             k = key(fd)
-            if k in ("", "q"):
+            if k == "":
+                return 0
+            if keys or k == "?":
+                keys = not keys  # ? shows every key; the next key, whatever it is, only closes them
+                continue
+            if k == "q":
                 return 0
             if k in MOVES:
                 sel = max(0, min(sel + MOVES[k], len(mine) - 1))
@@ -305,9 +359,6 @@ def run(ledger):
                 continue
             if k.startswith("\x1b"):  # a key with no use here (Shift+Up, F5, Alt+x): never its bytes as keys
                 note = f"key ESC{''.join(c if c.isprintable() else '?' for c in k[1:])} does nothing here"
-                continue
-            if k == "t":
-                todo = not todo
                 continue
             if item is None:
                 continue
