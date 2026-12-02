@@ -268,6 +268,7 @@ class OtherHarnessTest(RepoTest):
         self.assertTrue(terms.startswith("CONTRACT\n\nROLE"), terms)
         self.assertIn(str(self.home / "memory"), terms)
         self.assertIn("- [tables](tables.md): where the tables live", terms)
+        self.assertIn("never a shell redirect", terms)
         fs = config["permissions"]["teammate"]["filesystem"]
         self.assertEqual(fs["/"], "read")
         self.assertEqual({p: v for p, v in fs.items() if v == "write"},

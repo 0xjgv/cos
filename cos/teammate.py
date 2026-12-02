@@ -347,7 +347,8 @@ def notes(home):
             if stat.S_ISREG(os.fstat(fd).st_mode):
                 text = "\n".join(index.read().splitlines()[:INDEX_LINES])
     return (f"\n\n## Your memory\nYour memory is {home / 'memory'}: save each note there as its own file, and keep "
-            f"MEMORY.md there the index of your notes, one line each."
+            f"MEMORY.md there the index of your notes, one line each. Write a note with your file or patch tool, never a "
+            f"shell redirect: one that fails has already emptied the file."
             + (f" Your MEMORY.md now reads:\n\n{text}" if text else " It holds no notes yet."))
 
 
