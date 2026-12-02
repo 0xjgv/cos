@@ -12,9 +12,10 @@ from pathlib import Path
 import deliver
 import effects
 import leadpane
+import profiles
 from claim import end_mark, state_root
 from deliver import popup
-from identities import OWNER, as_conversation, owner_hash, worker_conversation
+from identities import OWNER, as_conversation, other_model, owner_hash, worker_conversation
 
 USAGE = "usage: cos revive [--all] [--dry-run] | cos revive --auto"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
@@ -65,22 +66,45 @@ def resume_argv(t, text, config=None):
 
 def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
-    resumed. config: the Claude Code config dir it resumes on from now, "" for the default account (none); None keeps
-    the one rex-agents recorded."""
+    resumed. A lead whose recorded model is retired is not resumed, since its conversation reruns that model: the
+    human is asked for another. Nor is one whose rex-agents record runs another model or effort than its task's (the
+    human's pick): cos start --recover relaunches it on the task's. Either way its husk pane is closed, since that
+    relaunch refuses a lead rex-agents still lists. config: the Claude Code config dir it resumes on from now, "" for
+    the default account (none); None keeps the one rex-agents recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
-    owner = f["owner"]
-    resume = resume_argv(t, text, config)
+    owner, model, effort, task = f["owner"], f.get("model") or "", f.get("effort") or "", t.get("id")
     if config is not None:
         # rex-agents puts its caller's own CLAUDE_CONFIG_DIR back over an empty one.
         env.pop("CLAUDE_CONFIG_DIR", None)
     close = pane and ["rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"]]
 
-    def run(argv):
-        # Run once placed, so a lead with nowhere to go keeps its husk.
+    def close_husk():
+        """Why the husk pane, if any, is still open: '' once it is closed."""
         if close:
             ok, _, err = effects.run(*close, env=env)
             if not ok:
-                return None, f"closing its husk: {err.strip()}"
+                return f"closing its husk: {err.strip()}"
+        return ""
+    if profiles.retired(model):
+        stop = profiles.unavailable_text(task, model)
+        ok, _, err = effects.run("ledger", "ask", task, stop, "--to", "human", "--key",
+                                 f"model-unavailable:{task}:{model}", env=env)
+        stop += "" if ok else f"; ledger ask failed: {err.strip()}"
+    else:
+        other = other_model(owner, lead, model, effort)
+        stop = other and (f"its conversation runs {other}, not the task's {model} at effort {effort}; relaunch it "
+                          f"on the task's: LEDGER_DIR={shlex.quote(ledger)} cos start --recover {lead}")
+    if stop:
+        husk_err = close_husk()
+        say(f"failed: {stop}" + (f"; {husk_err}" if husk_err else ""))
+        return False
+    resume = resume_argv(t, text, config)
+
+    def run(argv):
+        # Run once placed, so a lead with nowhere to go keeps its husk.
+        husk_err = close_husk()
+        if husk_err:
+            return None, husk_err
         return effects.run(*argv, env=as_conversation(owner, env), timeout=deliver.RESUME_S)[::2]
     try:
         ok, err = leadpane.run(ledger, resume, run, owner, ignore=pane["block"] if close else None)
