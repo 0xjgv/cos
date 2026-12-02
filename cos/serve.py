@@ -93,8 +93,9 @@ def supervise(key, *args):
 
 def canary():
     """Run a canary pass (cos/canary.py) every DOCTOR_S on the orchestrator while `supervised("auto_canary")` says on.
-    Its stamp's deadline outlasts the longest pass; a write the pass cannot make costs it one line."""
-    deadline = DOCTOR_S + CANARY_TIMEOUT_S
+    Its stamp's deadline outlasts the wait and the longest pass with a wait to spare; a write the pass cannot make
+    costs it one line."""
+    deadline = 2 * DOCTOR_S + CANARY_TIMEOUT_S
     stamp("canary", deadline)
     time.sleep(DOCTOR_FIRST_S)
     while True:
@@ -178,6 +179,9 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
+    if args:
+        # A machine that was the orchestrator keeps the canary's last stamp, which no loop here renews.
+        (profiles.state_root() / ".sweeps" / "canary").unlink(missing_ok=True)
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started

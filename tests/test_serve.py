@@ -164,7 +164,7 @@ class SweepStampTests(unittest.TestCase):
                 with self.assertRaises(Stop):
                     serve.canary()
                 self.assertEqual(canary_pass.call_count, ran)
-                self.assertEqual(self.stamp("canary")[0], str(serve.DOCTOR_S + serve.CANARY_TIMEOUT_S))
+                self.assertEqual(self.stamp("canary")[0], "5400", "twice the wait plus the pass's limit")
 
     def test_each_loop_stamps_before_its_first_wait(self):
         """So a new cos serve's first doctor run reads its own stamps, not ones the last process left long ago."""
@@ -227,6 +227,9 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
+        # A canary stamp from when this machine was the orchestrator, which no loop here renews.
+        (self.dir / "state/.sweeps").mkdir(parents=True)
+        (self.dir / "state/.sweeps/canary").write_text("5400 0\n")
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: machine.json names no orchestrator")
@@ -235,7 +238,8 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
-        self.assertFalse((self.dir / "state/.sweeps/canary").exists(), "the canary runs only on the orchestrator")
+        self.assertFalse((self.dir / "state/.sweeps/canary").exists(),
+                         "the canary runs only on the orchestrator, and its old stamp goes")
 
     def test_by_default_cos_revive_auto_runs(self):
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
