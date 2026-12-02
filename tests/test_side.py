@@ -529,7 +529,7 @@ class Pane(unittest.TestCase):
         screen = lambda: re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", b"".join(out).decode(errors="replace")).replace("\r", "")
         return (lambda k: os.write(master, k.encode())), screen, p
 
-    def until(self, check, seconds=10):
+    def until(self, check, seconds=60):  # it returns once check passes: the bound is for a loaded machine
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if check():
@@ -541,7 +541,7 @@ class Pane(unittest.TestCase):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
         for key in AGENT_VARS:
             got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
-                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=30)
+                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=60)
             self.assertEqual(got.returncode, 3, key)
             self.assertIn(f"only the human decides, and {key} is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
@@ -576,7 +576,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: "Nothing needs you" in screen())
         self.assertIsNone(p.poll())
         press("q")
-        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertEqual(p.wait(timeout=60), 0)
 
     def test_an_escape_sequence_that_is_no_move_decides_nothing_and_leaves_the_selection(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never", "5: ask again"])
