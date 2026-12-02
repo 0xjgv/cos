@@ -1,7 +1,7 @@
 # Cross-family review: does a second model family find defects a same-family reviewer misses?
 
 Status: method and threshold fixed on 2026-12-02, before any reviewer ran.
-Results are added below the line "Results" only after the runs; nothing above that line changes after the first review starts, except the corpus table, which is filled from ground truth written before any review, and the two dated amendments the human approved.
+Results are added below the line "Results" only after the runs; nothing above that line changes after the first review starts, except the corpus table, which is filled from ground truth written before any review, and the two dated, approved amendments.
 
 ## Question
 
@@ -155,10 +155,12 @@ API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $6
   So the held-out comparison has one cross-family reviewer, Codex, and the experiment cannot separate "a different family" from "Codex in particular" (see Limits).
 - The Gemini quota ran out again during the tie-breaks.
   Gemini broke the ties on 11 of the 17 held-out diffs (d01, d02, d04-d11, d14: 110 disputed findings).
-  On d13 and the clean controls c01-c05 (70 findings split on materiality) it did not run, and the pre-set fallback applies: with two votes, a finding takes the lower of the two grades, and it matches a known defect only when both adjudicators map it there.
+  On d13 and the clean controls c01-c05 (70 findings split on materiality) it did not run, and the scorer's two-vote rule applies (written before any tie-break ran): with two votes, a finding takes the lower of the two grades, and it matches a known defect only when both adjudicators map it there.
   On a disputed finding the median of three votes lies between the first two, whatever the third, so every result is also shown under two bounds that need no Gemini vote: `strict` (material only if both the Claude and the Codex adjudicator say so) and `lenient` (material if either does).
   No verdict changes between the bounds.
   The chief approved this fallback on 2026-12-02, after the quota ran out and before the results were written.
+- The ledger records the second amendment's approval from the chief, not a separate human decision.
+- The Corpus section counts the one `mixed` defect inside "neither 7"; both families flagged it, so the tables below give it its own column and "neither" holds 6.
 - d09's Gemini tie-break ended its JSON with a trailing comma (`}, ]`); the scorer drops trailing commas and parses it, the only repaired output.
 - The leak audit was narrower than the method says: it searched the tool-call inputs only (not whole transcripts, where the repository's own text matches) for `gh pr`, `gh api`, `gh issue`, `github.com`, `curl`, `git fetch` and the real checkout's path.
   A later search of the same inputs for the corpus's PR numbers (#151-#189) found only reviewers' probes with a fake `o/r/pull/184` URL, on d02.
@@ -185,7 +187,7 @@ The bounds differ most on Codex: on the 17 held-out diffs the Codex adjudicator 
 The corpus holds only defects someone found, and the finder was often a Codex reviewer (the GitHub bot or dx's Codex panel), so a Codex reviewer may re-find what a Codex reviewer found before.
 Recall is therefore split by the family that first found each known defect, and defects found by neither family (live operation, the human, tests) are counted apart.
 
-| Pair | All | Excl. outside | First found by Claude (20) | First found by Codex (20) | Found by neither family (6) | Mixed (1, d11-k3: flagged by dx's Codex reviewers only) |
+| Pair | All | Excl. outside | First found by Claude (20) | First found by Codex (20) | Found by neither family (6) | Mixed (1, d11-k3: flagged by dx's Claude reviewer and both its Codex reviewers) |
 |---|---|---|---|---|---|---|
 | claude-a alone | 19/47 | 19/43 | 6/20 | 10/20 | 2/6 | 1/1 |
 | claude-b alone | 19/47 | 19/43 | 5/20 | 12/20 | 2/6 | 0/1 |
