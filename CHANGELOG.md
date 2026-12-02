@@ -2,6 +2,62 @@
 
 ## Unreleased
 
+## 0.11.0
+
+- `cos side` reads at a glance: its first row names the selected item's recommended action and its key, a list shows each item in one row with the selected one marked, and the selected item shows in full below it.
+  The recommended option is starred, and a wrapped option hangs under its own text.
+  `j`, `k` and the arrow keys move the selection, and every key acts on the selected item; `t` opens the to-do section, folded to one line of counts.
+  Another escape key (Shift+Up, F5) does nothing and says so, and none of its bytes act as keys.
+  A PR's next head stays selected, and on a short pane the selected row always shows.
+  No line in the pane is cut inside a word, the opened to-do section's included.
+  A ready PR the chief sent back (`ledger set <lead> held=<its head sha>`, 7 or more characters of it) shows `⏸ held` until its lead pushes again, and `cos side` and `cos queue --next` refuse its approve.
+  `cos queue --next` says "recommended" where it said "the asker's pick".
+- `cos check` runs a lead's `check`, the repo's one CI check that `cos start --check "<cmd>"` records on its task (`make test` in cos), at the worktree's clean `HEAD`, and writes `.cos/check/<sha>.log` with the SHA, tree, command, host, output, exit and wall time.
+  `cos evidence` refuses a PR head with no passing log for the task's `check`; a task without one behaves as before.
+  The lead terms have a lead run `cos check` before every push, so CI need not run on each one, since GitHub Actions minutes on a private repo run out.
+  A passing log proves the check on the lead's Mac, not on CI's Linux.
+  `test.yml` runs on Linux only on demand: a pull request labeled `ci`, a manual run, and main nightly when it moved since its last green run; it no longer runs on every pull request push or every push to main.
+- `cos watchdog --auto`, which `cos serve` runs each minute on every machine, chases a lead with no PR that has gone quiet.
+  A lead idle 4 minutes gets one nudge.
+  Its chief is told of a lead waiting on a prompt or with its Rex pane in error 150 seconds, or busy with no status change, transcript or subagent write for `COS_HUNG_MIN` minutes (30).
+  Fifteen minutes with no progress after a confirmed delivery passes it to the next rung: the chief, then you as a pop-up.
+  A Reason send counts as delivered only when it is not `queued:` for an offline session; when Reason cannot be read or its send fails, the same rung is tried again the next minute.
+  `cos machine --write --auto-watchdog off` or `COS_AUTO_WATCHDOG=0` switches it off, `cos doctor` says whether it runs, and `cos watchdog` alone prints what `--auto` would do.
+  `cos board` lists a lead with no PR whose pane is idle, hung or in error under a new leads stuck group.
+- An agy chief's Stop gate refuses one stop per wake again: agy 1.5.21 sends the stop after a continued one with `continuationActive: false`, so the hook now also reads `executionNum` above 0 as a stop it already refused.
+  A Codex chief's hooks run the `cos` on the launch's `PATH`: Codex runs a hook with `zsh -c`, which reads `~/.zshenv` first, so each hook is now `PATH=<the launch's PATH> cos claim-hook --harness codex || true`; a Codex lead's names the `PATH` `cos start` gives it.
+  An agy chief's preface says its shell commands start in its first workspace folder in path order, often `<ledger>/agy`, so it `cd`s into the repository for `git` and `gh`; `cos claim-hook` already resolved a push from where agy ran it.
+  README says what reads a Codex or agy chief's `chief.json` before its first prompt, when it names no conversation yet, and that each reader waits.
+- Stuck automation now says so instead of failing silently.
+  `cos restart-stale` reports a worker it cannot restart once per session,
+  installed version and kind of stall (status `shell` held an hour, 3 failed `/restart` tries with the last failure's why, or a Claude Code with no `/restart`) to the live chief of the ledger the worker's task is in,
+  else to you as a pop-up;
+  when neither is reached, the next pass tries again.
+  `cos teammate host`'s deliver still replies `failed` for a pane that runs a program with no live Reason session,
+  so the orchestrator's failover is unchanged,
+  but first puts the packet in the ledger inbox of the open task the session leads (`--to` its lead, keyed by the packet) and pops you up once a week per conversation to run `/mcp` in that pane and reconnect reason-network.
+  The deliver request and reply do not change.
+  `ledger remind` is gone: nothing sent a reminder once the `Ledger` tick went, and `board --json` no longer has a task's `reminders`; a log with old `remind` events still loads.
+  `cos serve` stamps `<state root>/.sweeps/<name>` when each of its doctor,
+  revive,
+  restart-stale and watchdog loops starts and after each pass,
+  with its deadline and the uptime on a clock that stops in sleep,
+  and `cos doctor` (and `--alert`) reports the loops late past their deadlines as one problem,
+  `cos serve` hung or down.
+  `make test` sets `REASON_NETWORK` to a path that does not exist, so a test that forgets its Reason stub never pops up the human.
+  `com.0xjgv.cos-doctor` is back as a launchd job on every machine, running `cos doctor --alert` every 15 minutes outside `cos serve`, since launchd restarts a `cos serve` that exits but leaves one that hangs; `cos serve` keeps its own doctor, and `.doctor-alerted.json` is now written under a lock.
+  `cos update` loads the job where a LaunchAgent can; on a machine with no screen login, as on the mini, an admin runs the commands `cos install-launchd` prints once more.
+- Every prompt you type to a chief and every promise the chief makes you is now a ledger request, `req-<seq>`, with an owner and a status derived from its children, on Claude Code, Codex and agy.
+  `cos claim-hook` files each prompt you type to a chief (`UserPromptSubmit` on Claude Code and Codex, `PreInvocation` with invocation 0 on agy), keyed by its turn so a rerun files nothing, and skips wakes, Reason mail, `/compact`, `/clear` and the lines cos types; `cos chief` installs those hooks.
+  `ledger request [--promise] [--key K] -- <text>` files one by hand, and `-` as the text reads it from stdin, as the hook passes a prompt.
+  `ledger set <task> request=<req>` and `ledger ask <req> "<question>" --to human` link its children, and its status (waiting, working, pending, done) follows them: the chief writes only intake and close, and you reopen one with `ledger set <req> state=active`.
+  `cos board` ends with the open requests grouped by owner, read from the ledger alone, so they print even when Restate or Rex does not answer, before its one line and exit 1.
+  `ledger board --json` lists requests under `requests`, each `owner` a list, apart from `tasks`; `ledger stats`, `cos start`, `cos directory` and `cos retro` leave them out.
+  The chief's terms (`cos/agents/cos.md`) gain a Requests section, and a start that `COS_QUEUE_MAX` holds becomes a promise holding its rerun line, or a note on the ask it answers, instead of an inbox item for the driver.
+- `cos chief` opens a side pane beside the chief in Rex, a third of its tab: `cos side <ledger>` shows what needs the human on the ledger and decides the top item with `cos queue --next`'s keys, through the same code, beside a line counting other ledgers' items and the ledger's open requests.
+  It reuses a live pane on a resume, replaces a husk, refreshes when a ledger's `events.jsonl` changes and reads Rex and Restate at most once a minute.
+  `cos chief --no-side` skips it.
+
 ## 0.10.1
 
 - Two chiefs can run for one repo, each on its own ledger: with no `LEDGER_DIR`, `cos chief --harness <h>` takes `cos-<repo dir>` unless a chief on another harness recorded it first, then `cos-<repo dir>.<h>`, so its inbox, `chief.json` and board are its own and no item reaches the other chief.
