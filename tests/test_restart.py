@@ -18,6 +18,7 @@ import restart  # noqa: E402
 import review_queue  # noqa: E402
 
 REAL_REGISTRY = restart.registry
+REAL_TRANSCRIPT = restart.transcript
 
 OLD, NEW = "2.1.332", "2.1.333"
 RULE = "─" * 58 + " lead-a ─"
@@ -278,6 +279,22 @@ class Homes(Base):
             self.assertEqual(restart.registry(101)["sessionId"], self.c.sid)
             self.assertIsNone(restart.registry(102))
 
+
+    def test_a_lead_on_a_claude_dash_account_is_found_with_its_transcript(self):
+        # cos start --account work: the registry and transcript under ~/.claude-work, which no variable names.
+        work = self.tmp / "home" / ".claude-work"
+        (work / "sessions").mkdir(parents=True)
+        (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
+        log = work / "projects" / "-wt" / f"{self.c.sid}.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("{}\n")
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home")}), \
+                mock.patch.object(restart, "registry", REAL_REGISTRY), \
+                mock.patch.object(restart, "transcript", REAL_TRANSCRIPT):
+            for k in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(k, None)
+            self.assertEqual(restart.registry(101)["sessionId"], self.c.sid)
+            self.assertEqual(restart.transcript(101), log)
 
 class Typing(Base):
     def test_a_dim_suggestion_on_the_prompt_is_typed_over(self):

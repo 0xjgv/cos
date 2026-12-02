@@ -16,13 +16,23 @@ while a done task, another repo's task, another branch and the task itself on re
 nothing sent to a stub ingress by a start or `--dry-run`,
 a failed launch rerun to one task,
 worktree and worker,
-`COS_LEAD_CONFIG`,
+`COS_LEAD_CONFIG` as the launch's `CLAUDE_CONFIG_DIR` and the task's `account`,
+`--account <name>` (`~/.claude-<name>` holding `.claude.json`) launched with `--env CLAUDE_CONFIG_DIR=<it>` over `COS_LEAD_CONFIG` and the caller's `CLAUDE_CONFIG_DIR`,
+`--account default` launched with no `CLAUDE_CONFIG_DIR`,
+in its flags or rex-agents' environment,
+no `--account` and no `COS_LEAD_CONFIG` on the caller's `CLAUDE_CONFIG_DIR`,
+each recorded as `account=<dir>` or `account=default`,
+an unknown account (a directory without `.claude.json` included) refused before any change naming the accounts that exist,
+a malformed name and `--account` for a Codex lead refused too,
 the cos version as the task's sha,
 the caller recorded as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written,
 a second parent (`sid-b`) with its own address recorded and in its `CHIEF`,
 a failed launch rerun from `sid-b` rewriting the terms with its address,
 a start with no Reason address and no pane launching in `<ledger>-leads` with one stderr line and a `CHIEF` of `none` (its terms leaving each message in the ledger inbox),
 another conversation's live worker with the lead's name refused,
+`--recover` relaunching on the task's `account` whatever `COS_LEAD_CONFIG` its caller has (`default` with no `CLAUDE_CONFIG_DIR` in its flags or rex-agents' environment),
+on the caller's for a task with none,
+and refusing `--account`,
 `--recover` resuming as the task's owner and refusing a task whose PR merged (a dry run too) or cannot be read (`--dry-run` still prints the unknown state),
 or whose PR ended between the first read and the relaunch,
 and,
@@ -86,3 +96,11 @@ and `cos-gh`'s own gh when the URL's owner has no login;
 no other task's lesson (this ledger, a sibling one, distill's outcomes) in a fresh or recovered lead's brief or terms,
 and `--recover` rerunning `wt-impl <branch>` from the root first (a stale include copy refreshed, a newer copy, a tracked file and an uncommitted edit kept, the line in `--dry-run`, a failed run one warning).
 An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.
+Every start records the resolved model ID and effort as `model=` and `effort=` (the default `claude-opus-5-5` at `medium`, a profile's, a `--harness`'s and a Codex harness's), and `--recover` records them again.
+`--harness` needs `--why` (refused without it, and an empty, blank or multi-line `--why` refused before any change), recorded as `why=`, and `--recover` refuses `--why`.
+The default limits refuse `--harness claude:fable:max` before any change, naming the limits file and the one rule it breaks (`*` yields to `claude-fable-*`);
+a todo task whose ask to the human names `limit_override=claude-fable-*:xhigh` starts on Fable at `xhigh` only once a human decision approves that ask (a `limit_override` task field alone allows nothing).
+`--recover` relaunches on the recorded model ID and effort over the harness's alias, and a task with none recorded (one started before cos recorded them) relaunches on its harness.
+A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's and a deleted profile's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.
+Once the task records another model (the human's pick), a resumable conversation whose rex-agents record runs another model or effort is relaunched on the task's, saying why, with no `rex-agents resume`;
+one whose record matches the task resumes, and an unknown permission mode refuses before the refresh when the record runs another model, since a relaunch needs the profile.

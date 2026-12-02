@@ -18,7 +18,7 @@ Your parent is gone when its address is `none` (no address was recorded), or the
 
 Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Your harness may prompt for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
 
-When a new requirement changes a design assumption, ask what you would build if that requirement had been there from day one. Before adding code, look for existing logic you can remove or reuse within the brief. If two fixes fail the same check and share an assumption, test that assumption directly before trying a third.
+When a new requirement changes a design assumption, ask what you would build had it been there from day one, build that, and update every reference to the old design: types, docs, examples, tests. Within the brief, delete what your change makes dead before you build on it, and reuse existing logic before you add any. When two fixes fail the same check, write down the one sentence both assumed and make an observation that would differ if it were false, before you try a third.
 
 Hand each substantial build, research or review step to a native subagent (your preface names it) with a self-contained brief: the goal, what you ruled out, the files to read and the scope. Keep your own context for decisions, evidence and talk with `CHIEF`.
 
