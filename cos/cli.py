@@ -330,7 +330,7 @@ HELP = (
             "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
             "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
             "a Claude Code chief gets a line when a decision has waited COS_ASK_AFTER_MIN minutes (15), its gate is "
-            "clear and no cos question of its is open, at most once in COS_BELL_MIN minutes (30) unless another is "
+            "clear and it is idle (no dialog open), at most once in COS_BELL_MIN minutes (30) unless another is "
             "overdue: that turn's hook puts it to you",
             "logs each ring to <ledger>/agy/doorbell.log, a Claude Code chief's to <ledger>/doorbell.log")),
     )),
