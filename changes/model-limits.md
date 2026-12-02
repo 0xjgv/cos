@@ -1,0 +1,7 @@
+`cos start` records each lead's model ID and effort on its task (`model=`, `effort=`), and `cos start --recover` relaunches on them rather than on the harness's alias.
+`--harness` needs `--why "<reason>"`, recorded as `why=`.
+A limits file you own, `${XDG_CONFIG_HOME:-~/.config}/cos/limits.json` (`{"version": 1, "max_effort": {"<model pattern>": "<effort>"}}`), caps the effort per model for `cos start` and `cos profile`;
+with no file the default caps Fable at `high` and every model at `xhigh`, and a malformed file refuses every launch.
+Only your approval of an ask naming `limit_override=<pattern>:<cap>` lifts a rule, for that task alone.
+A retired model (`claude-2*`, `claude-instant-*`, `claude-3-*`) stops `cos start --recover` and `cos revive` before any resume, and they ask you which harness to relaunch the lead on.
+Efforts now run from `none` to `ultra`.
