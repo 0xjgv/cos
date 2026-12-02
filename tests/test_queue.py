@@ -772,15 +772,23 @@ class Queue(unittest.TestCase):
         # The ledger's asks, then its ready PRs, as cos queue ranks them: no prompt (Rex is not read), no stalled PR.
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]", "cos-x:ready:g]", "cos-x:ready:r]"])
+        # A question the note did not give (another ledger's, a relabelled option) never reaches the human.
         foreign = dict(qs[0], question="Which port? [cos cos-y:ask:#1]")
-        self.assertIsNone(self.ask("PreToolUse", qs + [foreign], "t1"))
+        relabelled = dict(qs[1], options=[dict(o, label=o["label"].replace(" (Recommended)", ""))
+                                          for o in qs[1]["options"]])
+        for edited in (qs + [foreign], [qs[0], relabelled]):
+            said = self.ask("PreToolUse", edited, "t0")["hookSpecificOutput"]
+            self.assertEqual(said["permissionDecision"], "deny")
+            self.assertIn("exactly as cos's note gave it", said["permissionDecisionReason"])
+        self.assertIsNone(self.ask("PostToolUse", qs, "t0", {qs[0]["question"]: "Approve"}))
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
         # An option's label, and the human's own text typed in Other.
-        answers = {qs[0]["question"]: "use 9090", qs[1]["question"]: "squash (Recommended)", foreign["question"]: "Approve"}
-        said = self.ask("PostToolUse", qs + [foreign], "t1", answers)["hookSpecificOutput"]
+        answers = {qs[0]["question"]: "use 9090", qs[1]["question"]: "squash (Recommended)"}
+        said = self.ask("PostToolUse", qs, "t1", answers)["hookSpecificOutput"]
         self.assertEqual(said["hookEventName"], "PostToolUse")
         for want in ("answered inbox item #13: approve: use 9090", "told the chief: sent to its session",
                      "answered inbox item #15: approve: squash", "told r: sent to its session",
-                     "cos-x:ready:g: not answered; nothing recorded", "cos-y:ask:#1 is not this chief's ledger's"):
+                     "cos-x:ready:g: not answered; nothing recorded"):
             self.assertIn(want, said["additionalContext"])
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090"), ("cos-x:ask:#15", "approve", "squash")])
         self.assertEqual((self.decision()["actor"], self.decision()["by"]), ("human", "human"))
@@ -848,6 +856,16 @@ class Queue(unittest.TestCase):
                                             ("cos-x:ready:r", "reject", "split the migration first")])
         self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])
         self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], merges)
+
+    def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
+        qs = self.asked("p1")
+        r = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:r]"))
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
+        said = self.ask("PostToolUse", qs, "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
+        self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
+        self.assertEqual(self.decisions(), [])
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], [])
 
     def test_with_restate_down_the_chief_is_asked_the_asks_alone(self):
         env = dict(self.chief_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")

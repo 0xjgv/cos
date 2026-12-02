@@ -65,6 +65,7 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
+EDITED = "a cos decision goes to the human exactly as cos's note gave it: ask it again with those questions"
 UNTYPED = ("cos puts its decisions to the human only in reply to a prompt the human typed; "
            "they come with the human's next one")
 
@@ -399,8 +400,9 @@ def chief(kind, conv):
 @contextmanager
 def asks(ledger, conv):
     """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
-    changes it: typed, the prompt_id of the human's last typed prompt, else null; cleared, the tool_use_id of each
-    tagged AskUserQuestion its PreToolUse let through and its PostToolUse has not read."""
+    changes it: typed, the prompt_id of the human's last typed prompt, else null; offered, the questions that
+    prompt's note gave; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
+    PostToolUse has not read."""
     path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
     try:
         state = json.loads(path.read_text())
@@ -408,11 +410,18 @@ def asks(ledger, conv):
         state = None
     if not (isinstance(state, dict) and isinstance(state.get("cleared"), list)):
         state = {"typed": None, "cleared": []}
+    state.setdefault("offered", [])
     yield state
     path.parent.mkdir(exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state))
     tmp.replace(path)
+
+
+def shape(q):
+    """What the human sees of a question: its text and its option labels."""
+    options = q.get("options") if isinstance(q.get("options"), list) else []
+    return [q.get("question"), [o.get("label") if isinstance(o, dict) else o for o in options]]
 
 
 def tags(given):
@@ -429,18 +438,19 @@ def asking(kind, conv, hook):
     ledger = chief(kind, conv)
     if not ledger:
         return None
-    human = typed(hook.get("prompt"))
+    human, offered = typed(hook.get("prompt")), []
+    if human:
+        import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
+        items = review_queue.waiting(ledger)
+        offered = review_queue.questions(items)
     with asks(ledger, conv) as state:
         state["typed"] = hook.get("prompt_id") if human else None
-    if not human:
-        return None
-    import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
-    items = review_queue.waiting(ledger)
-    if not items:
+        state["offered"] = [shape(q) for q in offered]
+    if not offered:
         return None
     many = len(items) > 1
     return (f"cos: {len(items)} decision{'s wait' if many else ' waits'} on the human: end this reply with one "
-            f"AskUserQuestion call passing exactly questions={json.dumps(review_queue.questions(items))}")
+            f"AskUserQuestion call passing exactly questions={json.dumps(offered)}")
 
 
 def cleared(kind, conv, hook):
@@ -455,6 +465,9 @@ def cleared(kind, conv, hook):
             return FILLED
         if not state["typed"] or hook.get("prompt_id") != state["typed"]:
             return UNTYPED
+        if any(shape(q) not in state["offered"] for q in given["questions"]
+               if isinstance(q, dict) and isinstance(q.get("question"), str) and TAG.search(q["question"])):
+            return EDITED
         state["cleared"].append(hook.get("tool_use_id"))
     return None
 
@@ -471,12 +484,16 @@ def answered(kind, conv, hook):
         state["cleared"].remove(tid)
     import review_queue
     answers = (hook.get("tool_response") or {}).get("answers") or {}
+    # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.
+    shown = {q["question"]: m[1] for q in hook["tool_input"]["questions"] if isinstance(q, dict)
+             for o in q.get("options") or [] if isinstance(o, dict)
+             and (m := review_queue.MERGE.fullmatch(str(o.get("label"))))}
     lines = []
     for question, qid in tags(hook.get("tool_input")):
         if qid.split(":", 1)[0] != Path(ledger).name:
             lines.append(f"cos: {qid} is not this chief's ledger's; nothing recorded")
             continue
-        lines.append(review_queue.dialog(qid, answers.get(question))[1])
+        lines.append(review_queue.dialog(qid, answers.get(question), shown.get(question))[1])
     return "\n".join(lines) or None
 
 

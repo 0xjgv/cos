@@ -403,7 +403,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         args = self.launched(result)
         # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
         # human) only.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 300}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}})

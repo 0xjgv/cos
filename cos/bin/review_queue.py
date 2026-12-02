@@ -566,12 +566,13 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer):
+def dialog(qid, answer, shown=None):
     """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, refused when the head moved; Hold records nothing; anything else
-    sends it back with the text. No answer records nothing. Called from inside the chief's process, it drops the
+    sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
+    records nothing. Called from inside the chief's process, it drops the
     agent markers there while it records: the answer is the human's own."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
@@ -583,8 +584,10 @@ def dialog(qid, answer):
     if item["kind"] == "ready":
         if answer == "Hold":
             return 0, f"cos: {qid}: held; nothing recorded"
+        if item["held"]:
+            return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
         merge = MERGE.fullmatch(answer)
-        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
+        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, shown)
     elif item["kind"] == "ask":
         offered = choices(item)
         pick = next((c for c in offered if c[0] == answer), None) or \

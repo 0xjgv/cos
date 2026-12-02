@@ -477,7 +477,8 @@ def launch(args):
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
         # AskUserQuestion: the hook records the human's answers to the chief's questions (cos queue's decisions).
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        # timeout: a merge's gh calls take up to 3 minutes; a hook killed between the merge and its record loses it.
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 300}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
                     "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
                                   else {"hooks": [hook]}]
