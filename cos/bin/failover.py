@@ -2,7 +2,7 @@
 """cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
 the same conversation.
 
-An account is "default" (no CLAUDE_CONFIG_DIR) or an actions.accounts() directory holding .claude.json (accounts()),
+An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()),
 and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
 here) or a chief (a ledger's chief.json). The last assistant record of its transcript says whether its account is
 capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
@@ -111,8 +111,8 @@ def sessions():
 
 
 def accounts():
-    """"default", then each actions.accounts() directory holding a .claude.json: the logins a session can run on."""
-    return ["default", *(d for d in actions.accounts() if os.path.isfile(os.path.join(d, ".claude.json")))]
+    """"default", then each of actions.accounts(): the logins a session can run on."""
+    return ["default", *actions.accounts()]
 
 
 def target(account, caps):

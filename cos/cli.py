@@ -1265,14 +1265,13 @@ def _launch_lines():
         if not gaps:
             out.append((f"rex-agents launch: {', '.join(lacks)}", False))
 
-    # Besides this shell's config, each account a lead can run on: COS_LEAD_CONFIG and each of actions.accounts()
-    # holding .claude.json, which cos start --account <name> takes.
+    # Besides this shell's config, each account a lead can run on: COS_LEAD_CONFIG and each of actions.accounts(),
+    # which cos start --account <name> takes.
     sys.path.insert(0, str(PKG / "bin"))
     import actions
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     lead = os.environ.get("COS_LEAD_CONFIG")
-    accounts = [Path(d) for d in actions.accounts() if Path(d, ".claude.json").is_file()]
-    accounts = ([Path(lead)] if lead else []) + accounts
+    accounts = ([Path(lead)] if lead else []) + [Path(d) for d in actions.accounts()]
     for config in dict.fromkeys([home, *accounts]):
         if not config.is_dir():
             continue

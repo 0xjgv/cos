@@ -332,6 +332,7 @@ sys.exit(1 if errors else 0)
         self.ledger("cos-x", [("e", 12, {"worktree": E, "branch": "e", "pr": URL.format(5)})])
         (self.tmp / "prs.json").write_text(json.dumps({"5": pr_node("OPEN", 10)}))
         self.transcript("home/.claude-work", "s", [call("x1", E, "e", 4, inp=2)])
+        (self.tmp / "home/.claude-work/.claude.json").write_text("{}")
         got = self.cos("cost", "--json")
         self.assertEqual(got.returncode, 0, got.stderr)
         by = {r["pr"]: r["tokens"] for r in json.loads(got.stdout)["rows"]}

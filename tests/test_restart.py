@@ -301,6 +301,7 @@ class Homes(Base):
         # cos start --account work: the registry and transcript under ~/.claude-work, which no variable names.
         work = self.tmp / "home" / ".claude-work"
         (work / "sessions").mkdir(parents=True)
+        (work / ".claude.json").write_text("{}")
         (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
         log = work / "projects" / "-wt" / f"{self.c.sid}.jsonl"
         log.parent.mkdir(parents=True)

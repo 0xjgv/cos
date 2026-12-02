@@ -160,6 +160,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.transcript("claude", "s1-fork", s1[:2])  # a fork copies u1: counted once
         self.transcript("home/.claude", "s2", [user("u5", "add the badge", wt, "feat-x", at)])
         self.transcript("home/.claude-work", "s3", [user("u6", "add the icon", wt, "feat-x", at)])
+        (self.tmp / "home/.claude-work/.claude.json").write_text("{}")
 
     def test_metrics_counts_typed_turns_splits_product_and_joins_changes(self):
         self.sessions(LAST)
