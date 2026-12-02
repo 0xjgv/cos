@@ -216,11 +216,12 @@ class PromptTests(unittest.TestCase):
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertRegex(got.stdout, r"(?m)^lead: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+\n"
-                                     r"  runs on: claude, codex\n  codex use when: .+$")
+                                     r"  runs on: claude, codex\n  codex use when: .+\n  codex gaps: .+$")
         lead = next(p for p in json.loads(cos(["profiles", "--json"], env=env).stdout) if p["name"] == "lead")
         self.assertEqual(list(lead["overlays"]), ["claude", "codex"])
-        self.assertEqual(lead["overlays"]["claude"], {"use_when": "", "avoid_when": ""})
+        self.assertEqual(lead["overlays"]["claude"], {"use_when": "", "avoid_when": "", "gaps": ""})
         self.assertTrue(lead["overlays"]["codex"]["use_when"])
+        self.assertIn("cos evidence reports", lead["overlays"]["codex"]["gaps"])
         names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
         self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
         self.assertNotIn("---", got.stdout)

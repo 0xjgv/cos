@@ -520,7 +520,8 @@ def profiles(args):
             rc = 1
         found.append({**entry, "description": meta.get("description", ""), "harness": harness,
                       **{key: meta.get(key, "") for key in when},
-                      "overlays": {kind: {key: keys.get(key, "") for key in when} for kind, keys in overlays.items()}})
+                      "overlays": {kind: {key: keys.get(key, "") for key in (*when, "gaps")}
+                                   for kind, keys in overlays.items()}})
     if args:
         print(json.dumps(found))
         return rc

@@ -5,7 +5,7 @@
 `cos board` running `board.py`,
 `cos pr` from one GraphQL call and no Restate read (a lead, a number, a PR URL, and a PR URL with no ledger),
 `cos prompt`,
-`cos profiles` (each packaged and user profile with its harness and when to use it, the harnesses the packaged `lead`'s overlays run on and its Codex overlay's `use_when`, a user profile winning a clash, a missing description reported, `--json` carrying the overlays),
+`cos profiles` (each packaged and user profile with its harness and when to use it, the harnesses the packaged `lead`'s overlays run on and its Codex overlay's `use_when` and `gaps`, a user profile winning a clash, a missing description reported, `--json` carrying the overlays),
 `cos profile` refusing an unknown `permission_mode` before it launches anything,
 `cos profile lead --harness codex:…` opening Codex with the lead's shared and Codex terms,
 `cos profile poteto-sol` opening the lead with `COS_PROFILE=lead`,

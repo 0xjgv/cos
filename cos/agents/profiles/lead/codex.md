@@ -1,5 +1,6 @@
 ---
 use_when: A feature needs design, a fix failed, or a refactor or performance problem crosses a boundary.
+gaps: cos evidence reports its brief check unverified (run the brief check yourself); cos revive --auto skips the lead (revive it by hand: cos revive, or cos start --recover once its conversation is lost); the account is the one CODEX_HOME names in cos start's environment
 codex_plugin: pstack@pstack-claude
 inline: PLUGIN/skills/poteto-mode/SKILL.md, PLUGIN/skills/poteto-mode/references/codex-tools.md
 ---
