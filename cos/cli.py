@@ -17,7 +17,7 @@ import uuid
 import webbrowser
 from pathlib import Path
 
-from . import __commit__, __version__
+from . import __commit__, __version__, canary
 from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
@@ -62,23 +62,26 @@ HELP = (
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
-            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation; on "
+            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
+            "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
+            "the endpoint and its commit, paused invocations) and distill and the canary there, elsewhere the "
+            "orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
             "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
             "pass, and one late past its deadline is a problem, its age on a clock that stops in sleep and restarts "
             "at boot")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog <value>]...]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
+                    "--auto-canary <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-canary on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -91,7 +94,9 @@ HELP = (
             "`--auto-revive off`, `--auto-restart off` and `--auto-watchdog off` stop `cos serve` running "
             "`cos revive --auto`, `cos restart-stale --auto` and `cos watchdog --auto` here from its next minute, with "
             "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART or COS_AUTO_WATCHDOG at 1 or "
-            "0 in `cos serve`'s environment overrides its switch")),
+            "0 in `cos serve`'s environment overrides its switch",
+            "`--auto-canary off`, on the orchestrator, stops `cos serve`'s canary, which runs `make test` on each new "
+            "cos main or release; COS_AUTO_CANARY at 1 or 0 overrides it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
@@ -115,7 +120,11 @@ HELP = (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
             "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto` and "
             "`cos watchdog --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday "
-            "and Sunday from 10:00, once a day",
+            "and Sunday from 10:00, once a day: a failed run is retried an hour after it, 3 runs a day at most, "
+            "and `cos doctor` reports the failed day",
+            "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
+            "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
+            "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto` and `cos watchdog --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: "
@@ -333,7 +342,9 @@ HELP = (
             "`--since <time>` keeps the tasks closed after it",
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run and opens nothing",
+            "`cos distill --dry-run` previews the run, the closed tasks retro read first, and opens nothing",
+            "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
+            "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
             "(~/Code/cos)")),
         ("cost", "[--since <YYYY-MM-DD>] [--json]", "tokens and your touches per PR, from this machine's transcripts",
@@ -1005,6 +1016,23 @@ def _distill_problems():
                        "serve's log ~/.local/state/cos/cos-launchd.log"}
 
 
+def _canary():
+    """The canary's last pass for the installed cos (cos/canary.py) as (text, failed), or None: none yet, or one for
+    another version, which the next pass replaces."""
+    record = canary.result()
+    if not record or record.get("version") != __version__:
+        return None
+    sha = str(record.get("sha"))[:7]
+    if record.get("exit") == 0:
+        return f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False
+    return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+
+
+def _canary_problems():
+    found = _canary()
+    return {"canary": found[0]} if found and found[1] else {}
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
     machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
@@ -1134,7 +1162,7 @@ def doctor(args):
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
                        **_machine_problems(procs), **_sweep_problems(),
-                       **(_distill_problems() if orchestrator else {})})
+                       **(_distill_problems() | _canary_problems() if orchestrator else {})})
     problems = []
 
     def line(text, problem=False):
@@ -1206,9 +1234,13 @@ def doctor(args):
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
-    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale"), ("auto_watchdog", "watchdog")):
+    loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
+             "auto_watchdog": "cos watchdog --auto", **({"auto_canary": "the canary"} if orchestrator else {})}
+    for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
-        line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
+        line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
+    if orchestrator and (found := _canary()):
+        line(*found)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

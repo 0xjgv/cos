@@ -11,6 +11,7 @@ from pathlib import Path
 from . import teammate
 from .bin import ingress
 from .bin import profiles
+from .canary import TIMEOUT_S as CANARY_TIMEOUT_S, run as canary_pass
 
 USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
@@ -69,8 +70,8 @@ def machine():
 
 
 def supervised(key, env=os.environ):
-    """Whether `cos serve` with env runs auto_revive, auto_restart or auto_watchdog, and why: COS_AUTO_<KEY> at 1 or 0,
-    else machine.json's on or off, else on."""
+    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog or auto_canary, and why:
+    COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -88,6 +89,22 @@ def supervise(key, *args):
             cos(*args)
         stamp(args[0], SWEEP_DEADLINE_S)
         time.sleep(REVIVE_S)
+
+
+def canary():
+    """Run a canary pass (cos/canary.py) every DOCTOR_S on the orchestrator while `supervised("auto_canary")` says on.
+    Its stamp's deadline outlasts the longest pass; a write the pass cannot make costs it one line."""
+    deadline = DOCTOR_S + CANARY_TIMEOUT_S
+    stamp("canary", deadline)
+    time.sleep(DOCTOR_FIRST_S)
+    while True:
+        if supervised("auto_canary")[0]:
+            try:
+                canary_pass()
+            except OSError as e:
+                print(f"cos serve: canary: {e}", file=sys.stderr, flush=True)
+        stamp("canary", deadline)
+        time.sleep(DOCTOR_S)
 
 
 def distill_due(now, last, failed):
@@ -172,6 +189,8 @@ def main(args):
     if args:
         threading.Event().wait()
     keep("distill", distill)
+    # `cos machine --write --auto-canary off` stops it: each new main or release runs `make test` for minutes.
+    keep("canary", canary)
     from .durable.app import serve
     # In the main thread, where uvicorn handles SIGTERM: in-flight invocations wind down before the process exits.
     print(f"cos serve: endpoint stopped (exit {serve(ingress.PORT)})", file=sys.stderr, flush=True)
