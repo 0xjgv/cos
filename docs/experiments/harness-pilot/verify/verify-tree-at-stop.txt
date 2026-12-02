@@ -1,0 +1,4 @@
+21989 88711 21989 /bin/zsh -c source /Users/juan/.claude/shell-snapshots/snapshot-zsh-1796209270592-z3brpt.sh 2>/dev/null || true && \builtin setopt NO_EXTENDED_GLOB NO_BARE_GLOB
+22007 21989 21989 bash /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/pilot/verify-seq.sh
+22010 22007 21989 bash /Users/juan/Code/cos/.worktrees/feat/harness-pick/docs/experiments/harness-pilot/scripts/verify.sh base 83aa5efd78a5c072a1c858d43ab1db205c1c8373
+87826 22010 21989 python3.13 -m unittest discover -s tests -p test_*.py

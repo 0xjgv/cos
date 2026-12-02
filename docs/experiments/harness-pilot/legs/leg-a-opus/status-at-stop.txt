@@ -1,0 +1,8 @@
+!! .cos/
+!! .envrc
+!! .humanlayer
+!! cos/__pycache__/
+!! cos/bin/__pycache__/
+!! cos/durable/__pycache__/
+!! cos/ledger/__pycache__/
+!! tests/__pycache__/

@@ -1,0 +1,2 @@
+exit=3 seconds=571
+leak-grep hits: 0

@@ -1,0 +1,647 @@
+diff --git a/changes/cos-test-orphans.md b/changes/cos-test-orphans.md
+new file mode 100644
+index 0000000..8271c19
+--- /dev/null
++++ b/changes/cos-test-orphans.md
+@@ -0,0 +1,2 @@
++Test fixtures stop their Restate server, endpoint, and other background processes when the test runner exits, including after SIGKILL.
++Failed class setup also stops the Restate fixtures before the runner continues.
+diff --git a/tests/claim.sh b/tests/claim.sh
+index 44879fa..a84fffe 100644
+--- a/tests/claim.sh
++++ b/tests/claim.sh
+@@ -32,7 +32,7 @@ print(server.server_port, flush=True)
+ server.serve_forever()
+ PY
+ serve() {
+-  python3 "$tmp/ingress.py" "$1" >"$1.port" &
++  python3 -I -S "$root/../tests/owned_process.py" "$$" python3 "$tmp/ingress.py" "$1" >"$1.port" &
+   ingress=$!
+   for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
+   export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
+diff --git a/tests/cos-close.sh b/tests/cos-close.sh
+index facd751..aa2447f 100644
+--- a/tests/cos-close.sh
++++ b/tests/cos-close.sh
+@@ -3,6 +3,7 @@ set -euo pipefail
+ unset LEDGER_DIR LEDGER_AS
+ 
+ root=$(cd "$(dirname "$0")/../cos" && pwd)
++owned_process="$root/../tests/owned_process.py"
+ tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-close-test.XXXXXX")
+ tmp=$(cd "$tmp_raw" && pwd -P)
+ pids=()  # background processes a failed run must not leave behind
+@@ -132,9 +133,9 @@ wt-impl rm feat-a in $repo
+ ledger set a state=done"
+ task review
+ mkdir -p "$wt/sub"
+-(cd "$wt/sub" && exec sleep 300) & inside=$!
+-(cd "$wt" && trap '' TERM && exec sleep 300) & stubborn=$!
+-(cd "$tmp" && exec sleep 300) & outside=$!
++(cd "$wt/sub" && exec python3 -I -S "$owned_process" "$$" sleep 300) & inside=$!
++(cd "$wt" && trap '' TERM && exec python3 -I -S "$owned_process" "$$" sleep 300) & stubborn=$!
++(cd "$tmp" && exec python3 -I -S "$owned_process" "$$" sleep 300) & outside=$!
+ pids+=("$inside" "$stubborn" "$outside")
+ disown -a  # no "Terminated" job notices in the output
+ alive() { local s; s=$(ps -o stat= -p "$1") && [[ $s != Z* ]]; }
+diff --git a/tests/cos-start.sh b/tests/cos-start.sh
+index 87e90d7..05df308 100755
+--- a/tests/cos-start.sh
++++ b/tests/cos-start.sh
+@@ -13,7 +13,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+ 
+ # A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
+ # else sent is logged, so a start that sends to Restate fails.
+-python3 -c 'import http.server, json, os, sys
++python3 -I -S "$root/../tests/owned_process.py" "$$" python3 -c 'import http.server, json, os, sys
+ class Ingress(http.server.BaseHTTPRequestHandler):
+     def do_POST(self):
+         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+diff --git a/tests/distill.sh b/tests/distill.sh
+index c94a21c..e1aaa41 100644
+--- a/tests/distill.sh
++++ b/tests/distill.sh
+@@ -3,6 +3,7 @@ set -euo pipefail
+ unset LEDGER_DIR LEDGER_AS
+ 
+ root=$(cd "$(dirname "$0")/../cos" && pwd)
++owned_process="$root/../tests/owned_process.py"
+ tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/distill-test.XXXXXX")
+ tmp=$(cd "$tmp_raw" && pwd -P)
+ trap 'rm -rf "$tmp"' EXIT
+@@ -137,10 +138,12 @@ printf 'rm "$STUB/session"; %q/bin/distill.py >"$STUB/nested"\n' "$root" >"$tmp/
+ grep -qxF "distill: another run holds $COS_STATE/distill/distill.lock" "$tmp/nested" || fail "lease: a nested run: $(cat "$tmp/nested")"
+ rm "$tmp/nested"; echo "2026-11-01T00:00:00Z" >"$cursor"
+ echo 'rm "$STUB/session"; sleep 30 & echo $! >"$STUB/sleeper"' >"$tmp/session"
+-"$root/bin/distill.py" >/dev/null || fail "lease: a run whose session leaves a process fails"
+-"$root/bin/distill.py" --dry-run >/dev/null && s=0 || s=$?
+-kill "$(cat "$tmp/sleeper")"; rm "$tmp/sleeper"; echo "2026-11-01T00:00:00Z" >"$cursor"
+-[[ $s -eq 0 ]] || fail "lease: a process the session left holds the lease"
++python3 -I -S "$owned_process" "$$" bash -c '
++  "$1/bin/distill.py" >/dev/null &&
++  kill -0 "$(cat "$STUB/sleeper")" &&
++  "$1/bin/distill.py" --dry-run >/dev/null
++' bash "$root" || fail "lease: a process the session left holds the lease"
++rm "$tmp/sleeper"; echo "2026-11-01T00:00:00Z" >"$cursor"
+ 
+ echo 1 >"$tmp/claude-status"
+ "$root/bin/distill.py" >/dev/null 2>&1 && fail "failed claude run exits 0"
+@@ -276,10 +279,13 @@ echo "https://github.com/o/r/pull/1" >"$tmp/open-pr"
+ entry "$HOME/.claude" distill-a >"$tmp/manifest"
+ printf '#!/bin/sh\nsleep 30 & echo $! >"$STUB/sleeper"\n' >"$HOME/.claude/.git/hooks/pre-push"
+ chmod +x "$HOME/.claude/.git/hooks/pre-push"
+-out=$("$root/bin/distill.py")
+-"$root/bin/distill.py" --dry-run >/dev/null && s=0 || s=$?
+-[[ $s -eq 0 && -s $tmp/sleeper ]] || fail "lease: a process a push hook left holds the lease"
+-kill "$(cat "$tmp/sleeper" 2>/dev/null)" 2>/dev/null || :; rm -f "$tmp/sleeper" "$HOME/.claude/.git/hooks/pre-push"
++python3 -I -S "$owned_process" "$$" bash -c '
++  "$1/bin/distill.py" &&
++  kill -0 "$(cat "$STUB/sleeper")" &&
++  "$1/bin/distill.py" --dry-run >/dev/null
++' bash "$root" >"$tmp/push.out" || fail "lease: a process a push hook left holds the lease"
++out=$(cat "$tmp/push.out")
++rm -f "$tmp/sleeper" "$HOME/.claude/.git/hooks/pre-push"
+ [[ $out == "https://github.com/o/r/pull/1" && $(wc -l <"$tmp/gh.log") -eq 3 &&
+   $(prs | jq -c 'select(.pr == "https://github.com/o/r/pull/1") | del(.at)') == "$a"$'\n'"$a" ]] || fail "rerun reopened: $out $(prs)"
+ rm "$tmp/open-pr"
+diff --git a/tests/durable_harness.py b/tests/durable_harness.py
+index a9e8398..b212593 100644
+--- a/tests/durable_harness.py
++++ b/tests/durable_harness.py
+@@ -11,6 +11,8 @@ import tomllib
+ from pathlib import Path
+ from unittest import mock
+ 
++import owned_process
++
+ ROOT = Path(__file__).resolve().parents[1]
+ sys.path.insert(0, str(ROOT))
+ from cos.bin import ingress
+@@ -231,10 +233,9 @@ class Harness:
+             raise
+ 
+     def spawn(self, name, argv, env, cwd=None):
+-        log = (self.dir / f"{name}.log").open("ab")
+-        proc = subprocess.Popen(argv, env=env, cwd=cwd or self.dir, stdout=log, stderr=subprocess.STDOUT,
+-                                stdin=subprocess.DEVNULL)
+-        log.close()
++        with (self.dir / f"{name}.log").open("ab") as log:
++            proc = owned_process.popen(argv, env=env, cwd=cwd or self.dir, stdout=log, stderr=subprocess.STDOUT,
++                                       stdin=subprocess.DEVNULL)
+         self.procs.append(proc)
+         return proc
+ 
+diff --git a/tests/owned_process.py b/tests/owned_process.py
+new file mode 100644
+index 0000000..4bf500f
+--- /dev/null
++++ b/tests/owned_process.py
+@@ -0,0 +1,70 @@
++"""Launch test subprocesses that stop when the test runner exits."""
++
++import os
++from pathlib import Path
++import select
++import signal
++import subprocess
++import sys
++
++
++def popen(argv, **kwargs):
++    return subprocess.Popen(
++        [sys.executable, "-I", "-S", str(Path(__file__).resolve()), str(os.getpid()), *argv], **kwargs
++    )
++
++
++def watch(owner, workload, ready):
++    try:
++        # cos close finds workloads with lsof -d cwd.
++        os.chdir("/")
++        if sys.platform == "darwin":
++            queue = select.kqueue()
++            events = [select.kevent(pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
++                                    fflags=select.KQ_NOTE_EXIT) for pid in (owner, workload)]
++            queue.control(events, 0)
++            wait = lambda: queue.control(None, 1)
++        else:
++            poll = select.poll()
++            for pid in (owner, workload):
++                poll.register(os.pidfd_open(pid), select.POLLIN)
++            wait = poll.poll
++
++        # Close the inherited pipes so the watcher cannot delay EOF.
++        os.closerange(0, 3)
++        os.write(ready, b"1")
++        os.close(ready)
++        wait()
++    except (BrokenPipeError, ProcessLookupError):
++        pass
++    except Exception as exc:
++        print(f"test process watchdog: {exc}", file=sys.stderr, flush=True)
++    finally:
++        os.killpg(0, signal.SIGKILL)
++
++
++def main(owner, argv):
++    if os.getppid() != owner:
++        return 1
++    os.setsid()
++    workload = os.getpid()
++    read_ready, write_ready = os.pipe()
++    if os.fork() == 0:
++        os.close(read_ready)
++        watch(owner, workload, write_ready)
++        os._exit(1)
++
++    os.close(write_ready)
++    ready = os.read(read_ready, 1)
++    os.close(read_ready)
++    if not ready or os.getppid() != owner:
++        return 1
++    # Python ignores these signals. Restore the defaults before replacing it with the original command.
++    for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
++        if hasattr(signal, name):
++            signal.signal(getattr(signal, name), signal.SIG_DFL)
++    os.execvp(argv[0], argv)
++
++
++if __name__ == "__main__":
++    sys.exit(main(int(sys.argv[1]), sys.argv[2:]))
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 94965bd..610bf28 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -28,7 +28,8 @@ import unittest
+ from unittest import mock
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-sys.path.insert(0, str(ROOT))
++sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
++import owned_process  # noqa: E402
+ from cos import __commit__, __version__, cli  # noqa: E402
+ for _key in ("LEDGER_DIR", "LEDGER_AS"):
+     os.environ.pop(_key, None)
+@@ -1365,7 +1366,8 @@ class LaunchdTests(unittest.TestCase):
+         (self.daemons / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(dict(staged, EnvironmentVariables={
+             k: v for k, v in staged["EnvironmentVariables"].items() if k not in empty})))
+         (self.root / "gui").touch()  # someone logged in at the screen: the daemon stays the job
+-        serving = subprocess.Popen(["sleep", "600"])
++        serving = owned_process.popen(["sleep", "600"])
++        self.addCleanup(serving.wait)
+         self.addCleanup(serving.kill)
+         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
+         self.loaded("cos")
+@@ -1400,11 +1402,6 @@ class LaunchdTests(unittest.TestCase):
+ 
+ class StaleProcessTests(unittest.TestCase):
+     def test_stops_this_installs_retired_commands_and_heartbeat_loops(self):
+-        def orphan():
+-            # Reparented to init, which reaps it: a stopped process does not linger as our zombie.
+-            return int(subprocess.run(["sh", "-c", "sleep 600 >/dev/null 2>&1 & echo $!"],
+-                                      capture_output=True, text=True).stdout)
+-
+         bin_dir = ROOT / "cos/bin"
+         rows = {
+             "stop serve": f"{sys.executable} -m cos.cli teammate serve product-manager",
+@@ -1418,24 +1415,28 @@ class StaleProcessTests(unittest.TestCase):
+             "keep worker": f"bash {bin_dir}/cos-heartbeat --owned",
+             "keep checkout": "python3 /src/cos/cos/bin/cos-heartbeat-owner.py /src/cos/cos/bin/cos-heartbeat",
+         }
+-        pids = {name: orphan() for name in rows}
+-        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in pids.values() if alive(p)])
+-
+-        def alive(pid):
+-            try:
+-                os.kill(pid, 0)
+-                return True
+-            except ProcessLookupError:
+-                return False
+-
++        sleepers = {}
++        for name in rows:
++            proc = owned_process.popen(["sleep", "600"])
++            sleepers[name] = proc
++            self.addCleanup(proc.wait)
++            self.addCleanup(proc.kill)
++
++        def reap_stopped():
++            # The installer waits for each PID to disappear, and only this runner can reap it.
++            for name, proc in sleepers.items():
++                if name.startswith("stop"):
++                    proc.wait()
++
++        threading.Thread(target=reap_stopped, daemon=True).start()
+         with tempfile.TemporaryDirectory(prefix="cos stale ") as folder:
+-            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{pids[n]} ?? {c}\n" for n, c in rows.items()) + "EOF")
++            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{sleepers[n].pid} ?? {c}\n" for n, c in rows.items()) + "EOF")
+             env = dict(os.environ, HOME=folder, PATH=f"{folder}:/usr/bin:/bin")
+             got = cos(["install-launchd", "--refresh"], argv0=Path(folder) / "cos", env=env)
+         self.assertEqual(got.returncode, 0, got.stderr)
+-        for name, pid in pids.items():
+-            self.assertEqual(alive(pid), name.startswith("keep"), name)
+-            self.assertEqual(f"Stopping pid {pid}:" in got.stdout, name.startswith("stop"), name)
++        for name, proc in sleepers.items():
++            self.assertEqual(proc.poll() is None, name.startswith("keep"), name)
++            self.assertEqual(f"Stopping pid {proc.pid}:" in got.stdout, name.startswith("stop"), name)
+ 
+ 
+ class Ingress(BaseHTTPRequestHandler):
+diff --git a/tests/test_durable.py b/tests/test_durable.py
+index d1b4db1..061d45f 100644
+--- a/tests/test_durable.py
++++ b/tests/test_durable.py
+@@ -120,10 +120,7 @@ class DurableTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness()
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
++        cls.addClassCleanup(cls.h.stop)
+ 
+     def test_the_harness_stubs_every_command_that_touches_this_machine(self):
+         for name in ("gh", "cos-gh", "rex", "rex-agents", "reason-network"):
+diff --git a/tests/test_durable_cutover.py b/tests/test_durable_cutover.py
+index 0d4c9d3..e0813e1 100644
+--- a/tests/test_durable_cutover.py
++++ b/tests/test_durable_cutover.py
+@@ -41,6 +41,7 @@ class CutoverTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness({"COS_ACK_S": "600"})
++        cls.addClassCleanup(cls.h.stop)
+         (cls.h.dir / "gh.py").write_text(GH)
+         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+         cls.h.stub("ledger", f'PYTHONPATH="{ROOT}" exec "{sys.executable}" -c '
+@@ -48,10 +49,6 @@ class CutoverTests(unittest.TestCase):
+         cls.env = {k: v for k, v in cls.h.env.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "CODEX_THREAD_ID")}
+         cls.state = Path(cls.env["COS_STATE"])
+ 
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
+-
+     def fixture(self, name, data):
+         (self.h.stubs / f"{name}.json").write_text(json.dumps(data))
+ 
+@@ -234,13 +231,10 @@ class DrainTests(unittest.TestCase):
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness({"COS_DELIVER_S": "5", "COS_POLL_S": "3600", "COS_SETTLE_MAX_MIN": "0",
+                                          "COS_ACK_S": "600"})
++        cls.addClassCleanup(cls.h.stop)
+         (cls.h.dir / "gh.py").write_text(GH)
+         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+ 
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
+-
+     def test_a_refresh_restarts_cos_serve_only_once_the_offer_in_flight_completes(self):
+         root, key, offer = self.h.dir / "launchd", url("dr", 1), "Owner/claude-code:d-1/offer"
+         for name in ("bin", "home", "state", "daemons"):
+diff --git a/tests/test_durable_decide.py b/tests/test_durable_decide.py
+index e84710c..9e1b3bd 100644
+--- a/tests/test_durable_decide.py
++++ b/tests/test_durable_decide.py
+@@ -38,15 +38,12 @@ class DecideTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness({"COS_ACK_S": "600", "COS_NO_CHECKS_S": "2"})
++        cls.addClassCleanup(cls.h.stop)
+         (cls.h.dir / "gh.py").write_text(MERGE + GH)
+         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+         cls.env = {k: v for k, v in cls.h.env.items() if k not in (
+             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+ 
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
+-
+     def fixture(self, n, data):
+         (self.h.stubs / f"pr-dc-r-{n}.json").write_text(json.dumps(data))
+ 
+diff --git a/tests/test_durable_lifetime.md b/tests/test_durable_lifetime.md
+new file mode 100644
+index 0000000..cbec0d8
+--- /dev/null
++++ b/tests/test_durable_lifetime.md
+@@ -0,0 +1,2 @@
++`tests/test_durable_lifetime.py` starts a real Restate harness in a child test runner, sends it SIGKILL, and checks that every process in its tree exits.
++It also checks that a class setup failure stops the servers while the test runner stays alive.
+diff --git a/tests/test_durable_lifetime.py b/tests/test_durable_lifetime.py
+new file mode 100644
+index 0000000..9f92a88
+--- /dev/null
++++ b/tests/test_durable_lifetime.py
+@@ -0,0 +1,109 @@
++import json
++import os
++from pathlib import Path
++import signal
++import subprocess
++import sys
++import tempfile
++import unittest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import durable_harness
++
++
++START_HARNESS = """
++import json
++from pathlib import Path
++import sys
++
++sys.path.insert(0, sys.argv[1])
++from durable_harness import Harness
++
++h = Harness()
++ready = Path(sys.argv[2])
++ready.with_suffix(".tmp").write_text(json.dumps({p.pid: name for p, name in
++                                                ((h.server, "restate-server"), (h.endpoint, "durable endpoint"))}))
++ready.with_suffix(".tmp").replace(ready)
++sys.stdin.buffer.read()
++h.stop()
++"""
++
++
++def processes():
++    rows = subprocess.check_output(["ps", "-ax", "-o", "pid=,ppid=,stat=,lstart="], text=True)
++    return {int(pid): (int(parent), state, started)
++            for pid, parent, state, started in (line.split(maxsplit=3) for line in rows.splitlines())}
++
++
++def descendants(pid):
++    rows = processes()
++    parents = [pid]
++    family = {}
++    while parents:
++        parent = parents.pop()
++        for child, (ppid, _, started) in rows.items():
++            if ppid == parent:
++                family[child] = started
++                parents.append(child)
++    return family
++
++
++@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
++class DurableLifetimeTests(unittest.TestCase):
++    def test_servers_stop_when_class_setup_fails(self):
++        from test_durable import DurableTests
++
++        class BadSetup(DurableTests):
++            @classmethod
++            def setUpClass(cls):
++                super().setUpClass()
++                raise RuntimeError("after starting the harness")
++
++        result = unittest.TestResult()
++        suite = unittest.TestSuite([BadSetup("test_the_harness_stubs_every_command_that_touches_this_machine")])
++        suite.run(result)
++        try:
++            self.assertEqual(len(result.errors), 1)
++            self.assertIn("RuntimeError: after starting the harness", result.errors[0][1])
++            self.assertTrue(all(proc.poll() is not None for proc in BadSetup.h.procs))
++            self.assertFalse(BadSetup.h.dir.exists())
++        finally:
++            if hasattr(BadSetup, "h") and BadSetup.h.dir.exists():
++                BadSetup.h.stop()
++
++    def test_servers_die_when_the_test_process_is_sigkilled(self):
++        with tempfile.TemporaryDirectory(prefix="cos-lifetime-") as directory:
++            ready = Path(directory) / "ready"
++            with subprocess.Popen([sys.executable, "-c", START_HARNESS, str(Path(__file__).resolve().parent), str(ready)],
++                                  env=dict(os.environ, TMPDIR=directory), stdin=subprocess.PIPE) as runner:
++                children = {}
++                try:
++                    durable_harness.wait_until(lambda: ready.exists() or runner.poll() is not None, timeout=150)
++                    self.assertIsNone(runner.poll())
++                    names = {int(pid): name for pid, name in json.loads(ready.read_text()).items()}
++                    children = descendants(runner.pid)
++                    self.assertLessEqual(names.keys(), children.keys())
++                    runner.kill()
++                    self.assertEqual(runner.wait(timeout=5), -signal.SIGKILL)
++
++                    def survivors():
++                        return {pid for pid, (_, state, started) in processes().items()
++                                if children.get(pid) == started and not state.startswith("Z")}
++
++                    try:
++                        durable_harness.wait_until(lambda: not survivors(), timeout=4)
++                    except AssertionError:
++                        self.fail(f"Processes outlived their SIGKILLed test runner: "
++                                  f"{[(pid, names.get(pid, 'descendant')) for pid in sorted(survivors())]}")
++                finally:
++                    if runner.poll() is None:
++                        children.update(descendants(runner.pid))
++                        runner.kill()
++                        runner.wait(timeout=5)
++                    for pid, (_, state, started) in processes().items():
++                        if children.get(pid) != started or state.startswith("Z"):
++                            continue
++                        try:
++                            os.kill(pid, signal.SIGKILL)
++                        except ProcessLookupError:
++                            pass
+diff --git a/tests/test_durable_poller.py b/tests/test_durable_poller.py
+index 65717f6..7c672df 100644
+--- a/tests/test_durable_poller.py
++++ b/tests/test_durable_poller.py
+@@ -57,14 +57,11 @@ class PollerTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness()
++        cls.addClassCleanup(cls.h.stop)
+         (cls.h.dir / "gh.py").write_text(GH)
+         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+         cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
+ 
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
+-
+     def fixture(self, name, data):
+         (self.h.stubs / f"{name}.json").write_text(json.dumps(data))
+ 
+@@ -253,14 +250,11 @@ class CadenceTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness({"COS_POLL_S": "60", "COS_POLL_HOT_S": "1", "COS_ACK_S": "600"})
++        cls.addClassCleanup(cls.h.stop)
+         (cls.h.dir / "gh.py").write_text(GH)
+         cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+         cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
+ 
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
+-
+     def ticks(self, owner):
+         return len([r for r in self.rows(f"Poller/{owner}/tick") if r["status"] == "completed"])
+ 
+diff --git a/tests/test_durable_pr.py b/tests/test_durable_pr.py
+index 1027d84..f5f9c08 100644
+--- a/tests/test_durable_pr.py
++++ b/tests/test_durable_pr.py
+@@ -57,10 +57,7 @@ class Wakes:
+     def setUpClass(cls):
+         cls.h = durable_harness.Harness({"COS_ACK_S": cls.ACK_S, "COS_POLL_S": cls.POLL_S,
+                                          "COS_SETTLE_MAX_MIN": cls.SETTLE_MIN, "COS_DELIVER_S": cls.DELIVER_S})
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        cls.h.stop()
++        cls.addClassCleanup(cls.h.stop)
+ 
+     def live(self, n, k, live=True):
+         path = self.h.stubs / f"who-c{n}-{k}.json"
+diff --git a/tests/test_durable_two_machines.py b/tests/test_durable_two_machines.py
+index 13edc81..590ff9f 100644
+--- a/tests/test_durable_two_machines.py
++++ b/tests/test_durable_two_machines.py
+@@ -23,11 +23,7 @@ class TwoMachineTests(Wakes, unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         super().setUpClass()
+-        try:
+-            cls.far = durable_harness.Machine(cls.h, "far")
+-        except BaseException:
+-            cls.h.stop()
+-            raise
++        cls.far = durable_harness.Machine(cls.h, "far")
+ 
+     def live_on_far(self, n, pane=True):
+         (self.far.stubs / f"who-c{n}-1.json").write_text(json.dumps({"person": "far", "sessions": [
+@@ -168,11 +164,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
+         super().setUpClass()
+-        try:
+-            cls.far = durable_harness.Machine(cls.h, "far")
+-        except BaseException:
+-            cls.h.stop()
+-            raise
++        cls.far = durable_harness.Machine(cls.h, "far")
+         bin_dir = cls.far.stubs.parent / "bin"
+         for name, body in FAR_CLOSE.items():
+             path = bin_dir / name
+diff --git a/tests/test_queue.py b/tests/test_queue.py
+index 2d945b2..5a0388d 100644
+--- a/tests/test_queue.py
++++ b/tests/test_queue.py
+@@ -13,6 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "tests"))
++import owned_process  # noqa: E402
++
+ ME = "claude-code:me"
+ 
+ 
+@@ -450,9 +453,9 @@ class Queue(unittest.TestCase):
+         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+ 
+     def serve(self):
+-        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+-                                   "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
+-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
++        server = owned_process.popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
++                                      "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
++                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+         self.addCleanup(server.stderr.close)
+         self.addCleanup(server.stdout.close)
+         self.addCleanup(server.wait)
+diff --git a/tests/test_serve.py b/tests/test_serve.py
+index dc3d4f1..0ba6f09 100644
+--- a/tests/test_serve.py
++++ b/tests/test_serve.py
+@@ -13,7 +13,8 @@ import time
+ import unittest
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-sys.path.insert(0, str(ROOT))
++sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
++import owned_process  # noqa: E402
+ from cos import serve  # noqa: E402
+ 
+ 
+@@ -64,8 +65,8 @@ class ServeTests(unittest.TestCase):
+ 
+     def spawn(self, *args, code=None):
+         code = code or f"import sys; from cos import serve; sys.exit(serve.main({list(args)!r}))"
+-        proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
+-                                stderr=subprocess.PIPE, text=True)
++        proc = owned_process.popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
++                                   stderr=subprocess.PIPE, text=True)
+         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
+         return proc
+ 
+diff --git a/tests/test_watches.py b/tests/test_watches.py
+index afdb19a..2188ff5 100644
+--- a/tests/test_watches.py
++++ b/tests/test_watches.py
+@@ -11,6 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "tests"))
++import owned_process  # noqa: E402
++
+ ME = "claude-code:me"
+ URL = "https://github.com/o/r/pull/{}"
+ 
+@@ -306,9 +309,9 @@ class Watches(unittest.TestCase):
+         self.assertEqual(rows["o/r#4"]["watch"][0]["status"], "live", "a subscriber's session is read from Reason")
+ 
+     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
+-        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+-                                   "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
+-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
++        server = owned_process.popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
++                                      "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
++                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+         self.addCleanup(server.stderr.close)
+         self.addCleanup(server.stdout.close)
+         self.addCleanup(server.wait)

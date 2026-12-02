@@ -1,0 +1,20 @@
+ changes/cos-test-orphans.md        |   2 +
+ tests/claim.sh                     |   2 +-
+ tests/cos-close.sh                 |   7 ++-
+ tests/cos-start.sh                 |   2 +-
+ tests/distill.sh                   |  22 +++++---
+ tests/durable_harness.py           |   9 +--
+ tests/owned_process.py             |  70 ++++++++++++++++++++++++
+ tests/test_cli.py                  |  43 ++++++++-------
+ tests/test_durable.py              |   5 +-
+ tests/test_durable_cutover.py      |  10 +---
+ tests/test_durable_decide.py       |   5 +-
+ tests/test_durable_lifetime.md     |   2 +
+ tests/test_durable_lifetime.py     | 109 +++++++++++++++++++++++++++++++++++++
+ tests/test_durable_poller.py       |  10 +---
+ tests/test_durable_pr.py           |   5 +-
+ tests/test_durable_two_machines.py |  12 +---
+ tests/test_queue.py                |   9 ++-
+ tests/test_serve.py                |   7 ++-
+ tests/test_watches.py              |   9 ++-
+ 19 files changed, 255 insertions(+), 85 deletions(-)

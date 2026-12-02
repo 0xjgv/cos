@@ -1,0 +1,281 @@
+diff --git a/changes/fix-test-orphans.md b/changes/fix-test-orphans.md
+new file mode 100644
+index 0000000..0a3c987
+--- /dev/null
++++ b/changes/fix-test-orphans.md
+@@ -0,0 +1,4 @@
++A test's long-lived servers now end with the test, however it dies (SIGKILL, a tool timeout, a `setUpClass` that raises): before, a killed `make test` left its `restate-server`, `cos durable serve` and the python under `uv run` running with no parent.
++`tests/reaper.py` starts a `sh` that blocks on a pipe only the test holds and owns the process group the test's children join; when the test dies the kernel closes the pipe and the reaper sends the group SIGTERM, then SIGKILL 5 seconds later.
++`tests/durable_harness.py`, `tests/test_serve.py`, `tests/test_watches.py` and `tests/test_queue.py` spawn their servers into that group, and `stop()` still ends them in order first;
++`tests/claim.sh`'s and `tests/cos-start.sh`'s ingress stubs exit when their stdin, a FIFO the test shell holds, closes.
+diff --git a/tests/claim.sh b/tests/claim.sh
+index 44879fa..99f644e 100644
+--- a/tests/claim.sh
++++ b/tests/claim.sh
+@@ -9,8 +9,10 @@ ingress=
+ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
+ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+ 
++# The stub exits when its stdin, a FIFO this shell holds open as fd 9, closes: when this test dies, by SIGKILL too.
+ cat >"$tmp/ingress.py" <<'PY'
+-import http.server, json, os, sys, time
++import http.server, json, os, sys, threading, time
++threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+ class Ingress(http.server.BaseHTTPRequestHandler):
+     def do_POST(self):
+         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+@@ -32,7 +34,9 @@ print(server.server_port, flush=True)
+ server.serve_forever()
+ PY
+ serve() {
+-  python3 "$tmp/ingress.py" "$1" >"$1.port" &
++  rm -f "$tmp/hold" && mkfifo "$tmp/hold"
++  exec 9<>"$tmp/hold"
++  python3 "$tmp/ingress.py" "$1" >"$1.port" <"$tmp/hold" 9>&- &
+   ingress=$!
+   for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
+   export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
+diff --git a/tests/cos-start.sh b/tests/cos-start.sh
+index 87e90d7..220578d 100755
+--- a/tests/cos-start.sh
++++ b/tests/cos-start.sh
+@@ -12,8 +12,12 @@ trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null ||
+ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+ 
+ # A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
+-# else sent is logged, so a start that sends to Restate fails.
+-python3 -c 'import http.server, json, os, sys
++# else sent is logged, so a start that sends to Restate fails. It exits when its stdin, a FIFO this shell holds open
++# as fd 9, closes: when this test dies, by SIGKILL too.
++mkfifo "$tmp/hold"
++exec 9<>"$tmp/hold"
++python3 -c 'import http.server, json, os, sys, threading
++threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+ class Ingress(http.server.BaseHTTPRequestHandler):
+     def do_POST(self):
+         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+@@ -33,7 +37,7 @@ class Ingress(http.server.BaseHTTPRequestHandler):
+         pass
+ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+ print(server.server_port, flush=True)
+-server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" &
++server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" <"$tmp/hold" 9>&- &
+ ingress=$!
+ for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
+ export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")
+diff --git a/tests/durable_harness.py b/tests/durable_harness.py
+index a9e8398..888b5a8 100644
+--- a/tests/durable_harness.py
++++ b/tests/durable_harness.py
+@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
+ sys.path.insert(0, str(ROOT))
+ from cos.bin import ingress
+ from cos.bin.ingress import lit
++import reaper
+ 
+ # rex and rex-agents too: the endpoint's effects open, read and resume real panes otherwise. On 2026-11-28 a run
+ # over a copied ledger resumed a real lead through the unstubbed rex-agents.
+@@ -215,9 +216,9 @@ class Harness:
+                         PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", STUB=str(self.stubs),
+                         REASON_NETWORK=str(self.bin / "reason-network"), COS_STATE=str(self.dir / "state"),
+                         **{"COS_POLL_S": "1", "COS_ACK_S": "2", **self.urls, **(env or {})})
++        self.procs, self.reaper = [], reaper.start()
+         self.patch = mock.patch.dict(os.environ, self.urls)
+         self.patch.start()
+-        self.procs = []
+         try:
+             self.server = self.spawn("restate", ["restate-server", "--no-logo"], dict(
+                 self.env, RESTATE_NODE_NAME="cos", RESTATE_BASE_DIR=str(self.dir / "restate"), RESTATE_LISTEN_MODE="tcp",
+@@ -233,7 +234,7 @@ class Harness:
+     def spawn(self, name, argv, env, cwd=None):
+         log = (self.dir / f"{name}.log").open("ab")
+         proc = subprocess.Popen(argv, env=env, cwd=cwd or self.dir, stdout=log, stderr=subprocess.STDOUT,
+-                                stdin=subprocess.DEVNULL)
++                                stdin=subprocess.DEVNULL, process_group=self.reaper.pid)
+         log.close()
+         self.procs.append(proc)
+         return proc
+@@ -308,6 +309,7 @@ class Harness:
+                 except subprocess.TimeoutExpired:
+                     proc.kill()
+                     proc.wait()
++        reaper.stop(self.reaper)
+         self.patch.stop()
+         shutil.rmtree(self.dir, ignore_errors=True)
+ 
+diff --git a/tests/reaper.py b/tests/reaper.py
+new file mode 100644
+index 0000000..10764a9
+--- /dev/null
++++ b/tests/reaper.py
+@@ -0,0 +1,22 @@
++import os
++import signal
++import subprocess
++
++
++def start():
++    """A process whose group a test's long-lived children join (Popen's process_group=<its pid>). It blocks on a pipe
++    only the test holds: when the test dies, by SIGKILL too, the kernel closes it and the reaper ends the group,
++    grandchildren included (the python under uv run, cos serve's host)."""
++    return subprocess.Popen(["sh", "-c", 'trap "" TERM; cat >/dev/null; kill -TERM 0; sleep 5; kill -KILL 0'],
++                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
++                            process_group=0)
++
++
++def stop(reaper):
++    """Kill what is left in the group, the reaper too; the test ends its children in order first."""
++    try:
++        os.killpg(reaper.pid, signal.SIGKILL)
++    except ProcessLookupError:
++        pass
++    reaper.stdin.close()
++    reaper.wait()
+diff --git a/tests/test_durable_harness.md b/tests/test_durable_harness.md
+new file mode 100644
+index 0000000..e11405b
+--- /dev/null
++++ b/tests/test_durable_harness.md
+@@ -0,0 +1,3 @@
++`tests/test_durable_harness.py`: `tests/durable_harness.py` built in a child Python, every process it spawned (`restate-server`, `cos durable serve` and the python under `uv run`) gone within 10 seconds of a SIGKILL of that child, and within 5 seconds of `stop()`;
++it removes the directory a killed Harness leaves.
++It skips as `tests/test_durable.py` does, without `restate-server` or a way to run `restate-sdk`.
+diff --git a/tests/test_durable_harness.py b/tests/test_durable_harness.py
+new file mode 100644
+index 0000000..49cdd24
+--- /dev/null
++++ b/tests/test_durable_harness.py
+@@ -0,0 +1,54 @@
++import os
++import shutil
++import signal
++import subprocess
++import sys
++import unittest
++
++import durable_harness
++
++# A child Python builds a Harness, prints its directory and the pids it spawned, then waits for orders on stdin.
++HOLDER = ("import sys; sys.path.insert(0, 'tests'); import durable_harness as d; h = d.Harness(); "
++          "print(h.dir, flush=True); print(*(p.pid for p in h.procs), flush=True); "
++          "sys.stdin.readline() and h.stop(); print('stopped', flush=True); sys.stdin.readline()")
++
++
++def tree(pids):
++    out = list(pids)
++    for pid in pids:
++        kids = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
++        out += tree([int(k) for k in kids])
++    return out
++
++
++def alive(pids):
++    return [p for p in pids if subprocess.run(["kill", "-0", str(p)], capture_output=True).returncode == 0]
++
++
++@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
++class HarnessChildrenTests(unittest.TestCase):
++    def spawned(self):
++        holder = subprocess.Popen([sys.executable, "-c", HOLDER], cwd=durable_harness.ROOT, stdin=subprocess.PIPE,
++                                  stdout=subprocess.PIPE, text=True)
++        self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
++        self.addCleanup(holder.stdout.close)
++        self.addCleanup(holder.stdin.close)
++        self.addCleanup(shutil.rmtree, holder.stdout.readline().strip(), True)
++        pids = tree([int(p) for p in holder.stdout.readline().split()])
++        self.assertGreaterEqual(len(pids), 2, "restate-server and cos durable serve")
++        # Only the processes this test started, should the harness leave one.
++        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in alive(pids)])
++        return holder, pids
++
++    def test_every_process_the_harness_spawned_dies_with_a_sigkilled_test(self):
++        holder, pids = self.spawned()
++        holder.kill()
++        holder.wait()
++        durable_harness.wait_until(lambda: not alive(pids), timeout=10)
++
++    def test_stop_ends_every_process_the_harness_spawned(self):
++        holder, pids = self.spawned()
++        holder.stdin.write("stop\n")
++        holder.stdin.flush()
++        self.assertEqual(holder.stdout.readline(), "stopped\n")
++        durable_harness.wait_until(lambda: not alive(pids), timeout=5)
+diff --git a/tests/test_queue.py b/tests/test_queue.py
+index 2d945b2..c807b13 100644
+--- a/tests/test_queue.py
++++ b/tests/test_queue.py
+@@ -12,6 +12,8 @@ from datetime import datetime, timezone
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+ 
++import reaper
++
+ ROOT = Path(__file__).resolve().parents[1]
+ ME = "claude-code:me"
+ 
+@@ -450,9 +452,12 @@ class Queue(unittest.TestCase):
+         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+ 
+     def serve(self):
++        group = reaper.start()
++        self.addCleanup(reaper.stop, group)
+         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                                    "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
+-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
++                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
++                                  stdin=subprocess.DEVNULL, process_group=group.pid)
+         self.addCleanup(server.stderr.close)
+         self.addCleanup(server.stdout.close)
+         self.addCleanup(server.wait)
+diff --git a/tests/test_serve.py b/tests/test_serve.py
+index dc3d4f1..d3bcda9 100644
+--- a/tests/test_serve.py
++++ b/tests/test_serve.py
+@@ -15,6 +15,7 @@ import unittest
+ ROOT = Path(__file__).resolve().parents[1]
+ sys.path.insert(0, str(ROOT))
+ from cos import serve  # noqa: E402
++import reaper  # noqa: E402
+ 
+ 
+ def wait_for(check, timeout=30):
+@@ -64,8 +65,11 @@ class ServeTests(unittest.TestCase):
+ 
+     def spawn(self, *args, code=None):
+         code = code or f"import sys; from cos import serve; sys.exit(serve.main({list(args)!r}))"
++        group = reaper.start()
++        self.addCleanup(reaper.stop, group)
+         proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, cwd=self.dir, stdout=subprocess.PIPE,
+-                                stderr=subprocess.PIPE, text=True)
++                                stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL,
++                                process_group=group.pid)
+         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
+         return proc
+ 
+diff --git a/tests/test_watches.py b/tests/test_watches.py
+index afdb19a..33d4c2b 100644
+--- a/tests/test_watches.py
++++ b/tests/test_watches.py
+@@ -10,6 +10,8 @@ import unittest
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+ 
++import reaper
++
+ ROOT = Path(__file__).resolve().parents[1]
+ ME = "claude-code:me"
+ URL = "https://github.com/o/r/pull/{}"
+@@ -306,9 +308,12 @@ class Watches(unittest.TestCase):
+         self.assertEqual(rows["o/r#4"]["watch"][0]["status"], "live", "a subscriber's session is read from Reason")
+ 
+     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
++        group = reaper.start()
++        self.addCleanup(reaper.stop, group)
+         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                                    "from cos import cli; sys.exit(cli.main(['watches', '--serve']))"],
+-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
++                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
++                                  stdin=subprocess.DEVNULL, process_group=group.pid)
+         self.addCleanup(server.stderr.close)
+         self.addCleanup(server.stdout.close)
+         self.addCleanup(server.wait)

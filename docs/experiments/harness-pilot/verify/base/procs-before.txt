@@ -1,0 +1,5 @@
+2026-12-02T12:05:55Z
+19866 19591 Wed Dec  2 13:05:45 2026     restate-server --no-logo
+19991 19591 Wed Dec  2 13:05:46 2026     /opt/homebrew/bin/uv run --quiet --no-project --python /Users/juan/.local/bin/python3.13 --with restate-sdk[serve]==1.4.2 python -m cos.cli durable serve --port 59406
+19999 19991 Wed Dec  2 13:05:46 2026     /Users/juan/.cache/uv/builds-v0/.tmpfvybvv/bin/python -m cos.cli durable serve --port 59406
+30032     1 Sun Nov 29 09:21:18 2026     /opt/homebrew/bin/restate-server --no-logo

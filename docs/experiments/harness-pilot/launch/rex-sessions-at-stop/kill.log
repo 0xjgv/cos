@@ -1,0 +1,6 @@
+cos-harness-pilot-leads kill exit=0
+pilot-b-test-final kill exit=0
+pilot-b-chief-base kill exit=0
+pilot-b-test-retry kill exit=0
+pilot-b-chief-short kill exit=0
+pilot-b-chief-capture kill exit=0

@@ -1,0 +1,83 @@
+{
+ "leg": "pilot-b",
+ "worktree": "/private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/pilot/cos/.worktrees/pilot-b",
+ "claude": {
+  "files": [],
+  "by_model": {},
+  "usd": 0.0,
+  "unpriced_models": [],
+  "first": null,
+  "last": null
+ },
+ "codex": {
+  "files": {
+   "/Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T12-10-50-01a23673-3915-7583-bd47-3cf08cf819a2.jsonl": {
+    "id": "01a23673-3915-7583-bd47-3cf08cf819a2",
+    "source": "cli",
+    "thread_source": "user"
+   },
+   "/Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T12-15-29-01a23677-7b8b-7981-87bf-d4d56fa7f2c0.jsonl": {
+    "id": "01a23677-7b8b-7981-87bf-d4d56fa7f2c0",
+    "source": {
+     "subagent": {
+      "thread_spawn": {
+       "parent_thread_id": "01a23673-3915-7583-bd47-3cf08cf819a2",
+       "depth": 1,
+       "agent_path": "/root/implement",
+       "agent_nickname": "Mill",
+       "agent_role": null
+      }
+     }
+    },
+    "thread_source": "subagent"
+   },
+   "/Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T12-20-36-01a2367c-287b-7cd0-b275-cf5f17d102d0.jsonl": {
+    "id": "01a2367c-287b-7cd0-b275-cf5f17d102d0",
+    "source": {
+     "subagent": {
+      "thread_spawn": {
+       "parent_thread_id": "01a23673-3915-7583-bd47-3cf08cf819a2",
+       "depth": 1,
+       "agent_path": "/root/comments",
+       "agent_nickname": "Ramanujan",
+       "agent_role": null
+      }
+     }
+    },
+    "thread_source": "subagent"
+   },
+   "/Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T12-25-47-01a23680-e666-7293-a3de-6c70c8ec50ea.jsonl": {
+    "id": "01a23680-e666-7293-a3de-6c70c8ec50ea",
+    "source": {
+     "subagent": {
+      "thread_spawn": {
+       "parent_thread_id": "01a23673-3915-7583-bd47-3cf08cf819a2",
+       "depth": 1,
+       "agent_path": "/root/brief_check",
+       "agent_nickname": "Nash",
+       "agent_role": null
+      }
+     }
+    },
+    "thread_source": "subagent"
+   }
+  },
+  "by_model": {
+   "gpt-6.2-sol": {
+    "requests": 291,
+    "input_uncached": 422360,
+    "cached_input": 33783296,
+    "cache_write": 0,
+    "output": 83003,
+    "reasoning_output": 44319,
+    "long_ctx_requests": 0,
+    "usd": 5.0531
+   }
+  },
+  "usd": 5.0531,
+  "unpriced_models": [],
+  "first": "2026-12-02T11:10:51.629Z",
+  "last": "2026-12-02T12:02:06.623Z"
+ },
+ "usd_total": 5.0531
+}

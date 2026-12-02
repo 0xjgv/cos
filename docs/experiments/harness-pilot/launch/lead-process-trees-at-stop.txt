@@ -1,0 +1,16 @@
+14713 403 14713 /Users/juan/.local/bin/claude --name pilot-a --session-id 70f0fcc9-d57f-46eb-8f90-a043cf296b66 --settings {"skillOverrides":{"how":"on","why":"on","blast-radius
+15550 403 15550 /Users/juan/.local/bin/codex --no-daemon -c projects={"/private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766
+17435 15550 17435 /Users/juan/.reason/bin/reason-network mcp
+20640 14713 14713 /Users/juan/.reason/bin/reason-network mcp
+21814 15550 21814 /Users/juan/.codex/packages/standalone/releases/0.173.0-aarch64-apple-darwin/bin/codex-code-mode-host --listen grpc+stdio://
+72523 77932 77589 bash tests/distill.sh
+77589 14713 77589 /bin/zsh -c source /Users/juan/.claude/shell-snapshots/snapshot-zsh-1796209871793-a2xeh0.sh 2>/dev/null || true && \builtin setopt NO_EXTENDED_GLOB NO_BARE_GLOB
+77621 77589 77589 bash .cos/maketest.sh
+77821 77621 77589 /Library/Developer/CommandLineTools/usr/bin/make test
+77932 77821 77589 /bin/sh -c set -e; for t in tests/*.sh; do bash "$t"; done
+89850 72523 77589 bash tests/distill.sh
+89851 89850 77589 /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /private/tmp/claude-503/-Users-
+90068 89851 77589 bash /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/pilot/cos/.worktrees/pilot-a/cos/
+90089 90068 77589 bash /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/pilot/cos/.worktrees/pilot-a/cos/
+90103 90089 77589 (bash)
+90105 90103 77589 (bash)

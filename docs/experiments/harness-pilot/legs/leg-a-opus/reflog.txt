@@ -1,0 +1,3 @@
+f5ff5da pilot-a@{2026-12-02 13:00:33 +0100}: commit: Harness.stop(): tolerate killpg on a group whose leader just exited
+100fc42 pilot-a@{2026-12-02 12:23:51 +0100}: commit: Test harness children die with the test process, however it dies
+83aa5ef pilot-a@{2026-12-02 12:08:26 +0100}: branch: Created from 83aa5efd78a5c072a1c858d43ab1db205c1c8373
