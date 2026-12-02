@@ -62,6 +62,12 @@ inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATIO
 nothing;
 cos queue reads for anyone.
 
+A Claude Code chief puts its ledger's asks and ready PRs (not held) to the human with AskUserQuestion, up to 4 at
+a time, each question's text ending [cos <id>] (waiting, questions). cos claim-hook reads the human's answers from
+Claude Code's own record of the dialog, never from the model, and decides each through the same code as cos decide
+(dialog): an option approves with it; the human's own text approves an ask with it as the reason, or sends a ready
+PR back with it; Merge merges at the head the question showed; Hold records nothing.
+
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
 (a ready PR after a y; a held one never), r rejects and n notes (each asks its reason), / types a
@@ -110,6 +116,10 @@ AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"
                  ("COS_ROLE", "a cos agent"))
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
+# The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
+RECOMMENDED = " (Recommended)"
+REJECTED_HERE = "rejected in the chief's question"
+MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 
 
 def lead_pane(t, live, reads, env=None):
@@ -283,7 +293,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if s.get("ready"):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]))
+                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]),
+                        title=s["title"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -467,26 +478,125 @@ def agent():
 
 
 def decide(qid, verdict, reason, shown=None):
+    """cos decide, --next, --serve and cos side: refused inside an agent, else as_human."""
     why = agent()
     if why:
         return 3, f"cos decide: only the human decides, and {why}; nothing recorded. Run it from your own shell."
+    return as_human(qid, verdict, reason, shown)
+
+
+def find(qid):
+    """(qid's item in the queue now, the Rex workers, None), else (None, None, why nothing is recorded)."""
+    items, problems, live, _ = queue(only=qid.split(":", 1)[0])
+    item = next((i for i in items if i["id"] == qid), None)
+    if item is None:
+        return None, None, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
+                                      "nothing recorded. cos queue lists the items."] + problems)
+    return item, live, None
+
+
+def as_human(qid, verdict, reason, shown=None, found=None):
+    """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
+    chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
+    else None. found, a find(qid) the caller made already."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
     if verdict != "approve" and not reason:
         return 2, f"cos decide: a {verdict} needs --reason"
-    items, problems, live, _ = queue(only=qid.split(":", 1)[0])
-    item = next((i for i in items if i["id"] == qid), None)
+    item, live, why = found or find(qid)
     if item is None:
-        return 1, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
-                             "nothing recorded. cos queue lists the items."] + problems)
-    if shown is not None and shown != item["sha"]:
+        return 1, why
+    if shown is not None and not (shown == item["sha"] or len(shown) >= 7 and item["sha"].startswith(shown)):
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
     with in_ledger(item["dir"]):
         return act(item, qid, verdict, reason, live)
+
+
+def waiting(ledger):
+    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs not held, read
+    without Rex; with Restate down, its asks alone."""
+    try:
+        objects = board.read()
+    except ingress.Error:
+        objects = None
+    return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
+            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not i["held"])]
+
+
+def choices(item):
+    """[(label, description, verdict, reason)] the chief's question offers on ask item, the recommended first: its
+    first 4 options, each approving with its id as the page's buttons do, and Reject beside a lone one; Approve and
+    Reject when it has none. A repeated id shows its whole option, and a repeated option is left out, so each label
+    is the question's only one."""
+    reject = ("Reject", "tell the asker no", "reject", REJECTED_HERE)
+    got, seen = [], set()
+    for o in (item.get("options") or [])[:4]:
+        oid = o.split(":")[0].strip() or o
+        label = o if oid in seen else oid
+        if label not in seen:
+            seen.add(label)
+            got.append((label, o.partition(":")[2].strip(), "approve", oid))
+    if not got:
+        return [("Approve", "tell the asker yes", "approve", ""), reject]
+    got[0] = (got[0][0] + RECOMMENDED, *got[0][1:])
+    return got + [reject] if len(got) == 1 else got
+
+
+def questions(items):
+    """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
+    at the end of its text ([cos <id>]): the chief's hook reads it there to record the answer (dialog)."""
+    got = []
+    for i in items[:4]:
+        if i["kind"] == "ready":
+            got.append({"question": f"Merge {ref(i)} {i['title']}? {i['pr']} [cos {i['id']}]", "header": "Merge",
+                        "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
+                                     "description": "merge it at this head, then tell its lead"},
+                                    {"label": "Hold", "description": "not now: it stays in cos queue"}],
+                        "multiSelect": False})
+            continue
+        more = (i.get("options") or [])[4:]
+        text = (i.get("text") or i["ask"]) + ("\nOther options: " + "; ".join(more) if more else "")
+        got.append({"question": f"{text} [cos {i['id']}]", "header": "Decision",
+                    "options": [{"label": label, "description": d} for label, d, _, _ in choices(i)],
+                    "multiSelect": False})
+    return got
+
+
+def dialog(qid, answer):
+    """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
+    as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
+    so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
+    PR's merge label merges at the head it names, refused when the head moved; Hold records nothing; anything else
+    sends it back with the text. No answer records nothing. Called from inside the chief's process, it drops the
+    agent markers there while it records: the answer is the human's own."""
+    answer = answer.strip() if isinstance(answer, str) else ""
+    if not answer:
+        return 0, f"cos: {qid}: not answered; nothing recorded"
+    found = find(qid)
+    item = found[0]
+    if item is None:
+        return 1, found[2]
+    if item["kind"] == "ready":
+        if answer == "Hold":
+            return 0, f"cos: {qid}: held; nothing recorded"
+        merge = MERGE.fullmatch(answer)
+        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
+    elif item["kind"] == "ask":
+        offered = choices(item)
+        pick = next((c for c in offered if c[0] == answer), None) or \
+            next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
+        verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
+    else:
+        return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
+    marked = {k: os.environ.pop(k) for k, _ in AGENT_MARKERS if k in os.environ}
+    try:
+        return as_human(qid, verdict, reason, shown, found)
+    finally:
+        os.environ.update(marked)
 
 
 @contextmanager
