@@ -572,6 +572,8 @@ def launch(args):
                     "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
                                   else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
+        # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN), within its timeout.
+        settings["hooks"]["PermissionRequest"] = [{"matcher": "AskUserQuestion", "hooks": [hook]}]
         # /restart and /compact replay the terms passed here: cos terms --hook points the chief at the installed
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(

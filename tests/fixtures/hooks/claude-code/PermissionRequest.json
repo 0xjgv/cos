@@ -1,0 +1,30 @@
+{
+ "cwd": "CWD",
+ "effort": {
+  "level": "high"
+ },
+ "hook_event_name": "PermissionRequest",
+ "permission_mode": "bypassPermissions",
+ "prompt_id": "090755dd-6255-42b9-8315-1379e360cbfa",
+ "session_id": "CONV",
+ "tool_input": {
+  "questions": [
+   {
+    "header": "Probe 1",
+    "multiSelect": false,
+    "options": [
+     {
+      "description": "Option A",
+      "label": "A"
+     },
+     {
+      "description": "Option B",
+      "label": "B"
+     }
+    ],
+    "question": "Probe 1: pick one"
+   }
+  ]
+ },
+ "tool_name": "AskUserQuestion"
+}
