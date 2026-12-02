@@ -640,14 +640,16 @@ class DoctorTests(unittest.TestCase):
             "sessions there; README's hooks block lists them"])
 
     def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
-        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG"):
+        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_FAILOVER"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
         self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: on (default)\n", got.stdout)
-        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off"}')
+        self.assertIn("cos serve runs cos failover --auto: on (default)\n", got.stdout)
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
+                                                '"auto_failover": "off"}')
         # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
@@ -659,6 +661,7 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: off (machine.json auto_watchdog)\n", got.stdout)
+        self.assertIn("cos serve runs cos failover --auto: off (machine.json auto_failover)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):

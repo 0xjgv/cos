@@ -234,7 +234,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 5 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < 6 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -249,7 +249,8 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["distill", "doctor --alert", "endpoint 19080", "revive --auto", "watchdog --auto"])
+                         ["distill", "doctor --alert", "endpoint 19080", "failover --auto", "revive --auto",
+                          "watchdog --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
@@ -310,6 +311,15 @@ sys.exit(serve.main(["--host-only"]))
         stopped, revives = count("watchdog"), count("revive")
         wait_for(lambda: count("revive") >= revives + 3)
         self.assertEqual(count("watchdog"), stopped, "off in machine.json stops the watchdog with no restart")
+
+    def test_failover_runs_each_tick_and_machine_json_off_stops_it_at_its_next_tick(self):
+        count = self.ticks()
+        wait_for(lambda: count("failover") >= 2)
+        (self.dir / "state/machine.json").write_text(json.dumps({"reason": "air", "auto_failover": "off"}))
+        time.sleep(0.5)
+        stopped, revives = count("failover"), count("revive")
+        wait_for(lambda: count("revive") >= revives + 3)
+        self.assertEqual(count("failover"), stopped, "off in machine.json stops failover with no restart")
 
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):

@@ -3,6 +3,7 @@
 each reading a stub `rex-agents`;
 both running each tick by default, and `off` for either in `machine.json` stopping it at its next tick while the other runs and the process stays up;
 `cos watchdog --auto` running each tick and stopped by `machine.json`'s `auto_watchdog` `off` at its next tick while revive runs on;
+`cos failover --auto` the same with `auto_failover`;
 `supervised`'s answer and source: on by default, `machine.json`'s `on` or `off`, `COS_AUTO_REVIVE` at `1` or `0` over it both ways, any other value ignored, and the same for `auto_watchdog` and `COS_AUTO_WATCHDOG`;
 a part that stops (a failing `reason-network team`) ending the process with exit 1 and one `cos serve: host stopped` line;
 a second `cos serve` while one runs exiting 1 with one line naming `serve.lock`, and one started after the first is killed running;

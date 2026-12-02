@@ -369,8 +369,9 @@ class Leads(World):
         self.assertIn("cos close t1", out)
 
     def test_many_capped_at_once_each_move_once_to_the_same_account_across_two_passes(self):
-        a, b, c = self.lead(1), self.lead(2), self.lead(3)
-        c.set("busy")
+        self.lead(1)
+        self.lead(2)
+        self.lead(3).set("busy")
         self.run_main("--auto")
         self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1", "lead-2"])
         self.resumed()  # their copied transcripts still end with the cap they left
@@ -400,7 +401,8 @@ class Leads(World):
         self.assertEqual((len(self.popups), a.keys, b.keys), (1, [], []), "one pop-up per earliest reset")
 
     def test_a_cap_whose_reset_passed_is_dropped_and_that_account_takes_sessions_again(self):
-        a, b = self.lead(1), self.lead(2, account=self.work)
+        self.lead(1)
+        b = self.lead(2, account=self.work)
         early = RESET - 1800
         self.with_reset(b, early)
         self.run_main("--auto")
