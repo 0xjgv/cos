@@ -1,0 +1,45 @@
+
+===== audit --agent-after 0, Claude Code transcript (synthetic)
+$ python3 /Users/juan/Code/cos/.worktrees/feat/harness-pick/cos/bin/audit.py --agent-after 0 /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.Zo2pDq/claude.jsonl
+general-purpose /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.Zo2pDq/claude.jsonl:1
+[exit 0]
+
+===== audit --agent-after 0, Codex rollout (real, read-only)
+$ python3 /Users/juan/Code/cos/.worktrees/feat/harness-pick/cos/bin/audit.py --agent-after 0 /Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T11-54-23-01a23664-28d9-7433-a660-e8051accfcea.jsonl
+none in /Users/juan/.codex/sessions/2026/12/02/rollout-2026-12-02T11-54-23-01a23664-28d9-7433-a660-e8051accfcea.jsonl
+[exit 1]
+
+===== audit --agent-after 0, agy transcript_full.jsonl (real, read-only)
+$ python3 /Users/juan/Code/cos/.worktrees/feat/harness-pick/cos/bin/audit.py --agent-after 0 /Users/juan/.gemini/antigravity-cli/brain/292ccf1c-5a39-48fe-96bc-1c0b3de1cc23/.system_generated/logs/transcript_full.jsonl
+none in /Users/juan/.gemini/antigravity-cli/brain/292ccf1c-5a39-48fe-96bc-1c0b3de1cc23/.system_generated/logs/transcript_full.jsonl
+[exit 1]
+
+===== what the Codex rollout holds for a subagent: spawn_agent function_call records (argument keys only)
+$ python3
+session_meta id 01a23664-28d9-7433-a660-e8051accfcea
+2026-12-02T11:01:57.689Z response_item function_call spawn_agent, argument keys ['agent_type', 'fork_turns', 'message', 'task_name'] agent_type explorer fork_turns none
+
+===== what the agy transcript holds: step types, tool call names
+$ python3
+0 2026-12-02T11:06:50Z USER_EXPLICIT USER_INPUT []
+1 2026-12-02T11:06:51Z SYSTEM_SDK USER_INPUT []
+2 2026-12-02T11:06:52Z SYSTEM_SDK USER_INPUT []
+3 2026-12-02T11:06:52Z MODEL PLANNER_RESPONSE ['run_command']
+4 2026-12-02T11:06:58Z MODEL GENERIC []
+5 2026-12-02T11:06:59Z SYSTEM_SDK USER_INPUT []
+6 2026-12-02T11:06:59Z MODEL PLANNER_RESPONSE []
+
+===== actions.transcript(conv): the lookup cos evidence uses, per harness (Claude Code: the probing session's own id)
+$ python3
+claude-code:33c181cb-fc2f-4b65-8a8b-b756766c5d9f -> /Users/juan/.claude/projects/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f.jsonl | CONV pattern: claude-code:([0-9A-Za-z-]+)
+codex:01a23664-28d9-7433-a660-e8051accfcea -> None | CONV pattern: claude-code:([0-9A-Za-z-]+)
+antigravity:292ccf1c-5a39-48fe-96bc-1c0b3de1cc23 -> None | CONV pattern: claude-code:([0-9A-Za-z-]+)
+
+===== tests/cos-evidence.sh
+$ bash tests/cos-evidence.sh
+cos-evidence: ok
+[exit 0]
+
+===== the Codex case in tests/cos-evidence.sh
+$ grep -n -i codex tests/cos-evidence.sh
+217:for lead in "claude-code:$(sed 's/1111/9999/' <<<"$conv")" "codex:$conv"; do

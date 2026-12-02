@@ -1,0 +1,35 @@
+===== deliver.py: a live session gets the packet by reason-network send; a gone one resumes
+271:        return "failed", f"no resume here for a {kind} session with no rex-agents record"
+324:def act(r):
+337:        ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
+
+===== Reason hooks in each harness user config (event and command only)
+claude-code: mail arrives over the reason-network MCP server (claude mcp list in reason-mcp.txt), no hook named
+codex ~/.codex/hooks.json: SessionStart: /Users/juan/.reason/bin/reason-network hook codex session-start
+codex ~/.codex/hooks.json: UserPromptSubmit: /Users/juan/.reason/bin/reason-network hook codex user-prompt-submit
+codex ~/.codex/hooks.json: PostToolUse: /Users/juan/.reason/bin/reason-network hook codex post-tool-use
+codex ~/.codex/hooks.json: Stop: /Users/juan/.reason/bin/reason-network hook codex stop
+codex ~/.codex/hooks.json: SessionEnd: /Users/juan/.reason/bin/reason-network hook codex session-end
+agy ~/.gemini/config/hooks.json: SessionStart: /Users/juan/.reason/bin/reason-network hook antigravity session-start
+agy ~/.gemini/config/hooks.json: PreInvocation: /Users/juan/.reason/bin/reason-network hook antigravity user-prompt-submit
+agy ~/.gemini/config/hooks.json: PostToolUse: /Users/juan/.reason/bin/reason-network hook antigravity post-tool-use
+agy ~/.gemini/config/hooks.json: Stop: /Users/juan/.reason/bin/reason-network hook antigravity stop
+
+===== agy-print.txt: PreInvocation fires per model call in a turn, and Reason injected text after the tool call
+"hookEventName":"PreInvocation","initialNumSteps":1,"invocationNum":0
+"hookEventName":"PreInvocation","initialNumSteps":5,"invocationNum":1
+
+===== doorbell.py: chief-only inputs (chief.json, the agy pid as parent)
+36:def alive(pid):
+37:    return os.getppid() == pid
+67:def conversation(ledger):
+69:        conv = json.loads((Path(ledger) / "chief.json").read_text()).get("conv")
+324:def doorbell(ledger, env):
+475:                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
+
+===== tests: doorbell and deliver (stubs)
+----------------------------------------------------------------------
+Ran 52 tests in 100.812s
+
+OK
+[exit 0]

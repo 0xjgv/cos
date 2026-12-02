@@ -1,0 +1,40 @@
+
+===== codex exec, developer_instructions + lead env + cos's hook events, timeout 90
+$ timeout 90 codex exec -m gpt-6-luna -c model_reasoning_effort="low" -c developer_instructions=<terms> -c shell_environment_policy.set.LEDGER_AS=probe-codex -c shell_environment_policy.set.COS_ROLE=lead -c hooks.<Event>=<logger> --dangerously-bypass-hook-trust --skip-git-repo-check -C work <prompt>
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'echo "conv=$CODEX_THREAD_ID as=$LEDGER_AS role=$COS_ROLE"' in /private/tmp/claude-503/-Users-juan-Code-cos--worktrees-feat-harness-pick/33c181cb-fc2f-4b65-8a8b-b756766c5d9f/scratchpad/conformance.GLzzwA/work
+ succeeded in 0ms:
+conv=01a23678-9730-7b83-98b7-fd03b688860e as=probe-codex role=lead
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+conv=01a23678-9730-7b83-98b7-fd03b688860e as=probe-codex role=lead
+MARMALADE-17
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+18,691
+conv=01a23678-9730-7b83-98b7-fd03b688860e as=probe-codex role=lead
+MARMALADE-17
+[exit 0, 12s]
+
+===== hooks that fired (event name, session id, tool command)
+$ python3 (hooks.log)
+1796210205 SessionStart 01a23678-9730-7b83-98b7-fd03b688860e 
+1796210208 PreToolUse 01a23678-9730-7b83-98b7-fd03b688860e rex session rename conformance-check
+1796210209 PostToolUse 01a23678-9730-7b83-98b7-fd03b688860e rex session rename conformance-check
+1796210210 PreToolUse 01a23678-9730-7b83-98b7-fd03b688860e echo "conv=$CODEX_THREAD_ID as=$LEDGER_AS role=$COS_ROLE"
+1796210210 PostToolUse 01a23678-9730-7b83-98b7-fd03b688860e echo "conv=$CODEX_THREAD_ID as=$LEDGER_AS role=$COS_ROLE"
+1796210212 Stop 01a23678-9730-7b83-98b7-fd03b688860e 
+1796210212 SessionEnd 01a23678-9730-7b83-98b7-fd03b688860e 
+7 hook runs
