@@ -424,7 +424,8 @@ def asks(ledger, conv):
     prompt's note gave, whole; asked, the questions the human was asked this session (the last 100); cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
     PostToolUse has not finished recording; ids, the queue ids each cleared call asks (ledger decide --dialog reads
     both); answering, the cleared calls whose PostToolUse is recording the human's answers; held, whether the
-    human's last prompt held its decisions back (owed)."""
+    human's last prompt held its decisions back (owed); closed, the ids of each cleared call its PermissionRequest
+    hook closed unanswered (the last 20)."""
     path = asks_path(ledger, conv)
     path.parent.mkdir(exist_ok=True)
     # Locked: a question's PermissionRequest hook writes while its PostToolUse and the next prompt's hook may.
@@ -436,7 +437,8 @@ def asks(ledger, conv):
             state = None
         if not (isinstance(state, dict) and isinstance(state.get("cleared"), list)):
             state = {"typed": None, "cleared": []}
-        for key, empty in (("offered", []), ("asked", []), ("ids", {}), ("answering", []), ("held", False)):
+        for key, empty in (("offered", []), ("asked", []), ("ids", {}), ("answering", []), ("held", False),
+                           ("closed", {})):
             state.setdefault(key, empty)
         yield state
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -544,7 +546,8 @@ def unanswered(kind, conv, hook):
     open dialog holds the chief's turn and so every lead waiting on it: the message that closes it unanswered, else
     None (the human answered a cos question first, or not a chief). Claude Code shows the dialog while this
     PermissionRequest hook runs, and a deny closes it with no PostToolUse, so nothing is recorded (measured on
-    2.1.334); a cos call is uncleared first, so an answer racing the close records nothing either."""
+    2.1.334). A cos call is uncleared first, so no ledger decide --dialog records it while the deny goes out; an
+    answer the human gave in that moment, whose PostToolUse comes all the same, is recorded (answered)."""
     ledger = chief(kind, conv)
     if not ledger:
         return None
@@ -586,8 +589,10 @@ def unanswered(kind, conv, hook):
         if not waiting(state) or set(waiting(state)) & set(state["answering"]):
             return None
         for tid in waiting(state):
+            # Uncleared, so no ledger decide --dialog records it; kept as closed, so the PostToolUse of an answer
+            # the human gave as the deny went out, which Claude Code then ignores, still records it.
             state["cleared"].remove(tid)
-            state["ids"].pop(tid, None)
+            state["closed"] = dict(list(state["closed"].items())[-19:], **{tid: state["ids"].pop(tid, ids)})
         if state["typed"] == hook.get("prompt_id"):
             state["offered"] = []  # asked again on this turn, it is refused
     return UNANSWERED.format(f"{minutes:g}")
@@ -600,6 +605,10 @@ def answered(kind, conv, hook):
     if not ledger or not tid:
         return None
     with asks(ledger, conv) as state:
+        if tid in state["closed"]:
+            # Closed unanswered as the human answered: a denied call has no PostToolUse, so this is their answer.
+            state["cleared"].append(tid)
+            state["ids"][tid] = state["closed"].pop(tid)
         if tid not in state["cleared"]:
             return None
         given = hook["tool_input"]["questions"]

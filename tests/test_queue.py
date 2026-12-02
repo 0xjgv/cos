@@ -966,12 +966,28 @@ class Queue(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - started, 1)
         self.assertEqual((said["hookEventName"], said["decision"]["behavior"]), ("PermissionRequest", "deny"))
         self.assertIn("nothing was recorded", said["decision"]["message"])
-        # Denied, the call has no PostToolUse (measured on 2.1.334); one that came anyway records nothing.
-        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "Approve"}))
+        # Denied, the call has no PostToolUse (measured on 2.1.334), and it is no longer cleared: ledger decide
+        # --dialog records nothing for it.
+        state = json.loads(next((self.ledger / "asks").glob("*.json")).read_text())
+        self.assertEqual((state["cleared"], state["ids"]), ([], {}))
         self.assertEqual(self.decisions(), [])
         self.assertEqual(self.ask("PreToolUse", qs, "t2")["hookSpecificOutput"]["permissionDecision"], "deny")
         # Never asked, so the human's next prompt hands them again.
         self.assertEqual(len(self.asked("p2")), 4)
+
+    def test_an_answer_given_as_the_question_closes_is_recorded(self):
+        qs = self.asked("p1")
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
+        self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": qs}, prompt_id="p1")
+        # The human answered before Claude Code took the deny, which it then ignores (measured on 2.1.334): only a
+        # human's answer brings a PostToolUse, so it records as the human's.
+        said = self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"})["hookSpecificOutput"]
+        self.assertIn("answered inbox item #13: approve: use 9090", said["additionalContext"])
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        # Once.
+        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[1]["question"]: "merge"}))
+        self.assertEqual(len(self.decisions()), 1)
 
     def test_a_question_the_human_answers_ends_its_wait(self):
         qs = self.asked("p1")
