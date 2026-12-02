@@ -303,6 +303,12 @@ A resume or a second launch reuses a live pane with that label in the chief's ta
 A Rex failure costs a warning, never the chief.
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
+On a Claude Code chief's ledger (its `chief.json` names no other harness, read at each draw) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
+so the pane shows the to-do alone,
+then one line,
+`N decisions wait: answered in the chief, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
+and takes `q` alone: no key there decides.
+The rest of this section is the pane of a Codex or agy chief.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
 An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question): the question's text, then the list, then the to-do give way;
