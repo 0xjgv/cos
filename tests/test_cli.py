@@ -136,8 +136,17 @@ class DispatchTests(unittest.TestCase):
 
     def test_restart_me_runs_restart_py_as_me(self):
         (path, argv), invoked = self.execs(lambda: cli.main(["restart-me", "--next"]))
-        self.assertEqual((path, argv[1:], invoked),
-                         (cli.PKG / "bin" / "restart.py", ["--me", "--next"], "cos restart-me"))
+        self.assertEqual((path, argv[1:], invoked), (cli.PKG / "bin" / "restart.py", ["--next"], "cos restart-me"))
+
+    def test_restart_stale_never_reaches_restart_me(self):
+        # No conversation and the pass off: a restart-me reached by mistake refuses before it reads anything.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
+        env["COS_AUTO_RESTART"] = "0"
+        stale, me = cos(["restart-stale", "--me"], env=env), cos(["restart-me", "a", "b"], env=env)
+        self.assertEqual((stale.returncode, stale.stderr),
+                         (2, "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto\n"))
+        self.assertEqual((me.returncode, me.stderr), (2, 'usage: cos restart-me [--force] ["<note>"]\n'))
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")

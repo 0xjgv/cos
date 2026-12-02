@@ -314,8 +314,8 @@ HELP = (
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
             "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version",
             "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
-        ("restart-me", '["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
-         "w", ('restart-me ["<note>"]',), (
+        ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me [--force] ["<note>"]',), (
             "run it from a Claude Code session in a Rex pane, then end your turn: once the session has been idle 5 s, "
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
             "onto <version>; continue: <note>` over Reason, never into the prompt",
@@ -327,6 +327,8 @@ HELP = (
             "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
             "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
             "nothing its last restart loaded has changed",
+            "`--force` skips that last check, after a change it does not see: a hook script, a skill, a local plugin, "
+            "a project's .claude/settings",
             "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
@@ -1506,7 +1508,7 @@ def main(argv=None):
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
     if command == "restart-me":
-        run("restart.py", ["--me", *rest], "cos restart-me")
+        run("restart.py", rest, "cos restart-me")
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):

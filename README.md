@@ -115,7 +115,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted, in `$LEDGER_DIR` or every ledger: closes each husk pane (Rex restores a pane with its label but a fresh shell, which reads as live), resumes each gone lead as its task's owner in the playground (see Lead panes), and names a lost conversation's `cos start --recover` line. It skips, naming why, each lead the resume guard refuses (see Revive on demand): a merged or closed PR, with its `cos close <task>` line; a clean exit; a session running elsewhere on Reason; a task and rex-agents record naming different conversations; and it fails one whose PR or Reason cannot be read. Resuming a lead by hand lifts `--auto`'s stop on it. `--all` skips the `solo` ledger. Exits 1 when any action failed |
 | `cos revive --auto` | `cos serve` runs it each minute on every machine, over every ledger here, unless `machine.json`'s `auto_revive` is `off` (`cos machine --write --auto-revive off`) or `COS_AUTO_REVIVE=0` is in its environment (see Revive on demand): resumes an active lead with no PR that died uncleanly, with backoff, a cap and one pop-up; `<state root>/.sessions/revives.json` is its record |
 | `cos restart-stale [--dry-run] [--name <worker>]` | Moves each rex-agents worker on this machine that runs a Claude Code other than the version `~/.local/bin/claude` links to onto that one, once it has been idle 2 minutes, with Claude Code's own `/restart`: the same process, pane and conversation (see Stale sessions). `--dry-run` says what it would do and types nothing; `--name` takes one worker. A chief is told, never restarted unasked. A worker it cannot restart is reported once per installed version to its task's chief, else to you (see Stale sessions). Each pass first acts on the `cos restart-me` requests, and leaves a session with one to it (see Restart on request) |
-| `cos restart-me ["<note>"]` | Run by a Claude Code session in a Rex pane as a tool call, before it ends its turn: the next `cos restart-stale` pass restarts that session in place with `/restart` once it has been idle 5 seconds, a chief too and on any version, and the pass after sends `cos: restarted onto <version>; continue: <note>` over Reason. A restart loads the installed Claude Code, plugins, skills, settings files and hook code anew; the terms stay as launched. `<state root>/.sessions/restart-me/<sessionId>.json` is the request; a second while it is pending keeps the first. A prompt that reaches the session first drops it. Refused with exit 2, and nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no in-place restart, and it names their command), while this machine's restart pass is off, and while nothing its last restart loaded has changed (see Restart on request) |
+| `cos restart-me [--force] ["<note>"]` | Run by a Claude Code session in a Rex pane as a tool call, before it ends its turn: the next `cos restart-stale` pass restarts that session in place with `/restart` once it has been idle 5 seconds, a chief too and on any version, and the pass after sends `cos: restarted onto <version>; continue: <note>` over Reason. A restart loads the installed Claude Code, plugins, skills, settings files and hook code anew; the terms stay as launched. `<state root>/.sessions/restart-me/<sessionId>.json` is the request; a second while it is pending keeps the first. A prompt that reaches the session first drops it. Refused with exit 2, and nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no in-place restart, and it names their command), while this machine's restart pass is off, and, without `--force`, while nothing its last restart loaded has changed (see Restart on request) |
 | `cos restart-stale --auto` | `cos serve` runs it each minute on every machine unless `machine.json`'s `auto_restart` is `off` (`cos machine --write --auto-restart off`) or `COS_AUTO_RESTART=0` is in its environment: the same pass over every worker, at most 3 tries per session and installed version, 10 minutes apart; `<state root>/.sessions/restarts.json` is its record |
 | `cos watchdog` | Prints each lead with no PR that `--auto` watches here, over every ledger: what its session or pane reads, for how long, and what `--auto` would do. Writes and sends nothing (see Lead watchdog) |
 | `cos watchdog --auto` | `cos serve` runs it each minute on every machine unless `machine.json`'s `auto_watchdog` is `off` (`cos machine --write --auto-watchdog off`) or `COS_AUTO_WATCHDOG=0` is in its environment: a lead idle 4 minutes gets one nudge, one waiting on a prompt or with its Rex pane in error 150 seconds or busy with no write for `COS_HUNG_MIN` minutes (30) goes to its chief, and 15 minutes with no progress after a delivery goes to the next rung, its chief, then a pop-up to you; `<state root>/.sessions/watchdog.json` is its record |
@@ -906,7 +906,7 @@ Known gap: a restart keeps the appended system prompt the session launched with,
 a lead launched before an update of cos or pstack still runs the old terms after a restart (the terms a fresh `cos start` would write can be compared with the rex-agents record's to find them).
 Refreshing them takes a relaunch with re-rendered terms, which neither `/restart` nor `rex-agents resume` does yet.
 
-**Restart on request.** A Claude Code session asks for its own restart with `cos restart-me ["<note>"]`, run as a tool call, then ends its turn: after `cos update`, say, or once its hooks or plugins changed.
+**Restart on request.** A Claude Code session asks for its own restart with `cos restart-me [--force] ["<note>"]`, run as a tool call, then ends its turn: after `cos update`, say, or once its hooks or plugins changed.
 A restart loads the installed Claude Code binary, plugins, skills, settings files and hook code anew; the appended system prompt (a lead's or chief's terms) is part of the command line `/restart` replays, so it stays as launched until a fresh launch.
 It is refused with exit 2,
 and nothing written,
@@ -915,28 +915,44 @@ on Codex or agy,
 naming `cos chief --harness <codex|agy> --resume <id>` for a chief and `rex-agents resume --name <worker>` for a worker (and `codex resume <id>` by hand on Codex),
 whose pane ends when it exits,
 when this machine's restart pass is off (`machine.json`'s `auto_restart` is `off`, or `COS_AUTO_RESTART=0` in its environment),
-naming `cos machine --write --auto-restart on` or that the variable be unset,
+naming `cos machine --write --auto-restart on` or that the variable be unset (a `COS_AUTO_RESTART=1` in its environment does not overrule `machine.json`'s `off`: it is the caller's, not `cos serve`'s),
 without a Claude Code process above it whose registry names its conversation,
-when its last restart loaded what a new one would (below),
+when its last restart loaded what a new one would (below) and `--force` is not given,
 outside a Rex pane (`rex whoami --json`),
 or when that pane's foreground process is another.
 It writes `<state root>/.sessions/restart-me/<sessionId>.json` in one step, and only where none is.
-The request holds the pid, the registry's `startedAt`, the pane, the note (one line, at most 500 characters), when it asked, its transcript's size then, its tries, the last failure's why and whether a chief was asked to disconnect Remote Control.
+The request holds the pid,
+the registry's `startedAt`,
+the pane,
+the note (one line, at most 500 characters),
+when it asked,
+its transcript's size then,
+its tries,
+the last failure's why,
+whether a chief was asked to disconnect Remote Control,
+the session's Claude Code config dir,
+and whether its `COS_ROLE` is `chief`.
 A second request while one is pending keeps the first and its note, and says so; one left from before the session's last restart is replaced.
 Each `cos restart-stale` pass acts on these first, under its record's lock, and also when `rex-agents status` fails.
+It reads the session's registry entry and transcript in the config dir its request names, so it finds a session under its own `CLAUDE_CONFIG_DIR` that `cos serve`'s environment does not name.
+`cos restart-me` never waits on that lock: before the pass writes or removes a request it reads the file again, and leaves it to the next pass when its pid, `startedAt` or time asked changed, since `cos restart-me` replaced it.
 A prompt that reaches the session after it asked drops the request, with no alert, since the session has moved on: a transcript line of type `user` from after it, with text, not `isMeta`, and not a local command (`/restart`, `/remote-control`), its output or a background task's notice.
 A Reason message is `isMeta`, so a WAKE does not drop it.
 A requester is restarted once its registry has said `idle` for 5 seconds, a chief too and on any version: the request is its consent.
 The restart is the same `/restart`, typed and checked the same way, but it counts once the registry's `startedAt` grows: `/restart` rewrites it on the same pid, on the same version too, where lsof and the version show nothing.
 A lead with Remote Control connected has it disconnected, as a stale worker does.
-A chief's Remote Control is never disconnected by cos: a chief whose registry shows it connected gets one Reason line, `cos restart-me: Remote Control is connected; run /remote-control, choose Disconnect this session, and the restart follows.`, and its request waits.
-A session whose launch flags `/restart` cannot carry over (see Stale sessions) has its request given up at once.
+A chief's Remote Control is never disconnected by cos: a chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) whose registry shows it connected gets one Reason line,
+`cos restart-me: Remote Control is connected; run /remote-control, choose Disconnect this session, and the restart follows.`,
+and its request waits.
+A session whose launch flags `/restart` cannot carry over (see Stale sessions) has its request given up at once; the refusal is kept in the request, so when the alert reaches nobody, the next pass alerts again and types nothing.
 The pass after the restart, not the same one, sends `cos: restarted onto <version>; continue: <note>` (`cos: restarted onto <version>.` with no note) over Reason to the conversation, so the session takes a turn on it: a Reason message sent while a session re-execs can be lost.
 The note is never typed into the prompt; when Reason does not take it, the request stays and the next pass sends it again.
 Each restart on request is recorded, for a day, in `<state root>/.sessions/restart-me/receipts.json`: the version it restarted onto and the mtimes of what it loaded (its config dir's `settings.json` and `plugins/installed_plugins.json`, and the installed cos).
 `cos restart-me` refuses while the installed version and all those mtimes match: "already restarted onto <version> at <time>; nothing it reloads changed since".
+That check sees no hook script, skill outside a plugin, local plugin directory or project `.claude/settings`, so the refusal names `cos restart-me --force`, which skips it.
+The plain call keeps the check, so a session that asks after each restart cannot loop.
 A request gets 3 tries to restart, and 30 minutes for the restart and its note; then the chief of the task the session leads, else you by pop-up, gets `cos restart-me: <name> (<conv>) asked to restart and cos could not: <why>.`, and the request goes once someone was reached.
-A request whose session is gone, or whose registry names another conversation (after a `/clear`), is dropped; a pass that typed no key takes its try back; `--dry-run` writes nothing, and `--name` acts on that worker's request alone.
+A request whose session is gone, or whose registry names another conversation (after a `/clear`), is dropped; a pass that typed no key takes its try back; `--dry-run` writes nothing, and `--name` acts on that worker's request alone, found by its registry's name or its rex-agents pane.
 The stale pass leaves a session with a request alone: a chief gets no Reason line, and a worker no stale `/restart`.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.

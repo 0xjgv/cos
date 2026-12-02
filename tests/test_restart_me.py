@@ -10,10 +10,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_restart import NEW, RC_REFUSAL, Base  # noqa: E402  (it puts cos/bin on the path)
+from test_restart import NEW, RC_REFUSAL, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
 import effects  # noqa: E402
 import restart  # noqa: E402
 
+REAL_TRANSCRIPT = restart.transcript
 CONV = "claude-code:5e551011-0000-4000-8000-000000000001"
 NOTE = "run make test, then push"
 LINE = f"cos: restarted onto {NEW}; continue: {NOTE}"
@@ -79,7 +80,7 @@ class Ask(Me):
         self.assertIn("appended system prompt (your terms) stays as launched", out)
         self.assertEqual(self.request(), {"conv": CONV, "pid": self.c.pid, "started": self.c.started, "pane": self.here,
                                           "note": NOTE, "at": self.t, "offset": 16, "tries": [], "why": "",
-                                          "told": False})
+                                          "told": False, "config": str(self.home), "chief": False})
 
     def test_a_second_ask_while_one_is_pending_keeps_the_first_note(self):
         self.ask(NOTE)
@@ -127,20 +128,22 @@ class Ask(Me):
                 self.assertIn(want, err)
                 self.assertFalse(self.path().parent.exists())
 
-    def test_the_restart_pass_off_in_machine_json_is_refused_unless_the_environment_turns_it_on(self):
+    def test_the_restart_pass_off_in_machine_json_is_refused_whatever_the_callers_environment_says(self):
         machine = Path(os.environ["COS_STATE"]) / "machine.json"
         machine.parent.mkdir(parents=True)
         machine.write_text(json.dumps({"reason": "mini", "auto_restart": "off"}))
-        code, _, err = self.ask(NOTE)
-        self.assertEqual(code, 2)
-        self.assertIn("machine.json's auto_restart is off; turn it on with `cos machine --write --auto-restart on`",
-                      err)
-        self.assertFalse(self.path().exists())
-        self.env["COS_AUTO_RESTART"] = "1"  # as cos serve reads it: the variable decides over machine.json
-        self.assertEqual(self.ask(NOTE)[0], 0)
+        for env in ({}, {"COS_AUTO_RESTART": "1"}):  # the caller's variable, not cos serve's
+            with self.subTest(env=env):
+                self.env.update(env)
+                code, _, err = self.ask(NOTE)
+                self.assertEqual(code, 2)
+                self.assertIn("machine.json's auto_restart is off; turn it on with "
+                              "`cos machine --write --auto-restart on`", err)
+                self.assertFalse(self.path().exists())
 
     def test_bad_usage_and_a_long_note_are_refused(self):
-        for argv in (["a", "b"], ["--help"], ["x" * (restart.NOTE_MAX + 1)]):
+        for argv in (["a", "b"], ["--help"], ["--force", "a", "b"], ["--force", "--force"],
+                     ["x" * (restart.NOTE_MAX + 1)]):
             with self.subTest(argv=argv[0][:10]):
                 self.assertEqual(self.ask(*argv)[0], 2)
         self.assertFalse(self.path().parent.exists())
@@ -161,6 +164,26 @@ class Pass(Me):
         stack.enter_context(mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])))
         stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None: []))
         stack.enter_context(mock.patch.object(restart, "alive", lambda pid, start: True))
+
+    def own_config(self, stack):
+        """Keep the session's registry entry and transcript on disk under self.home, its own config dir, which only
+        the session's environment names, and read them as cos does."""
+        self.c.log = self.home / "projects" / "-repo" / f"{self.c.sid}.jsonl"
+        self.c.log.parent.mkdir(parents=True)
+        self.c.log.write_text("")
+
+        def registry(pid, config=None):  # Claude Code keeps its entry current on disk
+            (self.home / "sessions" / f"{self.c.pid}.json").write_text(json.dumps(self.c.registry()))
+            return REAL_REGISTRY(pid, config)
+        stack.enter_context(mock.patch.object(restart, "registry", registry))
+        stack.enter_context(mock.patch.object(restart, "transcript", REAL_TRANSCRIPT))
+
+    def serve(self, *argv):
+        """A pass in cos serve's environment, whose homes() do not hold the session's config dir."""
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "serve")}):
+            for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(key, None)
+            return self.run_main(*argv)
 
     def test_a_request_restarts_an_idle_chief_and_the_next_pass_sends_its_note_over_reason(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
@@ -332,6 +355,14 @@ class Pass(Me):
                                          "Disconnect this session, and the restart follows.")
         self.assertEqual((self.c.restarts, self.c.keys), (1, [("send", "/restart"), ("key", "enter")]))
 
+    def test_a_chief_the_ledgers_do_not_name_is_asked_and_never_disconnected(self):
+        self.c.rc = True
+        self.env["COS_ROLE"] = "chief"  # no chief.json names it: a ps that timed out, or a chief.lock chief
+        self.ask(NOTE)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: asked it to disconnect Remote Control, which cos leaves to it", out)
+        self.assertEqual((self.told, self.c.keys, self.c.rc), ([(CONV, restart.RC_ASK)], [], True))
+
     def test_a_chief_is_never_disconnected_even_when_its_registry_does_not_show_remote_control(self):
         self.c.rc = True
         real = self.c.registry
@@ -355,6 +386,20 @@ class Pass(Me):
         self.assertIn(f"asked to restart and cos could not: {restart.FLAGS}", self.popped[0])
         self.assertFalse(self.path().exists())
 
+    def test_a_launch_restart_cannot_carry_over_is_not_tried_again_while_nobody_is_reached(self):
+        self.c.pinned, self.popup_ok = True, False
+        self.ask(NOTE)
+        with mock.patch.object(effects, "live_workers", lambda env=None: []):
+            for reached in (False, False, True):
+                self.popup_ok = reached
+                self.run_main("--auto")
+                self.t += 60
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+        self.assertEqual(len(self.popped), 3)
+        for text in self.popped:
+            self.assertIn(f"asked to restart and cos could not: {restart.FLAGS}", text)
+        self.assertFalse(self.path().exists())
+
     def test_a_restart_that_left_nothing_to_reload_is_refused_until_something_changed(self):
         self.ask(NOTE)
         self.run_main("--auto")
@@ -370,6 +415,50 @@ class Pass(Me):
         settings = self.home / "settings.json"
         os.utime(settings, (settings.stat().st_atime, settings.stat().st_mtime + 1))
         self.assertEqual(self.ask("again")[0], 0)
+
+    def test_force_asks_again_after_a_change_the_receipt_does_not_see(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        code, _, err = self.ask("again")  # a hook script edited, say
+        self.assertEqual(code, 2)
+        self.assertIn("`cos restart-me --force`", err)
+        self.assertEqual(self.ask("--force", "again")[0], 0)
+        self.assertEqual(self.request()["note"], "again")
+
+    def test_a_request_asked_again_while_a_pass_sends_the_old_note_is_kept(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+
+        def tell(conv, text):  # the session, back, asks again before the pass removes its old request
+            self.told.append((conv, text))
+            return self.ask("--force", "next")[0] == 0
+        with mock.patch.object(restart, "tell", tell):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.told, [(CONV, LINE)])
+        self.assertEqual((self.request()["note"], self.request()["started"]), ("next", self.c.started))
+        self.assertIn(f"{CONV}: its restart-me request changed while this pass acted on it; the next pass takes it", out)
+
+    def test_a_session_under_its_own_config_dir_is_restarted_by_a_pass_under_another(self):
+        self.c.rc = True  # its refusal is read from its transcript, then Remote Control disconnected
+        with ExitStack() as stack:
+            self.own_config(stack)
+            self.assertEqual(self.ask(NOTE)[0], 0)
+            _, out = self.serve("--auto")
+            self.assertIn("lead-a: restarted on request; its note goes over Reason on the next pass", out)
+            self.serve("--auto")
+            self.assertEqual((self.c.restarts, self.told), (1, [(CONV, LINE)]))
+            self.assertIn(("send", "/remote-control"), self.c.keys)
+            self.assertIn("nothing it reloads changed since", self.ask("again")[2])
+
+    def test_a_newer_prompt_in_its_own_config_dir_drops_the_request(self):
+        with ExitStack() as stack:
+            self.own_config(stack)
+            self.ask(NOTE)
+            self.says({"type": "user", "timestamp": iso(self.t + 10), "message": {"role": "user", "content": "do Y"}})
+            _, out = self.serve("--auto")
+        self.assertIn("dropped its restart-me request: a newer prompt reached it after it asked: 'do Y'", out)
+        self.assertEqual(self.c.keys, [])
 
     def test_cap_failed_tries_clear_the_request_and_alert_once(self):
         self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
@@ -428,6 +517,12 @@ class Pass(Me):
         self.assertIn("lead-a: would restart on request", out)
         _, out = self.run_main("--name", "someone-else")
         self.assertEqual((self.c.keys, self.path().read_text()), ([], before))
+
+    def test_name_takes_the_request_from_its_workers_pane(self):
+        self.pane["name"] = "w1"  # rex-agents' name for it; its registry's is lead-a
+        self.ask(NOTE)
+        self.run_main("--name", "w1")
+        self.assertEqual(self.c.restarts, 1)
 
     def test_without_rex_agents_requests_are_still_answered(self):
         self.ask(NOTE)
