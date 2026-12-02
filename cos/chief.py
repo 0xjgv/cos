@@ -476,9 +476,11 @@ def launch(args):
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
+        # AskUserQuestion: the hook records the human's answers to the chief's questions (cos queue's decisions).
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
-                    "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
+                    "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
+                                  else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]

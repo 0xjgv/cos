@@ -401,10 +401,11 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        # cos's hook on every event it reads, the tool events on Bash only.
+        # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
+        # human) only.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
-            **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
+            **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
