@@ -156,13 +156,15 @@ def listing(mine, sel, width, cap):
     return rows + ([f"  +{len(mine) - shown} more"] if len(mine) > shown and shown < cap else [])
 
 
-def hints(i, many):
-    """The keys the selected item i takes, in words: only those that do something to its kind."""
+def hints(i, many, hidden=False):
+    """The keys the selected item i takes, in words: only those that do something to its kind, and with its options
+    hidden, not Enter and 1-9."""
     options = len((i.get("options") or [])[:9]) if i else 0
     if i is None:
         keys = ["q quit"]
     elif i["kind"] == "ask":
-        keys = ["Enter ★", f"1-{options} pick" if options > 1 else "1 pick"] if options else ["a approve"]
+        keys = [] if hidden else ["Enter ★", f"1-{options} pick" if options > 1 else "1 pick"] if options \
+            else ["a approve"]
         keys += ["r reject", "n note", "s skip"]
     elif i["kind"] == "ready":
         keys = ([] if i.get("held") else ["a merge"]) + ["r send back", "s skip"]
@@ -259,48 +261,49 @@ def layout(mine, sel, others, asked, keys, problems, note, size):
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
+    compact = width < COMPACT
+    opts = [] if keys or not i or i["kind"] != "ask" or not i.get("options") else (
+        ["> " + cut(title(i["ask"]), width - 2)]
+        + [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate(i["options"][:9], 1)] if compact
+        else ["─" * width] + choices(i, width))
     # The problems, the last key's result and the keys win the rows; past them, their last lines.
     tail = list(problems) + wrap(note, width) + fit(hints(i, len(mine) > 1), width)
     room = rows - 1 - len(tail)
-    compact = width < COMPACT
-    opts = [] if keys or not i or i["kind"] != "ask" else (
-        [f"{n} {'★ ' if n == 1 else ''}{o}" for n, o in enumerate((i.get("options") or [])[:9], 1)] if compact
-        else choices(i, width))
-    hidden = False
-    upnext = lambda: "Next: enlarge the pane for its options" if hidden else next_line(i)
+    # What a key acts on shows whole: the next row (two at most under 60 columns), the count line and the selected
+    # row (one row under 60 columns) and the options with their rule, or their question under 60 columns.
+    head = wrap(next_line(i), width)
+    head = [head[0], cut(" ".join(head[1:]), width)] if compact and len(head) > 2 else head[:compact + 1]
+    hidden = bool(opts) and len(head) + (0 if compact else 2) + len(opts) > room
+    if hidden:
+        # Never an option it cannot show: in their place and the next row's, among the rows the keys win, a line
+        # saying so.
+        opts, head = [], []
+        tail = list(problems) + wrap(note, width) + wrap(HIDDEN, width) + fit(hints(i, len(mine) > 1, True), width)
+        room = rows - 1 - len(tail)
     if compact:
-        # The next row in two rows at most, then the options; past them, the to-do, the counts and the title.
-        head = wrap(upnext(), width)
-        if opts and min(len(head), 2) + len(opts) > room:
-            hidden, opts = True, [HIDDEN]
-            head = wrap(upnext(), width)
-        head = head if len(head) <= 2 else [head[0], cut(" ".join(head[1:]), width)]
+        # Past them, the to-do, then the counts.
         spare = room - len(head) - len(opts)
         lines = ([f"TO-DO  {summary(asked)}"] if spare > 0 else []) + head
         lines += [f"needs you {len(mine)} · other {elsewhere}"] if spare > 1 else []
         if keys:
             lines += keys_table(width)
         elif i:
-            lines += (["> " + cut(title(i["ask"]), width - 2)] if spare > 2 else []) + opts
+            lines += opts or (["> " + cut(title(i["ask"]), width - 2)] if spare > 2 else [])
     else:
-        # The options under their rule; with the next row, the count line and the selected row, what a key acts on.
-        pinned = 1 + len(opts) if opts else 0
-        if 3 + pinned > room and opts:
-            hidden, opts, pinned = True, [HIDDEN], 2
-        # A third of the rows at most, and none of those, nor the rule under it, the selected item needs.
-        top = to_do(asked, min(rows // 3, room - 3 - pinned - 1))
+        # A third of the rows at most, and none of those, nor the rule under it.
+        top = to_do(asked, min(rows // 3, room - len(head) - 2 - len(opts) - 1))
         lines = top + ["─" * width] * bool(top)
         counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
-        lines += [upnext(), spread(f"NEEDS YOU ({len(mine)})",
-                                   f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
+        lines += head + [spread(f"NEEDS YOU ({len(mine)})",
+                                f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
         # A quarter of the rows, 3 at least, but never so many that the selected row or the options fall below what
         # shows.
-        cap = max(1, min(max(3, rows // 4), room - len(lines) - pinned))
+        cap = max(1, min(max(3, rows // 4), room - len(lines) - len(opts)))
         lines += listing(mine, sel, width, cap)
         if keys or i:
-            body = keys_table(width) if keys else detail(i, width)
-            # The question's body gives way to its options.
-            lines += ["─" * width] + (body[:max(0, room - len(lines) - pinned)] if opts else body) + opts
+            body = ["─" * width] + (keys_table(width) if keys else detail(i, width))
+            # The question's body gives way to its options, which come with their own rule.
+            lines += body[:max(1, room - len(lines) - len(opts) + 1)] + opts[1:] if opts else body
     return [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):], hidden
 
 

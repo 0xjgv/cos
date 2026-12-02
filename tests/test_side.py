@@ -278,7 +278,17 @@ class Render(unittest.TestCase):
                     self.assertTrue(any(o in line for line in lines), (size, o, lines))
             else:
                 self.assertIn(side.HIDDEN, lines)
-                self.assertIn("Next: enlarge the pane for its options", lines)
+                self.assertFalse([line for line in lines if line.startswith("Next:")], lines)
+        # Hidden, the notice is in the rows the keys win, however short the pane, and the keys omit Enter and 1-9.
+        for size in ((80, 6), (107, 9), (40, 6), (40, 7)):
+            lines, hidden = side.layout(mine, 0, {}, ["no open requests"], False, [], "", size)
+            self.assertTrue(hidden, size)
+            keys = lines[lines.index(side.HIDDEN) + 1:]
+            self.assertEqual(" · ".join(keys), "r reject · n note · s skip · j/k move · ? keys", size)
+        # Under 60 columns the question shows with its options: never an option without what it answers.
+        for size in ((20, 8), (30, 9), (40, 8), (40, 9)):
+            lines, hidden = side.layout(mine[:2], 0, {}, ["no open requests"], False, [], "", size)
+            self.assertTrue(hidden or "> question 1" in lines, (size, lines))
         # The question's body and the list give way first, then the to-do.
         lines = self.render(mine, asked=["chief:", "  req-1 pending Pick a db"], size=(80, 14))
         self.assertEqual(lines[:4], ["TO-DO  chief 1", "chief:", "  req-1 pending Pick a db", "─" * 80])
@@ -299,8 +309,8 @@ class Render(unittest.TestCase):
         self.assertEqual(self.render([])[-1], "q quit · ? keys")
         self.assertEqual(self.render([self.item(1), self.item(2)])[-1], KEYS_MOVE)
         # Too narrow for two rows: the first row and ? keys, so the selected item keeps its rows.
-        lines = self.render([self.item(1), self.item(2)], size=(20, 8))
-        self.assertEqual(lines[-4:], ["1 ★ yes: do it", "2 no", "Enter ★ · 1-2 pick", "? keys"])
+        lines = self.render([self.item(1), self.item(2)], size=(20, 9))
+        self.assertEqual(lines[-5:], ["> question 1", "1 ★ yes: do it", "2 no", "Enter ★ · 1-2 pick", "? keys"])
         # A narrow pane breaks it between keys, never inside one.
         self.assertEqual(self.render([self.item(1), self.item(2)], size=(40, 40))[-2:],
                          ["Enter ★ · 1-2 pick · r reject · n note", "s skip · j/k move · ? keys"])
@@ -332,7 +342,7 @@ class Render(unittest.TestCase):
         lines = self.render([self.item(n) for n in range(1, 30)], size=(100, 10))
         self.assertLessEqual(len(lines), 9)
         lines = self.render([self.item(1)], problems=["p1", "p2", "p3"], note="n1\nn2\nn3\nn4", size=(100, 6))
-        self.assertEqual(lines, ["n1", "n2", "n3", "n4", KEYS])
+        self.assertEqual(lines, ["n2", "n3", "n4", side.HIDDEN, "r reject · n note · s skip · ? keys"])
 
     def test_on_a_short_pane_the_selected_row_is_drawn(self):
         mine = [self.item(n) for n in range(1, 4)]
@@ -340,13 +350,19 @@ class Render(unittest.TestCase):
             lines = self.render(mine, sel=2, problems=problems, size=(80, rows))
             self.assertLessEqual(len(lines), rows - 1)
             self.assertTrue(any(line.startswith("▶ ? question 3") for line in lines), (rows, lines))
-            self.assertEqual(lines[-1 - len(problems):], [*problems, KEYS_MOVE])
+            self.assertEqual(lines[-2 - len(problems):],
+                             [*problems, side.HIDDEN, "r reject · n note · s skip · j/k move · ? keys"])
 
     def test_a_wide_task_is_cut_to_keep_ten_columns_for_the_title(self):
         row = self.render([self.item(1, task="t" * 70)], size=(80, 40))[4]
         self.assertLessEqual(len(row), 80)
         self.assertTrue(row.startswith("▶ ? question 1"), row)
         self.assertTrue(row.endswith("t…"), row)
+
+    def test_a_list_cut_to_the_selected_row_has_no_more_row(self):
+        mine = [self.item(n) for n in range(1, 5)]
+        self.assertEqual([r[:14] for r in side.listing(mine, 2, 80, 1)], ["▶ ? question 3"])
+        self.assertEqual([r[:14] for r in side.listing(mine, 2, 80, 2)], ["▶ ? question 3", "  +3 more"])
 
     def test_a_long_list_is_windowed_around_the_selection(self):
         lines = self.render([self.item(n) for n in range(1, 30)], sel=20, size=(100, 40))

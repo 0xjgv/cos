@@ -5,7 +5,14 @@ a pane with the label that shows only a shell (a husk) is closed and replaced, a
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
-with four asks of four options each, every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so), the question's text and the list giving way before the to-do at 80x14;
+with four asks of four options each,
+every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so) with no next row,
+the notice above the keys at 80x6,
+107x9,
+40x6 and 40x7 and no Enter or `1-N pick` among them,
+below 60 columns the question drawn whenever its options are,
+the question's text and the list giving way before the to-do at 80x14;
+a list cut to one row showing the selected row alone, and at two rows with a `+N more` row;
 on a 24-row pane with 20 requests the to-do cut to a third of the rows with a `… 15 more` row, the selected row and its options still drawn, and on a pane of 5, 6 or 8 rows the to-do giving up its rows to the selected row;
 a row naming the selected item's recommended action and its key (an ask with and without options, a ready PR, a held one, a prompt, a stalled PR, none);
 one row per item with its kind's icon, short title, age and task, `▶` on the selected one and `⏸ held` in place of a held PR's task;
