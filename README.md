@@ -256,6 +256,10 @@ Known gap: `cos cost`, `cos improve` and `cos audit` read only Claude Code trans
 ### Model limits
 
 `cos start` and `cos profile` refuse a model at an effort over the limits in `${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`.
+A resume (`cos start --recover` or `cos revive` reopening a lead's own conversation) is not checked again: it reruns the model and effort the conversation launched on,
+which the limits allowed then,
+and a conversation on another model or effort than its task's is never resumed but relaunched,
+and the relaunch is checked.
 The file is yours: cos never writes it, and a chief or lead never edits it.
 
 ```json
