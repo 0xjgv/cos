@@ -195,7 +195,7 @@ def plan(r, kind, t0):
 
 
 def subscribe(t, url, conv, live):
-    """PR.subscribe for t's lead, as its push would have: after any session already there, never declined again."""
+    """PR.subscribe for t's lead, as its push would have, after any session already there."""
     f = t.get("fields") or {}
     address, worktree, mine = effects.conversation_address(conv), f.get("worktree") or "", effects.lead_panes(t, live)[1]
     sub = {"conv": conv, "address": address if isinstance(address, str) else "", "worktree": worktree, "via": "ledger",
