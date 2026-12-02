@@ -34,6 +34,18 @@ In Rex (a stub `rex` that logs each call), `cos chief` opens the side pane besid
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open it costs a warning and the chief starts;
 an agy chief's doorbell rings the chief's pane, never the side pane.
+`cos side --open` runs against `tests/test_side.py`'s stateful fake Rex and a live chief record (the test's own pid with its start time) whose pane is `block:chief`.
+It finds the ledger by name under `COS_STATE` with no `LEDGER_DIR`, by an absolute directory over another `LEDGER_DIR`, by `./ledger`, by `LEDGER_DIR`, and with neither by the repo's `cos-<repo dir>`;
+each time it splits `block:chief` unfocused with `cos side <resolved ledger>` and prints `cos side: opened <block> beside <ledger>'s chief (block:chief)`.
+A live pane with the ledger's label is reused with no split, and a husk is closed and replaced.
+Two arguments or a flag exit 2 with its usage.
+It exits 1 with nothing on stdout and no split,
+its `cos side:` line naming the fix,
+for a ledger that does not exist and one with no `chief.json` (`cos chief`),
+an exited chief (`cos chief --resume` of its conversation and the previous one),
+a chief with no pane recorded (outside Rex: `cos side <ledger>` and the resume line),
+a pane Rex does not have (Rex's error, the pane may be gone, the same fixes),
+and `ps` failing.
 `cos chief --harness agy` runs agy (a stub) with `--add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions` before the caller's arguments,
 and no `CLAUDECODE`,
 `CLAUDE_CODE_SESSION_ID`,

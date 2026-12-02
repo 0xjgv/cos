@@ -25,7 +25,7 @@ from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
 from . import memory as chief_memory
-from .chief import launch as launch_chief, repo
+from .chief import launch as launch_chief, repo, side_open
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
@@ -287,11 +287,16 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
-        ("side", "<ledger>", "the chief's side pane: what needs you, and the open requests", "w", ("side <ledger>",), (
+        ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
+         ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal",
             "its keys decide the top item as `cos queue --next`'s do, through the same code",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
-            "it refuses inside an agent, as `cos decide` does")),
+            "it refuses inside an agent, as `cos decide` does",
+            "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
+            "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
+            "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
+            "to fix it")),
         ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
          "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
             "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
@@ -1611,6 +1616,8 @@ HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
+    if command == "side" and rest[:1] == ["--open"]:
+        return side_open(rest[1:])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":

@@ -2,6 +2,7 @@ import http.server
 import json
 import os
 import shlex
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import time
 import unittest
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
+from test_side import FAKE_REX  # noqa: E402  (the stateful fake Rex `cos side --open` meets)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,6 +231,92 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         result = self.cli("chief", "--report")
         self.launched(result)
         self.assertIn("cos chief: warning: no side pane: ", result.stderr)
+
+    def side_tab(self, blocks=None):
+        """tests/test_side.py's fake Rex: one tab holding the chief's pane, block:chief, and blocks
+        ({block: {"label": ..., "fg": its foreground program}}); each call is logged in its state."""
+        self.rex_state = self.root / "rex.json"
+        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"},
+                                                         **(blocks or {})}, "log": []}))
+        self.script("rex", FAKE_REX.format(python=sys.executable, state=str(self.rex_state)))
+
+    def rex_calls(self, *verb):
+        return [a for a in json.loads(self.rex_state.read_text())["log"] if a[:len(verb)] == list(verb)]
+
+    def test_side_open_splits_beside_the_live_chief_of_a_named_given_or_default_ledger(self):
+        ledger = os.path.realpath(self.root / "ledger")
+        self.record(pane="block:chief")
+        repo = self.root / "my repo"
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        bare = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        cases = (("by name", ["ledger"], dict(bare, COS_STATE=str(self.root)), self.root, ledger),
+                 ("by directory", [str(self.root / "ledger")], dict(self.env, LEDGER_DIR="/nonexistent"), self.root,
+                  ledger),
+                 ("by relative directory", ["./ledger"], bare, self.root, ledger),
+                 ("LEDGER_DIR", [], self.env, self.root, ledger),
+                 ("the repo's", [], dict(bare, COS_STATE=str(self.root / "state")), repo,
+                  os.path.realpath(self.root / "state/cos-myrepo")))
+        shutil.copytree(self.root / "ledger", self.root / "state/cos-myrepo")
+        for case, args, env, cwd, want in cases:
+            self.side_tab()
+            result = subprocess.run([*CLI, "side", "--open", *args], env=env, cwd=cwd, capture_output=True, text=True,
+                                    timeout=8)
+            self.assertEqual(result.returncode, 0, (case, result.stderr))
+            split, = self.rex_calls("split")
+            self.assertEqual(split[split.index("-b") + 1], "block:chief", case)
+            self.assertIn("--focus=false", split, case)
+            self.assertEqual(split[-3:], ["cos", "side", want], case)
+            block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
+            self.assertEqual(result.stdout, f"cos side: opened {block} beside {Path(want).name}'s chief (block:chief)\n",
+                             case)
+
+    def test_side_open_reuses_a_live_side_pane_and_replaces_a_husk(self):
+        self.record(pane="block:chief")
+        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "python3.9"}})
+        result = self.cli("side", "--open")
+        self.assertEqual((result.returncode, result.stdout),
+                         (0, "cos side: reused block:old beside ledger's chief (block:chief)\n"), result.stderr)
+        self.assertEqual((self.rex_calls("split"), self.rex_calls("block", "close")), ([], []))
+        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "zsh"}})
+        result = self.cli("side", "--open")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rex_calls("block", "close"), [["block", "close", "-s", "session:s", "block:old"]])
+        split, = self.rex_calls("split")
+        self.assertEqual(split[-3:], ["cos", "side", os.path.realpath(self.root / "ledger")])
+        block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
+        self.assertEqual(result.stdout, f"cos side: replaced {block} beside ledger's chief (block:chief)\n")
+
+    def test_side_open_refuses_without_a_live_chief_in_a_rex_pane_and_says_how_to_get_one(self):
+        self.side_tab()
+        ledger = shlex.quote(os.path.realpath(self.root / "ledger"))
+        resume = f"LEDGER_DIR={ledger} cos chief --resume old-chief"
+        for args, rc in ((["a", "b"], 2), (["--x"], 2)):
+            result = self.cli("side", "--open", *args)
+            self.assertEqual((result.returncode, result.stdout), (rc, ""))
+            self.assertIn("usage: cos side --open [<ledger>]", result.stderr)
+
+        def refused(*wants, args=()):
+            result = self.cli("side", "--open", *args)
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            self.assertTrue(result.stderr.startswith("cos side: "), result.stderr)
+            for want in wants:
+                self.assertIn(want, result.stderr)
+        refused("no ledger", "`cos chief`", args=[str(self.root / "nowhere")])
+        (self.root / "ledger").mkdir()
+        refused("records no chief", "`cos chief`")
+        self.record(live=False, pane="block:chief", previous="older")
+        refused("has exited", resume, f"LEDGER_DIR={ledger} cos chief --resume older")
+        # A chief started outside Rex: no pane to split beside.
+        self.record(pane=None)
+        refused("outside Rex", f"`cos side {ledger}`", resume)
+        # Rex does not know the chief's pane.
+        self.record(pane="block:gone")
+        refused("Rex has no pane block:gone", "block:gone may be gone", f"`cos side {ledger}`", resume)
+        self.assertEqual(self.rex_calls("split"), [])
+        self.record(pane="block:chief")
+        self.script("ps", "#!/bin/sh\nexit 2\n")
+        refused("cannot read whether")
+        self.assertEqual(self.rex_calls("split"), [])
 
     def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
         self.stub_agy()
