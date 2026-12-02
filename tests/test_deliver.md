@@ -21,6 +21,7 @@ no pane,
 or a bare shell with no status records,
 and no Reason session resumed with `claude --resume <id> -- <packet>` in a new tab of the Rex session `cos-sessions` (the session made once, then a tab in it),
 with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claude-*` directory,
+and none for one under `~/.claude` while `CLAUDE_CONFIG_DIR` is `~/.claude/`,
 failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
 Rex or Reason unread `unknown`, nothing done);

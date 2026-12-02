@@ -169,14 +169,16 @@ HELP = (
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec> --why <reason>] [--requires <skills>] [--check <cmd>] [--code-mode] "
-            "[--dry-run]",
+            "[--profile <name>|default] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
+            "[--check <cmd>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec> --why <reason>` sets the model and effort, "
             "within the limits in ~/.config/cos/limits.json",
             "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
+            "`--account <name>` runs a Claude lead on ~/.claude-<name>, `default` on ~/.claude; none: $COS_LEAD_CONFIG, "
+            "else $CLAUDE_CONFIG_DIR, else default",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
             "and `cos evidence` requires at the PR head",
@@ -411,7 +413,7 @@ ENV = """the environment cos reads
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
-                          (default $CLAUDE_CONFIG_DIR, then ~/.claude)
+                          (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
                           `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
@@ -1113,6 +1115,31 @@ def _launchd_domain(label):
 
 
 CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
+PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged poteto profile
+
+
+def _account_lines(config):
+    """(text, problem) per line on the Claude Code account config: its login, Reason and pstack, which a lead there
+    needs."""
+    def read(path):
+        try:
+            found = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    state, q = read(config / ".claude.json"), shlex.quote(str(config))
+    servers, plugins = state.get("mcpServers"), read(config / "plugins/installed_plugins.json").get("plugins")
+    # A missing pstack is a note: only a poteto lead needs it.
+    checks = ((state.get("oauthAccount"), True, "logged in",
+               f"not logged in, so a lead there stops at its first turn; run `CLAUDE_CONFIG_DIR={q} claude` and /login"),
+              (isinstance(servers, dict) and "reason-network" in servers, True, "on Reason Network",
+               "no reason-network MCP server, so cos cannot wake a lead there; run "
+               f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
+              (isinstance(plugins, dict) and PSTACK in plugins, False, f"{PSTACK} installed",
+               f"no {PSTACK} plugin, so a poteto lead there lacks pstack; run "
+               f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
+    return [(f"account {config}: {good if ok else bad}", need and not ok) for ok, need, good, bad in checks]
 
 
 def _launch_lines():
@@ -1152,11 +1179,16 @@ def _launch_lines():
         if not gaps:
             out.append((f"rex-agents launch: {', '.join(lacks)}", False))
 
+    # Besides this shell's config, each account a lead can run on: COS_LEAD_CONFIG and each ~/.claude-<name> holding
+    # .claude.json, which cos start --account <name> takes.
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     lead = os.environ.get("COS_LEAD_CONFIG")
-    for config in [home] + ([Path(lead)] if lead and Path(lead) != home else []):
+    accounts = ([Path(lead)] if lead else []) + sorted(f.parent for f in Path.home().glob(".claude-*/.claude.json"))
+    for config in dict.fromkeys([home, *accounts]):
         if not config.is_dir():
             continue
+        if config != home:
+            out += _account_lines(config)
         settings = config / "settings.json"
         try:
             hooks = json.loads(settings.read_text()).get("hooks") or {}
