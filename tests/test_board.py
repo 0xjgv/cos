@@ -75,7 +75,7 @@ class Board(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(t)]))
         self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
         self.admin.rows, self.admin.seen = [], []
-        threading.Thread(target=self.admin.serve_forever, daemon=True).start()
+        threading.Thread(target=self.admin.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.admin.server_close)
         self.addCleanup(self.admin.shutdown)
         bin_ = t / "bin"

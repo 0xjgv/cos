@@ -71,7 +71,7 @@ class Queue(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
         self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
-        threading.Thread(target=self.restate.serve_forever, daemon=True).start()
+        threading.Thread(target=self.restate.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.restate.server_close)
         self.addCleanup(self.restate.shutdown)
         restate = f"http://127.0.0.1:{self.restate.server_port}"

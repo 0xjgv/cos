@@ -163,7 +163,7 @@ CHIEF = "claude-code:chief-1"
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class AutoCloseTests(Wakes, unittest.TestCase):
     """A lead's ledger task closed on its machine, far, an ack delay after it was told its PR ended."""
-    ACK_S, DELIVER_S = "4", "30"
+    ACK_S, DELIVER_S = "3", "30"
 
     @classmethod
     def setUpClass(cls):

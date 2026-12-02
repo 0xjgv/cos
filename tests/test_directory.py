@@ -44,7 +44,7 @@ class DirectoryTests(unittest.TestCase):
     def setUp(self):
         self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
         self.admin.rows = []
-        threading.Thread(target=self.admin.serve_forever, daemon=True).start()
+        threading.Thread(target=self.admin.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.admin.server_close)
         self.addCleanup(self.admin.shutdown)
         temp = tempfile.TemporaryDirectory(prefix="cos-directory-test.")

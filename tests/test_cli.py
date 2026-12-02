@@ -68,7 +68,7 @@ class Admin(BaseHTTPRequestHandler):
 def admin(test, replies=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
     server.replies = replies or {}
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     test.addCleanup(server.server_close)
     test.addCleanup(server.shutdown)
     return f"http://127.0.0.1:{server.server_port}"
@@ -556,7 +556,7 @@ class DoctorTests(unittest.TestCase):
         self.replies = {}
         server = ThreadingHTTPServer(("127.0.0.1", 0), DoctorAdmin)
         server.replies = self.replies
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.up = f"http://127.0.0.1:{server.server_port}"
@@ -1770,7 +1770,7 @@ class WatchTests(unittest.TestCase):
         (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
         self.server.seen, self.server.replies = [], {}
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
