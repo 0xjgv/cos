@@ -1,1 +1,0 @@
-{"conversation_id":"4beebe37-b272-4dca-a34a-b6ed98f948fd","status":"SUCCESS","response":"","duration_seconds":24.006931,"num_turns":3,"usage":{"input_tokens":19966,"output_tokens":1404,"thinking_tokens":1279,"cache_read_tokens":0,"total_tokens":21370},"denied_actions":[{"action":"command","display_name":"Bash"}]}

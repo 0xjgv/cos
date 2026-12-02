@@ -1,2 +1,0 @@
-Preparing worktree (detached HEAD 3b2fb0d)
-HEAD is now at 3b2fb0d fix(tests): stop fixtures when the test runner exits

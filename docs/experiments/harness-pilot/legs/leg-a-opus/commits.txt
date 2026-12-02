@@ -1,2 +1,0 @@
-f5ff5da556a70b559de51d2110da036d94c21219 2026-12-02T13:00:33+01:00 Harness.stop(): tolerate killpg on a group whose leader just exited
-100fc42283188c10b3b0ade9ff300c029802b7eb 2026-12-02T12:23:51+01:00 Test harness children die with the test process, however it dies

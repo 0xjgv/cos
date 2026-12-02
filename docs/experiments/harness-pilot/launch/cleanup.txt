@@ -1,4 +1,0 @@
-== pilot-a
-rex-agents: No native agent identity. Run cleanup from the driver conversation.
-== pilot-b
-rex-agents: No native agent identity. Run cleanup from the driver conversation.

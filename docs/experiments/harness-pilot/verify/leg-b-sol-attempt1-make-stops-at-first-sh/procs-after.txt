@@ -1,3 +1,0 @@
-2026-12-02T12:05:07Z
-11563 19591 Wed Dec  2 13:05:02 2026     restate-server --no-logo
-30032     1 Sun Nov 29 09:21:18 2026     /opt/homebrew/bin/restate-server --no-logo

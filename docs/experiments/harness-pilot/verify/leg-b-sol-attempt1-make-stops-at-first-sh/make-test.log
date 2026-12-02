@@ -1,8 +1,0 @@
-python3.13 scripts/reflow.py --check README.md AGENTS.md tests/*.md changes/auto-close.md changes/chief-habits.md changes/claim-hook-multiline-push.md changes/cos-test-orphans.md changes/default-profile.md changes/doctor-daemon-drift.md changes/doctor-launch-checks.md changes/drain.md changes/feat-agy-chief.md changes/feat-sharpen-briefs.md changes/feat-stale-restart.md changes/install-launchd-keeps-env.md changes/lead-permission-mode.md changes/lead-playground.md changes/one-chief.md changes/poller-ended-backoff.md changes/profile-skills-on.md changes/prompt-policy.md changes/restart-hardening.md changes/revive-guards.md changes/revive-on-demand.md changes/rsi-phase0.md changes/serve-single-instance.md changes/skill-audit.md changes/split-shared-docs.md changes/stale-count.md changes/start-requires.md changes/subscriber-reader.md changes/two-machine-delivery.md changes/version-probe.md
-actions: ok
-changelog: ok
-cos-claim: ok
-cos-close: ok
-cos-evidence: ok
-FAIL: recover, far: exited 1 with 'cos-start: Reason cannot be read, so whether r's lead runs elsewhere is unknown'
-make: *** [test] Error 1

@@ -1,1 +1,0 @@
-Error: block target default not found: session has no windows
