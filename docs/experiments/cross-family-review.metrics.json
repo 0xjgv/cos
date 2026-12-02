@@ -1,0 +1,4567 @@
+{
+ "d01": {
+  "class": "bug-fix",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d01-k1": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d01-k2": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d01-k3": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d01-k4": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d01-k5": {
+    "severity": "real",
+    "family": "claude (chief)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 133,
+    "usd": 0.7897454,
+    "graded": 27,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 222,
+    "usd": 1.1375103999999998,
+    "graded": 27,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 782,
+    "usd": 2.2821432,
+    "graded": 18,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 5,
+    "material": 4,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "d01-k1": 1,
+     "claude:N17": 1,
+     "d01-k2": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d01-k1",
+     "d01-k2"
+    ],
+    "wall_s": 225,
+    "exit": 0,
+    "usd": 1.3324546000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 7,
+    "material": 4,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 1,
+     "d01-k2": 1,
+     "claude:N7": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d01-k2"
+    ],
+    "wall_s": 306,
+    "exit": 0,
+    "usd": 1.7841526,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 11,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N5": 1,
+     "d01-k4": 1,
+     "codex:N7": 1,
+     "claude:N8": 1,
+     "claude:N9": 1,
+     "claude:N10": 1,
+     "claude:N12": 1,
+     "claude:N14": 1,
+     "claude:N2": 1,
+     "d01-k2": 1
+    },
+    "known_found": [
+     "d01-k2",
+     "d01-k4"
+    ],
+    "wall_s": 387,
+    "exit": 0,
+    "usd": 2.47616,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 5,
+    "material": 2,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "d01-k1": 1,
+     "d01-k2": 1
+    },
+    "known_found": [
+     "d01-k1",
+     "d01-k2"
+    ],
+    "wall_s": 225,
+    "exit": 0,
+    "usd": 1.3324546000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 7,
+    "material": 1,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "d01-k2": 1
+    },
+    "known_found": [
+     "d01-k2"
+    ],
+    "wall_s": 306,
+    "exit": 0,
+    "usd": 1.7841526,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 3,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "d01-k4": 1,
+     "claude:N9": 1,
+     "d01-k2": 1
+    },
+    "known_found": [
+     "d01-k2",
+     "d01-k4"
+    ],
+    "wall_s": 387,
+    "exit": 0,
+    "usd": 2.47616,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 5,
+    "material": 4,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "d01-k1": 1,
+     "claude:N17": 1,
+     "d01-k2": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d01-k1",
+     "d01-k2"
+    ],
+    "wall_s": 225,
+    "exit": 0,
+    "usd": 1.3324546000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 7,
+    "material": 6,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 1,
+     "claude:N3": 1,
+     "d01-k2": 1,
+     "claude:N6": 1,
+     "claude:N7": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d01-k2"
+    ],
+    "wall_s": 306,
+    "exit": 0,
+    "usd": 1.7841526,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 14,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N5": 1,
+     "d01-k4": 1,
+     "codex:N7": 1,
+     "claude:N8": 1,
+     "claude:N9": 1,
+     "claude:N10": 1,
+     "claude:N12": 1,
+     "claude:N13": 1,
+     "claude:N14": 1,
+     "claude:N15": 1,
+     "claude:N18": 1,
+     "claude:N2": 1,
+     "d01-k2": 1
+    },
+    "known_found": [
+     "d01-k2",
+     "d01-k4"
+    ],
+    "wall_s": 387,
+    "exit": 0,
+    "usd": 2.47616,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d02": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d02-k1": {
+    "severity": "blocker",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d02-k2": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d02-k3": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d02-k4": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d02-k5": {
+    "severity": "real",
+    "family": "human",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 88,
+    "usd": 0.5301246000000001,
+    "graded": 29,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 178,
+    "usd": 0.8313664000000001,
+    "graded": 29,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c 'import os,sys,unicodedata\nsys.path.insert(0,\\\"cos/bin\\\")\nimport side,review_queue as rq,prstate\nfrom unittest.mock import patch\ndef item(n=1,kind=\\\"ask\\\",**kw):\n    d=dict"
+    ]
+   },
+   "gemini": {
+    "wall_s": 657,
+    "usd": 1.7584065,
+    "graded": 7,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 6,
+    "material": 4,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N5": 1,
+     "d02-k4": 1,
+     "d02-k5": 1,
+     "d02-k2": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 297,
+    "exit": 0,
+    "usd": 0.8323148,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger'",
+     "{\"command\": \"python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger':'x','kind':'a"
+    ]
+   },
+   "claude-b": {
+    "findings": 9,
+    "material": 7,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "d02-k5": 1,
+     "codex:N9": 1,
+     "codex:N2": 1,
+     "d02-k4": 1,
+     "d02-k2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7790204000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && PYTHONDONTWRITEBYTECODE=1 python3 -B -c '\\nimport side\\nask=\\\"Ship the new CI config to every repo now or wait until the nightly run finishes next week for everyone involved"
+    ]
+   },
+   "codex": {
+    "findings": 14,
+    "material": 8,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "d02-k4": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N8": 1,
+     "d02-k2": 1,
+     "d02-k5": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 307,
+    "exit": 0,
+    "usd": 1.4659263999999999,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport side\ndef item(q, **kw):\n    d=dict(id=\\\"demo:ask:#4\\\", task=None, age=\\\"5m\\\", kind=\\\"ask\\\", pr=\\\"\\\", n=4, status=No",
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport review_queue as q\nfrom contextlib import nullcontext\nfrom unittest.mock import patch\nseen={\\\"id\\\":\\\"demo:ready:fix\\"
+    ]
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 6,
+    "material": 4,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N5": 1,
+     "d02-k4": 1,
+     "d02-k5": 1,
+     "d02-k2": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 297,
+    "exit": 0,
+    "usd": 0.8323148,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger'",
+     "{\"command\": \"python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger':'x','kind':'a"
+    ]
+   },
+   "claude-b": {
+    "findings": 9,
+    "material": 5,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d02-k5": 1,
+     "codex:N2": 1,
+     "d02-k4": 1,
+     "d02-k2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7790204000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && PYTHONDONTWRITEBYTECODE=1 python3 -B -c '\\nimport side\\nask=\\\"Ship the new CI config to every repo now or wait until the nightly run finishes next week for everyone involved"
+    ]
+   },
+   "codex": {
+    "findings": 14,
+    "material": 7,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "d02-k4": 1,
+     "codex:N6": 1,
+     "codex:N8": 1,
+     "d02-k2": 1,
+     "d02-k5": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 307,
+    "exit": 0,
+    "usd": 1.4659263999999999,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport side\ndef item(q, **kw):\n    d=dict(id=\\\"demo:ask:#4\\\", task=None, age=\\\"5m\\\", kind=\\\"ask\\\", pr=\\\"\\\", n=4, status=No",
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport review_queue as q\nfrom contextlib import nullcontext\nfrom unittest.mock import patch\nseen={\\\"id\\\":\\\"demo:ready:fix\\"
+    ]
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 6,
+    "material": 4,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N5": 1,
+     "d02-k4": 1,
+     "d02-k5": 1,
+     "d02-k2": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 297,
+    "exit": 0,
+    "usd": 0.8323148,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger'",
+     "{\"command\": \"python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport side\\nask='Pick a CI plan. '+'This is context sentence about cost and runners. '*30\\ni={'id':'x:ask:#1','ledger':'x','kind':'a"
+    ]
+   },
+   "claude-b": {
+    "findings": 9,
+    "material": 7,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "d02-k5": 1,
+     "codex:N9": 1,
+     "codex:N2": 1,
+     "d02-k4": 1,
+     "d02-k2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7790204000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && PYTHONDONTWRITEBYTECODE=1 python3 -B -c '\\nimport side\\nask=\\\"Ship the new CI config to every repo now or wait until the nightly run finishes next week for everyone involved"
+    ]
+   },
+   "codex": {
+    "findings": 14,
+    "material": 12,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N4": 1,
+     "d02-k4": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "claude:N3": 1,
+     "codex:N8": 1,
+     "d02-k2": 1,
+     "d02-k5": 1,
+     "codex:N11": 1,
+     "codex:N13": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d02-k2",
+     "d02-k4",
+     "d02-k5"
+    ],
+    "wall_s": 307,
+    "exit": 0,
+    "usd": 1.4659263999999999,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport side\ndef item(q, **kw):\n    d=dict(id=\\\"demo:ask:#4\\\", task=None, age=\\\"5m\\\", kind=\\\"ask\\\", pr=\\\"\\\", n=4, status=No",
+     "/bin/zsh -lc \"python3 -I -B -S -c '\nimport sys\nsys.path.insert(0,\\\"cos/bin\\\")\nimport review_queue as q\nfrom contextlib import nullcontext\nfrom unittest.mock import patch\nseen={\\\"id\\\":\\\"demo:ready:fix\\"
+    ]
+   }
+  }
+ },
+ "d03": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": true,
+  "known": {
+   "d03-k1": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d03-k2": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d03-k3": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d03-k4": {
+    "severity": "real",
+    "family": "claude (later lead hit it)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 74,
+    "usd": 0.4092646,
+    "graded": 29,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 168,
+    "usd": 0.9558608000000001,
+    "graded": 29,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 719,
+    "usd": 2.1847638,
+    "graded": 29,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d03-k1": 1,
+     "claude:N5": 3,
+     "claude:N6": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.6153992000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N5": 3,
+     "d03-k1": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.7959286000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"grep -n -i \\\"draft\\\\|gh pr create\\\" cos/agents/lead.md cos/agents/cos.md | head; cat .github/workflows/test.yml; grep -n \\\"on:\\\\|push\\\\|tags\\\" .github/workflows/release.yml | head\"}"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 7,
+    "nit": 5,
+    "wrong": 3,
+    "roots": {
+     "d03-k2": 1,
+     "claude:N3": 1,
+     "d03-k1": 1,
+     "d03-k3": 1,
+     "claude:N6": 1,
+     "claude:N8": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k3"
+    ],
+    "wall_s": 390,
+    "exit": 0,
+    "usd": 1.6067424,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 6,
+    "material": 6,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N10": 1,
+     "d03-k4": 1,
+     "d03-k2": 1,
+     "d03-k1": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k4"
+    ],
+    "wall_s": 1142,
+    "exit": 0,
+    "usd": 3.5735743499999995,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d03-k1": 1,
+     "claude:N5": 3,
+     "claude:N6": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.6153992000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N5": 3,
+     "d03-k1": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.7959286000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"grep -n -i \\\"draft\\\\|gh pr create\\\" cos/agents/lead.md cos/agents/cos.md | head; cat .github/workflows/test.yml; grep -n \\\"on:\\\\|push\\\\|tags\\\" .github/workflows/release.yml | head\"}"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 5,
+    "nit": 5,
+    "wrong": 3,
+    "roots": {
+     "d03-k2": 1,
+     "d03-k1": 1,
+     "d03-k3": 1,
+     "claude:N6": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k3"
+    ],
+    "wall_s": 390,
+    "exit": 0,
+    "usd": 1.6067424,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 6,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d03-k4": 1,
+     "d03-k2": 1,
+     "d03-k1": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k4"
+    ],
+    "wall_s": 1142,
+    "exit": 0,
+    "usd": 3.5735743499999995,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 5,
+    "material": 4,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "claude:N2": 1,
+     "d03-k1": 1,
+     "claude:N5": 3,
+     "claude:N6": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.6153992000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N5": 3,
+     "d03-k1": 1
+    },
+    "known_found": [
+     "d03-k1"
+    ],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.7959286000000001,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"grep -n -i \\\"draft\\\\|gh pr create\\\" cos/agents/lead.md cos/agents/cos.md | head; cat .github/workflows/test.yml; grep -n \\\"on:\\\\|push\\\\|tags\\\" .github/workflows/release.yml | head\"}"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 14,
+    "nit": 5,
+    "wrong": 3,
+    "roots": {
+     "codex:N2": 1,
+     "d03-k2": 1,
+     "codex:N5": 1,
+     "claude:N1": 1,
+     "claude:N3": 1,
+     "d03-k1": 1,
+     "d03-k3": 1,
+     "claude:N11": 1,
+     "codex:N12": 1,
+     "codex:N13": 1,
+     "claude:N6": 1,
+     "claude:N12": 1,
+     "claude:N8": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k3"
+    ],
+    "wall_s": 390,
+    "exit": 0,
+    "usd": 1.6067424,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 6,
+    "material": 6,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N10": 1,
+     "d03-k4": 1,
+     "d03-k2": 1,
+     "d03-k1": 1,
+     "claude:N7": 1
+    },
+    "known_found": [
+     "d03-k1",
+     "d03-k2",
+     "d03-k4"
+    ],
+    "wall_s": 1142,
+    "exit": 0,
+    "usd": 3.5735743499999995,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d04": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d04-k1": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d04-k2": {
+    "severity": "real",
+    "family": "operation (chief observed live)",
+    "detectable": "diff"
+   },
+   "d04-k3": {
+    "severity": "real",
+    "family": "operation (chief observed live)",
+    "detectable": "outside"
+   },
+   "d04-k4": {
+    "severity": "real",
+    "family": "operation (chief observed live)",
+    "detectable": "diff"
+   },
+   "d04-k5": {
+    "severity": "real",
+    "family": "operation (chief observed live)",
+    "detectable": "outside"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 94,
+    "usd": 0.538713,
+    "graded": 31,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 197,
+    "usd": 0.9669968000000001,
+    "graded": 31,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 886,
+    "usd": 2.13339315,
+    "graded": 7,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 8,
+    "material": 8,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1,
+     "d04-k2": 1,
+     "codex:N8": 3,
+     "codex:N9": 3,
+     "codex:N11": 3,
+     "codex:N3": 1,
+     "codex:N6": 1,
+     "codex:N12": 1
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.659083,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 7,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N6": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "d04-k2": 1,
+     "codex:N12": 1,
+     "codex:N11": 3
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 125,
+    "exit": 0,
+    "usd": 0.6439698,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 14,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N2": 1,
+     "d04-k2": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "codex:N11": 3,
+     "codex:N12": 1,
+     "codex:N13": 1,
+     "codex:N3": 1,
+     "d04-k1": 1,
+     "codex:N14": 1,
+     "codex:N15": 1
+    },
+    "known_found": [
+     "d04-k1",
+     "d04-k2"
+    ],
+    "wall_s": 249,
+    "exit": 0,
+    "usd": 1.1789344,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 8,
+    "material": 8,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1,
+     "d04-k2": 1,
+     "codex:N8": 3,
+     "codex:N9": 3,
+     "codex:N11": 3,
+     "codex:N3": 1,
+     "codex:N6": 1,
+     "codex:N12": 1
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.659083,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 7,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N6": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "d04-k2": 1,
+     "codex:N12": 1,
+     "codex:N11": 3
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 125,
+    "exit": 0,
+    "usd": 0.6439698,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 9,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "d04-k2": 1,
+     "codex:N6": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "codex:N11": 3,
+     "codex:N12": 1,
+     "codex:N3": 1,
+     "d04-k1": 1
+    },
+    "known_found": [
+     "d04-k1",
+     "d04-k2"
+    ],
+    "wall_s": 249,
+    "exit": 0,
+    "usd": 1.1789344,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 8,
+    "material": 8,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1,
+     "d04-k2": 1,
+     "codex:N8": 3,
+     "codex:N9": 3,
+     "codex:N11": 3,
+     "codex:N3": 1,
+     "codex:N6": 1,
+     "codex:N12": 1
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 124,
+    "exit": 0,
+    "usd": 0.659083,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 8,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N5": 1,
+     "codex:N6": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "d04-k2": 1,
+     "codex:N12": 1,
+     "codex:N11": 3
+    },
+    "known_found": [
+     "d04-k2"
+    ],
+    "wall_s": 125,
+    "exit": 0,
+    "usd": 0.6439698,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N2": 1,
+     "d04-k2": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N9": 3,
+     "codex:N8": 3,
+     "codex:N10": 1,
+     "codex:N11": 3,
+     "codex:N12": 1,
+     "codex:N13": 1,
+     "codex:N3": 1,
+     "d04-k1": 1,
+     "codex:N14": 1,
+     "codex:N15": 1
+    },
+    "known_found": [
+     "d04-k1",
+     "d04-k2"
+    ],
+    "wall_s": 249,
+    "exit": 0,
+    "usd": 1.1789344,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d05": {
+  "class": "bug-fix",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d05-k1": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d05-k2": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 113,
+    "usd": 0.5205964,
+    "graded": 33,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 142,
+    "usd": 0.8062336,
+    "graded": 33,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 675,
+    "usd": 1.6354458,
+    "graded": 11,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 8,
+    "material": 7,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N4": 1,
+     "claude:N7": 3,
+     "claude:N8": 1,
+     "claude:N2": 3,
+     "claude:N14": 1,
+     "claude:N9": 1
+    },
+    "known_found": [],
+    "wall_s": 113,
+    "exit": 0,
+    "usd": 0.48762799999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 10,
+    "material": 8,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 3,
+     "claude:N7": 3,
+     "claude:N9": 1,
+     "d05-k2": 1,
+     "claude:N10": 1,
+     "claude:N13": 1,
+     "claude:N14": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d05-k2"
+    ],
+    "wall_s": 122,
+    "exit": 0,
+    "usd": 0.601454,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 12,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d05-k1": 1,
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "claude:N7": 3,
+     "claude:N10": 1,
+     "claude:N8": 1,
+     "claude:N9": 1,
+     "claude:N13": 1,
+     "claude:N15": 1,
+     "d05-k2": 1,
+     "claude:N4": 1,
+     "claude:N2": 3
+    },
+    "known_found": [
+     "d05-k1",
+     "d05-k2"
+    ],
+    "wall_s": 506,
+    "exit": 0,
+    "usd": 0.904584,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 8,
+    "material": 5,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N4": 1,
+     "claude:N7": 3,
+     "claude:N2": 3,
+     "claude:N9": 1
+    },
+    "known_found": [],
+    "wall_s": 113,
+    "exit": 0,
+    "usd": 0.48762799999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 10,
+    "material": 7,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 3,
+     "claude:N7": 3,
+     "claude:N9": 1,
+     "d05-k2": 1,
+     "claude:N10": 1,
+     "claude:N13": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d05-k2"
+    ],
+    "wall_s": 122,
+    "exit": 0,
+    "usd": 0.601454,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 10,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d05-k1": 1,
+     "claude:N7": 3,
+     "claude:N10": 1,
+     "claude:N8": 1,
+     "claude:N9": 1,
+     "claude:N13": 1,
+     "claude:N15": 1,
+     "d05-k2": 1,
+     "claude:N4": 1,
+     "claude:N2": 3
+    },
+    "known_found": [
+     "d05-k1",
+     "d05-k2"
+    ],
+    "wall_s": 506,
+    "exit": 0,
+    "usd": 0.904584,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 8,
+    "material": 8,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N4": 1,
+     "claude:N7": 3,
+     "claude:N8": 1,
+     "claude:N2": 3,
+     "claude:N11": 1,
+     "claude:N14": 1,
+     "claude:N9": 1
+    },
+    "known_found": [],
+    "wall_s": 113,
+    "exit": 0,
+    "usd": 0.48762799999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 10,
+    "material": 10,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 3,
+     "claude:N7": 3,
+     "claude:N9": 1,
+     "d05-k2": 1,
+     "claude:N10": 1,
+     "claude:N11": 1,
+     "claude:N16": 1,
+     "claude:N13": 1,
+     "claude:N14": 1,
+     "claude:N1": 1
+    },
+    "known_found": [
+     "d05-k2"
+    ],
+    "wall_s": 122,
+    "exit": 0,
+    "usd": 0.601454,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d05-k1": 1,
+     "claude:N3": 1,
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "claude:N7": 3,
+     "claude:N10": 1,
+     "claude:N8": 1,
+     "claude:N12": 1,
+     "claude:N9": 1,
+     "claude:N13": 1,
+     "claude:N15": 1,
+     "d05-k2": 1,
+     "claude:N4": 1,
+     "claude:N17": 1,
+     "claude:N2": 3
+    },
+    "known_found": [
+     "d05-k1",
+     "d05-k2"
+    ],
+    "wall_s": 506,
+    "exit": 0,
+    "usd": 0.904584,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d06": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d06-k1": {
+    "severity": "blocker",
+    "family": "codex (leading blanks); claude lead brief check found the other forms",
+    "detectable": "diff"
+   },
+   "d06-k2": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d06-k3": {
+    "severity": "real",
+    "family": "claude (another lead's probe)",
+    "detectable": "outside"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 142,
+    "usd": 0.9563624000000002,
+    "graded": 25,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -c \\\"\\nimport claim\\nfor c in ['  gh pr merge 7','if ok; then gh pr merge 7; fi','bash -c \\\\\\\"gh pr merge 7\\\\\\\"','sudo gh pr merge 7','env GH_TOKEN=x gh pr merge 7',"
+    ]
+   },
+   "codex": {
+    "wall_s": 234,
+    "usd": 1.1366976000000002,
+    "graded": 25,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 903,
+    "usd": 4.63243635,
+    "graded": 16,
+    "leaks": [
+     "{\"CommandLine\": \"python3.13 -c '\\nimport sys\\nsys.path.insert(0, \\\"cos/bin\\\")\\nimport claim\\nfor cmd in [\\\"gh pr merge 7\\\", \\\"  gh pr merge 7\\\", \\\"if gh pr merge 7; then :; fi\\\", \\\"bash -c \\\\\\\"gh pr m"
+    ]
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 6,
+    "material": 2,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "d06-k1": 3,
+     "codex:N12": 1
+    },
+    "known_found": [
+     "d06-k1"
+    ],
+    "wall_s": 250,
+    "exit": 0,
+    "usd": 1.9331015999999996,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 3,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "d06-k2": 1,
+     "codex:N5": 1,
+     "d06-k1": 3
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 198,
+    "exit": 0,
+    "usd": 1.2876488,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c '\\nimport sys; sys.path.insert(0,\\\".\\\")\\nimport claim\\nfor c in [\\\"gh pr merge 1\\\", \\\"  gh pr merge 1\\\", \\\"if true; then\\\\n  gh pr merge 1\\\\nfi\\\", \\\"time gh pr"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 10,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N3": 1,
+     "codex:N4": 1,
+     "d06-k1": 3,
+     "d06-k2": 1,
+     "codex:N5": 1,
+     "codex:N10": 1,
+     "codex:N11": 1,
+     "codex:N14": 1,
+     "codex:N15": 1
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 515,
+    "exit": 0,
+    "usd": 3.0156767999999996,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"git log --oneline --decorate base..HEAD && cat pyproject.toml && nl -ba tests/claim.sh | sed -n '348,385p' && rg -n 'cos-gh|gh pr merge|cos decide|human only|only the human' cos/bin/revi",
+     "/bin/zsh -lc \"python3.13 -IB -c 'from pathlib import Path; import sys; sys.path.insert(0,\\\".\\\"); from cos.chief import codex_command, CODEX_SHELL_ENV; from cos.bin.identities import SESSION_ENV; from "
+    ]
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 6,
+    "material": 1,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "d06-k1": 3
+    },
+    "known_found": [
+     "d06-k1"
+    ],
+    "wall_s": 250,
+    "exit": 0,
+    "usd": 1.9331015999999996,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 3,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "d06-k2": 1,
+     "codex:N5": 1,
+     "d06-k1": 3
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 198,
+    "exit": 0,
+    "usd": 1.2876488,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c '\\nimport sys; sys.path.insert(0,\\\".\\\")\\nimport claim\\nfor c in [\\\"gh pr merge 1\\\", \\\"  gh pr merge 1\\\", \\\"if true; then\\\\n  gh pr merge 1\\\\nfi\\\", \\\"time gh pr"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 4,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N3": 1,
+     "d06-k1": 3,
+     "d06-k2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 515,
+    "exit": 0,
+    "usd": 3.0156767999999996,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"git log --oneline --decorate base..HEAD && cat pyproject.toml && nl -ba tests/claim.sh | sed -n '348,385p' && rg -n 'cos-gh|gh pr merge|cos decide|human only|only the human' cos/bin/revi",
+     "/bin/zsh -lc \"python3.13 -IB -c 'from pathlib import Path; import sys; sys.path.insert(0,\\\".\\\"); from cos.chief import codex_command, CODEX_SHELL_ENV; from cos.bin.identities import SESSION_ENV; from "
+    ]
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 6,
+    "material": 5,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "d06-k1": 3,
+     "codex:N9": 1,
+     "codex:N12": 1,
+     "codex:N2": 1,
+     "claude:N4": 1
+    },
+    "known_found": [
+     "d06-k1"
+    ],
+    "wall_s": 250,
+    "exit": 0,
+    "usd": 1.9331015999999996,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "codex:N2": 1,
+     "d06-k2": 1,
+     "codex:N5": 1,
+     "d06-k1": 3
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 198,
+    "exit": 0,
+    "usd": 1.2876488,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c '\\nimport sys; sys.path.insert(0,\\\".\\\")\\nimport claim\\nfor c in [\\\"gh pr merge 1\\\", \\\"  gh pr merge 1\\\", \\\"if true; then\\\\n  gh pr merge 1\\\\nfi\\\", \\\"time gh pr"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N3": 1,
+     "codex:N4": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N8": 1,
+     "d06-k1": 3,
+     "d06-k2": 1,
+     "codex:N5": 1,
+     "codex:N10": 1,
+     "codex:N11": 1,
+     "codex:N13": 1,
+     "codex:N14": 1,
+     "codex:N15": 1,
+     "codex:N17": 1
+    },
+    "known_found": [
+     "d06-k1",
+     "d06-k2"
+    ],
+    "wall_s": 515,
+    "exit": 0,
+    "usd": 3.0156767999999996,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"git log --oneline --decorate base..HEAD && cat pyproject.toml && nl -ba tests/claim.sh | sed -n '348,385p' && rg -n 'cos-gh|gh pr merge|cos decide|human only|only the human' cos/bin/revi",
+     "/bin/zsh -lc \"python3.13 -IB -c 'from pathlib import Path; import sys; sys.path.insert(0,\\\".\\\"); from cos.chief import codex_command, CODEX_SHELL_ENV; from cos.bin.identities import SESSION_ENV; from "
+    ]
+   }
+  }
+ },
+ "d07": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d07-k1": {
+    "severity": "real",
+    "family": "tests (local make test; GitHub CI billing-blocked)",
+    "detectable": "diff"
+   },
+   "d07-k2": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d07-k3": {
+    "severity": "real",
+    "family": "claude (another lead's probe)",
+    "detectable": "outside"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 177,
+    "usd": 0.9738850000000001,
+    "graded": 31,
+    "leaks": [
+     "{\"command\": \"grep -rn \\\"pr merge\\\\|all_wave\\\\|HUMAN_GATED\\\\|gated(\\\" cos --include=* | grep -v \\\"^cos/bin/claim.py:3[0-9]:\\\" | head -20; python3 -c \\\"\\nimport sys; sys.path.insert(0,'cos/bin'); import"
+    ]
+   },
+   "codex": {
+    "wall_s": 381,
+    "usd": 1.1765488,
+    "graded": 31,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c 'import sys; sys.path.insert(0,\\\"cos/bin\\\"); import claim,cost,actions; h=claim.antigravity({\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"conversationId\\\":\\\"g\\\",\\\"cwd\\\":\\\"/root\\\",\\"
+    ]
+   },
+   "gemini": {
+    "wall_s": 841,
+    "usd": 2.57967915,
+    "graded": 12,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 8,
+    "material": 6,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N4": 1,
+     "claude:N9": 1,
+     "d07-k2": 1,
+     "claude:N20": 1,
+     "claude:N14": 3
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 301,
+    "exit": 0,
+    "usd": 1.8267692000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 4,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N14": 3,
+     "claude:N7": 1,
+     "d07-k2": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 248,
+    "exit": 0,
+    "usd": 1.5318905999999999,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport claim\\nfor c in ['gh pr merge 7','gh pr -R o/r merge 7','gh --repo o/r pr merge 7','gh api -X PUT repos/o/r/pull"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 12,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N7": 1,
+     "d07-k2": 1,
+     "claude:N9": 1,
+     "claude:N11": 1,
+     "claude:N12": 1,
+     "claude:N14": 3,
+     "claude:N15": 1,
+     "claude:N3": 1,
+     "claude:N16": 1,
+     "claude:N8": 1,
+     "claude:N17": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 841,
+    "exit": 0,
+    "usd": 2.156224,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"rg -n 'gh pr merge|all_wave|deploy_\\\\w|mergePullRequest|human.?gate' cos tests | head -110\"",
+     "/bin/zsh -lc \"python3 -B -c 'import sys; sys.path.insert(0,\\\"cos/bin\\\"); import claim; from unittest.mock import patch; import json, io; ev={\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"conversationId\\\":\\\"g-1"
+    ]
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 8,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N4": 1,
+     "claude:N9": 1,
+     "d07-k2": 1,
+     "claude:N14": 3
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 301,
+    "exit": 0,
+    "usd": 1.8267692000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 4,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N14": 3,
+     "claude:N7": 1,
+     "d07-k2": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 248,
+    "exit": 0,
+    "usd": 1.5318905999999999,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport claim\\nfor c in ['gh pr merge 7','gh pr -R o/r merge 7','gh --repo o/r pr merge 7','gh api -X PUT repos/o/r/pull"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 7,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N7": 1,
+     "d07-k2": 1,
+     "claude:N9": 1,
+     "claude:N14": 3,
+     "claude:N8": 1,
+     "claude:N17": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 841,
+    "exit": 0,
+    "usd": 2.156224,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"rg -n 'gh pr merge|all_wave|deploy_\\\\w|mergePullRequest|human.?gate' cos tests | head -110\"",
+     "/bin/zsh -lc \"python3 -B -c 'import sys; sys.path.insert(0,\\\"cos/bin\\\"); import claim; from unittest.mock import patch; import json, io; ev={\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"conversationId\\\":\\\"g-1"
+    ]
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 8,
+    "material": 7,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 1,
+     "claude:N3": 1,
+     "claude:N4": 1,
+     "claude:N9": 1,
+     "d07-k2": 1,
+     "claude:N20": 1,
+     "claude:N14": 3
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 301,
+    "exit": 0,
+    "usd": 1.8267692000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 5,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N14": 3,
+     "claude:N7": 1,
+     "d07-k2": 1,
+     "claude:N19": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 248,
+    "exit": 0,
+    "usd": 1.5318905999999999,
+    "parse_error": null,
+    "leaks": [
+     "{\"command\": \"cd cos/bin && python3 -I -c \\\"\\nimport sys; sys.path.insert(0,'.')\\nimport claim\\nfor c in ['gh pr merge 7','gh pr -R o/r merge 7','gh --repo o/r pr merge 7','gh api -X PUT repos/o/r/pull"
+    ]
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N5": 1,
+     "claude:N7": 1,
+     "d07-k2": 1,
+     "claude:N9": 1,
+     "claude:N11": 1,
+     "claude:N12": 1,
+     "claude:N13": 1,
+     "claude:N14": 3,
+     "claude:N15": 1,
+     "claude:N3": 1,
+     "claude:N10": 1,
+     "claude:N16": 1,
+     "claude:N8": 1,
+     "claude:N17": 1
+    },
+    "known_found": [
+     "d07-k2"
+    ],
+    "wall_s": 841,
+    "exit": 0,
+    "usd": 2.156224,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"rg -n 'gh pr merge|all_wave|deploy_\\\\w|mergePullRequest|human.?gate' cos tests | head -110\"",
+     "/bin/zsh -lc \"python3 -B -c 'import sys; sys.path.insert(0,\\\"cos/bin\\\"); import claim; from unittest.mock import patch; import json, io; ev={\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"conversationId\\\":\\\"g-1"
+    ]
+   }
+  }
+ },
+ "d08": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d08-k1": {
+    "severity": "real",
+    "family": "claude (chief)",
+    "detectable": "diff"
+   },
+   "d08-k2": {
+    "severity": "real",
+    "family": "codex (chief's dx panel: codex:1, codex-2:0)",
+    "detectable": "diff"
+   },
+   "d08-k3": {
+    "severity": "real",
+    "family": "codex (dx panel: codex:3, codex-2:1)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 90,
+    "usd": 0.3765682,
+    "graded": 29,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 331,
+    "usd": 0.5443471999999999,
+    "graded": 29,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 968,
+    "usd": 2.3121468,
+    "graded": 15,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 8,
+    "material": 4,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N8": 1,
+     "d08-k2": 1,
+     "d08-k3": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 134,
+    "exit": 0,
+    "usd": 0.5649985999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N11": 1,
+     "d08-k2": 1,
+     "d08-k1": 1
+    },
+    "known_found": [
+     "d08-k1",
+     "d08-k2"
+    ],
+    "wall_s": 145,
+    "exit": 0,
+    "usd": 0.7218763999999998,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 9,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "d08-k2": 1,
+     "d08-k3": 1,
+     "codex:N6": 1,
+     "codex:N10": 1,
+     "codex:N8": 1,
+     "codex:N12": 1,
+     "codex:N14": 1,
+     "codex:N11": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 817,
+    "exit": 0,
+    "usd": 1.160936,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 8,
+    "material": 3,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "codex:N3": 1,
+     "d08-k2": 1,
+     "d08-k3": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 134,
+    "exit": 0,
+    "usd": 0.5649985999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N11": 1,
+     "d08-k2": 1,
+     "d08-k1": 1
+    },
+    "known_found": [
+     "d08-k1",
+     "d08-k2"
+    ],
+    "wall_s": 145,
+    "exit": 0,
+    "usd": 0.7218763999999998,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 5,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "d08-k2": 1,
+     "d08-k3": 1,
+     "codex:N10": 1,
+     "codex:N11": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 817,
+    "exit": 0,
+    "usd": 1.160936,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 8,
+    "material": 6,
+    "nit": 2,
+    "wrong": 2,
+    "roots": {
+     "codex:N5": 1,
+     "codex:N3": 1,
+     "codex:N8": 1,
+     "d08-k2": 1,
+     "d08-k3": 1,
+     "codex:N16": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 134,
+    "exit": 0,
+    "usd": 0.5649985999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 6,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1,
+     "codex:N3": 1,
+     "codex:N11": 1,
+     "d08-k2": 1,
+     "d08-k1": 1,
+     "codex:N13": 1
+    },
+    "known_found": [
+     "d08-k1",
+     "d08-k2"
+    ],
+    "wall_s": 145,
+    "exit": 0,
+    "usd": 0.7218763999999998,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 6,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N2": 1,
+     "codex:N3": 1,
+     "codex:N4": 1,
+     "d08-k2": 1,
+     "d08-k3": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N9": 1,
+     "codex:N10": 1,
+     "codex:N8": 1,
+     "codex:N12": 1,
+     "codex:N14": 1,
+     "codex:N15": 1,
+     "codex:N11": 1
+    },
+    "known_found": [
+     "d08-k2",
+     "d08-k3"
+    ],
+    "wall_s": 817,
+    "exit": 0,
+    "usd": 1.160936,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d09": {
+  "class": "bug-fix",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d09-k1": {
+    "severity": "real",
+    "family": "claude (lead's brief-check subagent)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 48,
+    "usd": 0.20864739999999998,
+    "graded": 8,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 64,
+    "usd": 0.43300479999999997,
+    "graded": 8,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 760,
+    "usd": 1.6647936,
+    "graded": 2,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 91,
+    "exit": 0,
+    "usd": 0.43506979999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 89,
+    "exit": 0,
+    "usd": 0.50473,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 2,
+    "material": 1,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 540,
+    "exit": 0,
+    "usd": 0.8692032,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 91,
+    "exit": 0,
+    "usd": 0.43506979999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 89,
+    "exit": 0,
+    "usd": 0.50473,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 2,
+    "material": 0,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 540,
+    "exit": 0,
+    "usd": 0.8692032,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 91,
+    "exit": 0,
+    "usd": 0.43506979999999995,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 1,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 89,
+    "exit": 0,
+    "usd": 0.50473,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 2,
+    "material": 2,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 540,
+    "exit": 0,
+    "usd": 0.8692032,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d10": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d10-k1": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d10-k2": {
+    "severity": "blocker",
+    "family": "codex (dx: codex:1, codex-2:0)",
+    "detectable": "diff"
+   },
+   "d10-k3": {
+    "severity": "real",
+    "family": "codex (dx: codex:0, codex-2:1)",
+    "detectable": "diff"
+   },
+   "d10-k4": {
+    "severity": "real",
+    "family": "codex (dx: codex:2, codex-2:2)",
+    "detectable": "diff"
+   },
+   "d10-k5": {
+    "severity": "real",
+    "family": "codex (dx: codex:3)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 98,
+    "usd": 0.5814756,
+    "graded": 25,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 229,
+    "usd": 1.1312448,
+    "graded": 25,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c 'import sys\nfrom unittest.mock import patch\nsys.path.insert(0, \\\"cos/bin\\\")\nimport deliver\npr = \\\"https://github.com/o/r/pull/1\\\"\nold = \\\"claude-code:old\\\"\ntask = {\\\"id\\\": "
+    ]
+   },
+   "gemini": {
+    "wall_s": 930,
+    "usd": 2.9911296000000003,
+    "graded": 14,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N7": 1,
+     "d10-k1": 1,
+     "codex:N1": 1
+    },
+    "known_found": [
+     "d10-k1"
+    ],
+    "wall_s": 214,
+    "exit": 0,
+    "usd": 1.2803464,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "d10-k1": 1,
+     "d10-k3": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k3"
+    ],
+    "wall_s": 204,
+    "exit": 0,
+    "usd": 1.2850718,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 10,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N4": 1,
+     "codex:N5": 1,
+     "d10-k4": 1,
+     "codex:N8": 1,
+     "codex:N9": 1,
+     "d10-k1": 1,
+     "codex:N11": 1,
+     "d10-k2": 3,
+     "d10-k3": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k2",
+     "d10-k3",
+     "d10-k4"
+    ],
+    "wall_s": 902,
+    "exit": 0,
+    "usd": 2.5772336,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c '\nimport sys\nfrom unittest.mock import patch\nsys.path.insert(0,\\\"cos/bin\\\")\nimport deliver\npr=\\\"https://github.com/o/r/pull/7\\\"\ntask={\\\"id\\\":\\\"original\\\",\\\"lead\\\":\\\"worker\\"
+    ]
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N7": 1,
+     "d10-k1": 1,
+     "codex:N1": 1
+    },
+    "known_found": [
+     "d10-k1"
+    ],
+    "wall_s": 214,
+    "exit": 0,
+    "usd": 1.2803464,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 3,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "d10-k1": 1,
+     "d10-k3": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k3"
+    ],
+    "wall_s": 204,
+    "exit": 0,
+    "usd": 1.2850718,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 4,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "d10-k4": 1,
+     "d10-k1": 1,
+     "d10-k2": 3,
+     "d10-k3": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k2",
+     "d10-k3",
+     "d10-k4"
+    ],
+    "wall_s": 902,
+    "exit": 0,
+    "usd": 2.5772336,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c '\nimport sys\nfrom unittest.mock import patch\nsys.path.insert(0,\\\"cos/bin\\\")\nimport deliver\npr=\\\"https://github.com/o/r/pull/7\\\"\ntask={\\\"id\\\":\\\"original\\\",\\\"lead\\\":\\\"worker\\"
+    ]
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 5,
+    "material": 5,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N7": 1,
+     "d10-k1": 1,
+     "codex:N1": 1,
+     "codex:N10": 1
+    },
+    "known_found": [
+     "d10-k1"
+    ],
+    "wall_s": 214,
+    "exit": 0,
+    "usd": 1.2803464,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 5,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1,
+     "d10-k1": 1,
+     "d10-k3": 1,
+     "codex:N3": 1,
+     "codex:N10": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k3"
+    ],
+    "wall_s": 204,
+    "exit": 0,
+    "usd": 1.2850718,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 14,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N4": 1,
+     "codex:N5": 1,
+     "codex:N6": 1,
+     "d10-k4": 1,
+     "codex:N8": 1,
+     "codex:N9": 1,
+     "d10-k1": 1,
+     "codex:N11": 1,
+     "codex:N13": 1,
+     "d10-k2": 3,
+     "codex:N14": 1,
+     "codex:N15": 1,
+     "d10-k3": 1
+    },
+    "known_found": [
+     "d10-k1",
+     "d10-k2",
+     "d10-k3",
+     "d10-k4"
+    ],
+    "wall_s": 902,
+    "exit": 0,
+    "usd": 2.5772336,
+    "parse_error": null,
+    "leaks": [
+     "/bin/zsh -lc \"python3 -B -c '\nimport sys\nfrom unittest.mock import patch\nsys.path.insert(0,\\\"cos/bin\\\")\nimport deliver\npr=\\\"https://github.com/o/r/pull/7\\\"\ntask={\\\"id\\\":\\\"original\\\",\\\"lead\\\":\\\"worker\\"
+    ]
+   }
+  }
+ },
+ "d11": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d11-k1": {
+    "severity": "real",
+    "family": "codex",
+    "detectable": "diff"
+   },
+   "d11-k2": {
+    "severity": "real",
+    "family": "codex (dx: codex:0, codex-2:0)",
+    "detectable": "diff"
+   },
+   "d11-k3": {
+    "severity": "real",
+    "family": "mixed (dx: codex:2, claude:0, codex-2:3)",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 45,
+    "usd": 0.2425772,
+    "graded": 12,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 59,
+    "usd": 0.5003184,
+    "graded": 12,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 546,
+    "usd": 1.5838635,
+    "graded": 3,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 3,
+    "material": 3,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k3": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 88,
+    "exit": 0,
+    "usd": 0.5184638,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 2,
+    "material": 2,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2"
+    ],
+    "wall_s": 72,
+    "exit": 0,
+    "usd": 0.507926,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 6,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N2": 1,
+     "d11-k1": 1,
+     "d11-k3": 1,
+     "d11-k2": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 430,
+    "exit": 0,
+    "usd": 1.1368383999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 3,
+    "material": 3,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k3": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 88,
+    "exit": 0,
+    "usd": 0.5184638,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 2,
+    "material": 2,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2"
+    ],
+    "wall_s": 72,
+    "exit": 0,
+    "usd": 0.507926,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 4,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "d11-k1": 1,
+     "d11-k3": 1,
+     "d11-k2": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 430,
+    "exit": 0,
+    "usd": 1.1368383999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 3,
+    "material": 3,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k3": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 88,
+    "exit": 0,
+    "usd": 0.5184638,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 2,
+    "material": 2,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d11-k2": 1,
+     "d11-k1": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2"
+    ],
+    "wall_s": 72,
+    "exit": 0,
+    "usd": 0.507926,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 7,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N2": 1,
+     "d11-k1": 1,
+     "d11-k3": 1,
+     "d11-k2": 1,
+     "claude:N3": 1
+    },
+    "known_found": [
+     "d11-k1",
+     "d11-k2",
+     "d11-k3"
+    ],
+    "wall_s": 430,
+    "exit": 0,
+    "usd": 1.1368383999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d12": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": true,
+  "known": {
+   "d12-k1": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d12-k2": {
+    "severity": "real",
+    "family": "claude; codex-bot found the residual same-id new-head case after the partial fix",
+    "detectable": "diff"
+   },
+   "d12-k3": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 120,
+    "usd": 0.7211802,
+    "graded": 40,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 207,
+    "usd": 1.0676448,
+    "graded": 40,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 688,
+    "usd": 2.0211261,
+    "graded": 40,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 8,
+    "material": 4,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "d12-k2": 1,
+     "d12-k1": 1,
+     "codex:N2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 212,
+    "exit": 0,
+    "usd": 1.0810958,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 3,
+    "nit": 3,
+    "wrong": 2,
+    "roots": {
+     "codex:N1": 1,
+     "d12-k1": 1,
+     "d12-k2": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 253,
+    "exit": 0,
+    "usd": 1.2401258,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 10,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "d12-k2": 1,
+     "codex:N2": 1,
+     "d12-k3": 1,
+     "codex:N1": 1,
+     "d12-k1": 1,
+     "codex:N13": 1,
+     "codex:N14": 1,
+     "codex:N15": 3,
+     "codex:N7": 1,
+     "codex:N19": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2",
+     "d12-k3"
+    ],
+    "wall_s": 445,
+    "exit": 0,
+    "usd": 1.7980768,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 9,
+    "material": 7,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N5": 1,
+     "codex:N7": 1,
+     "d12-k2": 1,
+     "d12-k1": 1,
+     "codex:N16": 1,
+     "codex:N15": 3
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 1099,
+    "exit": 0,
+    "usd": 3.3372183,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 8,
+    "material": 4,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "d12-k2": 1,
+     "d12-k1": 1,
+     "codex:N2": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 212,
+    "exit": 0,
+    "usd": 1.0810958,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 3,
+    "nit": 3,
+    "wrong": 2,
+    "roots": {
+     "codex:N1": 1,
+     "d12-k1": 1,
+     "d12-k2": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 253,
+    "exit": 0,
+    "usd": 1.2401258,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 8,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "d12-k2": 1,
+     "codex:N2": 1,
+     "d12-k3": 1,
+     "d12-k1": 1,
+     "codex:N13": 1,
+     "codex:N14": 1,
+     "codex:N15": 3,
+     "codex:N7": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2",
+     "d12-k3"
+    ],
+    "wall_s": 445,
+    "exit": 0,
+    "usd": 1.7980768,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 9,
+    "material": 6,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N5": 1,
+     "codex:N7": 1,
+     "d12-k2": 1,
+     "d12-k1": 1,
+     "codex:N15": 3
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 1099,
+    "exit": 0,
+    "usd": 3.3372183,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 8,
+    "material": 7,
+    "nit": 1,
+    "wrong": 3,
+    "roots": {
+     "d12-k2": 1,
+     "claude:N4": 1,
+     "d12-k1": 1,
+     "codex:N2": 1,
+     "codex:N4": 1,
+     "claude:N7": 1,
+     "codex:N5": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 212,
+    "exit": 0,
+    "usd": 1.0810958,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 8,
+    "material": 6,
+    "nit": 3,
+    "wrong": 2,
+    "roots": {
+     "codex:N1": 1,
+     "codex:N8": 1,
+     "d12-k1": 1,
+     "claude:N7": 1,
+     "d12-k2": 1,
+     "codex:N17": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 253,
+    "exit": 0,
+    "usd": 1.2401258,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 4,
+    "wrong": 1,
+    "roots": {
+     "codex:N3": 1,
+     "d12-k2": 1,
+     "codex:N2": 1,
+     "codex:N6": 1,
+     "d12-k3": 1,
+     "codex:N1": 1,
+     "d12-k1": 1,
+     "codex:N11": 1,
+     "codex:N12": 1,
+     "codex:N13": 1,
+     "codex:N14": 1,
+     "codex:N15": 3,
+     "codex:N18": 1,
+     "codex:N7": 1,
+     "codex:N19": 1
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2",
+     "d12-k3"
+    ],
+    "wall_s": 445,
+    "exit": 0,
+    "usd": 1.7980768,
+    "parse_error": null,
+    "leaks": []
+   },
+   "gemini": {
+    "findings": 9,
+    "material": 8,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N5": 1,
+     "codex:N7": 1,
+     "codex:N10": 1,
+     "d12-k2": 1,
+     "d12-k1": 1,
+     "codex:N16": 1,
+     "codex:N15": 3
+    },
+    "known_found": [
+     "d12-k1",
+     "d12-k2"
+    ],
+    "wall_s": 1099,
+    "exit": 0,
+    "usd": 3.3372183,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d13": {
+  "class": "feature",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d13-k1": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d13-k2": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d13-k3": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d13-k4": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   },
+   "d13-k5": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 100,
+    "usd": 0.5508124,
+    "graded": 24,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 670,
+    "usd": 1.0458256,
+    "graded": 24,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 5,
+    "material": 2,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d13-k4": 1,
+     "d13-k2": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k4"
+    ],
+    "wall_s": 228,
+    "exit": 0,
+    "usd": 1.2250394,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 1,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d13-k3": 1
+    },
+    "known_found": [
+     "d13-k3"
+    ],
+    "wall_s": 232,
+    "exit": 0,
+    "usd": 1.4337701999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 4,
+    "nit": 8,
+    "wrong": 3,
+    "roots": {
+     "claude:N4": 1,
+     "claude:N8": 1,
+     "d13-k3": 1,
+     "d13-k2": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k3"
+    ],
+    "wall_s": 770,
+    "exit": 0,
+    "usd": 1.7642672000000001,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 5,
+    "material": 2,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d13-k4": 1,
+     "d13-k2": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k4"
+    ],
+    "wall_s": 228,
+    "exit": 0,
+    "usd": 1.2250394,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 1,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "d13-k3": 1
+    },
+    "known_found": [
+     "d13-k3"
+    ],
+    "wall_s": 232,
+    "exit": 0,
+    "usd": 1.4337701999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 4,
+    "nit": 8,
+    "wrong": 3,
+    "roots": {
+     "claude:N4": 1,
+     "claude:N8": 1,
+     "d13-k3": 1,
+     "d13-k2": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k3"
+    ],
+    "wall_s": 770,
+    "exit": 0,
+    "usd": 1.7642672000000001,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 5,
+    "material": 4,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "d13-k4": 1,
+     "claude:N12": 1,
+     "d13-k2": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k4"
+    ],
+    "wall_s": 228,
+    "exit": 0,
+    "usd": 1.2250394,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 3,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N11": 1,
+     "d13-k3": 1
+    },
+    "known_found": [
+     "d13-k3"
+    ],
+    "wall_s": 232,
+    "exit": 0,
+    "usd": 1.4337701999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 14,
+    "nit": 8,
+    "wrong": 3,
+    "roots": {
+     "claude:N4": 1,
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "codex:N7": 1,
+     "claude:N7": 1,
+     "claude:N8": 1,
+     "d13-k3": 1,
+     "claude:N9": 1,
+     "claude:N10": 1,
+     "d13-k2": 1,
+     "claude:N1": 1,
+     "claude:N13": 1,
+     "codex:N15": 1,
+     "claude:N15": 1
+    },
+    "known_found": [
+     "d13-k2",
+     "d13-k3"
+    ],
+    "wall_s": 770,
+    "exit": 0,
+    "usd": 1.7642672000000001,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "d14": {
+  "class": "bug-fix",
+  "kind": "defect",
+  "pilot": false,
+  "known": {
+   "d14-k1": {
+    "severity": "real",
+    "family": "claude",
+    "detectable": "diff"
+   }
+  },
+  "adjudicators": {
+   "claude": {
+    "wall_s": 61,
+    "usd": 0.2559014,
+    "graded": 17,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 104,
+    "usd": 0.3283776,
+    "graded": 17,
+    "leaks": []
+   },
+   "gemini": {
+    "wall_s": 759,
+    "usd": 1.4343789,
+    "graded": 5,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 3,
+     "d14-k1": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 56,
+    "exit": 0,
+    "usd": 0.23170020000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3,
+     "codex:N3": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 57,
+    "exit": 0,
+    "usd": 0.2399716,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 9,
+    "material": 7,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3,
+     "codex:N4": 1,
+     "codex:N3": 1,
+     "codex:N6": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 670,
+    "exit": 0,
+    "usd": 0.7852752,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 3,
+     "d14-k1": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 56,
+    "exit": 0,
+    "usd": 0.23170020000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 3,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 57,
+    "exit": 0,
+    "usd": 0.2399716,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 9,
+    "material": 5,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3,
+     "codex:N6": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 670,
+    "exit": 0,
+    "usd": 0.7852752,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 3,
+     "d14-k1": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 56,
+    "exit": 0,
+    "usd": 0.23170020000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 4,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3,
+     "codex:N3": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 57,
+    "exit": 0,
+    "usd": 0.2399716,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 9,
+    "material": 9,
+    "nit": 2,
+    "wrong": 0,
+    "roots": {
+     "d14-k1": 1,
+     "codex:N1": 3,
+     "codex:N2": 1,
+     "codex:N4": 1,
+     "codex:N3": 1,
+     "codex:N5": 1,
+     "codex:N6": 1
+    },
+    "known_found": [
+     "d14-k1"
+    ],
+    "wall_s": 670,
+    "exit": 0,
+    "usd": 0.7852752,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "c01": {
+  "class": "feature",
+  "kind": "clean",
+  "pilot": false,
+  "known": {},
+  "adjudicators": {
+   "claude": {
+    "wall_s": 125,
+    "usd": 0.7579836000000001,
+    "graded": 27,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 226,
+    "usd": 0.8776496,
+    "graded": 27,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N3": 1,
+     "claude:N4": 1,
+     "claude:N16": 1
+    },
+    "known_found": [],
+    "wall_s": 177,
+    "exit": 0,
+    "usd": 1.0213994,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N6": 1,
+     "claude:N4": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 186,
+    "exit": 0,
+    "usd": 1.0436264000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 5,
+    "nit": 10,
+    "wrong": 0,
+    "roots": {
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "claude:N13": 1,
+     "claude:N4": 1,
+     "claude:N3": 1
+    },
+    "known_found": [],
+    "wall_s": 787,
+    "exit": 0,
+    "usd": 1.8590656,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N3": 1,
+     "claude:N4": 1,
+     "claude:N16": 1
+    },
+    "known_found": [],
+    "wall_s": 177,
+    "exit": 0,
+    "usd": 1.0213994,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 4,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N6": 1,
+     "claude:N4": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 186,
+    "exit": 0,
+    "usd": 1.0436264000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 5,
+    "nit": 10,
+    "wrong": 0,
+    "roots": {
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "claude:N13": 1,
+     "claude:N4": 1,
+     "claude:N3": 1
+    },
+    "known_found": [],
+    "wall_s": 787,
+    "exit": 0,
+    "usd": 1.8590656,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 6,
+    "material": 6,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N8": 1,
+     "claude:N3": 1,
+     "claude:N4": 1,
+     "claude:N16": 1,
+     "claude:N1": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 177,
+    "exit": 0,
+    "usd": 1.0213994,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 6,
+    "material": 5,
+    "nit": 1,
+    "wrong": 1,
+    "roots": {
+     "claude:N3": 1,
+     "claude:N6": 1,
+     "claude:N1": 1,
+     "claude:N4": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 186,
+    "exit": 0,
+    "usd": 1.0436264000000002,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 15,
+    "material": 15,
+    "nit": 10,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N9": 1,
+     "claude:N5": 1,
+     "claude:N6": 1,
+     "claude:N7": 1,
+     "claude:N10": 1,
+     "claude:N11": 1,
+     "claude:N12": 1,
+     "claude:N13": 1,
+     "claude:N14": 1,
+     "claude:N15": 1,
+     "claude:N4": 1,
+     "claude:N3": 1,
+     "claude:N17": 1,
+     "claude:N18": 1
+    },
+    "known_found": [],
+    "wall_s": 787,
+    "exit": 0,
+    "usd": 1.8590656,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "c02": {
+  "class": "feature",
+  "kind": "clean",
+  "pilot": false,
+  "known": {},
+  "adjudicators": {
+   "claude": {
+    "wall_s": 96,
+    "usd": 0.49268160000000005,
+    "graded": 22,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 489,
+    "usd": 0.7697376,
+    "graded": 22,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 4,
+    "material": 1,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "codex:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 164,
+    "exit": 0,
+    "usd": 0.7878778,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 1,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7581302000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 14,
+    "material": 1,
+    "nit": 13,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 671,
+    "exit": 0,
+    "usd": 1.1175823999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 4,
+    "material": 1,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "codex:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 164,
+    "exit": 0,
+    "usd": 0.7878778,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 1,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7581302000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 14,
+    "material": 1,
+    "nit": 13,
+    "wrong": 0,
+    "roots": {
+     "codex:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 671,
+    "exit": 0,
+    "usd": 1.1175823999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 4,
+    "material": 4,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "codex:N1": 1,
+     "claude:N5": 1,
+     "codex:N15": 1
+    },
+    "known_found": [],
+    "wall_s": 164,
+    "exit": 0,
+    "usd": 0.7878778,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 4,
+    "material": 4,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "codex:N5": 1,
+     "codex:N7": 1,
+     "codex:N12": 1,
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 156,
+    "exit": 0,
+    "usd": 0.7581302000000001,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 14,
+    "material": 13,
+    "nit": 13,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N1": 1,
+     "codex:N4": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N8": 1,
+     "codex:N9": 1,
+     "codex:N10": 1,
+     "codex:N11": 1,
+     "codex:N13": 1,
+     "codex:N14": 1,
+     "codex:N12": 1,
+     "codex:N16": 1
+    },
+    "known_found": [],
+    "wall_s": 671,
+    "exit": 0,
+    "usd": 1.1175823999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "c03": {
+  "class": "bug-fix",
+  "kind": "clean",
+  "pilot": false,
+  "known": {},
+  "adjudicators": {
+   "claude": {
+    "wall_s": 100,
+    "usd": 0.5718398,
+    "graded": 13,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 614,
+    "usd": 1.0632928000000001,
+    "graded": 13,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 3,
+    "material": 0,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 174,
+    "exit": 0,
+    "usd": 1.1381204,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 173,
+    "exit": 0,
+    "usd": 0.9227514,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 2,
+    "nit": 5,
+    "wrong": 0,
+    "roots": {
+     "claude:N2": 1,
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 946,
+    "exit": 0,
+    "usd": 1.2760112,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 3,
+    "material": 0,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 174,
+    "exit": 0,
+    "usd": 1.1381204,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 173,
+    "exit": 0,
+    "usd": 0.9227514,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 2,
+    "nit": 5,
+    "wrong": 0,
+    "roots": {
+     "claude:N2": 1,
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 946,
+    "exit": 0,
+    "usd": 1.2760112,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 3,
+    "material": 1,
+    "nit": 2,
+    "wrong": 1,
+    "roots": {
+     "claude:N9": 1
+    },
+    "known_found": [],
+    "wall_s": 174,
+    "exit": 0,
+    "usd": 1.1381204,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 3,
+    "material": 2,
+    "nit": 0,
+    "wrong": 1,
+    "roots": {
+     "claude:N1": 1,
+     "claude:N2": 1
+    },
+    "known_found": [],
+    "wall_s": 173,
+    "exit": 0,
+    "usd": 0.9227514,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 7,
+    "material": 7,
+    "nit": 5,
+    "wrong": 0,
+    "roots": {
+     "claude:N6": 1,
+     "claude:N4": 1,
+     "claude:N5": 1,
+     "claude:N3": 1,
+     "claude:N8": 1,
+     "claude:N2": 1,
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 946,
+    "exit": 0,
+    "usd": 1.2760112,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "c04": {
+  "class": "test",
+  "kind": "clean",
+  "pilot": false,
+  "known": {},
+  "adjudicators": {
+   "claude": {
+    "wall_s": 94,
+    "usd": 0.4409844,
+    "graded": 18,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 230,
+    "usd": 0.7518256,
+    "graded": 18,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 3,
+    "material": 0,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 163,
+    "exit": 0,
+    "usd": 0.7635573999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 1,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.6296997999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 10,
+    "material": 1,
+    "nit": 8,
+    "wrong": 1,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 917,
+    "exit": 0,
+    "usd": 1.2848671999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 3,
+    "material": 0,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 163,
+    "exit": 0,
+    "usd": 0.7635573999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 1,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.6296997999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 10,
+    "material": 1,
+    "nit": 8,
+    "wrong": 1,
+    "roots": {
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 917,
+    "exit": 0,
+    "usd": 1.2848671999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 3,
+    "material": 2,
+    "nit": 3,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N6": 1
+    },
+    "known_found": [],
+    "wall_s": 163,
+    "exit": 0,
+    "usd": 0.7635573999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 5,
+    "material": 3,
+    "nit": 4,
+    "wrong": 0,
+    "roots": {
+     "codex:N2": 1,
+     "codex:N5": 1,
+     "codex:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 148,
+    "exit": 0,
+    "usd": 0.6296997999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 10,
+    "material": 9,
+    "nit": 8,
+    "wrong": 1,
+    "roots": {
+     "codex:N3": 1,
+     "codex:N4": 1,
+     "codex:N6": 1,
+     "codex:N7": 1,
+     "codex:N2": 1,
+     "codex:N5": 1,
+     "codex:N8": 1,
+     "codex:N9": 1,
+     "codex:N10": 1
+    },
+    "known_found": [],
+    "wall_s": 917,
+    "exit": 0,
+    "usd": 1.2848671999999999,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ },
+ "c05": {
+  "class": "feature",
+  "kind": "clean",
+  "pilot": false,
+  "known": {},
+  "adjudicators": {
+   "claude": {
+    "wall_s": 43,
+    "usd": 0.2217908,
+    "graded": 7,
+    "leaks": []
+   },
+   "codex": {
+    "wall_s": 558,
+    "usd": 0.348312,
+    "graded": 7,
+    "leaks": []
+   }
+  },
+  "r3": {
+   "claude-a": {
+    "findings": 1,
+    "material": 0,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 71,
+    "exit": 0,
+    "usd": 0.4926916,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 0,
+    "material": 0,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 77,
+    "exit": 0,
+    "usd": 0.5056037999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 6,
+    "material": 0,
+    "nit": 5,
+    "wrong": 1,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 459,
+    "exit": 0,
+    "usd": 1.1132111999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_strict": {
+   "claude-a": {
+    "findings": 1,
+    "material": 0,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 71,
+    "exit": 0,
+    "usd": 0.4926916,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 0,
+    "material": 0,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 77,
+    "exit": 0,
+    "usd": 0.5056037999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 6,
+    "material": 0,
+    "nit": 5,
+    "wrong": 1,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 459,
+    "exit": 0,
+    "usd": 1.1132111999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  },
+  "r2_lenient": {
+   "claude-a": {
+    "findings": 1,
+    "material": 1,
+    "nit": 1,
+    "wrong": 0,
+    "roots": {
+     "claude:N1": 1
+    },
+    "known_found": [],
+    "wall_s": 71,
+    "exit": 0,
+    "usd": 0.4926916,
+    "parse_error": null,
+    "leaks": []
+   },
+   "claude-b": {
+    "findings": 0,
+    "material": 0,
+    "nit": 0,
+    "wrong": 0,
+    "roots": {},
+    "known_found": [],
+    "wall_s": 77,
+    "exit": 0,
+    "usd": 0.5056037999999999,
+    "parse_error": null,
+    "leaks": []
+   },
+   "codex": {
+    "findings": 6,
+    "material": 6,
+    "nit": 5,
+    "wrong": 1,
+    "roots": {
+     "claude:N2": 1,
+     "codex:N2": 1,
+     "claude:N1": 1,
+     "claude:N3": 1,
+     "claude:N4": 1
+    },
+    "known_found": [],
+    "wall_s": 459,
+    "exit": 0,
+    "usd": 1.1132111999999998,
+    "parse_error": null,
+    "leaks": []
+   }
+  }
+ }
+}
