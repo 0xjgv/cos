@@ -498,12 +498,18 @@ class Pane(unittest.TestCase):
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
 
-    def side(self, columns=100, rows=40, env=None):
-        """cos side on a terminal of columns x rows; (write a key, the screen so far without escapes)."""
+    def side(self, columns=100, rows=40, env=None, grace=None):
+        """cos side on a terminal of columns x rows, with grace in place of side.GRACE_S if given; (write a key, the
+        screen so far without escapes)."""
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
-        p = subprocess.Popen([sys.executable, "-c", code, "side", str(self.ledger)], stdin=slave, stdout=slave,
+        args = ["side", str(self.ledger)]
+        if grace is not None:  # side.py itself, as cos side runs it, but with its grace set
+            code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import side; side.GRACE_S = {grace}; "
+                    f"sys.exit(side.main(sys.argv[1:]))")
+            args = args[1:]
+        p = subprocess.Popen([sys.executable, "-c", code, *args], stdin=slave, stdout=slave,
                              stderr=slave, env=env or self.env, start_new_session=True)
         os.close(slave)
         out = []
@@ -557,13 +563,15 @@ class Pane(unittest.TestCase):
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
     def test_a_key_decides_the_top_item_through_decide_and_the_asker_gets_it(self):
-        press, screen, p = self.side()
+        # A grace a loaded machine cannot outrun: at 1.5 s the a below came after it under make test's load.
+        grace = 10
+        press, screen, p = self.side(grace=grace)
         self.until(lambda: "Which port?" in screen())
         # A key as the item comes to the top was meant for the one before: it is not applied.
         press("a")
         self.until(lambda: "cos-x:ask:#1 just came to the selection: read it, then press again" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
-        time.sleep(side.GRACE_S)
+        time.sleep(grace)
         press("r")
         self.until(lambda: "reason: " in screen())
         press("use 8081\n")
