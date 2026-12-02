@@ -1,0 +1,536 @@
+"""`cos restart-me` (cos/bin/restart.py's me) and the restart-stale pass that acts on its requests. Rex, the Claude
+session registry, the process tree, Reason, the ledgers and the clock are faked by test_restart's pane model."""
+import io
+import json
+import os
+import sys
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_restart import NEW, RC_REFUSAL, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
+import effects  # noqa: E402
+import restart  # noqa: E402
+
+REAL_TRANSCRIPT = restart.transcript
+CONV = "claude-code:5e551011-0000-4000-8000-000000000001"
+NOTE = "run make test, then push"
+LINE = f"cos: restarted onto {NEW}; continue: {NOTE}"
+# The variables a harness, cos or launchd sets that restart-me reads; each test starts without them.
+READS = {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE", "REX_AGENTS_RECORD",
+         "COS_AUTO_RESTART"}
+
+
+def iso(t):
+    """t as a transcript line's timestamp."""
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+class Me(Base):
+    def setUp(self):
+        super().setUp()
+        self.env = {"CLAUDE_CODE_SESSION_ID": self.c.sid}
+        self.here = {"session": "session:s", "block": "block:b"}
+        # The config dir holding the session's registry entry, whose settings a restart reloads.
+        self.home = self.tmp / "claude"
+        (self.home / "sessions").mkdir(parents=True)
+        (self.home / "sessions" / f"{self.c.pid}.json").write_text(json.dumps(self.c.registry()))
+        (self.home / "settings.json").write_text("{}")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        for key in READS:
+            os.environ.pop(key, None)
+        # launchd, the Bash tool's shell and Claude Code
+        for p in (mock.patch.object(restart, "ancestors", lambda: {1, 77, self.c.pid}),
+                  mock.patch.object(restart, "whoami", lambda: self.here)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def path(self):
+        return Path(os.environ["COS_STATE"]) / ".sessions" / "restart-me" / f"{self.c.sid}.json"
+
+    def ask(self, *argv):
+        """(exit code, stdout, stderr) of cos restart-me in self.env."""
+        with mock.patch.dict(os.environ, self.env), redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err:
+            for key in READS - set(self.env):
+                os.environ.pop(key, None)
+            code = restart.me(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def request(self):
+        return json.loads(self.path().read_text())
+
+    def says(self, entry):
+        """A line the session's transcript gains."""
+        with open(self.c.log, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+
+class Ask(Me):
+    def test_a_request_is_written_with_its_shape(self):
+        self.c.log.write_text('{"type":"user"}\n')
+        code, out, err = self.ask("run make test,\nthen push")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("End your turn now", out)
+        self.assertIn("plugins, skills, settings files and hook code", out)
+        self.assertIn("appended system prompt (your terms) stays as launched", out)
+        self.assertEqual(self.request(), {"conv": CONV, "pid": self.c.pid, "started": self.c.started, "pane": self.here,
+                                          "note": NOTE, "at": self.t, "offset": 16, "tries": [], "why": "",
+                                          "told": False, "config": str(self.home), "chief": False})
+
+    def test_a_second_ask_while_one_is_pending_keeps_the_first_note(self):
+        self.ask(NOTE)
+        code, out, _ = self.ask("something else")
+        self.assertEqual(code, 0)
+        self.assertIn(f"one is already pending, and its note stands: {NOTE!r}", out)
+        self.assertEqual(self.request()["note"], NOTE)
+        self.assertEqual([p.name for p in self.path().parent.iterdir()], [self.path().name])
+
+    def test_a_request_from_before_the_last_restart_is_replaced(self):
+        self.ask(NOTE)
+        self.c.started += 1  # restarted since, its note not yet sent
+        self.assertEqual(self.ask("next")[0], 0)
+        self.assertEqual((self.request()["note"], self.request()["started"]), ("next", self.c.started))
+
+    def test_refused_with_nothing_written(self):
+        cases = {
+            "outside an agent": ({}, {}, "not inside an agent session"),
+            "a Codex chief": ({"CODEX_THREAD_ID": "019a", "COS_ROLE": "chief"}, {},
+                              "codex cannot restart a session in place; exit, then run "
+                              "`cos chief --harness codex --resume 019a`"),
+            "a Codex worker": ({"CODEX_THREAD_ID": "019a", "REX_AGENTS_RECORD": "/s/0123/lead-z.json"}, {},
+                               "`rex-agents resume --name lead-z` (or `codex resume 019a` by hand)"),
+            "an agy chief": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "COS_ROLE": "chief"}, {},
+                             "agy cannot restart a session in place; exit, then run "
+                             "`cos chief --harness agy --resume a1`"),
+            "an agy worker": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "REX_AGENTS_RECORD": "/s/0123/lead-z.json"}, {},
+                              "have your chief or the human run `rex-agents resume --name lead-z`"),
+            "an agy worker with no record": ({"ANTIGRAVITY_CONVERSATION_ID": "a1"}, {},
+                                             "`rex-agents resume --name <this worker>`"),
+            "the restart pass off": ({**self.env, "COS_AUTO_RESTART": "0"}, {},
+                                     "cos serve's restart pass is off on this machine, so nothing would act on the "
+                                     "request: COS_AUTO_RESTART=0 is set; unset it"),
+            "outside Rex": (self.env, {"whoami": lambda: None}, "not in a Rex pane"),
+            "no Claude Code above it": (self.env, {"ancestors": lambda: {1, 77}}, "no Claude Code process above"),
+            "another program in the pane": (self.env, {"foreground": lambda pane: 999}, "foreground process is not"),
+        }
+        for case, (env, fakes, want) in cases.items():
+            with self.subTest(case), ExitStack() as stack:
+                for name, fake in fakes.items():
+                    stack.enter_context(mock.patch.object(restart, name, fake))
+                self.env = env
+                code, _, err = self.ask(NOTE)
+                self.assertEqual(code, 2)
+                self.assertIn(want, err)
+                self.assertFalse(self.path().parent.exists())
+
+    def test_the_restart_pass_off_in_machine_json_is_refused_whatever_the_callers_environment_says(self):
+        machine = Path(os.environ["COS_STATE"]) / "machine.json"
+        machine.parent.mkdir(parents=True)
+        machine.write_text(json.dumps({"reason": "mini", "auto_restart": "off"}))
+        for env in ({}, {"COS_AUTO_RESTART": "1"}):  # the caller's variable, not cos serve's
+            with self.subTest(env=env):
+                self.env.update(env)
+                code, _, err = self.ask(NOTE)
+                self.assertEqual(code, 2)
+                self.assertIn("machine.json's auto_restart is off; turn it on with "
+                              "`cos machine --write --auto-restart on`", err)
+                self.assertFalse(self.path().exists())
+
+    def test_bad_usage_and_a_long_note_are_refused(self):
+        for argv in (["a", "b"], ["--help"], ["--force", "a", "b"], ["--force", "--force"],
+                     ["x" * (restart.NOTE_MAX + 1)]):
+            with self.subTest(argv=argv[0][:10]):
+                self.assertEqual(self.ask(*argv)[0], 2)
+        self.assertFalse(self.path().parent.exists())
+
+
+class Pass(Me):
+    def setUp(self):
+        super().setUp()
+        self.c.rc = False
+
+    def as_chief(self, stack):
+        """Make the pane's session the ledger's chief, and no rex-agents worker."""
+        ledger = self.tmp / "state" / "cos-x"
+        ledger.mkdir(parents=True)
+        (ledger / "events.jsonl").write_text("")
+        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": self.c.pid, "start": "s"}], "conv": "ch1",
+                                                       "pane": None, "session": None, "cwd": "/", "config": None}))
+        stack.enter_context(mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])))
+        stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None: []))
+        stack.enter_context(mock.patch.object(restart, "alive", lambda pid, start: True))
+
+    def own_config(self, stack):
+        """Keep the session's registry entry and transcript on disk under self.home, its own config dir, which only
+        the session's environment names, and read them as cos does."""
+        self.c.log = self.home / "projects" / "-repo" / f"{self.c.sid}.jsonl"
+        self.c.log.parent.mkdir(parents=True)
+        self.c.log.write_text("")
+
+        def registry(pid, config=None):  # Claude Code keeps its entry current on disk
+            (self.home / "sessions" / f"{self.c.pid}.json").write_text(json.dumps(self.c.registry()))
+            return REAL_REGISTRY(pid, config)
+        stack.enter_context(mock.patch.object(restart, "registry", registry))
+        stack.enter_context(mock.patch.object(restart, "transcript", REAL_TRANSCRIPT))
+
+    def serve(self, *argv):
+        """A pass in cos serve's environment, whose homes() do not hold the session's config dir."""
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "serve")}):
+            for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(key, None)
+            return self.run_main(*argv)
+
+    def test_a_request_restarts_an_idle_chief_and_the_next_pass_sends_its_note_over_reason(self):
+        self.assertEqual(self.ask(NOTE)[0], 0)
+        with ExitStack() as stack:
+            self.as_chief(stack)
+            code, out = self.run_main("--auto")
+            self.assertEqual((code, self.c.restarts, self.told), (0, 1, []))
+            self.assertIn("lead-a: restarted on request; its note goes over Reason on the next pass", out)
+            self.t += 60
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.told, [(CONV, LINE)])
+        self.assertEqual((self.c.keys, self.c.entered), ([("send", "/restart"), ("key", "enter")], []))
+        self.assertIn("lead-a: its restart-me note went over Reason", out)
+        self.assertFalse(self.path().exists())
+
+    def test_a_chief_with_a_request_is_not_told_to_restart_by_hand(self):
+        self.ask(NOTE)
+        self.c.status = "busy"
+        with ExitStack() as stack:
+            self.as_chief(stack)
+            _, out = self.run_main("--auto")
+        self.assertEqual((self.told, self.c.keys), ([], []))
+        self.assertIn("lead-a: restart-me waits: mid-turn", out)
+
+    def test_a_request_on_the_installed_version_restarts_and_lands_by_started_at(self):
+        self.c.version = NEW
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual((self.c.restarts, self.told), (1, [(CONV, LINE)]))
+        self.assertFalse(self.path().exists())
+
+    def test_on_the_installed_version_only_a_new_started_at_counts_as_restarted(self):
+        self.c.version = NEW
+        self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
+        self.ask(NOTE)
+        _, out = self.run_main("--auto")
+        self.assertIn("not restarted on request: still not restarted after", out)
+        self.assertEqual((self.told, len(self.request()["tries"])), ([], 1))
+
+    def test_busy_or_idle_under_5_s_waits_and_types_nothing(self):
+        self.ask(NOTE)
+        self.c.status = "busy"
+        self.run_main("--auto")
+        self.c.status, self.c.idle_since = "idle", self.t - (restart.REQUEST_IDLE_S - 1)
+        _, out = self.run_main("--auto")
+        self.assertIn("restart-me waits: idle 4 s of 5", out)
+        self.assertEqual(self.c.keys, [])
+        self.t += 1
+        self.run_main("--auto")
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_a_human_draft_is_never_typed_into_and_uses_no_try(self):
+        self.ask(NOTE)
+        self.c.composer = "half a thought"
+        for _ in range(restart.CAP + 1):
+            _, out = self.run_main("--auto")
+            self.t += 60
+        self.assertIn("its prompt holds other text", out)
+        self.assertEqual((self.c.keys, self.c.composer, self.request()["tries"]), ([], "half a thought", []))
+
+    def test_a_note_reason_does_not_take_is_sent_again_next_pass_and_alerts_at_the_ttl(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+        with mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), False)[1]):
+            code, out = self.run_main("--auto")
+            self.assertEqual((code, self.c.restarts, self.popped), (0, 1, []))
+            self.assertIn("lead-a: its restart-me note did not go over Reason; the next pass tries again", out)
+            self.assertLess(self.request()["started"], self.c.started)  # restarted, its request kept
+            self.t += restart.REQUEST_TTL_S
+            self.run_main("--auto")
+        self.assertEqual((self.told, self.c.restarts), ([(CONV, LINE)] * 2, 1))
+        self.assertEqual(len(self.popped), 1)
+        self.assertIn("it restarted, but its note reached nobody over Reason", self.popped[0])
+        self.assertFalse(self.path().exists())
+
+    def test_no_note_sends_that_it_restarted(self):
+        self.ask()
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(self.told, [(CONV, f"cos: restarted onto {NEW}.")])
+
+    def test_a_restart_that_landed_after_its_pass_stopped_waiting_gets_its_note_next_pass(self):
+        self.ask(NOTE)
+        self.c.started, self.c.version = self.c.started + 1, NEW  # /restart landed after the pass gave up waiting
+        self.run_main("--auto")
+        self.assertEqual((self.c.keys, self.told), ([], [(CONV, LINE)]))
+        self.assertFalse(self.path().exists())
+
+    def test_a_refusal_the_transcript_gains_once_the_restart_landed_is_no_reply(self):
+        real = self.c.key
+
+        def key(name):
+            real(name)
+            if self.c.restarts == 1 and RC_REFUSAL[5:20] not in self.c.log.read_text():  # an old reply written anew
+                self.c.record({"type": "system", "content": RC_REFUSAL})
+        self.c.key = key
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.assertEqual(self.c.restarts, 1)
+        self.assertNotIn(("send", "/remote-control"), self.c.keys)
+
+    def test_a_newer_prompt_drops_the_request_and_alerts_nobody(self):
+        self.ask(NOTE)
+        self.says({"type": "user", "timestamp": iso(self.t + 10), "message": {"role": "user", "content": "do Y now"},
+                   "origin": {"kind": "human"}})
+        _, out = self.run_main("--auto")
+        self.assertIn(f"{CONV}: dropped its restart-me request: a newer prompt reached it after it asked: 'do Y now'",
+                      out)
+        self.assertEqual((self.c.keys, self.told, self.popped, self.chief), ([], [], [], []))
+        self.assertFalse(self.path().exists())
+
+    def test_lines_that_bring_no_new_prompt_leave_the_request(self):
+        self.says({"type": "user", "timestamp": iso(self.t - 5), "message": {"role": "user", "content": "do X"}})
+        self.ask(NOTE)
+        later = iso(self.t + 10)
+        for entry in (
+                {"type": "user", "message": {"role": "user", "content": [  # its own restart-me's result
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "cos restart-me: asked."}]}},
+                {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}},
+                {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {  # a Reason message
+                    "role": "user", "content": "Another Claude session sent a message:\n<reason-message>hi"}},
+                {"type": "user", "message": {"role": "user", "content": "<command-name>/remote-control</command-name>"}},
+                {"type": "user", "message": {"role": "user", "content": "<local-command-stdout>Remote Control "
+                                                                        "disconnected.</local-command-stdout>"}},
+                {"type": "user", "message": {"role": "user", "content": "<task-notification>\n<task-id>b1</task-id>"}},
+                {"type": "user", "timestamp": iso(self.t - 1), "message": {"role": "user", "content": "queued before"}}):
+            self.says({"timestamp": later, **entry})
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: restarted on request", out)
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_its_own_failed_restart_is_no_newer_prompt(self):
+        self.c.rc = True
+        self.ask(NOTE)
+        with mock.patch.object(restart, "disconnect", lambda s: (False, "the dialog did not show", True)):
+            _, out = self.run_main("--auto")  # /restart entered and refused: the transcript gains <command-name>
+        self.assertIn("not restarted on request: Remote Control: the dialog did not show", out)
+        self.assertIn("<command-name>/restart", self.c.log.read_text())
+        self.t += 60
+        self.run_main("--auto")
+        self.assertEqual((self.c.restarts, len(self.request()["tries"])), (1, 2))
+
+    def test_a_lead_with_remote_control_is_disconnected_then_restarted(self):
+        self.c.rc = True
+        self.ask(NOTE)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: restarted on request", out)
+        self.assertIn(("send", "/remote-control"), self.c.keys)
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_a_chief_with_remote_control_is_asked_once_and_never_disconnected(self):
+        self.c.rc = True
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            self.as_chief(stack)
+            _, out = self.run_main("--auto")
+            self.assertIn("lead-a: asked it to disconnect Remote Control, which cos leaves to it", out)
+            self.t += 60
+            _, out = self.run_main("--auto")
+            self.assertIn("lead-a: restart-me waits: Remote Control is connected; it was asked to disconnect it", out)
+            self.assertEqual((self.told, self.c.keys), ([(CONV, restart.RC_ASK)], []))
+            self.c.rc = False  # the human ran /remote-control and chose Disconnect this session
+            self.says({"type": "user", "timestamp": iso(self.t),
+                       "message": {"role": "user", "content": "<command-name>/remote-control</command-name>"}})
+            self.t += 60
+            self.run_main("--auto")
+        self.assertEqual(restart.RC_ASK, "cos restart-me: Remote Control is connected; run /remote-control, choose "
+                                         "Disconnect this session, and the restart follows.")
+        self.assertEqual((self.c.restarts, self.c.keys), (1, [("send", "/restart"), ("key", "enter")]))
+
+    def test_a_chief_the_ledgers_do_not_name_is_asked_and_never_disconnected(self):
+        self.c.rc = True
+        self.env["COS_ROLE"] = "chief"  # no chief.json names it: a ps that timed out, or a chief.lock chief
+        self.ask(NOTE)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: asked it to disconnect Remote Control, which cos leaves to it", out)
+        self.assertEqual((self.told, self.c.keys, self.c.rc), ([(CONV, restart.RC_ASK)], [], True))
+
+    def test_a_chief_is_never_disconnected_even_when_its_registry_does_not_show_remote_control(self):
+        self.c.rc = True
+        real = self.c.registry
+        self.c.registry = lambda: {k: v for k, v in real().items() if k != "bridgeSessionId"}
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            self.as_chief(stack)
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-a: not restarted on request: Remote Control is connected", out)
+        self.assertEqual((self.c.keys, self.c.rc), ([("send", "/restart"), ("key", "enter")], True))
+
+    def test_a_launch_restart_cannot_carry_over_alerts_at_once(self):
+        self.c.pinned = True
+        self.ask(NOTE)
+        with mock.patch.object(effects, "live_workers", lambda env=None: []):
+            for _ in range(2):
+                self.run_main("--auto")
+                self.t += 60
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+        self.assertEqual(len(self.popped), 1)
+        self.assertIn(f"asked to restart and cos could not: {restart.FLAGS}", self.popped[0])
+        self.assertFalse(self.path().exists())
+
+    def test_a_launch_restart_cannot_carry_over_is_not_tried_again_while_nobody_is_reached(self):
+        self.c.pinned, self.popup_ok = True, False
+        self.ask(NOTE)
+        with mock.patch.object(effects, "live_workers", lambda env=None: []):
+            for reached in (False, False, True):
+                self.popup_ok = reached
+                self.run_main("--auto")
+                self.t += 60
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+        self.assertEqual(len(self.popped), 3)
+        for text in self.popped:
+            self.assertIn(f"asked to restart and cos could not: {restart.FLAGS}", text)
+        self.assertFalse(self.path().exists())
+
+    def test_a_restart_that_left_nothing_to_reload_is_refused_until_something_changed(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        code, _, err = self.ask("again")
+        self.assertEqual(code, 2)
+        self.assertIn(f"already restarted onto {NEW} at ", err)
+        self.assertIn("nothing it reloads changed since", err)
+        self.assertFalse(self.path().exists())
+        with mock.patch.object(restart, "installed", lambda: "2.1.334"):
+            self.assertEqual(self.ask("again")[0], 0)
+        self.path().unlink()
+        settings = self.home / "settings.json"
+        os.utime(settings, (settings.stat().st_atime, settings.stat().st_mtime + 1))
+        self.assertEqual(self.ask("again")[0], 0)
+
+    def test_force_asks_again_after_a_change_the_receipt_does_not_see(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        code, _, err = self.ask("again")  # a hook script edited, say
+        self.assertEqual(code, 2)
+        self.assertIn("`cos restart-me --force`", err)
+        self.assertEqual(self.ask("--force", "again")[0], 0)
+        self.assertEqual(self.request()["note"], "again")
+
+    def test_a_request_asked_again_while_a_pass_sends_the_old_note_is_kept(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+
+        def tell(conv, text):  # the session, back, asks again before the pass removes its old request
+            self.told.append((conv, text))
+            return self.ask("--force", "next")[0] == 0
+        with mock.patch.object(restart, "tell", tell):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.told, [(CONV, LINE)])
+        self.assertEqual((self.request()["note"], self.request()["started"]), ("next", self.c.started))
+        self.assertIn(f"{CONV}: its restart-me request changed while this pass acted on it; the next pass takes it", out)
+
+    def test_a_session_under_its_own_config_dir_is_restarted_by_a_pass_under_another(self):
+        self.c.rc = True  # its refusal is read from its transcript, then Remote Control disconnected
+        with ExitStack() as stack:
+            self.own_config(stack)
+            self.assertEqual(self.ask(NOTE)[0], 0)
+            _, out = self.serve("--auto")
+            self.assertIn("lead-a: restarted on request; its note goes over Reason on the next pass", out)
+            self.serve("--auto")
+            self.assertEqual((self.c.restarts, self.told), (1, [(CONV, LINE)]))
+            self.assertIn(("send", "/remote-control"), self.c.keys)
+            self.assertIn("nothing it reloads changed since", self.ask("again")[2])
+
+    def test_a_newer_prompt_in_its_own_config_dir_drops_the_request(self):
+        with ExitStack() as stack:
+            self.own_config(stack)
+            self.ask(NOTE)
+            self.says({"type": "user", "timestamp": iso(self.t + 10), "message": {"role": "user", "content": "do Y"}})
+            _, out = self.serve("--auto")
+        self.assertIn("dropped its restart-me request: a newer prompt reached it after it asked: 'do Y'", out)
+        self.assertEqual(self.c.keys, [])
+
+    def test_cap_failed_tries_clear_the_request_and_alert_once(self):
+        self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
+        self.ask(NOTE)
+        with mock.patch.object(effects, "live_workers", lambda env=None: []):  # no stale pass once it is dropped
+            for _ in range(restart.CAP + 3):
+                self.run_main("--auto")
+                self.t += 60
+        self.assertEqual(self.c.keys.count(("key", "enter")), restart.CAP)
+        self.assertEqual(len(self.popped), 1)
+        self.assertIn(f"cos restart-me: lead-a ({CONV}) asked to restart and cos could not: {restart.CAP} tries",
+                      self.popped[0])
+        self.assertIn("still not restarted after", self.popped[0])
+        self.assertFalse(self.path().exists())
+
+    def test_a_request_older_than_its_ttl_is_dropped_and_its_chief_told(self):
+        self.lead = ("/state/cos-x", {"id": "t1", "lead": "lead-a"})
+        self.ask(NOTE)
+        self.c.status = "busy"
+        self.t += restart.REQUEST_TTL_S
+        self.run_main("--auto")
+        self.assertEqual((len(self.chief), self.popped, self.c.keys), (1, [], []))
+        self.assertIn("not restarted within 30 min", self.chief[0][1])
+        self.assertFalse(self.path().exists())
+
+    def test_nobody_reached_keeps_the_request_for_the_next_pass(self):
+        self.ask(NOTE)
+        self.c.status, self.popup_ok = "busy", False
+        self.t += restart.REQUEST_TTL_S
+        self.run_main("--auto")
+        self.assertTrue(self.path().exists())
+        self.popup_ok = True
+        self.run_main("--auto")
+        self.assertFalse(self.path().exists())
+
+    def test_a_gone_session_or_a_new_conversation_clears_its_request(self):
+        for gone in ("registry", "conversation"):
+            with self.subTest(gone), ExitStack() as stack:
+                stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None: []))
+                self.ask(NOTE)
+                path = self.path()
+                if gone == "registry":
+                    stack.enter_context(mock.patch.object(restart, "registry", lambda pid, config=None: None))
+                else:
+                    stack.callback(setattr, self.c, "sid", self.c.sid)
+                    self.c.sid = "5e551011-0000-4000-8000-00000000c1ea"  # a /clear
+                _, out = self.run_main("--auto")
+                self.assertIn("dropped its restart-me request: its session is gone", out)
+                self.assertFalse(path.exists())
+        self.assertEqual(self.c.keys, [])
+
+    def test_dry_run_and_another_name_type_and_write_nothing(self):
+        self.ask(NOTE)
+        before = self.path().read_text()
+        _, out = self.run_main("--dry-run")
+        self.assertIn("lead-a: would restart on request", out)
+        _, out = self.run_main("--name", "someone-else")
+        self.assertEqual((self.c.keys, self.path().read_text()), ([], before))
+
+    def test_name_takes_the_request_from_its_workers_pane(self):
+        self.pane["name"] = "w1"  # rex-agents' name for it; its registry's is lead-a
+        self.ask(NOTE)
+        self.run_main("--name", "w1")
+        self.assertEqual(self.c.restarts, 1)
+
+    def test_without_rex_agents_requests_are_still_answered(self):
+        self.ask(NOTE)
+        with mock.patch.object(effects, "live_workers", lambda env=None: None), mock.patch("sys.stderr", io.StringIO()):
+            code, _ = self.run_main("--auto")
+        self.assertEqual((code, self.c.restarts), (1, 1))
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

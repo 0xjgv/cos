@@ -104,7 +104,8 @@ def sessions():
         if account:
             sid = reg["sessionId"]
             out.append({"kind": kind, "name": name, "pid": pid, "pane": pane, "ledger": ledger, "account": account,
-                        "sid": sid, "conv": f"claude-code:{sid}", "transcript": restart.transcript(pid)})
+                        "sid": sid, "conv": f"claude-code:{sid}",
+                        "transcript": restart.transcript(pid, str(home(account)))})
     return out
 
 
@@ -143,11 +144,14 @@ def copy(transcript, to):
 
 
 def safe(s):
-    """None when the session may take /exit: restart.ready (idle, a prompt showing, not vim normal mode) and idle
-    restart.IDLE_S by its registry, as restart-stale waits; else why not."""
-    why = restart.ready(s["pane"], s["pid"])
-    since = ((restart.registry(s["pid"]) or {}).get("statusUpdatedAt") or 0) / 1000
-    return why or (None if now() - since >= restart.IDLE_S else f"idle {int(now() - since)} s of {restart.IDLE_S}")
+    """None when the session may take /exit: idle restart.IDLE_S by its registry (restart.settled, as restart-stale
+    waits), then restart.ready (a prompt showing, not vim normal mode); else why not."""
+    config = str(home(s["account"]))
+    reg = restart.registry(s["pid"], config)
+    if not reg:
+        return "its registry entry is gone"
+    wait = restart.settled(restart.session(reg, s["pane"], s["kind"], config), now(), restart.IDLE_S)
+    return wait[len("wait: "):] if wait else restart.ready(s["pane"], s["pid"], config)
 
 
 def exited(s):
@@ -198,7 +202,7 @@ def move(s, at, uuid, to, moved, save, dry):
             ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", s["sid"],
              text])
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
-    start = restart.started(s["pid"])  # read before /exit, so a pid reused after it reads as exited
+    start = restart.lstart(s["pid"])  # read before /exit, so a pid reused after it reads as exited
     if start is None:
         say("waits: ps cannot read its process")
         return True

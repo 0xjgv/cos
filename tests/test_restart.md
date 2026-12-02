@@ -1,4 +1,5 @@
-`tests/test_restart.py`: `cos restart-stale` (`cos/bin/restart.py`) with Rex, rex-agents, the Claude Code session registry, Reason, the ledgers, the task a worker leads, its chief, the human's pop-up and the clock faked by a model of one Claude Code pane, so nothing real runs.
+`tests/test_restart.py`: `cos restart-stale` (`cos/bin/restart.py`) with Rex, rex-agents, the Claude Code session registry, Reason, the ledgers, the task a worker leads, its chief, the human's pop-up and the clock faked by a model of one Claude Code pane, so nothing real runs;
+its transcript gains a `<command-name>` user line for each local command, as Claude Code 2.1.334 writes one.
 The verdict: a session on the installed version is current, busy, shell and waiting wait and say why, an unknown status waits, idle with no time recorded waits, idle restarts only after 120 s, a chief is told and never restarted, and no installed version restarts nothing.
 The prompt line is read between the screen's last two rules, and none shows while a permission or Remote Control dialog is open.
 A dim suggestion on the prompt (a real 2.1.332 VT capture) reads as an empty prompt and a truecolor rule is not dim; cursor-forward is spaces, and private-mode and OSC sequences are dropped.
@@ -20,6 +21,7 @@ the reply is read from the transcript, so a refusal wrapped in a narrow pane (in
 once the process runs the installed binary, a refusal its redrawn transcript shows is no reply, and only the registry counts;
 a `/remote-control` an earlier pass left in the prompt is erased before `/restart`;
 a build that answers `Unknown command: /restart` keeps Remote Control connected and its prompt empty;
+a session launched with `--append-system-prompt-file`, which answers "Can't switch to the new version from inside this session" before any Remote Control check, keeps Remote Control connected and fails with no retry to make;
 a Remote Control dialog without that choice, or with no cursor row, is closed with Esc and nothing restarts;
 a Remote Control dialog that never shows (a turn started instead), or that a permission prompt replaces during navigation, gets no Esc;
 a restart that never shows the installed version fails naming it, and so does one whose registry says the new version while lsof still shows the old binary.
@@ -38,6 +40,7 @@ The alert: a stale worker cos cannot restart is reported in one line that names 
 with no task, or no chief reached, the human gets one pop-up;
 a status shell held 3600 s alerts, and a shorter one sends nothing;
 3 failed tries alert once with the last failure's why, and a session without `/restart` alerts once;
+a session whose launch flags `/restart` cannot carry over alerts once, gets one `/restart` and never `/remote-control`;
 when nobody is reached, nothing is recorded and the next pass tries again;
 when a ledger board cannot be read, the human gets one pop-up, since no chief can be found without it;
 a worker a pass misses (a failed pane read) keeps its record and is not alerted again when it is back, and its record goes once it is unseen 86400 s;

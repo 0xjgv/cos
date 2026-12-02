@@ -25,6 +25,7 @@ a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-ag
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
 a busy lead gets no key and no record, and moves at a later pass once idle;
 a lead idle under restart-stale's 120 s waits, and moves once idle that long;
+a lead whose registry says idle but not since when waits;
 a human's text in its prompt keeps it where it is;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
