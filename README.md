@@ -507,7 +507,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
 - Roles: `cos teammate new <role> --global` with no `--description` writes a packaged role from `cos/agents/teammates/`, `--harness` replacing its own harness line.
   `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
-  `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:high`: a measured cross-family review used high effort, and nothing measured `max`).
+  `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.

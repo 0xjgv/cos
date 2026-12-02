@@ -965,7 +965,7 @@ class GlobalTest(StateTest):
         self.assertEqual((made.returncode, made.stderr), (0, ""))
         path = self.tmp / "out/teammates/reviewer/PROFILE.md"
         self.assertEqual(path.read_text(), (teammate.ROLES / "reviewer.md").read_text()
-                         .replace("harness: codex:gpt-6.2-astra:high", "harness: claude:sonnet:high"))
+                         .replace("harness: codex:gpt-6.2-astra:max", "harness: claude:sonnet:high"))
         self.assertEqual(teammate.role(path)[2]["model"], "claude-sonnet-5-5")
         described = cos("teammate", "new", "optimizer", "--description", "Mine.", cwd=self.tmp / "out")
         self.assertEqual((described.returncode, described.stderr), (0, ""))

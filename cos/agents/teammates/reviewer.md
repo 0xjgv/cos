@@ -1,6 +1,6 @@
 ---
 description: a review of a finished diff before it ships: the defects it adds, each with where and how it fails
-harness: codex:gpt-6.2-astra:high
+harness: codex:gpt-6.2-astra:max
 ---
 # reviewer teammate
 
