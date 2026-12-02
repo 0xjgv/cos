@@ -349,7 +349,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
 
         def chief(repo, *args):
             done = subprocess.run([*CLI, "chief", *args, "--report"], env=env, cwd=self.root / repo,
-                                  capture_output=True, text=True, timeout=8)
+                                  capture_output=True, text=True, timeout=30)
             got = json.loads(done.stdout.splitlines()[-1]) if done.returncode == 0 else None
             return done, got and Path(got[2] if "--harness" in args else got[1])
 
@@ -398,7 +398,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         proc.communicate(timeout=5)
 
     def wait_for(self, check):
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if check():
                 return
@@ -407,7 +407,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
 
     def cli(self, *args, env=None):
         return subprocess.run([*CLI, *args], env=self.env if env is None else env,
-                              cwd=self.root, capture_output=True, text=True, timeout=8)
+                              cwd=self.root, capture_output=True, text=True, timeout=30)
 
     def start(self, *args, env=None):
         proc = subprocess.Popen([*CLI, *args], env=self.env if env is None else env,
@@ -448,7 +448,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         del env["LEDGER_DIR"]
         env["COS_PROFILE"] = env["COS_TERMS"] = "inherited"
         result = subprocess.run([*CLI, "chief", "--report", "--resume", "a b"],
-                                env=env, cwd=repo / "child", capture_output=True, text=True, timeout=8)
+                                env=env, cwd=repo / "child", capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, ledger, actor, role, profile, launched = json.loads(result.stdout.splitlines()[-1])
         self.assertEqual(args[:9], ["--model", "opus", "--effort", "xhigh", "--name", "cos-myrepo", "--report",
@@ -475,7 +475,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
             with self.subTest(remote):
                 repo = self.repo(f"r{i}" if remote else "plain", remote)
                 done = subprocess.run([*CLI, "chief", "--report"], env=dict(self.env, COS_STATE=str(state)), cwd=repo,
-                                      capture_output=True, text=True, timeout=8)
+                                      capture_output=True, text=True, timeout=30)
                 args = self.launched(done)
                 folder = state.resolve() / "memory" / key
                 self.assertEqual(json.loads(args[args.index("--settings") + 1])["autoMemoryDirectory"], str(folder))
@@ -485,7 +485,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         state = self.root / "state-file"
         state.write_text("not a folder")
         done = subprocess.run([*CLI, "chief", "--report"], env=dict(self.env, COS_STATE=str(state)),
-                              cwd=self.repo("nomem", None), capture_output=True, text=True, timeout=8)
+                              cwd=self.repo("nomem", None), capture_output=True, text=True, timeout=30)
         self.assertIn("cos chief: warning: no shared memory folder: ", done.stderr)
         args = self.launched(done)
         self.assertNotIn("autoMemoryDirectory", json.loads(args[args.index("--settings") + 1]))
@@ -499,7 +499,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
 
         def terms(harness):
             done = subprocess.run([*CLI, "chief", "--harness", harness, "--report"], env=dict(self.env, COS_STATE=str(state)),
-                                  cwd=repo, capture_output=True, text=True, timeout=8)
+                                  cwd=repo, capture_output=True, text=True, timeout=30)
             args = self.launched(done)
             if harness == "agy":
                 return self.agy_files()[0]

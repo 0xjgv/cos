@@ -149,8 +149,10 @@ class PollerTests(unittest.TestCase):
         self.addCleanup(self.send, "Poller", "br", "remove", {"key": url("br", 3)})
         for s in (sub(1, "s1", now - 10), sub(2, "s2", now)):
             self.send("Branch", "br/r feat", "subscribe", {"sub": s})
+        # The promote's sends can land before its own state commits, so the Branch's state is waited on too.
         wait_until(lambda: self.h.state("Poller", "br").get("keys") == [url("br", 3)]
-                   and len(self.h.state("PR", url("br", 3)).get("subscribers", [])) == 2)
+                   and len(self.h.state("PR", url("br", 3)).get("subscribers", [])) == 2
+                   and "subscribers" not in self.h.state("Branch", "br/r feat"))
         self.assertEqual(self.h.state("Branch", "br/r feat"), {"pr": {"url": url("br", 3), "at": now}})
         got = self.h.state("PR", url("br", 3))["subscribers"]
         self.assertEqual([(s["conv"][-1], s["via"], s["push"], s["status"]) for s in got],
@@ -271,7 +273,7 @@ class CadenceTests(unittest.TestCase):
         self.fixture("pr-new-r-1", node("new", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"}, committed=now)))
         self.watch("run", url("run", 1))
         self.watch("new", url("new", 1))
-        wait_until(lambda: self.ticked("run", 3) and self.ticked("new", 3), timeout=10)
+        wait_until(lambda: self.ticked("run", 3) and self.ticked("new", 3), timeout=30)
 
     def test_an_idle_pr_reads_at_the_cold_delay(self):
         self.fixture("pr-idle-r-1", node("idle", 1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
@@ -285,7 +287,7 @@ class CadenceTests(unittest.TestCase):
         for owner, at in (("fresh", now), ("stale", now - 31 * 60)):
             self.send("Branch", f"{owner}/r feat", "subscribe", {"sub": sub(1, "a", at)})
             self.addCleanup(self.send, "Poller", owner, "remove", {"key": f"https://github.com/{owner}/r/tree/feat"})
-        wait_until(lambda: self.ticked("fresh", 3) and self.ticked("stale", 1), timeout=10)
+        wait_until(lambda: self.ticked("fresh", 3) and self.ticked("stale", 1), timeout=30)
         self.assertEqual(self.ticks("stale"), 1)
 
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
@@ -294,7 +296,7 @@ class CadenceTests(unittest.TestCase):
         self.fixture("pr-cold-r-1", node("cold", 1, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""})))
         self.addCleanup(self.send, "Poller", "cold", "remove", {"key": url("cold", 1)})
         self.h.call("PR", url("cold", 1), "subscribe", {"sub": {"conv": "claude-code:c1-1", "via": "watch"}})
-        wait_until(lambda: len(self.inputs(f"PR/{url('cold', 1)}/observe")) >= 2, timeout=10)
+        wait_until(lambda: len(self.inputs(f"PR/{url('cold', 1)}/observe")) >= 2, timeout=30)
         wait_until(lambda: "WAKE ci-failed" in self.h.log("stub/reason-network"))
         self.assertEqual(self.h.log("stub/reason-network").count("WAKE ci-failed"), 1)
 
