@@ -24,3 +24,4 @@ then reads the task again and asks again,
 Reason included (an unread PR `unknown`; a closed one, another conversation, one come back elsewhere or a task dropped meanwhile, or a PR merged during the refresh `failed`),
 and resumes otherwise;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.
+`MakeTestEnv`, under `make test`'s environment only: `REASON_NETWORK` names nothing that runs, so `deliver.popup` with a notify person sends nothing.

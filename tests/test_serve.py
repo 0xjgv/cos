@@ -4,7 +4,9 @@ refused while one runs, the orchestrator also running the endpoint on port 19080
 and distill, revive, restart-stale and the watchdog each minute unless machine.json or the env switches one off, and
 distill's weekend schedule on a fixed clock."""
 
+import contextlib
 import datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -75,6 +77,72 @@ class SupervisedTests(unittest.TestCase):
                 (state / "machine.json").write_text(json.dumps({"reason": "air", "auto_watchdog": value,
                                                                 "auto_revive": "on"}))
                 self.assertEqual(serve.supervised("auto_watchdog"), want)
+
+
+class Stop(Exception):
+    pass
+
+
+class SweepStampTests(unittest.TestCase):
+    """One pass of a loop, its sleeps patched: the second sleep, after the pass, ends it."""
+
+    def setUp(self):
+        self.state = Path(tempfile.mkdtemp(prefix="cos sweeps "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.state)])
+        self.ran = []
+        for patch in (mock.patch.object(serve, "cos", side_effect=lambda *args: self.ran.append(args) or 0),
+                      mock.patch.object(serve.time, "sleep", side_effect=[None, Stop]),
+                      mock.patch.dict(os.environ, {"COS_STATE": str(self.state)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def stamp(self, name):
+        """The deadline a loop's stamp holds, and how long ago its uptime and its mtime say the pass was."""
+        path = self.state / ".sweeps" / name
+        deadline, at = path.read_text().split()
+        return deadline, serve.uptime() - float(at), time.time() - path.stat().st_mtime
+
+    def test_a_supervised_pass_stamps_its_deadline_switched_on_or_off(self):
+        for env, ran in (("1", [("restart-stale", "--auto")]), ("0", [])):
+            with self.subTest(env=env), mock.patch.dict(os.environ, {"COS_AUTO_RESTART": env}):
+                serve.time.sleep.side_effect = [None, Stop]
+                self.ran.clear()
+                (self.state / ".sweeps/restart-stale").unlink(missing_ok=True)
+                with self.assertRaises(Stop):
+                    serve.supervise("auto_restart", "restart-stale", "--auto")
+                self.assertEqual(self.ran, ran)
+                deadline, up, age = self.stamp("restart-stale")
+                self.assertEqual(deadline, "900")
+                self.assertTrue(0 <= up < 5 and age < 5, (up, age))
+
+    def test_a_doctor_pass_stamps_its_deadline(self):
+        with self.assertRaises(Stop):
+            serve.doctor()
+        self.assertEqual(self.ran, [("doctor", "--alert")])
+        self.assertEqual(self.stamp("doctor")[0], "2700")
+
+    def test_each_loop_stamps_before_its_first_wait(self):
+        """So a new cos serve's first doctor run reads its own stamps, not ones the last process left long ago."""
+        for name, deadline, loop in (("doctor", "2700", serve.doctor),
+                                     ("revive", "900", lambda: serve.supervise("auto_revive", "revive", "--auto"))):
+            with self.subTest(name=name):
+                serve.time.sleep.side_effect = [Stop]
+                with self.assertRaises(Stop):
+                    loop()
+                self.assertEqual(self.ran, [])
+                got, up, age = self.stamp(name)
+                self.assertEqual(got, deadline)
+                self.assertTrue(0 <= up < 5 and age < 5, (up, age))
+
+    def test_a_failed_stamp_prints_one_line_and_the_loop_goes_on(self):
+        (self.state / ".sweeps").write_text("not a directory")
+        err = io.StringIO()
+        with self.assertRaises(Stop), contextlib.redirect_stderr(err):
+            serve.doctor()
+        self.assertEqual(self.ran, [("doctor", "--alert")])
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 2, "one per stamp: before the first wait and after the pass")
+        self.assertTrue(all(line.startswith("cos serve: no stamp for doctor: ") for line in lines), lines)
 
 
 class ServeTests(unittest.TestCase):
