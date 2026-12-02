@@ -2,6 +2,61 @@
 
 ## Unreleased
 
+## 0.14.0
+
+- A copy of a Claude Code config dir such as `~/.claude-work.bak` is no account: cos reads only a `~/.claude-<name>` whose name `cos start --account` takes (`[a-z0-9][a-z0-9_-]*`).
+  Transcript lookup, resume, `cos cost`, `cos improve`, `cos restart-stale`, `cos watchdog`, `cos memory migrate`, `cos doctor` and `cos start` all skip it.
+- A Claude Code chief or lead that cos launched comes back on the installed cos's terms after `cos restart-me` (Claude Code's `/restart`) or `/compact`, in the same conversation and pane.
+  Both replay the terms appended at launch,
+  so `cos chief` and `cos start` now set `COS_TERMS`,
+  the digest of those terms,
+  and run the new `cos terms --hook` on `SessionStart`: when the terms the installed cos renders for the session differ (a chief's from `cos/agents/`, a lead's from its task's fields),
+  it writes them to `<state root>/.sessions/terms/<digest>.md` and tells the session to read that file in full,
+  since it replaces the launch terms.
+  `cos terms lead` prints a lead's terms, and `cos start` writes the terms file with it, whole on each run; `cos chief` renders its terms through the same code.
+  A session launched before this release reloads its terms only with a fresh launch, and a Codex or agy chief and a Codex lead have no reload.
+- Only the human records a decision: `ledger decide`, and so `cos decide`, `cos queue --next` and `--serve` and `cos side`, now also refuse when an agent CLI (`claude`, `codex`, `agy`) is among the caller's parents or the caller has no terminal.
+  So `env -u CLAUDECODE` or `CLAUDECODE=` no longer lets an agent record one.
+  The chief's dialog hook records through `ledger decide --dialog <tool_use_id>` instead of dropping its markers, and each decision event now says `via: terminal` or `via: dialog`.
+  `--dialog` records only an item its `AskUserQuestion` call asked, while that call is cleared, from under a process `chief.json` records: a lead holding a cleared call's id is refused.
+  A ready PR's merge runs only after `ledger decide --check` passes, so a decision the ledger refuses never follows a merge.
+  A command typed into an agent (Claude Code's `!`) refuses too: run it in your own terminal.
+- `cos side --open [<ledger>]` puts the chief's side pane back beside a ledger's live chief from any terminal, an agent's included, as `cos chief` opens it at launch: a live pane is reused, a husk replaced, and a new one opens unfocused, a third of the chief's tab.
+  The ledger is a name under the state root, a directory (an argument with a `/`), else `LEDGER_DIR`, else the repo's own.
+  It prints the pane and whether it opened, reused or replaced it;
+  with no ledger, no chief recorded, a chief that exited, one started outside Rex or a pane Rex no longer has, it refuses and says how to fix it: `cos chief`, the `cos chief --resume` line, or `cos side <ledger>` to run in a terminal of your own.
+  Before, only a chief's launch opened the pane.
+- The chief's prompt carries three pstack principles on its own side of the work, and the lead's terms state them as actions.
+  A brief names what the change makes dead and puts its removal in scope (Subtract Before You Add).
+  Sharpening new work, the chief names the design assumption a request changes, so the lead rebuilds around it and does not bolt it on (Redesign from First Principles).
+  When a lead reports two fixes that failed the same check, or the chief has sent it back twice on one criterion, the chief asks for the one sentence both attempts assumed and the observation that tests it before a third (Attack the Premise).
+  The lead's terms now say to update every reference to the old design, to delete what the change makes dead before building on it, and to write the shared assumption down and make an observation that would differ if it were false.
+  The chief steers a poteto-mode lead, the usual lead while `COS_DEFAULT_PROFILE` names a poteto-mode profile, by principle name with the decision it wants, and writes the rule out for any other lead.
+- `cos side` lists the ledger's open PRs in the suggested merge order under the to-do: ready PRs first,
+  then the rest after the tasks they wait on (`after=`, `wait_for`),
+  each with its status (`ready`, `held`, `checks running`, `failing`, `conflict`, `changes requested`, `after <task>`, `waiting on <task>`, `sent back` and the rest).
+  It reads only the ledger's board and the Restate read the pane makes already, with no `gh` call, and each PR number is an OSC 8 link on a terminal.
+- `docs/experiments/cross-family-review.md` reports a blind experiment on 19 frozen cos diffs: a Codex reviewer added to a lead's Claude review found more material defects than a second Claude review, and cleared the pre-set bars for bug-fix and feature diffs;
+  the Gemini reviewer ran on two pilot diffs only, cut by quota.
+- `cos start --account <name>|default` runs a Claude lead on one Claude Code account for its whole life: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all (`~/.claude` and `~/.claude.json`).
+  With no `--account`, a lead runs on `COS_LEAD_CONFIG`, else on the caller's `CLAUDE_CONFIG_DIR`, else on `default`, as before.
+  An unknown account is refused before any change, naming the missing file and the accounts that exist; `--account` for a Codex lead and with `--recover` is refused too.
+  The task records `account=<dir>` or `account=default`, and `cos start --recover` relaunches on it whatever `COS_LEAD_CONFIG` its caller has; before, it took the caller's.
+  `cos doctor` checks `COS_LEAD_CONFIG` and each `~/.claude-*` holding `.claude.json` as an account: a problem when not logged in or without `reason-network`, a note without `pstack@cursor-plugins`, besides the claim hooks it checked already.
+  `cos cost`, `cos distill` and `cos audit` read transcripts under `~/.claude` and each `~/.claude-*` directory too, from the one list `cos teammate host`'s resume and `cos improve` now share (`actions.homes()`), so `cos improve` reads every `~/.claude-*`, not only `~/.claude-work`.
+  `cos restart-stale` and `cos watchdog` find a lead's session registry and transcript under the same homes, so a lead on `~/.claude-work` is restarted when stale and watched when quiet.
+- Every chief of a repo shares one memory folder, `~/.local/state/cos/memory/<owner>-<repo>` (from its `origin` remote, else `cos-<repo dir>`), whatever its Claude Code account or harness.
+  `cos chief` passes it to a Claude chief as its `autoMemoryDirectory`, and to a Codex or agy chief in its prompt, with the format and `MEMORY.md` as it stands.
+  `cos memory migrate`, run once by hand in a repo, copies each Claude Code account's own memory of the repo into that folder, keeps the old folder as `memory.pre-cos` and links its path there; nothing migrates on its own.
+- `cos start` records each lead's model ID and effort on its task (`model=`, `effort=`), and `cos start --recover` relaunches on them rather than on the harness's alias.
+  `--harness` needs `--why "<reason>"`, recorded as `why=`.
+  A limits file you own, `${XDG_CONFIG_HOME:-~/.config}/cos/limits.json` (`{"version": 1, "max_effort": {"<model pattern>": "<effort>"}}`), caps the effort per model for `cos start` and `cos profile`;
+  with no file the default caps Fable at `high` and every model at `xhigh`, and a malformed file refuses every launch.
+  Only your approval of an ask with no options naming `limit_override=<pattern>:<effort>` allows more, for that task alone and up to that effort, in place of the file's rules for a model the pattern matches.
+  A retired model (`claude-2*`, `claude-instant-*`, `claude-3-*`) stops `cos start --recover` and `cos revive` before any resume, and they ask you which harness to relaunch the lead on.
+  A lead whose rex-agents record runs another model or effort than its task's is never resumed, since a resume reruns the record's: `cos start --recover` relaunches it on the task's, and `cos revive` names that line.
+  Efforts now run from `none` to `ultra`, and `none` and `minimal` are Codex's alone.
+
 ## 0.13.0
 
 - A Claude Code chief asks your waiting decisions with Claude Code's own question dialog (AskUserQuestion) at the end of its reply to a prompt you typed: each ask with its options as filed, the asker's pick first and marked Recommended, and each ready merge as `Merge #<n> @<sha7>` or `Hold`.
