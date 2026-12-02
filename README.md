@@ -276,6 +276,7 @@ for one task: the chief files `ledger ask <task> "limit_override=<rule> <reason>
 and your approval of that ask in `cos queue` or `cos decide` lifts that rule for that task alone,
 `cos start --recover` included.
 A `limit_override` field on the task lifts nothing, and `ledger decide` refuses in an agent's session.
+Nor does an approved ask with options (`--option`) lift anything, since `cos queue` records picking any option as an approve.
 `cos profile` has no task, so you lift its caps by editing the file.
 
 `claude-2*`, `claude-instant-*` and `claude-3-*` are retired (`RETIRED` in `cos/bin/profiles.py`), refused at any effort.

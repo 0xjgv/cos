@@ -16,6 +16,6 @@ The limits: the packaged default refuses every model over `xhigh` and Fable over
 a user `limits.json` replaces it, a `none` cap parses and a model no pattern matches is uncapped;
 a malformed file (bad JSON, not an object, a version other than the integer 1, `max_effort` missing or not an object, an unknown effort) refuses every launch naming its path, `profiles.py resolve` exiting 1.
 A human's approval of an ask to the human naming `limit_override=<rule>` lifts that rule for that task alone (another rule it breaks still refuses, and another task's refusal names that task in its ask line);
-a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item and an approved ask to the chief lift nothing;
+a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item, an approved ask to the chief and an approved ask with options (`cos queue` records picking one as an approve) lift nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
 A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4.

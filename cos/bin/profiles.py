@@ -143,10 +143,12 @@ def limits():
 
 
 def approved(task):
-    """The limit rules a human lifted for this task: each `limit_override=<rule>` in an ask to the human that a human
-    decision (cos decide) approved. A task field grants nothing."""
+    """The limit rules a human lifted for this task: each `limit_override=<rule>` in an ask to the human, with no
+    options, that a human decision (cos decide) approved. A task field grants nothing, nor an ask with options: cos
+    queue records picking any of them as an approve."""
     history = (task or {}).get("history") or []
-    asks = {e.get("seq"): e.get("text") or "" for e in history if e.get("kind") == "ask" and e.get("to") == "human"}
+    asks = {e.get("seq"): e.get("text") or "" for e in history
+            if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
     return {rule for e in history
             if e.get("kind") == "decision" and e.get("by") == "human" and e.get("verdict") == "approve"
             and e.get("n") in asks for rule in re.findall(r"limit_override=(\S+)", asks[e["n"]])}
