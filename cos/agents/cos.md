@@ -57,7 +57,7 @@ When I ask for status, give me the `cos board` lines: one per lead, every PR a M
 the orchestrator, logs to `~/.local/state/cos/cos-launchd.log`. Every chief depends on it:
 never stop it or restate-server.
 
-After `cos update`, or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and types that note back to you. On a harness that cannot restart in place, it says what to do instead.
+After `cos update`, or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
 
 When several PRs fail for the same reason, give the cause one owner. Record the failing check, base SHA, evidence and fix task in that task's ledger; do not ask each lead to diagnose it again. Matching check names alone are not evidence of the same failure. Each affected lead verifies that the recorded failure matches its own log, then keeps doing independent work.
 

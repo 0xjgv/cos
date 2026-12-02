@@ -24,6 +24,10 @@ RULE = "─" * 58 + " lead-a ─"
 STATUS_LINES = ["─" * 80, "  Haiku 5.5 (low) cos [feat/x] 5306168  personal", "  -- INSERT -- ⏵⏵ bypass permissions on"]
 RC_REFUSAL = ("  ⎿  Can't restart while Remote Control is connected. To use the installed version, exit and start Claude "
               "Code again, then run /resume.")
+# Claude Code 2.1.334's reply to /restart in a session launched with --append-system-prompt-file (2026-12-02)
+PINNED = ("Can't switch to the new version from inside this session — it has restrictions a restart can't carry over "
+          "(launch flags: a custom system prompt, a tool allowlist, or restricted settings). Nothing was changed; exit "
+          "and start claude again for the new version (add --continue to return to this conversation).")
 
 
 class Claude:
@@ -36,6 +40,7 @@ class Claude:
         self.composer, self.dialog, self.cursor = "", None, 2
         self.mode = "insert"  # vim insert, vim "normal" (2.1.332 draws no label for it), or "plain" (no vim)
         self.has_restart = True  # a build outside the native install root says Unknown command: /restart
+        self.pinned = False  # launched with --append-system-prompt-file: /restart refused before Remote Control
         self.width = 170  # a refusal wider than this wraps
         self.rows = None  # the transcript lines the screen has room for; None: all
         self.log = None  # its transcript file, which gets each command's reply
@@ -112,11 +117,19 @@ class Claude:
             self.composer = self.composer[:-1]
         if name == "enter":
             line, self.composer = self.composer, ""
+            if line.startswith("/"):  # Claude Code 2.1.334 records a local command as a user line, no isMeta
+                self.record({"type": "user", "timestamp": "2099-01-01T00:00:00.000Z", "message": {
+                    "role": "user", "content": f"<command-name>{line}</command-name>\n"
+                                               f"<command-message>{line[1:]}</command-message>"}})
             if line == "/remote-control" and self.rc:
                 self.dialog, self.cursor = "rc", 2
             elif line == "/restart" and not self.has_restart:
                 self.history.append("⏺ Unknown command: /restart")
                 self.record({"type": "system", "subtype": "informational", "content": "Unknown command: /restart"})
+            elif line == "/restart" and self.pinned:
+                self.history += ["❯ /restart", "  ⎿  " + PINNED[:66], "     " + PINNED[66:]]
+                self.record({"type": "system", "subtype": "local_command",
+                             "content": f"<local-command-stdout>{PINNED}</local-command-stdout>"})
             elif line == "/restart" and self.rc:
                 self.history += ["❯ /restart"] + [RC_REFUSAL[i:i + self.width] for i in range(0, len(RC_REFUSAL), self.width)]
                 self.record({"type": "system", "subtype": "local_command",
@@ -442,6 +455,13 @@ class Restart(Base):
         self.assertEqual((self.c.rc, self.c.composer, self.c.dialog), (True, "", None))
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
+    def test_a_launch_restart_cannot_carry_over_keeps_remote_control_and_is_final(self):
+        self.c.pinned = True  # --append-system-prompt-file: refused before Remote Control is looked at
+        ok, why, keyed = self.restart()
+        self.assertEqual((ok, why, keyed), (False, restart.FLAGS, True))
+        self.assertEqual((self.c.rc, self.c.restarts), (True, 0))
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
+
     def test_an_unexpected_remote_control_dialog_is_closed_with_escape_and_nothing_restarts(self):
         real = self.c.screen
 
@@ -674,6 +694,17 @@ class Alert(Base):
             self.t += restart.RETRY_S
         self.assertEqual(len(self.chief), 1)
         self.assertIn("no /restart", self.chief[0][1])
+
+    def test_a_launch_restart_cannot_carry_over_alerts_once_and_is_never_retried(self):
+        self.c.pinned = True
+        outs = []
+        for _ in range(restart.CAP + 2):
+            outs.append(self.run_main("--auto")[1])
+            self.t += restart.RETRY_S
+        self.assertEqual((self.c.keys.count(("send", "/restart")), len(self.chief)), (1, 1))
+        self.assertIn("launch flags rule out /restart", self.chief[0][1])
+        self.assertIn("lead-a: cannot restart: " + restart.FLAGS, outs[-1])
+        self.assertNotIn(("send", "/remote-control"), self.c.keys)
 
     def test_nobody_reached_records_nothing_and_the_next_pass_tries_again(self):
         self.shell(restart.SHELL_S)

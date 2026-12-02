@@ -317,14 +317,20 @@ HELP = (
         ("restart-me", '["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
          "w", ('restart-me ["<note>"]',), (
             "run it from a Claude Code session in a Rex pane, then end your turn: once the session has been idle 5 s, "
-            "the next `cos restart-stale` pass types /restart into its pane, then `cos: restarted onto <version>; "
-            "continue: <note>` into its prompt, or sends that line over Reason when it cannot",
-            "the same process, pane and conversation on the installed Claude Code, hooks and plugins loaded anew; "
-            "the appended system prompt (a lead's terms) stays as launched; a chief too, on any version",
-            "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane: Codex and agy have "
-            "no in-place restart",
-            "3 failed tries, or 30 minutes, drop the request and tell the chief of the task the session leads, else "
-            "you by pop-up")),
+            "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
+            "onto <version>; continue: <note>` over Reason, never into the prompt",
+            "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
+            "and hook code loaded anew; the appended system prompt (the terms) stays as launched until a fresh launch; "
+            "a chief too, on any version",
+            "a second while one is pending keeps the first; a prompt that reaches the session first drops it",
+            "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
+            "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
+            "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
+            "nothing its last restart loaded has changed",
+            "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
+            "of the task the session leads, else you by pop-up",
+            "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
+            "the window is narrowed, not closed")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "

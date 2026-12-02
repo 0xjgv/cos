@@ -10,7 +10,7 @@ Before each send, leave the same message in the ledger, so your parent, or a ses
 
 When you start or are resumed, run `ledger inbox` before you act: an answer or message that could not reach you waits there as an open item. Act on each, then close it with `ledger answer <n> "<what you did>"`.
 
-After cos is updated (`cos update`, or `make install` in its repo), or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and types that note back to you. On a harness that cannot restart in place, it says what to do instead.
+After cos is updated (`cos update`, or `make install` in its repo), or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
 
 Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
