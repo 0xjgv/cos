@@ -60,8 +60,17 @@ Each finding is mapped to a root cause (a known defect id or a new cluster) and 
 - `nit`: true but not worth a fix round.
 - `wrong`: not true of the code at the head.
 
-Where the two adjudicators disagree on grade or root cause, the lead reads the code at the head and decides, and records the disagreement count.
+Where the two adjudicators disagree on grade or root cause, the lead reads the code at the head and decides, and records the disagreement count (replaced after the pilot; see the amendment below).
 A new root cause graded `blocker` or `real` joins the ground truth for that diff as a discovered defect.
+
+### Amendment after the pilot, before the held-out run
+
+The pilot's two adjudicators disagreed on whether a finding is material on 27 of 69 findings, and each leaned toward its own family's findings: the Codex adjudicator passed three Codex findings that the Claude adjudicator called wrong, and the reverse held for three Claude findings.
+Resolving some 200 such ties by hand would have let a Claude lead decide them.
+So, approved by the human on 2026-12-02 before any held-out review ran, a third adjudicator, Gemini (`gemini-4-neon-xhigh`), grades every diff with the same prompt.
+A finding is material when two of the three adjudicators grade it `blocker` or `real`; it matches a known defect when two of three map it there; its severity is the median grade.
+New root causes are clustered by one adjudicator per diff, rotating among the three families.
+The lead spot-checks 20 random final grades against the code and reports the agreement.
 
 ### Metrics
 
