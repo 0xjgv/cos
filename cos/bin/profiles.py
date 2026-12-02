@@ -136,7 +136,7 @@ def limits():
         raise Error(f"cannot read the limits in {path}, so cos launches nothing: {e}")
     version = data.get("version") if isinstance(data, dict) else None
     caps = data.get("max_effort") if type(version) is int and version == 1 else None  # JSON true is no version
-    if not isinstance(caps, dict) or not all(isinstance(cap, str) and cap in EFFORTS for cap in caps.values()):
+    if not isinstance(caps, dict) or not all(cap in EFFORTS for cap in caps.values()):
         raise Error(f"malformed limits in {path}, so cos launches nothing: want "
                     f"{{\"version\": 1, \"max_effort\": {{\"<model pattern>\": \"<{'|'.join(EFFORTS)}>\"}}}}")
     return path, caps
