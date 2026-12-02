@@ -61,6 +61,7 @@ class MigrateTests(unittest.TestCase):
         # An earlier memory.pre-cos keeps its name; a config dir with no projects/ is no account.
         self.write(self.old(".claude").with_name("memory.pre-cos"), {"x.md": "earlier\n"})
         (self.home / ".claude-empty").mkdir()
+        self.write(self.old(".claude.bak"), {"a.md": "stale\n"})
         done = self.migrate()
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         # CLAUDE_CONFIG_DIR's account first, then each ~/.claude*: a differing file of a later one is kept beside the
@@ -76,6 +77,7 @@ class MigrateTests(unittest.TestCase):
             self.assertEqual(os.readlink(old), str(self.folder))
             self.assertEqual(self.read(old.with_name(kept)), files)
         self.assertEqual(self.read(self.old(".claude").with_name("memory.pre-cos")), {"x.md": "earlier\n"})
+        self.assertEqual(self.read(self.old(".claude.bak")), {"a.md": "stale\n"})
         before = self.tree()
         again = self.migrate()
         self.assertEqual((again.returncode, again.stdout, again.stderr), (0, "nothing to migrate\n", ""))
