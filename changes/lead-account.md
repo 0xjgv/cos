@@ -1,4 +1,4 @@
-`cos start --account <name>|default` runs a Claude lead on one Claude Code account for its whole life: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all (`~/.claude` and `~/.claude.json`).
+`cos start --account <name>|default` starts a Claude lead on one Claude Code account, which it keeps until `cos failover` moves it at a usage cap: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all (`~/.claude` and `~/.claude.json`).
 With no `--account`, a lead runs on `COS_LEAD_CONFIG`, else on the caller's `CLAUDE_CONFIG_DIR`, else on `default`, as before.
 An unknown account is refused before any change, naming the missing file and the accounts that exist; `--account` for a Codex lead and with `--recover` is refused too.
 The task records `account=<dir>` or `account=default`, and `cos start --recover` relaunches on it whatever `COS_LEAD_CONFIG` its caller has; before, it took the caller's.
