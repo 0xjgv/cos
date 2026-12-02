@@ -1,0 +1,29 @@
+===== harness contract, hook cases (each a subTest per harness)
+test_every_harness_denies_a_merge_in_its_own_reply_shape (tests.test_harness_contract.Contract.test_every_harness_denies_a_merge_in_its_own_reply_shape) ... ok
+test_every_harness_refuses_a_stop_that_owes_a_wake_in_its_own_reply_shape (tests.test_harness_contract.Contract.test_every_harness_refuses_a_stop_that_owes_a_wake_in_its_own_reply_shape) ... ok
+test_a_push_subscribes_the_conversation_of_its_harness (tests.test_harness_contract.Contract.test_a_push_subscribes_the_conversation_of_its_harness) ... ok
+test_session_end_marks_a_clean_exit_by_its_harness_rule (tests.test_harness_contract.Contract.test_session_end_marks_a_clean_exit_by_its_harness_rule) ... ok
+test_each_event_run_twice_at_once_acts_once (tests.test_harness_contract.Contract.test_each_event_run_twice_at_once_acts_once)
+A Claude chief runs cos's hooks from its --settings and, where the user's settings carry them too, from ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 15.113s
+
+OK
+[exit 0]
+
+===== fixtures: the events each harness sent
+antigravity: PostToolUse PreInvocation PreToolUse SessionStart Stop
+claude-code: PostToolUse PreToolUse SessionEnd SessionStart Stop UserPromptSubmit
+codex: PostToolUse PreToolUse SessionEnd SessionStart Stop UserPromptSubmit
+
+===== the hooks cos start passes a lead (cos/bin/cos-start launch_steps)
+271:  codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
+274:    for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
+278:      command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
+
+===== tests/cos-start.sh under GNU bash, version 3.2.57(1)-release (arm64-apple-darwin26) (its Codex lead hook cases, lines 693-725, among them)
+(set -euo pipefail: a failed case prints FAIL and exits 1; bash 3.2 parses the file as it runs, so a line it
+ cannot parse stops the run there, after every earlier case passed)
+FAIL: Sol, no plugin: stderr 'cos-start: profile poteto: skills_on, plugins, permission_mode apply to claude harnesses only, not codex:gpt-6.2-sol:high', want 'cos-start: profile poteto needs the installed and enabled Codex plugin pstack@pstack-claude'
+[exit 1]

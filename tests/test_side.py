@@ -63,6 +63,30 @@ def stub(folder, name, body):
     path.chmod(0o755)
 
 
+def pr_url(n):
+    return f"https://github.com/o/r/pull/{n}"
+
+
+def pr_last(n, title, sha="a" * 40, state="OPEN", ready=False, flags=(), checks="SUCCESS"):
+    """A PR object's last read (PR.last) as the poller stores it."""
+    return {"url": pr_url(n), "number": n, "title": title, "sha": sha, "state": state, "ready": ready,
+            "flags": list(flags), "checks": {"rollup": checks}, "review": "NONE", "read_at": "2026-12-02T00:00:00Z"}
+
+
+def merge_fixture():
+    """A board and Restate read: #11 ready, #12 failing, #9 waiting on #12's task, #10 after it, #13 ready but sent
+    back at its head, #14 not read yet, #15 merged."""
+    task = lambda tid, n, state="active", **f: {"id": tid, "title": f"task {tid}", "state": state,
+                                                "fields": dict(pr=pr_url(n), **f)}
+    tasks = [task("e", 9, state="blocked", wait_for="b"), task("a", 10, after="b"), task("c", 11), task("b", 12),
+             task("d", 13, held="d" * 7), task("g", 14), task("f", 15), {"id": "x", "state": "active", "fields": {}}]
+    reads = [pr_last(9, "wait for b"), pr_last(10, "after b", ready=True),
+             pr_last(11, "ship the side pane merge order", ready=True), pr_last(12, "fix ci", flags=["ci-failed"],
+                                                                                  checks="FAILURE"),
+             pr_last(13, "sent back", sha="d" * 40, ready=True), pr_last(15, "done", state="MERGED")]
+    return {"tasks": tasks, "requests": []}, {("PR", r["url"]): {"last": r} for r in reads}
+
+
 class Open(unittest.TestCase):
     """cos chief's side pane: opened beside the chief's pane once, reused while it runs, replaced when it is a husk."""
 
@@ -154,6 +178,86 @@ class Render(unittest.TestCase):
         short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], "", (80, 8))
         self.assertLessEqual(len(short), 7)
         self.assertEqual((short[0], short[-1]), ("TO-DO  driver 20", "q quit"))
+
+    def test_the_merge_order_lists_ready_prs_first_then_each_after_the_task_it_waits_on(self):
+        found, objects = merge_fixture()
+        got = [(r["number"], r["status"]) for r in side.merge_order(found, objects)]
+        self.assertEqual(got, [(11, "ready"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
+                               (14, "not read")])
+        self.assertEqual(side.merge_order(None, objects), [])
+        self.assertEqual([r["number"] for r in side.merge_order(found, None)], [11, 12, 9, 10, 13, 14, 15])
+
+    def test_the_merge_order_follows_waits_through_a_task_with_no_pr_and_skips_bad_data(self):
+        task = lambda tid, **f: {"id": tid, "title": tid, "state": "active", "fields": f}
+        tasks = [task("c", pr=pr_url(10)), task("b", after="c"), task("a", pr=pr_url(5), after="b"),
+                 # wait_for counts only while its task is blocked on it.
+                 task("d", pr=pr_url(3), wait_for="c"),
+                 # Never a link to anything but a PR's URL, and never a crash on data the ledger CLI does not write.
+                 task("x", pr=pr_url(7) + "\x07\x1b[2J\x1b]0;pwned\x07"), task("y", pr=8), {"title": "no id"},
+                 task("z", pr=pr_url(9), held=7)]
+        objects = {("PR", pr_url(n)): {"last": pr_last(n, f"pr {n}", ready=n == 3)} for n in (3, 5, 9, 10)}
+        objects[("PR", pr_url(9))]["last"]["checks"] = None
+        got = [(r["number"], r["url"], r["status"]) for r in side.merge_order({"tasks": tasks, "requests": []},
+                                                                             objects)]
+        self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
+
+    def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
+        found, objects = merge_fixture()
+        verdicts = lambda task, sha: {"reject"} if (task, sha) == ("c", "a" * 40) else {"approve"}
+        got = [(r["number"], r["status"]) for r in side.merge_order(found, objects, verdicts)]
+        # Approved at its head, #10 still waits on b; rejected at its head, #11 ranks with the PRs not ready.
+        self.assertEqual(got, [(11, "sent back"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
+                               (14, "not read")])
+
+    def test_a_status_word_per_pr_from_its_last_read(self):
+        for flags, checks, ready, want in (((), "PENDING", False, "checks running"), (["conflict", "ci-failed"],
+                                           "FAILURE", False, "conflict"),
+                                           (["changes-requested"], "SUCCESS", False, "changes requested"),
+                                           ((), "SUCCESS", False, "in review"), ((), "SUCCESS", True, "ready")):
+            found = {"tasks": [{"id": "t", "state": "active", "fields": {"pr": pr_url(1)}}], "requests": []}
+            objects = {("PR", pr_url(1)): {"last": pr_last(1, "x", flags=flags, checks=checks, ready=ready)}}
+            self.assertEqual(side.merge_order(found, objects)[0]["status"], want, flags)
+
+    def test_the_merge_order_shows_between_the_to_do_and_needs_you_each_pr_linked_on_a_terminal_only(self):
+        prs = side.merge_order(*merge_fixture())
+        lines = side.render([self.item(1)], 0, {}, ["no open requests"], False, [], "", (80, 40), prs)
+        at = lines.index("MERGE ORDER (6)")
+        self.assertLess(at, next(n for n, line in enumerate(lines) if line.startswith("NEEDS YOU")))
+        self.assertTrue(lines[at + 1].startswith(" 1 #11 ship the side pane merge order"))
+        self.assertTrue(lines[at + 1].endswith("  ready"))
+        self.assertEqual(len(lines[at + 1]), 80)
+        self.assertEqual(lines[at + 5], "  … 2 more")
+        self.assertFalse(any("\x1b" in line for line in lines))
+        linked, _ = side.layout([self.item(1)], 0, {}, ["no open requests"], False, [], "", (80, 40), prs, links=True)
+        self.assertIn(f"\x1b]8;;{pr_url(11)}\x1b\\#11\x1b]8;;\x1b\\", linked[at + 1])
+        # The same rows, each PR number its link.
+        self.assertEqual([re.sub(r"\x1b\]8;;[^\x1b]*\x1b\\", "", line) for line in linked], lines)
+        # Under 60 columns: the number and its status only.
+        narrow = side.render([self.item(1)], 0, {}, ["no open requests"], False, [], "", (40, 40), prs)
+        self.assertEqual(narrow[narrow.index("MERGE ORDER (6)") + 1:][:2], ["1 #11 ready", "2 #12 failing"])
+
+    def test_on_a_short_pane_the_merge_order_folds_and_the_options_and_selected_item_keep_their_rows(self):
+        prs = side.merge_order(*merge_fixture())
+        ask = self.item(1, options=["yes: do it", "no", "later"])
+        for size in ((80, 24), (80, 16), (80, 12), (40, 20), (40, 10)):
+            lines = side.render([ask], 0, {}, ["no open requests"], False, [], "", size, prs)
+            self.assertLessEqual(len(lines), size[1] - 1, size)
+            for want in ("yes: do it", "no", "later"):
+                self.assertTrue(any(want in line for line in lines), (size, want))
+            rows = [line for line in lines if line[:2].strip().isdigit() and "#" in line]
+            self.assertLessEqual(len(rows), side.MERGE_ROWS, size)
+            if 0 < len(rows) < 6:
+                self.assertIn(f"  … {6 - len(rows)} more", lines, size)
+        tall = side.render([ask], 0, {}, ["no open requests"], False, [], "", (80, 24), prs)
+        self.assertIn("MERGE ORDER (6)", tall)
+        self.assertIn("  … 2 more", tall)
+
+    def test_a_claude_code_chiefs_pane_shows_the_merge_order_under_the_to_do(self):
+        prs = side.merge_order(*merge_fixture())
+        lines = side.todo_layout([], ["driver:", "  req-1 ship it"], [], "", (80, 20), prs)
+        self.assertEqual(lines[:4], ["TO-DO  driver 1", "driver:", "  req-1 ship it", "─" * 80])
+        self.assertEqual(lines[4], "MERGE ORDER (6)")
+        self.assertEqual(lines[-2:], ["No decision waits", "q quit"])
 
     def test_the_first_row_names_the_key_that_does_the_recommended_thing(self):
         for i, want in ((self.item(853), 'Next: Enter → approve "yes: do it" (#853)'),
@@ -514,9 +618,9 @@ class Pane(unittest.TestCase):
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
 
-    def side(self, columns=100, rows=40, env=None, patch=None):
+    def side(self, columns=100, rows=40, env=None, patch=None, raw=None):
         """cos side on a terminal of columns x rows, after patch (Python run with side imported) if given; (write a
-        key, the screen so far without escapes)."""
+        key, the screen so far without escapes); raw, when given, gains the terminal's bytes as they come."""
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
@@ -528,7 +632,7 @@ class Pane(unittest.TestCase):
         p = subprocess.Popen([sys.executable, "-c", code, *args], stdin=slave, stdout=slave,
                              stderr=slave, env=env or self.env, start_new_session=True)
         os.close(slave)
-        out = []
+        out = [] if raw is None else raw
 
         def read():
             while True:
@@ -567,6 +671,47 @@ class Pane(unittest.TestCase):
             self.assertEqual(got.returncode, 3, key)
             self.assertIn(f"only the human decides, and {key} is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+
+    def test_the_merge_order_comes_from_the_ledger_and_restates_admin_with_no_gh_call_and_links_on_a_terminal(self):
+        import http.server
+        rows = [{"service_name": "PR", "service_key": pr_url(11), "key": "last",
+                 "value_utf8": json.dumps(pr_last(11, "ship the merge order", ready=True))}]
+
+        class Admin(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["content-length"]))
+                body = json.dumps({"rows": rows}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+        admin = http.server.HTTPServer(("127.0.0.1", 0), Admin)
+        threading.Thread(target=admin.serve_forever, daemon=True).start()
+        self.addCleanup(admin.server_close)
+        self.addCleanup(admin.shutdown)
+        # gh fails the test if called: it leaves a mark.
+        stub(self.tmp / "bin", "gh", f"#!/bin/sh\ntouch {self.tmp}/gh-called\nexit 1\n")
+        for args in (["new", "c", "Ship the merge order"], ["set", "c", f"pr={pr_url(11)}"]):
+            got = subprocess.run(["ledger", *args, "--as", "driver"], capture_output=True, text=True,
+                                 env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+            self.assertEqual(got.returncode, 0, got.stderr)
+        env = dict(self.env, COS_RESTATE_ADMIN=f"http://127.0.0.1:{admin.server_port}")
+        out = []
+        _, screen, _ = self.side(env=env, raw=out)
+        self.until(lambda: "MERGE ORDER (1)" in screen())
+        plain = lambda: re.sub(r"\x1b\]8;;[^\x1b]*\x1b\\", "", screen())
+        self.until(lambda: re.search(r" 1 #11 ship the merge order +ready", plain()))
+        self.assertIn(f"\x1b]8;;{pr_url(11)}\x1b\\#11\x1b]8;;\x1b\\".encode(), b"".join(out))
+        # The human rejects it at its head: the next draw, on that ledger event, says so.
+        got = subprocess.run(["ledger", "decide", "c", "reject", "--id", "cos-x:ready:c", "--kind", "ready",
+                              "--sha", "a" * 40, "--reason", "not yet", "--as", "driver"], capture_output=True,
+                             text=True, env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.until(lambda: re.search(r" 1 #11 ship the merge order +sent back", plain()), seconds=side.READ_S / 4)
+        self.assertFalse((self.tmp / "gh-called").exists())
 
     def test_a_ledger_event_shows_in_the_pane_without_waiting_for_restate(self):
         # Its ledgers are the ones beside its own, whatever COS_STATE says.

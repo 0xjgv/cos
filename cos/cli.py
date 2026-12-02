@@ -34,7 +34,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "doorbell": "doorbell.py", "side": "side.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py"}
+           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -179,22 +179,25 @@ HELP = (
             "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>|default] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
+            "[--profile <name>] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
             "[--check <cmd>] [--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
             "`--profile <name>` takes one from `cos profiles`; `--harness <spec> --why <reason>` sets the model and effort, "
             "within the limits in ~/.config/cos/limits.json",
-            "no `--profile`: $COS_DEFAULT_PROFILE when set; `--profile default` is the plain lead",
+            "no `--profile`: the lead profile, poteto-mode",
             "`--account <name>` runs a Claude lead on ~/.claude-<name>, `default` on ~/.claude; none: $COS_LEAD_CONFIG, "
             "else $CLAUDE_CONFIG_DIR, else default",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
             "and `cos evidence` requires at the PR head",
             "`--recover <lead>` relaunches a lead whose conversation is lost")),
-        ("profile", "<name>", "open an interactive session with a profile, here", "w", ("profile <name>",), (
-            "`cos profile poteto` opens claude or codex in this directory, as the profile's harness says",
+        ("profile", "<name> [--harness <spec>]", "open an interactive session with a profile, here", "w",
+         ("profile <name> [--harness <spec>]",), (
+            "`cos profile lead` opens claude or codex in this directory, as the profile's harness says",
+            "`--harness <spec>` runs it on another harness its overlays allow: "
+            "`cos profile lead --harness codex:gpt-6.2-sol:high`",
             "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
         ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
          ("profiles [--json]",), (
@@ -290,6 +293,16 @@ HELP = (
             "a new one does",
             "`--ask` also pops your human up once with the reason as its question",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer")),
+        ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
+         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
+            "the target: a ledger's name, `cos-<target>`, a directory (its repo's chief) or owner/repo or a GitHub "
+            "URL (the chief whose origin it is); several or none is refused, since a ledger lives on its chief's "
+            "machine",
+            "files `ledger ask - --to driver` there, naming you (ledger, LEDGER_AS, conversation, repo, branch, "
+            "commit) and each evidence path, keyed by `--key` or the ledger and the issue: the same issue flagged "
+            "again, by anyone, finds the open item and rings no one",
+            "a new item rings the ledger's live chief at its current Reason address, never a session name; with "
+            "none it waits in the inbox, which the chief reads at its next start")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
             "a Claude Code PostToolUse hook on Bash, not a command to type: the README has the settings; "
@@ -436,7 +449,7 @@ ENV = """the environment cos reads
   LEDGER_AS               who you are in the ledger: `driver` for a lead's parent, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
-                          for the chief and for a lead with no profile
+                          for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, profile memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
@@ -444,8 +457,6 @@ ENV = """the environment cos reads
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
-  COS_DEFAULT_PROFILE     the profile `cos start` gives a lead started with no `--profile` (unset: none);
-                          `--profile default` opts one start out, and `--recover` keeps the task's own
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos and cos-doctor jobs
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
@@ -530,22 +541,22 @@ def launch_profile(args):
     if args in (["-h"], ["--help"]):
         print(usage("profile"))
         return 0
-    if len(args) != 1 or not args[0] or args[0].startswith("-"):
+    if len(args) not in (1, 3) or not all(args) or args[0].startswith("-") or args[1:2] not in ([], ["--harness"]):
         print(usage("profile"), file=sys.stderr)
         return 2
     name = args[0]
     try:
-        spec = profile_config.resolve(name, worktree=os.getcwd())
-        terms = spec["terms"]
-        if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", terms):
-            raise profile_config.Error(f"profile {name}: move lead-only instructions from PROFILE.md to LEAD.md")
-        terms = terms.replace("PLUGIN", spec["plugin_dir"])
+        spec = profile_config.resolve(name, args[2] if len(args) == 3 else None, worktree=os.getcwd())
+        for file in filter(None, (spec["path"], spec["overlay"])):
+            if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", profile_config.parse(Path(file))[1]):
+                raise profile_config.Error(f"profile {name}: move lead-only instructions from {Path(file).name} to LEAD.md")
+        terms = spec["terms"].replace("PLUGIN", spec["plugin_dir"])
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
-        env.update(COS_ROLE="profile", COS_PROFILE=name)
+        env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
         teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
@@ -575,11 +586,13 @@ def profiles(args):
     if args not in ([], ["--json"]):
         print(usage("profiles"), file=sys.stderr)
         return 2
-    found, rc = [], 0
+    found, rc, when = [], 0, ("use_when", "avoid_when")
     for entry in profile_config.listing():
+        path = Path(entry["path"])
         try:
-            meta, _ = profile_config.parse(Path(entry["path"]))
+            meta, _ = profile_config.parse(path)
             harness = profile_config.parse_harness(meta.get("harness") or profile_config.DEFAULT_HARNESS)["harness"]
+            overlays = {kind: profile_config.parse(file)[0] for kind, file in profile_config.overlays(path).items()}
         except (profile_config.Error, OSError, ValueError) as e:
             print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
             rc = 1
@@ -588,16 +601,24 @@ def profiles(args):
             print(f"cos profiles: {entry['name']}: no description in {entry['path']}", file=sys.stderr)
             rc = 1
         found.append({**entry, "description": meta.get("description", ""), "harness": harness,
-                      "use_when": meta.get("use_when", ""), "avoid_when": meta.get("avoid_when", "")})
+                      **{key: meta.get(key, "") for key in when},
+                      "overlays": {kind: {key: keys.get(key, "") for key in (*when, "gaps")}
+                                   for kind, keys in overlays.items()}})
     if args:
         print(json.dumps(found))
         return rc
     for p in found:
         print(f"{p['name']}{' (user)' if p['user'] else ''}: {p['description']}")
         print(f"  harness: {p['harness']}")
-        for key in ("use_when", "avoid_when"):
+        for key in when:
             if p[key]:
                 print(f"  {key.replace('_', ' ')}: {p[key]}")
+        if p["overlays"]:
+            print(f"  runs on: {', '.join(p['overlays'])}")
+        for kind, keys in p["overlays"].items():
+            for key, text in keys.items():
+                if text:
+                    print(f"  {kind} {key.replace('_', ' ')}: {text}")
     return rc
 
 
@@ -1150,7 +1171,7 @@ def _launchd_domain(label):
 
 
 CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
-PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged poteto profile
+PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged lead profile
 
 
 def _account_lines(config):
@@ -1165,40 +1186,57 @@ def _account_lines(config):
 
     state, q = read(config / ".claude.json"), shlex.quote(str(config))
     servers, plugins = state.get("mcpServers"), read(config / "plugins/installed_plugins.json").get("plugins")
-    # A missing pstack is a note: only a poteto lead needs it.
-    checks = ((state.get("oauthAccount"), True, "logged in",
+    checks = ((state.get("oauthAccount"), "logged in",
                f"not logged in, so a lead there stops at its first turn; run `CLAUDE_CONFIG_DIR={q} claude` and /login"),
-              (isinstance(servers, dict) and "reason-network" in servers, True, "on Reason Network",
+              (isinstance(servers, dict) and "reason-network" in servers, "on Reason Network",
                "no reason-network MCP server, so cos cannot wake a lead there; run "
                f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
-              (isinstance(plugins, dict) and PSTACK in plugins, False, f"{PSTACK} installed",
-               f"no {PSTACK} plugin, so a poteto lead there lacks pstack; run "
+              (isinstance(plugins, dict) and PSTACK in plugins, f"{PSTACK} installed",
+               f"no {PSTACK} plugin, so a `cos start` there with no --profile refuses the lead profile; run "
                f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
-    return [(f"account {config}: {good if ok else bad}", need and not ok) for ok, need, good, bad in checks]
+    return [(f"account {config}: {good if ok else bad}", not ok) for ok, good, bad in checks]
 
 
 def _launch_lines():
-    """(text, problem) per line on what a lead launch needs: its profiles, rex-agents and the claim hooks."""
+    """(text, problem) per line on what a lead launch needs: its profiles on their default harness and on each other
+    harness their overlays allow, rex-agents and the claim hooks."""
     out, resolved = [], []
-    default = os.environ.get("COS_DEFAULT_PROFILE", "")  # as cos start reads it: `default` is the plain lead
-    default = "" if default == "default" else default
-    user = {entry["name"]: entry["user"] for entry in profile_config.listing()}
+    entries = {entry["name"]: entry for entry in profile_config.listing()}
     skills = profile_config.config_dir() / "skills"
-    for name in sorted(user.keys() | {default} - {""}):
+
+    def refused(name, e, kind=""):
+        prefix = f"profile {name}"
+        rest = str(e)[len(prefix):] if str(e).startswith(prefix) else f": {e}"
+        return f"{prefix}{f' on {kind}' if kind else ''}{rest}"
+
+    for name in sorted(entries):
+        user = entries[name]["user"]
         try:
             spec = profile_config.resolve(name)
         except (profile_config.Error, OSError, ValueError) as e:
-            text = str(e) if str(e).startswith(f"profile {name}") else f"profile {name}: {e}"
-            if name == default:
-                out.append((f"{text}; COS_DEFAULT_PROFILE names it, so a `cos start` with no --profile refuses", True))
+            spec, seen, text = None, str(e), refused(name, e)
+            if name == profile_config.LEAD:
+                out.append((f"{text}; every `cos start` with no --profile runs it, so each refuses", True))
             else:
-                out.append((text if user[name] else f"{text} (unavailable here)", user[name]))
-            continue
-        resolved.append(name)
-        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
-                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
-        if missing:
-            out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+                out.append((text if user else f"{text} (unavailable here)", user))
+        else:
+            seen = ""
+            resolved.append(name)
+            missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                       if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+            if missing:
+                out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+        # A `cos start --harness` of another kind its overlays allow: what it would refuse. The default harness's own
+        # refusal is not repeated.
+        for kind in profile_config.overlays(Path(entries[name]["path"])):
+            if spec and kind == spec["kind"]:
+                continue
+            try:
+                profile_config.fit(name, kind)
+            except (profile_config.Error, OSError, ValueError) as e:
+                if str(e) != seen:
+                    text = refused(name, e, kind)
+                    out.append((text if user else f"{text} (unavailable here)", user))
     if resolved:
         out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
 

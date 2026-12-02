@@ -60,8 +60,16 @@ class DirectoryTests(unittest.TestCase):
                         GIT_CONFIG_NOSYSTEM="1", REASON_NETWORK=str(self.bin / "reason-network"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}")
         for key in ("LEDGER_AS", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "REX_BLOCK",
-                    "GIT_DIR", "GIT_WORK_TREE", "COS_DEFAULT_PROFILE"):
+                    "GIT_DIR", "GIT_WORK_TREE", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "XDG_CONFIG_HOME"):
             self.env.pop(key, None)
+        # The pstack plugin the lead profile needs, which every `cos start` with no --profile runs.
+        plugin = self.root / "pstack"
+        for file in ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md"):
+            (plugin / file).parent.mkdir(parents=True, exist_ok=True)
+            (plugin / file).touch()
+        (self.root / ".claude/plugins").mkdir(parents=True)
+        (self.root / ".claude/plugins/installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"pstack@cursor-plugins": [{"scope": "user", "installPath": str(plugin)}]}}))
         self.stub("ledger", """
 from cos.ledger.cli import main
 sys.exit(main())

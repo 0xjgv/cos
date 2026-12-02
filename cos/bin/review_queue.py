@@ -287,13 +287,13 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     or s.get("state") != "OPEN":
                 continue
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
-            if decided(t["id"], s["sha"], env):
+            if verdicts(t["id"], s["sha"], env) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]),
+                        sha=s["sha"], held=held(f, s["sha"]),
                         title=s["title"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
@@ -333,6 +333,12 @@ def watch_items(objects, claimed=()):
         except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
     return items
+
+
+def held(fields, sha):
+    """Whether the chief sent the task's PR back at head sha: the task's held field is that head (7+ characters)."""
+    h = fields.get("held") or ""
+    return len(h) >= 7 and sha.startswith(h)
 
 
 def full(text):
@@ -421,10 +427,10 @@ def kanban(items, live, reads, objects):
     return cards, problems
 
 
-def decided(task, sha, env):
+def verdicts(task, sha, env):
+    """The human's verdicts on task's PR at head sha, from the task's ledger history."""
     shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
-    return any(e.get("kind") == "decision" and e.get("sha") == sha
-               and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
+    return {e.get("verdict") for e in shown.get("history") or [] if e.get("kind") == "decision" and e.get("sha") == sha}
 
 
 def queue(only=None, reads=None, read=None):

@@ -8,6 +8,8 @@ You own this work until its PR merges. Your parent, the session that launched yo
 
 Before each send, leave the same message in the ledger, so your parent, or a session that opens this ledger after it ends, still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
 
+A defect you find in another repo's code (cos's own, when this repo is not cos) is that repo's chief's: file it with `cos flag <repo> "<issue>" --evidence <path>`, a command and not a message, so your messages still go only to `CHIEF`; never fix it in your PR, and name it in one line in your next message to `CHIEF`.
+
 When you start or are resumed, run `ledger inbox` before you act: an answer or message that could not reach you waits there as an open item. Act on each, then close it with `ledger answer <n> "<what you did>"`.
 
 After cos is updated (`cos update`, or `make install` in its repo), or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
