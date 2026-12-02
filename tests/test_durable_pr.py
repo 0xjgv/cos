@@ -1136,6 +1136,19 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.observe(411, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.deliveries(411)), 2)
 
+    def test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine(self):
+        (self.h.stubs / "who-c412-1.json").write_text(json.dumps({"person": "far", "sessions": [
+            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
+        self.call(412, "subscribe", {"sub": sub(412, 1, person="", pane="", cwd="", address="far/s1")})
+        self.observe(412)
+        [got] = self.deliveries(412)
+        self.assertEqual((got["to"], got["request"]["cwd"], got["reply"]["result"]),
+                         ("far/cos-actions", "/w/412/1", "delivered"))
+        self.assertEqual(self.state(412)["owner"], conv(412, 1))
+        self.observe(412, "c2", state="MERGED", flags=())
+        self.assertEqual([(r["to"], r["reply"]["result"]) for r in self.deliveries(412)][1:],
+                         [("far/cos-actions", "delivered")], "its end notice too")
+
 
 NOTHING = {"owed": [], "reason": None}
 STOP_AGAIN = ('If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> '

@@ -5,6 +5,7 @@ Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the units whose name
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -91,7 +92,8 @@ def main():
     failed = [d for d in done if d[1] != 0]
     for name, code, _, output in failed:
         print(f"\n===== FAIL {name} (exit {code})\n{output}", end="")
-    print(f"\n{len(done)} units{' (interrupted)' if interrupted else ''}, {len(failed)} failed, "
+    skipped = sum(int(n) for d in done for n in re.findall(r"skipped=(\d+)", d[3]))
+    print(f"\n{len(done)} units{' (interrupted)' if interrupted else ''}, {len(failed)} failed, {skipped} tests skipped, "
           f"{time.monotonic() - start:.1f}s wall; slowest:")
     for name, _, secs, _ in sorted(done, key=lambda d: -d[2])[:10]:
         print(f"  {secs:6.1f}s {name}")

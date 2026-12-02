@@ -210,10 +210,6 @@ print(dest)
         rec = json.loads(record.read_text())
         self.assertEqual(rec["permission_mode"], "bypassPermissions")
         self.assertIsNone(json.loads(self.run_cos("ledger", "show", "--json", "same"))["fields"].get("permission"))
-        env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
-        rec = dict(rec, kind="codex", id="new-lead", env=env)
-        record.write_text(json.dumps(rec))
-        self.assertEqual(self.entry("same")["owner"], old["owner"])
 
         def remember(**change):
             record.write_text(json.dumps({k: v for k, v in dict(rec, **change).items() if v is not None}))
@@ -225,11 +221,16 @@ print(dest)
             shown = json.loads(self.run_cos("ledger", "show", "--json", "same"))
             return shown["fields"].get("permission")
 
-        # The task records the worker's permission mode when it is not bypassPermissions.
+        # The task records the Claude worker's permission mode when it is not bypassPermissions.
         self.assertEqual(remember(permission_mode="auto"), "auto")
         # A record without the key (an older rex-agents) leaves the task's mode alone.
         self.assertEqual(remember(permission_mode=None), "auto")
         self.assertIsNone(remember(permission_mode="bypassPermissions"))
+        env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
+        rec = dict(rec, kind="codex", id="new-lead", env=env)
+        record.write_text(json.dumps(rec))
+        self.assertEqual(self.entry("same")["owner"], old["owner"])
+        remember()
         self.admin.rows = last("OPEN", sha="abcd1111")
         record.unlink()
         (self.root / "workers").unlink()

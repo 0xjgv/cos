@@ -89,8 +89,6 @@ class TwoMachineTests(Wakes, unittest.TestCase):
         got = self.delivery(703)
         self.assertEqual((got["to"], got["result"]), ("far", "delivered"), got)
         self.assertEqual([to for to, _ in self.arrived("far", 703)], ["far/s703"])
-        self.observe(703, "c2", state="MERGED", flags=())
-        self.assertEqual([to for to, _ in self.arrived("far", 703)], ["far/s703"] * 2, "its end notice too")
         self.assertEqual(self.arrived("me", 703), [])
 
     def test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far(self):

@@ -245,6 +245,8 @@ class Harness:
                 self.start_endpoint()
                 return
             except Exited as e:
+                if "address already in use" not in str(e).lower():
+                    raise
                 exits.append(str(e))
                 self.end()
                 shutil.rmtree(self.dir / "restate", ignore_errors=True)
