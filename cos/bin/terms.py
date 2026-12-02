@@ -17,8 +17,10 @@ from pathlib import Path
 
 try:
     import profiles
+    from claim import state_root
 except ImportError:
     from . import profiles
+    from .claim import state_root
 
 PKG = Path(__file__).resolve().parent.parent
 USAGE = ("usage: cos terms lead --parent <addr> [--profile <name>] [--harness <spec>] [--worktree <dir>] [--code-mode]\n"
@@ -82,7 +84,7 @@ def hook():
         name = digest(text)
         if name == launched:
             return
-        path, data = profiles.state_root() / ".sessions" / "terms" / f"{name}.md", text.encode()
+        path, data = Path(state_root()) / ".sessions" / "terms" / f"{name}.md", text.encode()
         if not (path.is_file() and path.read_bytes() == data):
             path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")

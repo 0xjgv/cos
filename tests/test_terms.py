@@ -35,7 +35,7 @@ class Fixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="cos terms ")
         self.addCleanup(folder.cleanup)
-        self.tmp = Path(folder.name)
+        self.tmp = Path(os.path.realpath(folder.name))  # the state root is LEDGER_DIR's real parent
         self.config, self.claude, self.plugin = self.tmp / "config", self.tmp / "claude", self.tmp / "pstack"
         self.env = {"HOME": str(self.tmp / "home"), "XDG_CONFIG_HOME": str(self.config),
                     "COS_LEAD_CONFIG": str(self.claude), "COS_STATE": str(self.tmp / "state")}
@@ -132,7 +132,8 @@ cat {shlex.quote(str(self.task))}
         """The hook's stdout, run as Claude Code runs it: the script, a resume payload on stdin."""
         got = subprocess.run([str(SCRIPT), "--hook"], input='{"hook_event_name": "SessionStart", "source": "resume"}',
                              capture_output=True, text=True, timeout=30,
-                             env=dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LEDGER_AS="t1", **env))
+                             env=dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LEDGER_AS="t1",
+                                      **{"LEDGER_DIR": str(self.tmp / "state" / "ledger"), **env}))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         return got.stdout
 
@@ -192,7 +193,14 @@ cat {shlex.quote(str(self.task))}
         self.assertFalse(self.terms_dir.exists())
         (self.tmp / "file").touch()
         self.assertEqual(self.hook(COS_ROLE="chief", COS_TERMS="0123456789abcdef",
-                                   COS_STATE=str(self.tmp / "file" / "state")), "")
+                                   LEDGER_DIR=str(self.tmp / "file" / "ledger")), "")
+
+    def test_the_file_goes_to_the_state_root_of_the_sessions_ledger(self):
+        # A lead's launch sets LEDGER_DIR, not COS_STATE: its ledger's parent is the state root, as for cos claim-hook.
+        other = self.tmp / "other"
+        out = self.hook(COS_ROLE="chief", COS_TERMS="0123456789abcdef", LEDGER_DIR=str(other / "ledger"))
+        self.terms_dir = other / ".sessions" / "terms"
+        self.pointed(out, terms.chief("claude-code"))
 
 
 if __name__ == "__main__":
