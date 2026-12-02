@@ -238,15 +238,6 @@ def memory_index(folder):
         return ""
 
 
-def lead_settings():
-    """The Claude Code settings every lead launches with, and `cos profile` does not: no memory of Claude Code's own,
-    and no edit to the chiefs' memory or a profile's old one. A deny rule matches the resolved path; `//` starts an
-    absolute one."""
-    root = state_root().resolve()
-    return {"autoMemoryEnabled": False,
-            "permissions": {"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}}
-
-
 def config_dir():
     return Path(os.environ.get("COS_LEAD_CONFIG") or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
@@ -259,7 +250,8 @@ def installed_plugins():
 
 
 def settings(meta, worktree):
-    """Claude Code settings to layer over the user's settings for this session."""
+    """Claude Code settings to layer over the user's settings for this session, a lead's or `cos profile`'s: no memory
+    of Claude Code's own, and no edit to the chiefs' memory or a profile's old one, since only chiefs write memory."""
     out = {}
     if "skills" in meta:
         keep = set(meta["skills"]) | set(BASE_SKILLS)
@@ -279,6 +271,10 @@ def settings(meta, worktree):
         out.setdefault("skillOverrides", {}).update({s: "on" for s in meta["skills_on"]})
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
+    # A deny rule matches the resolved path; `//` starts an absolute one.
+    root = state_root().resolve()
+    out.update(autoMemoryEnabled=False,
+               permissions={"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]})
     return out
 
 
@@ -366,7 +362,7 @@ def fit(name, kind, harness="", worktree=None):
         if "codex_plugin" in meta:
             raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {harness}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
-        out["settings"], out["lead_settings"] = settings(meta, worktree), lead_settings()
+        out["settings"] = settings(meta, worktree)
     out.update(terms=terms, inline=inline_files(name, meta.get("inline") or (), out["plugin_dir"]),
                permission_mode=meta.get("permission_mode", ""))
     return out

@@ -102,9 +102,8 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-# The profile's terms, harness and Claude Code settings, and those of every Claude lead, from profiles.py: the lead's
-# profile with none, and the one an old name stands for. The task (the error for a new one) goes with it, for the
-# efforts a human allowed it.
+# The profile's terms, harness and Claude Code settings, from profiles.py: the lead's with no profile, and the one an old
+# name stands for. The task (the error for a new one) goes with it, for the efforts a human allowed it.
 set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
@@ -112,7 +111,6 @@ set_profile() {
   eval "$(jq -r '@sh "profile=\(.name) kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode)"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
-  lead_settings=$(jq -c '.lead_settings // {}' <<<"$out")
   inline=()
   while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   durable_terms=0
@@ -321,8 +319,8 @@ launch_steps() {
     launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
-    settings_json=$(jq -c --argjson lead "$lead_settings" '. + $lead | .hooks.PreToolUse += [{matcher: "Bash",
-      hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
+    settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
+      command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
       command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
   fi

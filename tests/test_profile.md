@@ -7,7 +7,8 @@ resolving to `lead` (`poteto-sol` on `codex:gpt-6.2-sol:high` unless the task's 
 and the settings from `skills` (every other found skill off, `agent-browser` and `teammates` kept),
 `skills_on` (each name on, alone and over the `skills` list, the packaged `lead`'s four wrapper skills on Claude),
 `plugins` (true or false per installed plugin) and a `memory` key ignored,
-a Claude launch's `lead_settings` (Claude Code's own memory off and edits denied under the state root's `memory/` and `profiles/*/memory/`, the root resolved through a link),
+a Claude launch's settings,
+a lead's and `cos profile`'s alike (Claude Code's own memory off and edits denied under the state root's `memory/` and `profiles/*/memory/`, the root resolved through a link),
 `permission_mode` (the key's value, empty when absent, `bypassPermissions` in the packaged `lead`, whose description and terms set no subagent model, leaving it to the user's `pstack-models.md`, and a mode outside `claude --permission-mode`'s choices refused, `profiles.py resolve` exiting 3 for it),
 `inline` (`PLUGIN/` and absolute files in order, the packaged `lead`'s skill and adapter, a missing or relative file refused),
 codex profiles refusing them.

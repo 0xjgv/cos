@@ -338,10 +338,13 @@ class ProfileLaunchTests(unittest.TestCase):
         args = run["args"]
         self.assertEqual(args[:4], ["--model", "claude-sonnet-5-5", "--effort", "high"])
         self.assertEqual(args[4], "--settings")
-        # A human's session keeps Claude Code's own memory: the profile's memory key is ignored and nothing is made.
+        # Only chiefs write memory: Claude Code's own is off, the profile's memory key is ignored and nothing is made.
+        state = (self.tmp / "state").resolve()
         self.assertEqual(json.loads(args[5]), {
             "enabledPlugins": {"trial@sample": True},
             "skillOverrides": {"nested": "off", "other": "off"},
+            "autoMemoryEnabled": False,
+            "permissions": {"deny": [f"Edit(/{state}/memory/**)", f"Edit(/{state}/profiles/*/memory/**)"]},
         })
         self.assertEqual(args[6:], [f"--append-system-prompt=- Read `{plugin}/SKILL.md`.\n\n# Skill\nFollow it.\n"])
         self.assertFalse((profile_dir / "memory").exists())

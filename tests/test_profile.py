@@ -54,6 +54,13 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(str(caught.exception), error)
 
 
+def memory_off(root):
+    """The settings every Claude session of a profile gets: no memory of Claude Code's own, no edit to shared memory."""
+    root = Path(root).resolve()
+    return {"autoMemoryEnabled": False,
+            "permissions": {"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}}
+
+
 class ResolveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -89,20 +96,16 @@ class ResolveTests(unittest.TestCase):
         self.profile("bare", "description: d\n")
         got = profiles.resolve("bare")
         self.assertEqual((got["model"], got["effort"], got["harness"]), ("claude-opus-5-5", "medium", "claude:opus:medium"))
-        self.assertEqual(got["settings"], {})
+        self.assertEqual(got["settings"], memory_off(self.tmp / "home/.local/state/cos"))
 
-    def test_a_claude_lead_reads_memory_alone_and_a_profile_keeps_none(self):
+    def test_a_claude_session_of_any_profile_writes_no_shared_memory(self):
         # The state root through a link: Claude Code matches a deny rule on the resolved path.
         real = self.tmp / "real state"
         real.mkdir()
         (self.tmp / "state").symlink_to(real)
         os.environ["COS_STATE"] = str(self.tmp / "state")
         self.profile("bare", "description: d\nmemory: ./memory\n")  # a profile's memory key is ignored
-        got = profiles.resolve("bare")
-        self.assertEqual(got["settings"], {})
-        root = real.resolve()
-        self.assertEqual(got["lead_settings"], {"autoMemoryEnabled": False, "permissions": {"deny": [
-            f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}})
+        self.assertEqual(profiles.resolve("bare")["settings"], memory_off(real))
 
     def test_skills_and_plugins_scope_the_lead(self):
         worktree = self.tmp / "wt"
@@ -114,7 +117,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["settings"], {
             "skillOverrides": {"other": "off", "repo-skill": "off"},
-            "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False}})
+            "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False}, **memory_off(self.tmp / "home/.local/state/cos")})
 
     def test_skills_on_turns_a_skill_on_alone_and_over_the_skills_list(self):
         self.profile("alone", "skills_on: other, absent\n")
@@ -167,7 +170,6 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
             self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in CODEX_FILES])
             self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
-            self.assertNotIn("lead_settings", got)
             self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/on-codex.md"))
             self.assertRegex(got["terms"], r"^## Profile: lead\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
             self.assertNotIn("You work in poteto-mode", got["terms"])
