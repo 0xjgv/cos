@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/../cos" && pwd)
 lead_terms() {
   cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
   local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
-  for f in PROFILE.md claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
+  for f in PROFILE.md on-claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
   sed "${fill[@]}" "$root/agents/profiles/lead/LEAD.md"
   awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
 }
@@ -735,7 +735,7 @@ rm "$tmp/no-config"
 # An overlay may hold keys and no terms: the lead's terms end with PROFILE.md's.
 mkdir -p "$HOME/.config/cos/profiles/keysonly"
 printf -- '---\ndescription: Keys.\n---\n## Profile: keysonly\n' >"$HOME/.config/cos/profiles/keysonly/PROFILE.md"
-printf -- '---\npermission_mode: auto\n---\n' >"$HOME/.config/cos/profiles/keysonly/claude.md"
+printf -- '---\npermission_mode: auto\n---\n' >"$HOME/.config/cos/profiles/keysonly/on-claude.md"
 printf 'Keys only.\n' >"$tmp/brief ko.md"
 rm -f "$tmp/log"
 start ko --profile keysonly >/dev/null || fail "keys-only overlay: exited $?"
@@ -1122,12 +1122,12 @@ jq '.fields += {profile: "poteto", model: "gpt-6.2-sol", effort: "high"}' "$tmp/
 printf '%s\n' "$rwt" >"$tmp/plugin-cwd"
 : >"$tmp/workers"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto on Sol: dry run exited $?"
-grep -qF -- "$root/agents/profiles/lead/codex.md" <<<"$dry" || fail "recover, poteto on Sol: no Codex overlay: $dry"
+grep -qF -- "$root/agents/profiles/lead/on-codex.md" <<<"$dry" || fail "recover, poteto on Sol: no Codex overlay: $dry"
 grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" && grep -qF -- "--append-system-prompt-file" <<<"$dry" ||
   fail "recover, poteto on Sol: launch $dry"
 jq '.fields += {profile: "poteto-sol"} | del(.fields.harness, .fields.model, .fields.effort)' "$tmp/r.keep" >"$tmp/tasks/r.json"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto-sol: dry run exited $?"
-grep -qF -- "$root/agents/profiles/lead/codex.md" <<<"$dry" && grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" ||
+grep -qF -- "$root/agents/profiles/lead/on-codex.md" <<<"$dry" && grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" ||
   fail "recover, poteto-sol: launch $dry"
 jq '.fields.profile = "trial"' "$tmp/r.keep" >"$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,

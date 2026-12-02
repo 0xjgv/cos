@@ -1,5 +1,5 @@
 """Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms), and
-optionally an overlay per harness kind, `claude.md` or `codex.md`: its keys merge over PROFILE.md's and its terms follow
+optionally an overlay per harness kind, `on-claude.md` or `on-codex.md`: its keys merge over PROFILE.md's and its terms follow
 them when a launch runs on that harness. A profile with overlays runs on their harnesses alone.
 
 `profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
@@ -284,7 +284,7 @@ def inline_files(name, entries, plugin):
 
 def overlays(path):
     """The overlay files beside a PROFILE.md, {kind: path}, in KINDS order."""
-    return {kind: path.parent / f"{kind}.md" for kind in KINDS if (path.parent / f"{kind}.md").is_file()}
+    return {kind: path.parent / f"on-{kind}.md" for kind in KINDS if (path.parent / f"on-{kind}.md").is_file()}
 
 
 def fit(name, kind, harness="", worktree=None):

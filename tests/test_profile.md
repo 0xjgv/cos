@@ -10,7 +10,7 @@ and the settings from `skills` (every other found skill off, `agent-browser` and
 `permission_mode` (the key's value, empty when absent, `bypassPermissions` in the packaged `lead`, whose description and terms set no subagent model, leaving it to the user's `pstack-models.md`, and a mode outside `claude --permission-mode`'s choices refused, `profiles.py resolve` exiting 3 for it),
 `inline` (`PLUGIN/` and absolute files in order, the packaged `lead`'s skill and adapter, a missing or relative file refused),
 codex profiles refusing them.
-An overlay beside `PROFILE.md` (`claude.md`, `codex.md`) for the launch's harness: its keys win over `PROFILE.md`'s and pass the same checks for that harness, its terms follow `PROFILE.md`'s, and its path is the output's `overlay` (empty with none);
+An overlay beside `PROFILE.md` (`on-claude.md`, `on-codex.md`) for the launch's harness: its keys win over `PROFILE.md`'s and pass the same checks for that harness, its terms follow `PROFILE.md`'s, and its path is the output's `overlay` (empty with none);
 an overlay may hold keys and no terms, while a `PROFILE.md` with none refuses;
 a profile with overlays refuses a harness it has none for;
 the packaged `lead` on Claude takes its Claude overlay,

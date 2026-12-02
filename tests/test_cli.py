@@ -232,7 +232,7 @@ class PromptTests(unittest.TestCase):
             (config / "cos/profiles" / name).mkdir(parents=True)
             (config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{text}---\n## Profile: {name}\n")
         # An overlay may hold keys and no terms.
-        (config / "cos/profiles/trial/claude.md").write_text("---\nuse_when: on claude\n---\n")
+        (config / "cos/profiles/trial/on-claude.md").write_text("---\nuse_when: on claude\n---\n")
         got = cos(["profiles"], env=env)
         self.assertEqual(got.returncode, 1, got.stderr)
         self.assertIn(f"cos profiles: blank: no description in {config}/cos/profiles/blank/PROFILE.md", got.stderr)
@@ -408,10 +408,10 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertIn("move lead-only instructions from PROFILE.md to LEAD.md", got.stderr)
         # The refusal names the file that holds them: here the harness's overlay.
         clean = self.profile("overlaid", "description: Clean.\n", "## Profile: overlaid")
-        (clean / "claude.md").write_text("---\nuse_when: x\n---\nReport to CHIEF.\n")
+        (clean / "on-claude.md").write_text("---\nuse_when: x\n---\nReport to CHIEF.\n")
         got = self.launch("overlaid")
         self.assertEqual(got.returncode, 1)
-        self.assertIn("move lead-only instructions from claude.md to LEAD.md", got.stderr)
+        self.assertIn("move lead-only instructions from on-claude.md to LEAD.md", got.stderr)
         self.assertFalse((self.tmp / "state").exists())
 
 

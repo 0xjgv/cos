@@ -77,7 +77,7 @@ class ResolveTests(unittest.TestCase):
         (self.config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{frontmatter}---\n## Profile: {name}\n")
 
     def overlay(self, name, kind, frontmatter, terms):
-        (self.config / "cos/profiles" / name / f"{kind}.md").write_text(f"---\n{frontmatter}---\n{terms}\n")
+        (self.config / "cos/profiles" / name / f"on-{kind}.md").write_text(f"---\n{frontmatter}---\n{terms}\n")
 
     def test_no_lists_keeps_the_users_skills_and_plugins_and_gives_the_profile_its_memory(self):
         self.profile("bare", "description: d\n")
@@ -149,7 +149,7 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
             self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in CODEX_FILES])
             self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
-            self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/codex.md"))
+            self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/on-codex.md"))
             self.assertRegex(got["terms"], r"^## Profile: lead\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
             self.assertNotIn("You work in poteto-mode", got["terms"])
             # The overlay runs on every codex:* harness, so it names no model of its own.
@@ -167,7 +167,7 @@ class ResolveTests(unittest.TestCase):
         self.overlay("split", "claude", "permission_mode: plan\n", "Claude terms.")
         got = profiles.resolve("split")
         self.assertEqual((got["permission_mode"], got["overlay"], got["terms"]),
-                         ("plan", str(self.config / "cos/profiles/split/claude.md"), "## Profile: split\nClaude terms.\n"))
+                         ("plan", str(self.config / "cos/profiles/split/on-claude.md"), "## Profile: split\nClaude terms.\n"))
         with self.assertRaises(profiles.Error) as caught:
             profiles.resolve("split", harness="codex:gpt-6.2-sol")
         self.assertEqual(str(caught.exception), "profile split runs on claude; not codex")
@@ -177,13 +177,13 @@ class ResolveTests(unittest.TestCase):
             profiles.resolve("split", harness="codex:gpt-6.2-sol")
         self.assertEqual(str(caught.exception),
                          "profile split: permission_mode apply to claude harnesses only, not codex:gpt-6.2-sol:medium")
-        self.assertEqual(profiles.resolve("lead")["overlay"], str(ROOT / "cos/agents/profiles/lead/claude.md"))
+        self.assertEqual(profiles.resolve("lead")["overlay"], str(ROOT / "cos/agents/profiles/lead/on-claude.md"))
         self.profile("bare", "description: d\n")
         self.assertEqual(profiles.resolve("bare")["overlay"], "")
 
     def test_an_overlay_may_hold_keys_alone_but_profile_md_needs_terms(self):
         self.profile("keys", "description: d\n")
-        (self.config / "cos/profiles/keys/claude.md").write_text("---\npermission_mode: plan\n---\n")
+        (self.config / "cos/profiles/keys/on-claude.md").write_text("---\npermission_mode: plan\n---\n")
         got = profiles.resolve("keys")
         self.assertEqual((got["permission_mode"], got["terms"]), ("plan", "## Profile: keys\n"))
         (self.config / "cos/profiles/keys/PROFILE.md").write_text("---\ndescription: d\n---\n\n")
@@ -270,7 +270,7 @@ class ResolveTests(unittest.TestCase):
         got = profiles.resolve()
         self.assertEqual((got["name"], got["harness"], got["permission_mode"], got["overlay"]),
                          ("lead", "claude:opus:medium", "bypassPermissions",
-                          str(ROOT / "cos/agents/profiles/lead/claude.md")))
+                          str(ROOT / "cos/agents/profiles/lead/on-claude.md")))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(profiles.main(["resolve"]), 0)
@@ -288,7 +288,7 @@ class ResolveTests(unittest.TestCase):
             run.return_value.stdout = json.dumps({"installed": [entry]})
             got = profiles.resolve("poteto-sol", worktree=self.tmp)
         self.assertEqual((got["name"], got["harness"], got["overlay"]),
-                         ("lead", "codex:gpt-6.2-sol:high", str(ROOT / "cos/agents/profiles/lead/codex.md")))
+                         ("lead", "codex:gpt-6.2-sol:high", str(ROOT / "cos/agents/profiles/lead/on-codex.md")))
         # The harness the task recorded wins over the alias's.
         self.assertEqual(profiles.resolve("poteto-sol", harness="claude:opus:low")["harness"], "claude:opus:low")
         # A profile of that name wins over the alias.
