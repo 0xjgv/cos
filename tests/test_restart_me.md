@@ -4,7 +4,7 @@ its pane model's registry gains a larger `startedAt` on each `/restart`, and its
 Asking: a request is written with its whole shape (conversation, pid, the registry's `startedAt`, pane, note joined into one line, time, the transcript's size, tries, why, told);
 a second while one is pending keeps the first and its note, writes nothing else and says so, and one left from before the session's last restart is replaced;
 outside an agent session,
-on Codex (naming `codex resume <id>`),
+on Codex (naming `cos chief --harness codex --resume <id>` for a chief, else `rex-agents resume --name <worker>` and `codex resume <id>`),
 on agy (naming `cos chief --harness agy --resume <id>` for a chief, `rex-agents resume --name <worker>` from its rex-agents record for a worker, and `<this worker>` with no record),
 with `COS_AUTO_RESTART=0`,
 outside a Rex pane,

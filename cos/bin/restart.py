@@ -767,14 +767,14 @@ def me(argv):
     if not conv:
         return refuse("not inside an agent session (none of " + ", ".join(identities.ID_ENV) + " is set); "
                       "run it from a Claude Code session's shell")
-    if kind == "codex":
-        return refuse(f"codex cannot restart a session in place; exit, then run `codex resume {sid}`")
     if kind != "claude-code":
+        harness = "codex" if kind == "codex" else "agy"
         record = os.environ.get("REX_AGENTS_RECORD")  # rex-agents' <state>/<owner>/<worker>.json
-        how = (f"exit, then run `cos chief --harness agy --resume {sid}`" if os.environ.get("COS_ROLE") == "chief" else
-               "exit (your pane closes with you), and have your chief or the human run "
-               f"`rex-agents resume --name {Path(record).stem if record else '<this worker>'}`")
-        return refuse(f"agy cannot restart a session in place; {how}")
+        how = (f"exit, then run `cos chief --harness {harness} --resume {sid}`" if os.environ.get("COS_ROLE") == "chief"
+               else "exit (your pane closes with you), and have your chief or the human run "
+               f"`rex-agents resume --name {Path(record).stem if record else '<this worker>'}`"
+               + (f" (or `codex resume {sid}` by hand)" if harness == "codex" else ""))
+        return refuse(f"{harness} cannot restart a session in place; {how}")
     off = sweep_off()
     if off:
         return refuse(f"cos serve's restart pass is off on this machine, so nothing would act on the request: {off}")

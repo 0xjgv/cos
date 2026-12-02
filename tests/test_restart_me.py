@@ -98,8 +98,11 @@ class Ask(Me):
     def test_refused_with_nothing_written(self):
         cases = {
             "outside an agent": ({}, {}, "not inside an agent session"),
-            "on Codex": ({"CODEX_THREAD_ID": "019a"}, {},
-                         "codex cannot restart a session in place; exit, then run `codex resume 019a`"),
+            "a Codex chief": ({"CODEX_THREAD_ID": "019a", "COS_ROLE": "chief"}, {},
+                              "codex cannot restart a session in place; exit, then run "
+                              "`cos chief --harness codex --resume 019a`"),
+            "a Codex worker": ({"CODEX_THREAD_ID": "019a", "REX_AGENTS_RECORD": "/s/0123/lead-z.json"}, {},
+                               "`rex-agents resume --name lead-z` (or `codex resume 019a` by hand)"),
             "an agy chief": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "COS_ROLE": "chief"}, {},
                              "agy cannot restart a session in place; exit, then run "
                              "`cos chief --harness agy --resume a1`"),
