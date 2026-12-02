@@ -155,13 +155,14 @@ def approved(task):
 
 
 def check_limits(model, effort, task):
-    """Refuses the model at an effort over any rule that matches it, unless a human lifted that rule for this task."""
+    """Refuses the model at an effort over any rule that matches it, once the rules a human lifted for this task are
+    set aside."""
     path, caps = limits()
-    # A pattern that is exactly `*` caps only a model no other pattern matches.
-    matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
-    rules = [f"{p}:{caps[p]}" for p in matched if EFFORTS.index(caps[p]) < EFFORTS.index(effort)]
     lifted = approved(task)
-    broken = [rule for rule in rules if rule not in lifted]
+    caps = {p: cap for p, cap in caps.items() if f"{p}:{cap}" not in lifted}
+    # A pattern that is exactly `*` caps only a model no other pattern left matches.
+    matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
+    broken = [f"{p}:{caps[p]}" for p in matched if EFFORTS.index(caps[p]) < EFFORTS.index(effort)]
     if broken:
         overrides = " ".join(f"limit_override={rule}" for rule in broken)
         ask = f'ledger ask {(task or {}).get("id") or "<task>"} "{overrides} <reason>" --to human'
