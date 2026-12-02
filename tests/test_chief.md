@@ -4,7 +4,10 @@ its harness preface and `cos.md` appended and the caller's arguments,
 the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`,
 `LEDGER_AS=driver`,
 `COS_ROLE=chief`,
-no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every event it reads in its settings),
+no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every event it reads in its settings,
+the tool events matching `Bash|AskUserQuestion`,
+each hook with a 900-second timeout,
+`asks` recorded in its `chief.json` and none in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;

@@ -98,7 +98,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watch <PR url> [--take]` | From a plain agent session (no chief): subscribes this session (conversation, Reason address, cwd) in Restate's `PR` object for the PR (`PR.subscribe`, keyed `watch:<url>:<conv>:<take>:<id>`, a fresh id per run); `cos durable serve` wakes it when the PR needs work, after any session already subscribed. `--take` puts this session first and makes it the owner. Refused for a session that declined the PR, until `--take`. Exits 1 with the reason when restate-server fails |
 | `cos unwatch <PR url>` | Declines the PR for this session (`PR.decline`, keyed `decline:<url>:<conv>:<id>`): its later pushes and watches stay declined until `cos watch --take`. Outside an agent session it declines every subscriber, those still on the PR's pushed branch too (one `gh` read finds the branch). Exits 1 with the reason when restate-server or that read fails (see Who gets a WAKE) |
 | `cos ack [--ask] <PR url> <reason>` | From the session a WAKE reached, when the wake needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you): answers it (`PR.ack`, keyed `ack:<url>:<conv>:<id>`). The ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the same state does not wake it again, while a new one does. `--ask` also pops you up once with the reason as its question and the session's resume line. The reason is every word after the URL. Exits 1 when this session holds no delivered wake on the PR or restate-server fails, and outside an agent session, where it sends nothing (see Answering without a push) |
-| `cos claim-hook [--harness <kind>]` | On `PreToolUse`, the guard: refuses `gh pr merge`, a merge API call and a production deploy in an agent session (Harnesses). A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`), and records a clean end in `.sessions/ended/<conversation>` (its `reason`; a hangup's `other`, from a closed or killed pane, is not clean), which the next `SessionStart` removes, so `cos revive --auto` never resumes it. As a `Stop` hook it records each wake the session leaves unanswered in `.sessions/stops.jsonl` and, with `cos machine --write --stop-gate block` on the orchestrator, refuses that stop once (`Owner.stop`; see Stop gate). As a chief's `UserPromptSubmit` hook (agy's `PreInvocation`, invocation 0) it files the human's prompt as a ledger request ([Requests](#requests)). See Who gets a WAKE |
+| `cos claim-hook [--harness <kind>]` | On `PreToolUse`, the guard: refuses `gh pr merge`, a merge API call and a production deploy in an agent session (Harnesses). A Claude Code `PostToolUse` hook on `Bash`: subscribes the session that pushed a branch to that branch (`Branch.subscribe`), so its PR wakes that session first. As a `SessionEnd` and a `SessionStart` (`resume`) hook it takes the session off its PRs while it is closed (`PR.session`), and records a clean end in `.sessions/ended/<conversation>` (its `reason`; a hangup's `other`, from a closed or killed pane, is not clean), which the next `SessionStart` removes, so `cos revive --auto` never resumes it. As a `Stop` hook it records each wake the session leaves unanswered in `.sessions/stops.jsonl` and, with `cos machine --write --stop-gate block` on the orchestrator, refuses that stop once (`Owner.stop`; see Stop gate). As a chief's `UserPromptSubmit` hook (agy's `PreInvocation`, invocation 0) it files the human's prompt as a ledger request ([Requests](#requests)); a Claude Code chief's also hands it the ledger's waiting decisions to ask, and its `AskUserQuestion` hooks record your answers ([Decisions in the chief](#decisions-in-the-chief)). See Who gets a WAKE |
 | `cos board [--live]` | The board (`cos/bin/board.py`): each PR as its `PR` object last read it, in one admin SQL query, and each lead's pane from Rex, no GitHub call and no write; `--live` reads the open tasks' PRs from GitHub instead, and writes nothing. Last come the ledger's open requests, grouped by owner ([Requests](#requests)), from the ledger alone. Exits 1 when the ledger read or Rex fails, or when Restate does not answer (one line, after the requests; `--live` still prints the board) |
 | `cos board --all [--live]` | Every ledger's board on this machine: one section per ledger beside `$LEDGER_DIR` (else under `~/.local/state/cos`), from the same one admin query, no GitHub call and no write; `--live` reads GitHub for each ledger |
 | `cos directory [target] [--all] [--archive] [--json]` | Finds task and PR owners and assignment history. Reads local records and resolves addresses through Reason. Also lists the subscribers of Restate's `PR` objects for the matched PRs (all of them with no target), the owner marked; an admin API that does not answer shows as an `unreachable` error and leaves the exit status alone |
@@ -249,6 +249,35 @@ the GitHub page,
 `cos decide` and `cos queue --next` run from the human's own shell pass through no hook,
 and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`review_queue.py`'s `AGENT_MARKERS`) while the guard lets their command line run.
 
+### Decisions in the chief
+
+A Claude Code chief asks your waiting decisions in Claude Code's own question dialog (`AskUserQuestion`), so you answer them where you already are.
+When you type a prompt,
+the chief's `UserPromptSubmit` hook (`cos claim-hook`) reads the ledger's asks for you and its ready PRs not held,
+ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone),
+and hands the chief the exact questions for the first 4,
+which it asks at the end of its reply.
+An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
+A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
+Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
+The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so the asker gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
+The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
+a merge merges only at the head the question showed (`--match-head-commit`), and is refused when the head moved or the chief held the PR meanwhile;
+Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
+the hook offers each question once per chief conversation (`asked` in its state file), so it comes back only as another question, a ready PR at its next head.
+The hook tells the chief what it recorded; for a task-less ask, whose asker is the chief itself, that note is the delivery, since Reason refuses a session's send to itself.
+
+Only your answer decides, never the model's.
+Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
+which a `PreToolUse` hook sees and a human's answer never shows in (measured on 2.1.334, where the dialog still shows and your pick replaces the model's): the chief's `PreToolUse` hook denies a tagged question whose input carries `answers`,
+one that is not exactly as its note gave it (text, header, options and their descriptions, `multiSelect`),
+and one on a turn you did not type (a lead's message, a WAKE, a cos notice: you may be away, and the dialog would hold the chief);
+the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
+The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
+A model that forges a hook payload by running `cos claim-hook` itself is not stopped, the same bar as `cos decide`'s agent check.
+Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers.
+Codex and agy chiefs have no such dialog: their decisions stay in `cos queue --next`, `cos queue --serve` and the side pane.
+
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex opens a folder it does not trust on its "Trust this folder?"
 dialog, whose Yes writes the trust into `~/.codex/config.toml`; the chief passes `-c projects={"<repo>"={trust_level="trusted"}}` (the repo and the cwd), as rex-agents does for a Codex worker, so it trusts them for that session only and writes nothing.
@@ -277,6 +306,12 @@ A resume or a second launch reuses a live pane with that label in the chief's ta
 A Rex failure costs a warning, never the chief.
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
+On a Claude Code chief's ledger (`cos chief` records `asks` in its `chief.json`, read at each draw; a chief started before this build has none) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
+so the pane shows the to-do alone,
+then one line,
+`N decisions wait: answered in the chief, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
+and takes `q` alone: no key there decides.
+The rest of this section is the pane of a Codex or agy chief.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
 An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question, and a long option wraps under its own text): the question's text, then the list, then the to-do give way;

@@ -8,6 +8,8 @@ the ledgers beside its own: each one's events.jsonl once a second, and their boa
 changes; Rex (rex-agents status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh
 call, no model turn.
 Only the human decides: it refuses inside an agent.
+On the ledger of a Claude Code chief, which asks the human its decisions itself (AskUserQuestion; cos claim-hook
+records the answers), it shows the to-do alone and one line counting what waits, and takes q alone.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -20,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 import board
+import claim
 import effects
 import leadpane
 import review_queue
@@ -247,6 +250,26 @@ def to_do(asked, rows):
     return block[:keep] + [f"  … {left} more"]
 
 
+def waits(mine):
+    """The line counting this ledger's items for a Claude Code chief's pane: its decisions (asks, ready PRs) answered
+    in the chief, and the rest (a lead's prompt, a stalled PR) in cos queue."""
+    asked = sum(i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held") for i in mine)
+    rest = len(mine) - asked
+    line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the chief, or `cos queue --next`"
+            if asked else "No decision waits")
+    return line + (f" · {rest} more in `cos queue`" if rest else "")
+
+
+def todo_layout(mine, asked, problems, note, size):
+    """A Claude Code chief's pane: the to-do in every row the waiting line, the problems, the last note (a redelivery's
+    lines) and the q key leave."""
+    width, rows = max(size[0], 20), max(size[1], 4)
+    tail = wrap(waits(mine), width) + list(problems) + wrap(note, width) + ["q quit"]
+    room = rows - 1 - len(tail)
+    top = to_do(asked, room - 1)
+    return [cut(line, width) for line in top + ["─" * width] * bool(top) + tail][-(rows - 1):]
+
+
 def render(mine, sel, others, asked, keys, problems, note, size):
     """The pane's lines: layout's, without whether it hid the options."""
     return layout(mine, sel, others, asked, keys, problems, note, size)[0]
@@ -374,8 +397,9 @@ def run(ledger):
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
-            size = tuple(os.get_terminal_size(fd))
-            lines, hidden = layout(mine, sel, others, requests(found), keys, problems, note, size)
+            size, todo = tuple(os.get_terminal_size(fd)), claim.asks_in_chief(ledger)
+            lines, hidden = ([todo_layout(mine, requests(found), problems, note, size), False] if todo else
+                             layout(mine, sel, others, requests(found), keys, problems, note, size))
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -394,6 +418,8 @@ def run(ledger):
                 continue
             if k == "q":
                 return 0
+            if todo:  # its chief asks the decisions: nothing here decides
+                continue
             if k in MOVES:
                 sel = max(0, min(sel + MOVES[k], len(mine) - 1))
                 if mine and review_queue.instance(mine[sel]) != chosen:  # a move is no surprise: no grace
