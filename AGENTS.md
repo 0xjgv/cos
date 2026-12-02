@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
-The tools are Bash scripts in `cos/bin/`, and two Python ones, `distill.py` and `revive.py`, all shipped as package data and run by `cos/cli.py`; prompts live in `cos/agents/`.
+The tools are the Bash and Python scripts in `cos/bin/`, all shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
 Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`,
 `identities.py`,
 `ingress.py`,
@@ -22,9 +22,9 @@ A script finds its siblings and prompts relative to its own path (`$(dirname "$(
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
 `cos doctor --alert`,
-`cos revive --auto` and the weekend `cos distill`;
+`cos revive --auto`,
+the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
-Moved from `~/.utils` at 5cda6bf.
 
 ## Commands
 

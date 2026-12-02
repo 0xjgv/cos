@@ -14,6 +14,7 @@ the notice above the keys at 80x6,
 107x9,
 40x6 and 40x7 and no Enter or `1-N pick` among them,
 below 60 columns the question drawn whenever its options are,
+a long option wrapped under its own text with no `…` and counted hidden when the rows cannot hold it,
 the question's text and the list giving way before the to-do at 80x14;
 a list cut to one row showing the selected row alone, and at two rows with a `+N more` row;
 on a 24-row pane with 20 requests the to-do cut to a third of the rows with a `… 15 more` row, the selected row and its options still drawn, and on a pane of 5, 6 or 8 rows the to-do giving up its rows to the selected row;
@@ -25,7 +26,7 @@ on a pane of 5, 6 or 8 rows (two problems at 8) the selected third row drawn;
 the line counting other ledgers' items;
 the selected item in full below the list (its short title, id, task, PR, status and diff, whole text (all of it when the title is cut to the width), options with `★` and `(recommended)` on the first, a wrapped option hanging under its own text, a prompt's focus line);
 the key line on the last row, in words, only the keys the selected item takes (an ask with two options, three, none; a ready PR; a held one; a prompt; a stalled PR; none selected), `j/k move` with two items, and broken between keys at 40 columns;
-`?` showing every key (Enter, 1-9, a, r, n, /, s, j/k, q) in place of the selected item at 100 and 40 columns;
+`?` showing every key (Enter, 1-9, a, r, n, /, s, j/k, q) in place of the selected item at 100 and 40 columns, and at 80x24 and 40x24 with ten asks and twenty requests;
 never wider or taller than the terminal;
 at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut), the to-do's long request title and the key table included;
 the problems, the last key's result and the key help winning the rows;
@@ -47,9 +48,10 @@ and Restate at a closed port: it refuses with exit 3 and records nothing when `L
 `CODEX_THREAD_ID`,
 `ANTIGRAVITY_CONVERSATION_ID` or `COS_ROLE` is set;
 an ask filed on its ledger, and one on another ledger beside it (as the count line), shows within a quarter of the minute between Restate reads, with `COS_STATE` pointing elsewhere;
-a key pressed as a refresh brings an item to the selection is not applied, and says so;
+a key pressed as a refresh brings an item to the selection is not applied, and says so (with a 10 s grace, run as `side.py` itself, so a loaded machine cannot outrun it);
+the waits allow 60 s and return once their check passes.
 Shift+Up and F5 on an ask with five options decide nothing, leave the selection and say so, and a `k` after them moves it;
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
 then `t` decides nothing and says it does nothing here, pointing at `?`;
-at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1` and Enter decide nothing and say so.
+at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1`, Enter and `a` decide nothing and say so.

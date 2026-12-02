@@ -338,6 +338,12 @@ class Render(unittest.TestCase):
             for k in ("Enter", "1-9", "a", "r", "n", "/", "s", "j/k", "q"):
                 self.assertTrue(any(line.startswith(f"{k} ") for line in lines), (k, lines))
             self.assertIn("KEYS  any key closes this", lines)
+        # The table wins the rows the to-do and the list would take.
+        asked = ["chief:"] + [f"  req-{n} pending Request {n}" for n in range(1, 21)]
+        for size in ((80, 24), (40, 24)):
+            lines = self.render([self.item(n) for n in range(1, 11)], keys=True, asked=asked, size=size)
+            for k in ("Enter", "1-9", "a", "r", "n", "/", "s", "j/k", "q"):
+                self.assertTrue(any(line.startswith(f"{k} ") for line in lines), (size, k, lines))
 
     def test_under_60_columns_it_shows_the_next_line_counts_and_the_selected_item_only(self):
         lines = self.render([self.item(1, ask="x" * 200), self.item(2)], others={"cos-y": 3}, asked=["r1"],
@@ -347,6 +353,17 @@ class Render(unittest.TestCase):
                                      "> " + "x" * 37 + "…", "1 ★ yes: do it"])
         self.assertNotIn("question 2", "\n".join(lines))
         self.assertEqual(lines[-1], "s skip · j/k move · ? keys")
+        # A long option wraps under its own text, never cut; one the rows cannot hold counts as hidden.
+        lines, hidden = side.layout([self.item(1, options=[LONG_OPTION, "B: " + "word " * 20])], 0, {}, ["r1"], False,
+                                    [], "", (40, 40))
+        self.assertFalse(hidden)
+        a = lines.index("1 ★ A: CI on demand plus a nightly run")
+        self.assertEqual(lines[a:a + 3], ["1 ★ A: CI on demand plus a nightly run",
+                                          "    on main, about ten to twenty minutes", "    a day"])
+        self.assertTrue(lines[a + 3].startswith("2 B: word") and lines[a + 4].startswith("  word"), lines)
+        self.assertFalse([line for line in lines if "…" in line and "word" in line], lines)
+        self.assertTrue(side.layout([self.item(1, options=[LONG_OPTION, "B: " + "word " * 20])], 0, {}, ["r1"], False,
+                                    [], "", (40, 9))[1])
         # A long Next line wraps at words, two rows at most.
         lines = self.render([self.item(1, options=[LONG_OPTION])], size=(40, 40))
         self.assertTrue(lines[2].endswith("…"), lines)
@@ -495,12 +512,18 @@ class Pane(unittest.TestCase):
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
 
-    def side(self, columns=100, rows=40, env=None):
-        """cos side on a terminal of columns x rows; (write a key, the screen so far without escapes)."""
+    def side(self, columns=100, rows=40, env=None, patch=None):
+        """cos side on a terminal of columns x rows, after patch (Python run with side imported) if given; (write a
+        key, the screen so far without escapes)."""
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
-        p = subprocess.Popen([sys.executable, "-c", code, "side", str(self.ledger)], stdin=slave, stdout=slave,
+        args = ["side", str(self.ledger)]
+        if patch:  # side.py itself, as cos side execs it, though under this Python
+            code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import side; {patch}; "
+                    f"sys.exit(side.main(sys.argv[1:]))")
+            args = args[1:]
+        p = subprocess.Popen([sys.executable, "-c", code, *args], stdin=slave, stdout=slave,
                              stderr=slave, env=env or self.env, start_new_session=True)
         os.close(slave)
         out = []
@@ -526,7 +549,7 @@ class Pane(unittest.TestCase):
         screen = lambda: re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", b"".join(out).decode(errors="replace")).replace("\r", "")
         return (lambda k: os.write(master, k.encode())), screen, p
 
-    def until(self, check, seconds=10):
+    def until(self, check, seconds=60):  # it returns once check passes: the bound is for a loaded machine
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if check():
@@ -538,7 +561,7 @@ class Pane(unittest.TestCase):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
         for key in AGENT_VARS:
             got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
-                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=30)
+                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=60)
             self.assertEqual(got.returncode, 3, key)
             self.assertIn(f"only the human decides, and {key} is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
@@ -571,13 +594,15 @@ class Pane(unittest.TestCase):
         self.assertEqual(p.wait(timeout=10), 0)
 
     def test_a_key_decides_the_top_item_through_decide_and_the_asker_gets_it(self):
-        press, screen, p = self.side()
+        # A wider grace for a loaded machine: at 1.5 s the a below came after it under make test's load.
+        grace = 10
+        press, screen, p = self.side(patch=f"side.GRACE_S = {grace}")
         self.until(lambda: "Which port?" in screen())
         # A key as the item comes to the top was meant for the one before: it is not applied.
         press("a")
         self.until(lambda: "cos-x:ask:#1 just came to the selection: read it, then press again" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
-        time.sleep(side.GRACE_S)
+        time.sleep(grace)
         press("r")
         self.until(lambda: "reason: " in screen())
         press("use 8081\n")
@@ -590,7 +615,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: "Nothing needs you" in screen())
         self.assertIsNone(p.poll())
         press("q")
-        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertEqual(p.wait(timeout=60), 0)
 
     def test_an_escape_sequence_that_is_no_move_decides_nothing_and_leaves_the_selection(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never", "5: ask again"])
@@ -607,7 +632,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().rsplit("▶", 1)[1].startswith(" ? Which port?"))
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
-    def test_on_a_pane_too_short_for_an_asks_options_enter_and_the_digits_decide_nothing(self):
+    def test_on_a_pane_too_short_for_an_asks_options_enter_the_digits_and_a_decide_nothing(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never"])
         press, screen, _ = self.side(columns=107, rows=9)
         self.until(lambda: "▶ ? Which port?" in screen())
@@ -617,7 +642,8 @@ class Pane(unittest.TestCase):
         press("1")
         self.until(lambda: "options hidden: enlarge the pane to choose one; nothing recorded" in screen())
         press("\n")
-        press("x")  # read after the Enter: once its note shows, the Enter was refused or recorded
+        press("a")
+        press("x")  # read after the Enter and the a: once its note shows, the Enter was refused or recorded
         self.until(lambda: "key 'x' does nothing here" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
