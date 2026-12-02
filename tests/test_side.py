@@ -182,7 +182,7 @@ class Render(unittest.TestCase):
     def test_the_merge_order_lists_ready_prs_first_then_each_after_the_task_it_waits_on(self):
         found, objects = merge_fixture()
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects)]
-        self.assertEqual(got, [(11, "ready"), (12, "failing"), (9, "waiting b"), (10, "after b"), (13, "held"),
+        self.assertEqual(got, [(11, "ready"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
                                (14, "not read")])
         self.assertEqual(side.merge_order(None, objects), [])
         self.assertEqual([r["number"] for r in side.merge_order(found, None)], [11, 12, 9, 10, 13, 14, 15])
@@ -200,6 +200,14 @@ class Render(unittest.TestCase):
         got = [(r["number"], r["url"], r["status"]) for r in side.merge_order({"tasks": tasks, "requests": []},
                                                                              objects)]
         self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
+
+    def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
+        found, objects = merge_fixture()
+        verdicts = lambda task, sha: {"reject"} if (task, sha) == ("c", "a" * 40) else {"approve"}
+        got = [(r["number"], r["status"]) for r in side.merge_order(found, objects, verdicts)]
+        # Approved at its head, #10 still waits on b; rejected at its head, #11 ranks with the PRs not ready.
+        self.assertEqual(got, [(11, "sent back"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
+                               (14, "not read")])
 
     def test_a_status_word_per_pr_from_its_last_read(self):
         for flags, checks, ready, want in (((), "PENDING", False, "checks running"), (["conflict", "ci-failed"],
@@ -695,6 +703,12 @@ class Pane(unittest.TestCase):
         plain = lambda: re.sub(r"\x1b\]8;;[^\x1b]*\x1b\\", "", screen())
         self.until(lambda: re.search(r" 1 #11 ship the merge order +ready", plain()))
         self.assertIn(f"\x1b]8;;{pr_url(11)}\x1b\\#11\x1b]8;;\x1b\\".encode(), b"".join(out))
+        # The human rejects it at its head: the next draw, on that ledger event, says so.
+        got = subprocess.run(["ledger", "decide", "c", "reject", "--id", "cos-x:ready:c", "--kind", "ready",
+                              "--sha", "a" * 40, "--reason", "not yet", "--as", "driver"], capture_output=True,
+                             text=True, env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.until(lambda: re.search(r" 1 #11 ship the merge order +sent back", plain()), seconds=side.READ_S / 4)
         self.assertFalse((self.tmp / "gh-called").exists())
 
     def test_a_ledger_event_shows_in_the_pane_without_waiting_for_restate(self):

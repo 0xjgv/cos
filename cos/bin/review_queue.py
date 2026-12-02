@@ -289,7 +289,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     or s.get("state") != "OPEN":
                 continue
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
-            if decided(t["id"], s["sha"], env):
+            if verdicts(t["id"], s["sha"], env) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
@@ -429,10 +429,10 @@ def kanban(items, live, reads, objects):
     return cards, problems
 
 
-def decided(task, sha, env):
+def verdicts(task, sha, env):
+    """The human's verdicts on task's PR at head sha, from the task's ledger history."""
     shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
-    return any(e.get("kind") == "decision" and e.get("sha") == sha
-               and e.get("verdict") in ("approve", "reject") for e in shown.get("history") or [])
+    return {e.get("verdict") for e in shown.get("history") or [] if e.get("kind") == "decision" and e.get("sha") == sha}
 
 
 def queue(only=None, reads=None, read=None):

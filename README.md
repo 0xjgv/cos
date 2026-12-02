@@ -318,8 +318,8 @@ An ask's numbered options and the next row are never cut while a key can choose 
 a pane too short for the options even so drops them and the next row, shows `options hidden: enlarge the pane` above the keys, which then leave out Enter and `1`-`9`, and those and `a` record nothing and say so until the options fit.
 **Merge order** comes next: the ledger's open PRs in the order to merge them, one row each with its position, PR number, short title and status.
 PRs that can merge now (ready by their PR object's last read, as `cos queue` reads it, with no `after=` hold, not held and not waiting) come first, then the rest, each after the open tasks it waits on (`after=`, a blocked task's `wait_for`, through tasks with no PR too), ties by PR number;
-a merged or closed PR drops out, and a PR rejected at its head shows `ready` until the chief marks it held or its head moves.
-The status is `held`, `conflict`, `failing`, `changes requested`, `threads open`, `comments open`, `checks running`, `waiting <task>`, `after <task>`, `ready`, `in review`, or `not read` before Restate has read the PR.
+a merged or closed PR drops out, and a PR the human rejected at its head (a reject in its task's ledger history, read on each ledger event) shows `sent back`.
+The status is `held`, `conflict`, `failing`, `changes requested`, `threads open`, `comments open`, `checks running`, `sent back` (the human rejected this head), `waiting on <task>`, `after <task>`, `ready`, `in review`, or `not read` before Restate has read the PR.
 It comes from the ledger's board and the Restate read the pane makes already, so it updates on the same ledger events and costs no `gh` call.
 The section is read-only: no key acts on its rows.
 On a terminal each PR number is an OSC 8 hyperlink to the PR, which Rex keeps as a link (`rex capture --format=html` shows it as `<a href>`).

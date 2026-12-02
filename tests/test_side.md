@@ -35,6 +35,7 @@ The merge order (`side.merge_order`, from a fixture board and Restate read): rea
 then the rest by PR number,
 each after the listed task it waits on (`after=`, `wait_for`),
 a held PR `held`,
+one the human rejected at its head `sent back` and ranked with those not ready,
 an unread one `not read`,
 a merged one dropped,
 and with no Restate read the same order by dependencies;
@@ -67,5 +68,9 @@ Shift+Up and F5 on an ask with five options decide nothing, leave the selection 
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
 then `t` decides nothing and says it does nothing here, pointing at `?`;
-with a stub Restate admin answering one `PR.last` and a stub `gh` that leaves a mark if called, a task with that PR shows as ` 1 #11 … ready` under `MERGE ORDER (1)`, its number an OSC 8 link in the terminal's bytes, and `gh` is never called;
+with a stub Restate admin answering one `PR.last` and a stub `gh` that leaves a mark if called,
+a task with that PR shows as ` 1 #11 … ready` under `MERGE ORDER (1)`,
+its number an OSC 8 link in the terminal's bytes,
+then after `ledger decide c reject` at its head shows `sent back` within a quarter of the minute,
+and `gh` is never called;
 at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1`, Enter and `a` decide nothing and say so.

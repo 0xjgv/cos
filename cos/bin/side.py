@@ -146,30 +146,34 @@ def next_line(i):
     return f"Next: n → note to its lead, or s → later ({pr} has no GitHub activity)"
 
 
-def status_word(s, fields, after, wait_for, wait_status):
-    """A PR's status in the merge order, from its last read s and its task's board fields: held (sent back at this
-    head) first, then what its lead fixes, then what it waits on, then ready as cos queue counts it."""
+def status_word(s, fields, after, wait_for, wait_status, rejected=False):
+    """A PR's status in the merge order, from its last read s and its task's board fields: held or sent back (the
+    human rejected this head) first, then what its lead fixes, then what it waits on, then ready as cos queue counts
+    it."""
     if not s:
         return "not read"
     if review_queue.held(fields, s["sha"]):
         return "held"
+    if rejected:
+        return "sent back"
     word = next((w for f, w in FLAG_WORDS if f in (s.get("flags") or [])), None)
     if word:
         return word
     if s["checks"]["rollup"] in ("PENDING", "EXPECTED"):
         return "checks running"
     if wait_status == "waiting":
-        return f"waiting {wait_for}"
+        return f"waiting on {wait_for}"
     if after != "-":
         return f"after {after}"
     return "ready" if s.get("ready") else "in review"
 
 
-def merge_order(found, objects):
+def merge_order(found, objects, verdicts=lambda task, sha: set()):
     """The ledger's open PRs in the order to merge them, each {task, number, title, url, status}: those ready to merge
     now first (a held one is not), then the rest, each after the open tasks it waits on (after=, a blocked task's
-    wait_for), through tasks with no PR too, ties by PR number. From the board (found) and the Restate read (objects)
-    the pane has already: no gh call. A task with bad data is left out, as cos queue leaves it out."""
+    wait_for), through tasks with no PR too, ties by PR number. From the board (found), the Restate read (objects)
+    the pane has already and verdicts(task, sha), the human's verdicts at a head: no gh call. A task with bad data is
+    left out, as cos queue leaves it out."""
     if not found:
         return []
     prs, waits, rows = board.reads(objects or {}, found["tasks"]), {}, []
@@ -185,7 +189,8 @@ def merge_order(found, objects):
                 continue
             rows.append({"task": t["id"], "number": int(url.rsplit("/", 1)[1]), "url": url,
                          "title": prstate.one_line(s.get("title") or t.get("title")),
-                         "status": status_word(s, f, after, wait_for, wait_status)})
+                         "status": status_word(s, f, after, wait_for, wait_status,
+                                               bool(s) and "reject" in verdicts(t["id"], s["sha"]))})
         except (KeyError, TypeError, AttributeError):
             continue
 
@@ -444,16 +449,19 @@ def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=F
 
 def refresh(ledger, passed, read, reads):
     """(this ledger's items not passed, Counter of other ledgers' items, its board for the requests, problems, the Rex
-    and Restate read used). A pass holds an item's instance (review_queue.instance), so a lead's next prompt or a
+    and Restate read used, its merge order). A pass holds an item's instance (review_queue.instance), so a lead's next prompt or a
     PR's next head shows, and is forgotten once the queue no longer lists it. reads caches each lead pane's records
     until the next minute read."""
     items, problems, live, objects = review_queue.queue(reads=reads, read=read)
     passed.intersection_update(review_queue.instance(i) for i in items)
-    found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+    env = dict(os.environ, LEDGER_DIR=ledger)
+    found = effects.read_board(env)
     name = Path(ledger).name
     others = Counter(i["ledger"] for i in items if i["ledger"] != name)
     mine = [i for i in items if i["ledger"] == name and review_queue.instance(i) not in passed]
-    return mine, others, found, problems, (live, objects)
+    # The human's verdicts from each open PR's task history, read with the board: on a ledger event or the minute read.
+    prs = merge_order(found, objects, lambda task, sha: review_queue.verdicts(task, sha, env))
+    return mine, others, found, problems, (live, objects), prs
 
 
 def key(fd):
@@ -498,15 +506,14 @@ def run(ledger):
                     note = ""  # another event since the last key: what that key did is old news
                 if stale:
                     read, read_at, reads = None, now, {}
-                mine, others, found, problems, read = refresh(ledger, state["passed"], read, reads)
+                mine, others, found, problems, read, prs = refresh(ledger, state["passed"], read, reads)
                 seen, sel = stamp, place(mine, chosen, sel)
             item = mine[sel] if mine else None
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size, todo = tuple(os.get_terminal_size(fd)), claim.asks_in_chief(ledger)
-            # The open PRs from the board and Restate read the pane has; links only to a terminal.
-            prs, links = merge_order(found, read and read[1]), sys.stdout.isatty()
+            links = sys.stdout.isatty()  # the merge order's links only to a terminal
             lines, hidden = ([todo_layout(mine, requests(found), problems, note, size, prs, links), False] if todo
                              else layout(mine, sel, others, requests(found), keys, problems, note, size, prs, links))
             if (size, lines) != drawn:
