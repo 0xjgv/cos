@@ -44,7 +44,7 @@ a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where
 a Claude Code `PreToolUse` (and a Codex one under `--harness codex`) prints `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}` for `gh pr merge` and nothing for `gh pr view`;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
-A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing.
+A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing; one with source `startup`, a headless `claude -p` run from the chief's shell, leaves `chief.json` as it was.
 The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,

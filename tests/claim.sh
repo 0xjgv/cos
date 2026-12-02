@@ -447,6 +447,11 @@ LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after 
   '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
 jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+# A headless `claude -p` run from the chief's shell starts its own session under the chief's process: not the chief's.
+LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart startup under the chief" \
+  '{"hook_event_name": "SessionStart", "session_id": "c-3", "source": "startup", "cwd": "/w"}' ""
+jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+  fail "claude SessionStart startup under the chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 [[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"

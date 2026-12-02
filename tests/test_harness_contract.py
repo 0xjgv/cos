@@ -360,10 +360,16 @@ class Contract(unittest.TestCase):
                 (ledger / "chief.json").write_text(json.dumps({
                     "procs": [{"pid": os.getpid(), "start": "x"}], "conv": None, "previous": None, "pane": None,
                     "session": None, "cwd": None, "config": None, "harness": cli}))
-                self.hook(kind, self.payload(kind, "SessionStart", "c-9", self.root),
-                          {"LEDGER_DIR": str(ledger), "COS_ROLE": "chief", "LEDGER_AS": "driver"})
+                env = {"LEDGER_DIR": str(ledger), "COS_ROLE": "chief", "LEDGER_AS": "driver"}
+                self.hook(kind, self.payload(kind, "SessionStart", "c-9", self.root), env)
                 rec = json.loads((ledger / "chief.json").read_text())
-                # A harness that takes no conversation id at launch names it here, and Claude Code a /clear's.
+                if identities.HARNESSES[kind]["preset_id"]:
+                    # Claude Code's chief is recorded at launch: a startup here is a headless claude -p from its
+                    # shell. A /clear's new conversation is the chief's.
+                    self.assertIsNone(rec["conv"])
+                    self.hook(kind, dict(self.payload(kind, "SessionStart", "c-9", self.root), source="clear"), env)
+                    rec = json.loads((ledger / "chief.json").read_text())
+                # A harness that takes no conversation id at launch names it here.
                 self.assertEqual(rec["conv"], "c-9")
 
     def test_session_end_marks_a_clean_exit_by_its_harness_rule(self):

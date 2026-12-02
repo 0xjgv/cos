@@ -57,6 +57,8 @@ import sys
 if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
+    Path({str(self.root / "env.json")!r}).write_text(json.dumps(
+        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_REVIVE", "COS_CHIEF_PROMPT")}}))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
@@ -537,19 +539,23 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def record(self, live=True, conv="old-chief", transcript=True, **more):
         """A chief record: live names this test's own process with its start time, dead the same pid with another;
-        transcript: its Claude Code transcript exists, as once the chief took a turn."""
+        transcript: its Claude Code transcript exists under its config, as once the chief took a turn."""
         (self.root / "ledger").mkdir(exist_ok=True)
         if transcript and conv:
-            (self.root / "config" / "projects" / "p").mkdir(parents=True, exist_ok=True)
-            (self.root / "config" / "projects" / "p" / f"{conv}.jsonl").write_text("{}\n")
+            (Path(more.get("config") or self.root / "config") / "projects" / "p").mkdir(parents=True, exist_ok=True)
+            (Path(more.get("config") or self.root / "config") / "projects" / "p" / f"{conv}.jsonl").write_text("{}\n")
         rec = {"procs": [{"pid": os.getpid(),
                           "start": self.ps_start(os.getpid()) if live else "Mon Jan  1 00:00:00 2001"}],
                "conv": conv, "pane": "block:old", "session": "session:chief", "cwd": str(self.root),
-               "config": str(self.root / "config"), **more}
+               "config": str(self.root / "config"), "args": [], **more}
         (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
 
     def recorded(self):
         return json.loads((self.root / "ledger" / "chief.json").read_text())
+
+    def reported(self):
+        """The environment the stub claude ran with, as --report wrote it."""
+        return json.loads((self.root / "env.json").read_text())
 
     def launched(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -749,6 +755,51 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         result = self.cli("chief", "--harness", "agy", "--report")
         self.assertNotIn("g-1", self.launched(result))
         self.assertIn("Starting a new chief", result.stderr)
+
+    def test_a_record_from_before_cos_kept_its_flags_starts_a_new_conversation(self):
+        # chief.json gained args after the chief's SessionEnd hook: without them its clean exits may be unmarked.
+        self.record(live=False)
+        rec = self.recorded()
+        del rec["args"]
+        (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
+        result = self.cli("chief", "--report")
+        self.assertNotIn("--resume", self.launched(result))
+        self.assertIn("Starting a new chief", result.stderr)
+
+    def test_an_unclean_exit_resumes_on_the_claude_account_it_ran_on(self):
+        work = self.root / "work"
+        self.record(live=False, config=str(work))
+        result = self.cli("chief", "--report")
+        self.assertIn("--resume", self.launched(result))
+        self.assertIn(f"resuming it on its Claude account {work}.", result.stderr)
+        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (str(work), str(work)))
+        # The default account runs with no CLAUDE_CONFIG_DIR, as a chief started there did.
+        default = self.root / "home" / ".claude"
+        self.record(live=False, config=str(default))
+        self.assertIn("--resume", self.launched(self.cli("chief", "--report")))
+        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (None, str(default)))
+
+    def test_cos_serves_reopen_never_joins_a_chief_that_came_back(self):
+        # COS_CHIEF_REVIVE=1 marks cos revive --auto's reopen, which saw the chief dead a moment before.
+        self.record()
+        self.session_record("old-chief")
+        before = (self.root / "ledger" / "chief.json").read_text()
+        revive = dict(self.env, COS_CHIEF_REVIVE="1")
+        result = self.cli("chief", "--report", "--resume", "old-chief", env=revive)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("ledger's chief is live again", result.stderr)
+        self.assertEqual((self.root / "ledger" / "chief.json").read_text(), before)
+        self.record(live=False)
+        self.launched(self.cli("chief", "--report", "--resume", "old-chief", env=revive))
+        self.assertIsNone(self.reported()["COS_CHIEF_REVIVE"])
+
+    def test_a_reopen_prompt_from_the_environment_goes_last_to_claude_and_never_into_the_record(self):
+        self.record(live=False)
+        env = dict(self.env, COS_CHIEF_PROMPT="cos: read the inbox")
+        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--resume", "old-chief", env=env))
+        self.assertEqual(args[-1], "cos: read the inbox")
+        self.assertEqual(self.recorded()["args"], ["--report", "--model", "opus", "--resume", "old-chief"])
+        self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()

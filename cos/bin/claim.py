@@ -320,7 +320,8 @@ def ancestors():
 def record_chief(kind, native):
     """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs under the chief
     process the record holds: the first one for a harness that takes no conversation id at launch (Codex, agy), and
-    a claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash."""
+    a claude /clear or /resume's new one (main passes no other claude source), so the record names the conversation
+    `cos chief` resumes after a crash."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -692,7 +693,10 @@ def main(kind=None):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                      "permissionDecisionReason": GATED_REASON}}))
         return
-    if event == "SessionStart" and conversation(conv):
+    # A claude chief's own start is recorded at launch (--session-id): a startup here is a headless `claude -p` from
+    # its shell, never the chief.
+    if event == "SessionStart" and conversation(conv) and (
+            not harness["preset_id"] or hook.get("source") in ("clear", "resume")):
         record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands.

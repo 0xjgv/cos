@@ -166,7 +166,8 @@ HELP = (
             "one chief per ledger: refused while the ledger's recorded chief's process runs, naming it; a chief "
             "that exited does not block, and `cos chief --resume <id>` reopens it",
             "with no conversation named, a Claude Code or Codex chief that exited uncleanly (a crash, a killed or "
-            "closed pane: no clean SessionEnd) is resumed; `--fresh` starts a new conversation instead",
+            "closed pane: no clean SessionEnd) is resumed, on the Claude account it ran on; `--fresh` starts a new "
+            "conversation instead",
             "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "
             "this one takes cos-<repo dir>.<harness>",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",

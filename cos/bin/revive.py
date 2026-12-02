@@ -82,10 +82,12 @@ def flags(args):
 def chief_line(ledger, rec, conv, text, config):
     """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
     and text as its first prompt, on the Claude config directory config ("" for the default account): cos failover
-    types it into the chief's pane, the --auto chief pass runs it in a new Rex session."""
+    types it into the chief's pane, the --auto chief pass runs it in a new Rex session. The text goes in
+    COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays it."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
     return f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
-        ["env", *env, f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")), "--resume", conv, text])
+        ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")),
+         "--resume", conv])
 
 
 def resume_argv(t, text, config=None):
@@ -298,6 +300,7 @@ def alive(recs, conv):
         del recs[conv]
     elif r:
         r["dead"] = None
+        r.pop("since", None)  # a chief's: its next death counts from that death's last write
 
 
 def auto_ledger(ledger, live, recs, save):
@@ -347,15 +350,17 @@ def auto_ledger(ledger, live, recs, save):
 
 def auto_chief(ledger, recs, save):
     """One --auto pass over a ledger's chief, keyed by the ledger in recs: a Claude Code chief that died uncleanly
-    is reopened in a new Rex session once a lead wrote to it after its transcript's last write. A Codex or agy chief
-    is left to `cos chief`, which resumes one that exited uncleanly."""
+    is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died. A
+    Codex or agy chief is left to `cos chief`, which resumes one that exited uncleanly."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
         return
-    if not isinstance(rec, dict) or (rec.get("harness") or "claude") != "claude" or not isinstance(rec.get("conv"), str):
+    # A record with no args is from a cos before 0.15.0, whose chief's clean exits may be unmarked.
+    if not isinstance(rec, dict) or (rec.get("harness") or "claude") != "claude" \
+            or not isinstance(rec.get("conv"), str) or "args" not in rec:
         return
     native, conv = rec["conv"], f"claude-code:{rec['conv']}"
     if any(restart.alive(p.get("pid"), str(p.get("start"))) for p in rec.get("procs") or [] if isinstance(p, dict)):
@@ -363,19 +368,24 @@ def auto_chief(ledger, recs, save):
         return
     if end_mark(conv).exists():
         return
-    home = deliver.transcript_home(native)
+    # The account it ran on, where cos chief recorded it: its transcript is there, and it resumes there.
+    default = str(Path.home() / ".claude")
+    home = rec.get("config") or default
     try:
-        died = next(Path(home).glob(f"projects/*/{native}.jsonl")).stat().st_mtime
+        last = next(Path(home).glob(f"projects/*/{native}.jsonl")).stat().st_mtime
     except (TypeError, StopIteration, OSError):  # no transcript here: nothing to resume
         return
+    # It died at its transcript's last write when first seen dead, kept until it is seen live (alive()): a reopen
+    # that writes to it and dies before it answers leaves that mail counting. Ledger times are whole seconds.
+    died = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []}).setdefault("since", int(last))
     inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
                               env=dict(os.environ, LEDGER_DIR=ledger))
     if inbox is None:
         print(f"{label} chief: ledger inbox read failed")
         return
-    # The chief's own held notes are from driver; an item older than its last write it may have seen.
+    # The chief's own held notes are from driver; an item from before it died it may have seen.
     mail = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
-            and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) > died]
+            and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) >= died]
     if not mail:
         return
     address = effects.conversation_address(conv)
@@ -385,15 +395,15 @@ def auto_chief(ledger, recs, save):
     if elsewhere:
         alive(recs, ledger)
         return
-    line = chief_line(ledger, rec, native, CHIEF_TEXT.format(n=len(mail)),
-                      "" if home == str(Path.home() / ".claude") else home)
+    line = chief_line(ledger, rec, native, CHIEF_TEXT.format(n=len(mail)), "" if home == default else home)
     say = lambda msg: print(f"{label} chief: {msg}")
 
     def act(r):
         try:
-            # --keep-open: a cos chief that refuses leaves its reason on screen.
+            # --keep-open: a cos chief that refuses leaves its reason on screen. COS_CHIEF_REVIVE=1: cos chief
+            # refuses to join a chief that came back since this pass saw it dead.
             made = leadpane.rex("new", label, "--interactive", "--keep-open", "-c", rec.get("cwd") or str(Path.home()),
-                                "--json", "--", "zsh", "-c", line)
+                                "--json", "--", "env", "COS_CHIEF_REVIVE=1", "zsh", "-c", line)
         except leadpane.Error as exc:
             return say(f"failed: Rex did not open a session for it: {exc}")
         say(f"reopened in Rex session {(made or {}).get('session_id')}")

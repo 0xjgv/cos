@@ -28,11 +28,13 @@ class TellTests(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        # A send records the session it ran in: Reason names that session as its sender.
+        # A send records the session it ran in: Reason names that session as its sender. With a file queued, Reason
+        # only queues it, as for a session gone offline since `who`.
         stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent ;; '
-                                     f'esac')
+                                     f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
+                                     f'[ ! -e {shlex.quote(str(t))}/queued ] || echo "→ $1: queued: last seen 5s ago" '
+                                     f';; esac')
         self.ledger = t / "state" / "cos-x"
         self.ledger.mkdir(parents=True)
         (self.ledger / "events.jsonl").write_text("")
@@ -100,6 +102,15 @@ class TellTests(unittest.TestCase):
                                      "its chief reads at its next start\n")
         self.assertEqual([(i["text"], i["status"]) for i in self.items()], [("lead-a: QUESTION: merge or hold?", "open")])
         self.assertEqual(self.sends(), [])
+
+    def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
+        self.chief()
+        (self.tmp / "queued").touch()
+        got = self.tell("QUESTION: merge or hold?")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
+                                     "its chief reads at its next start\n")
+        self.assertEqual(len(self.sends()), 1)
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()
