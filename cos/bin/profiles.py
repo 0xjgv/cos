@@ -118,8 +118,10 @@ def parse_harness(spec):
         raise Error(AGY)
     if harness not in KINDS:
         raise Error(f"unknown harness '{parts[0]}'. Use one of: {', '.join(KINDS)}")
-    if effort not in EFFORTS:
-        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(EFFORTS)}")
+    # `none` and `minimal` are Codex's alone: `claude --effort` takes neither.
+    efforts = [e for e in EFFORTS if harness == "codex" or e not in ("none", "minimal")]
+    if effort not in efforts:
+        raise Error(f"invalid harness spec '{spec}': effort must be one of {', '.join(efforts)}")
     model_id = CLAUDE_MODELS.get(model, model) if harness == "claude" else model
     if harness == "claude" and not model_id.startswith("claude-"):
         raise Error(f"unknown claude model '{model}': use {', '.join(CLAUDE_MODELS)} or a claude-* ID")
@@ -156,22 +158,26 @@ def limits():
 
 
 def approved(task):
-    """The limit rules a human lifted for this task: each `limit_override=<rule>` in an ask to the human that a human
-    decision (cos decide) approved. A task field grants nothing."""
+    """The limit rules a human lifted for this task: each `limit_override=<rule>` in an ask to the human, with no
+    options, that a human decision (cos decide) approved. A task field grants nothing, nor an ask with options: cos
+    queue records picking any of them as an approve."""
     history = (task or {}).get("history") or []
-    asks = {e.get("seq"): e.get("text") or "" for e in history if e.get("kind") == "ask" and e.get("to") == "human"}
+    asks = {e.get("seq"): e.get("text") or "" for e in history
+            if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
     return {rule for e in history
             if e.get("kind") == "decision" and e.get("by") == "human" and e.get("verdict") == "approve"
             and e.get("n") in asks for rule in re.findall(r"limit_override=(\S+)", asks[e["n"]])}
 
 
 def check_limits(model, effort, task):
-    """Refuses the model at an effort over any rule that matches it, unless a human lifted that rule for this task."""
+    """Refuses the model at an effort over any rule that matches it, once the rules a human lifted for this task are
+    set aside."""
     path, caps = limits()
-    rules = [f"{pattern}:{cap}" for pattern, cap in caps.items()
-             if fnmatch.fnmatchcase(model, pattern) and EFFORTS.index(cap) < EFFORTS.index(effort)]
     lifted = approved(task)
-    broken = [rule for rule in rules if rule not in lifted]
+    caps = {p: cap for p, cap in caps.items() if f"{p}:{cap}" not in lifted}
+    # A pattern that is exactly `*` caps only a model no other pattern left matches.
+    matched = [p for p in caps if p != "*" and fnmatch.fnmatchcase(model, p)] or [p for p in caps if p == "*"]
+    broken = [f"{p}:{caps[p]}" for p in matched if EFFORTS.index(caps[p]) < EFFORTS.index(effort)]
     if broken:
         overrides = " ".join(f"limit_override={rule}" for rule in broken)
         ask = f'ledger ask {(task or {}).get("id") or "<task>"} "{overrides} <reason>" --to human'
@@ -317,12 +323,17 @@ def fit(name, kind, harness="", worktree=None):
 
 
 def resolve(name=LEAD, harness=None, worktree=None, task=None):
+    def launchable(spec):
+        out = parse_harness(spec)
+        if retired(out["model"]):
+            raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
+        return out
     if name in ALIASES and not any((root / name / "PROFILE.md").is_file() for root, _ in roots()):
         name, harness = ALIASES[name][0], harness or ALIASES[name][1]
+    # A given harness before the profile, so a retired model stops a recover whose profile is gone.
+    out = launchable(harness) if harness else None
     meta = parse(find(name))[0]
-    out = parse_harness(harness or meta.get("harness") or DEFAULT_HARNESS)
-    if retired(out["model"]):
-        raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
+    out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
     check_limits(out["model"], out["effort"], task)
     out.update(fit(name, out["kind"], out["harness"], worktree), name=name)
     return out

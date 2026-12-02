@@ -322,19 +322,20 @@ if (( recover )); then
   as_owner=()
   prev=$(field owner)
   if args=$(python3 "$pkg/bin/identities.py" env "$prev" 2>/dev/null); then IFS=$'\n' read -r -d '' -a as_owner <<<"$args"; as_owner=(env "${as_owner[@]}"); fi
+  # A resume reruns the model and effort rex-agents recorded (under the owner the resume runs as: the task's, else this
+  # caller), so a record on others than the task's, such as the human's pick after a model retired, is relaunched.
+  other=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from identities import other_model; print(other_model(*sys.argv[2:]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead" "$model" "$effort")
   # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
-  # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation
-  # (under the owner the resume runs as: the task's, else this caller). A retired model stops both the resume, which
-  # reruns it, and a relaunch: the human picks the next.
-  # shortcut: a resume reruns the model rex-agents recorded, even after the chief sets the human's pick as model=;
-  # skip the resume when the record's model differs from the task's once a model retires under a live record.
+  # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation to resume.
+  # A retired model stops both the resume, which reruns it, and a relaunch: the human picks the next.
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$wt" --task - <<<"$shown" 2>&1) ||
     { rc=$?
       if (( rc == 4 )); then
         (( dry )) || ledger ask "$lead" "$out" --to human --key "model-unavailable:$lead:$model" >/dev/null
         die "$out"
       fi
-      (( rc != 3 )) || [[ -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+      (( rc != 3 )) || [[ -z $other && -n $(python3 -c 'import sys; sys.path[0] = sys.argv[1]
 from identities import worker_conversation; print(worker_conversation(sys.argv[2], sys.argv[3]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead") ]] ||
       die "$out"; }
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
@@ -348,17 +349,21 @@ from identities import worker_conversation; print(worker_conversation(sys.argv[2
   fi
   ! refused resume || die "$why"
   resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
-  q "${resume[@]}"; echo
-  if (( ! dry )); then
-    if "${resume[@]}" >/dev/null 2>"$errf"; then
-      remember_launch "$prev" || exit 1
-      echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
-      exit 0
+  if [[ -n $other ]]; then
+    echo "cos-start: $lead's conversation runs $other, not the task's $model at effort $effort: relaunching it, not resuming it"
+  else
+    q "${resume[@]}"; echo
+    if (( ! dry )); then
+      if "${resume[@]}" >/dev/null 2>"$errf"; then
+        remember_launch "$prev" || exit 1
+        echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
+        exit 0
+      fi
+      err=$(tail -n 1 "$errf")
+      # shortcut: matches rex-agents' wording for a lost conversation; update if it rewords them.
+      [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
+        fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
     fi
-    err=$(tail -n 1 "$errf")
-    # shortcut: matches rex-agents' wording for a lost conversation; update if it rewords them.
-    [[ $err == *"No record for worker"* || $err == *"has no conversation ID"* ]] ||
-      fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
   fi
   set_profile "$wt"
   set_sysprompt

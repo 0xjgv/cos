@@ -28,6 +28,7 @@ class HarnessTests(unittest.TestCase):
                            ("Claude:claude-opus-5-5:max", ("claude-opus-5-5", "max")),
                            ("claude:opus:ultra", ("claude-opus-5-5", "ultra")),
                            ("codex:gpt-6.1-sol:none", ("gpt-6.1-sol", "none")),
+                           ("codex:gpt-6.1-sol:minimal", ("gpt-6.1-sol", "minimal")),
                            ("codex:gpt-6.1-sol:xhigh", ("gpt-6.1-sol", "xhigh"))):
             got = profiles.parse_harness(spec)
             self.assertEqual((got["model"], got["effort"]), want, spec)
@@ -40,7 +41,11 @@ class HarnessTests(unittest.TestCase):
                             ("cursor:x", "unknown harness 'cursor'. Use one of: claude, codex"),
                             ("agy:gemini-3-pro", AGY),
                             ("Antigravity:gemini-3-pro:high", AGY),
-                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
+                            ("claude:opus:huge", "invalid harness spec 'claude:opus:huge': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            # `none` and `minimal` are Codex's: `claude --effort` takes neither.
+                            ("claude:opus:none", "invalid harness spec 'claude:opus:none': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("claude:fable:minimal", "invalid harness spec 'claude:fable:minimal': effort must be one of low, medium, high, xhigh, max, ultra"),
+                            ("codex:gpt-6.1-sol:huge", "invalid harness spec 'codex:gpt-6.1-sol:huge': effort must be one of none, minimal, low, medium, high, xhigh, max, ultra"),
                             ("claude:gpt-6", "unknown claude model 'gpt-6': use fable, opus, sonnet, haiku or a claude-* ID"),
                             ("codex:opus", "unknown codex model 'opus': use a gpt-* ID")):
             with self.assertRaises(profiles.Error, msg=spec) as caught:
@@ -316,8 +321,8 @@ class ResolveTests(unittest.TestCase):
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("claude:opus:ultra"))
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("codex:gpt-6.1-sol:max"))
         self.assertIn(f"over the limits in {path}: claude-fable-*:high;", self.refused("claude:fable:xhigh"))
-        # Every matching rule applies: fable at max breaks both.
-        self.assertIn(": claude-fable-*:high, *:xhigh;", self.refused("claude:fable:max"))
+        # `*` applies only to a model no other pattern matches: fable at max breaks its own rule alone.
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:max"))
         self.profile("bare", "description: d\n")
         for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet"):
             self.assertEqual(profiles.resolve("bare", harness=spec)["harness"],
@@ -337,6 +342,18 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.resolve("bare", harness="codex:gpt-6.1-sol:none")["effort"], "none")
         self.assertEqual(profiles.resolve("bare", harness="claude:opus:low")["effort"], "low")
 
+    def test_star_caps_only_a_model_no_other_pattern_matches(self):
+        self.limits('{"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}')
+        self.profile("bare", "description: d\n")
+        self.assertEqual(profiles.resolve("bare", harness="codex:gpt-6.2-astra:max")["effort"], "max")
+        self.assertIn(": gpt-6.2-astra*:max;", self.refused("codex:gpt-6.2-astra:ultra"))
+        self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:xhigh"))
+        self.assertIn(": *:xhigh;", self.refused("claude:opus:max"))
+        # Among the other matching patterns the strictest cap wins.
+        self.limits('{"version": 1, "max_effort": {"gpt-*": "max", "gpt-6.2-astra*": "high", "*": "low"}}')
+        self.assertIn(": gpt-6.2-astra*:high;", self.refused("codex:gpt-6.2-astra:xhigh"))
+        self.assertEqual(profiles.resolve("bare", harness="codex:gpt-6.2-astra:high")["effort"], "high")
+
     def test_a_malformed_limits_file_refuses_every_launch(self):
         path = self.config / "cos/limits.json"
         for text in ("{", "[]", '{"version": 2, "max_effort": {}}', '{"version": true, "max_effort": {}}',
@@ -349,12 +366,18 @@ class ResolveTests(unittest.TestCase):
                 self.assertEqual(profiles.main(["resolve"]), 1, text)
 
     def test_only_a_human_approved_override_lifts_a_rule_for_its_own_task(self):
-        ask = {"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-fable-*:high the design is subtle"}
+        ask = {"kind": "ask", "seq": 5, "to": "human", "text": "limit_override=claude-fable-*:high the design is subtle",
+               "options": []}
         approve = {"kind": "decision", "seq": 6, "by": "human", "verdict": "approve", "n": 5}
         task = {"id": "t1", "fields": {}, "history": [ask, approve]}
         self.assertEqual(profiles.resolve(harness="claude:fable:xhigh", task=task)["effort"], "xhigh")
-        # The override lifts that rule alone: fable at max still breaks *:xhigh.
-        self.assertIn(": *:xhigh;", self.refused("claude:fable:max", task))
+        # A lifted rule is set aside before the match: `*` then caps fable, so fable at max needs `*:xhigh` lifted too.
+        self.assertEqual(self.refused("claude:fable:max", task),
+                         f"claude-fable-5-2 at effort max is over the limits in {self.config / 'cos/limits.json'}: "
+                         f'*:xhigh; only the human lifts one, for one task: ledger ask t1 "limit_override=*:xhigh '
+                         f'<reason>" --to human')
+        both = dict(task, history=[dict(ask, text="limit_override=claude-fable-*:high limit_override=*:xhigh"), approve])
+        self.assertEqual(profiles.resolve(harness="claude:fable:max", task=both)["effort"], "max")
         self.assertIn('ledger ask t2 "limit_override=claude-fable-*:high <reason>" --to human',
                       self.refused("claude:fable:xhigh", {"id": "t2", "fields": {}, "history": []}))
         for label, history, fields in (
@@ -362,7 +385,10 @@ class ResolveTests(unittest.TestCase):
                 ("no decision", [ask], {}),
                 ("a rejection", [ask, dict(approve, verdict="reject")], {}),
                 ("another item", [ask, dict(approve, n=4)], {}),
-                ("an ask to the chief", [dict(ask, to="driver"), approve], {})):
+                ("an ask to the chief", [dict(ask, to="driver"), approve], {}),
+                # cos queue records picking any option as an approve, with the option's id as its reason.
+                ("an ask with options", [dict(ask, options=["lift: run it", "keep: stay at high"]),
+                                         dict(approve, reason="keep")], {})):
             self.assertIn("over the limits", self.refused("claude:fable:xhigh", {"id": "t1", "fields": fields,
                                                                                  "history": history}), label)
 
@@ -386,6 +412,9 @@ class ResolveTests(unittest.TestCase):
             self.assertIn("is retired", err.getvalue())
         self.assertFalse(profiles.retired("claude-opus-5-5"))
         self.assertTrue(profiles.retired("claude-3-opus-20240229"))
+        # A given harness is checked before the profile is read, so a recover whose profile is gone still stops.
+        with self.assertRaises(profiles.Unavailable):
+            profiles.resolve("no-such", harness="claude:claude-3-opus-20240229:low")
 
 
 if __name__ == "__main__":

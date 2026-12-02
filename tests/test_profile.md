@@ -1,4 +1,4 @@
-`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `none` to `ultra`, dx-go's errors, `agy` and `antigravity` refused with why),
+`tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors, `agy` and `antigravity` refused with why),
 a user profile winning a name clash,
 the packaged `lead` for a launch that names no profile (`profiles.py resolve` with no name too) and `default` no profile,
 `poteto` and `poteto-sol`,
@@ -19,10 +19,14 @@ its skill and Codex adapter inlined,
 terms that name no model (they serve every `codex:*` harness),
 no Claude settings or permission mode,
 a missing inlined file or a plugin not installed and enabled refused.
-The limits: the packaged default refuses every model over `xhigh` and Fable over `high`, naming the file and each rule broken (every matching rule applies), a profile's harness included, and a bare profile runs any model within them;
+The limits: the packaged default refuses every model over `xhigh` and Fable over `high`,
+naming the file and each rule broken (`*` only for a model no other pattern matches, else the strictest matching rule; Astra at `max` under the human's file),
+a profile's harness included,
+and a bare profile runs any model within them;
 a user `limits.json` replaces it, a `none` cap parses and a model no pattern matches is uncapped;
 a malformed file (bad JSON, not an object, a version other than the integer 1, `max_effort` missing or not an object, an unknown effort) refuses every launch naming its path, `profiles.py resolve` exiting 1.
-A human's approval of an ask to the human naming `limit_override=<rule>` lifts that rule for that task alone (another rule it breaks still refuses, and another task's refusal names that task in its ask line);
-a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item and an approved ask to the chief lift nothing;
+A human's approval of an ask to the human naming `limit_override=<rule>` lifts that rule for that task alone (`*` then caps the model: Fable at `max` with only `claude-fable-*:high` lifted is refused for `*:xhigh`, naming the task in its ask line, and runs once both are lifted;
+another task's refusal names that task);
+a `limit_override` task field, an ask with no decision, a rejected one, a decision on another item, an approved ask to the chief and an approved ask with options (`cos queue` records picking one as an approve) lift nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
-A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4.
+A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4, and a given harness's is checked before the profile is read, so a profile that is gone still raises it.

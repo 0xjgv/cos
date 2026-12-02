@@ -174,7 +174,8 @@ HELP = (
             "start --recover <lead> [--dry-run]"), (
             "safe to run again; `--dry-run` shows what a start would do",
             "refused while COS_QUEUE_MAX PRs (5) wait on the human in `cos queue`; it prints the rerun line",
-            "`--profile <name>` takes one from `cos profiles`; `--harness <spec>` sets the model and effort",
+            "`--profile <name>` takes one from `cos profiles`; `--harness <spec> --why <reason>` sets the model and effort, "
+            "within the limits in ~/.config/cos/limits.json",
             "no `--profile`: the lead profile, poteto-mode",
             "`--requires a,b` records skills the lead must run on its PR diff and prove in its evidence",
             "`--check <cmd>` records the repo's one CI check, which the lead runs with `cos check` before each push "
