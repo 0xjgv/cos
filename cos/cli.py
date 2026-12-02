@@ -312,7 +312,19 @@ HELP = (
             "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
-            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version",
+            "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
+        ("restart-me", '["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me ["<note>"]',), (
+            "run it from a Claude Code session in a Rex pane, then end your turn: once the session has been idle 5 s, "
+            "the next `cos restart-stale` pass types /restart into its pane, then `cos: restarted onto <version>; "
+            "continue: <note>` into its prompt, or sends that line over Reason when it cannot",
+            "the same process, pane and conversation on the installed Claude Code, hooks and plugins loaded anew; "
+            "the appended system prompt (a lead's terms) stays as launched; a chief too, on any version",
+            "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane: Codex and agy have "
+            "no in-place restart",
+            "3 failed tries, or 30 minutes, drop the request and tell the chief of the task the session leads, else "
+            "you by pop-up")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -1487,6 +1499,8 @@ def main(argv=None):
         run("board.py", rest, "cos board")
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
+    if command == "restart-me":
+        run("restart.py", ["--me", *rest], "cos restart-me")
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):

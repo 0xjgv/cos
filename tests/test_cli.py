@@ -134,6 +134,11 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual((path, argv[1:], invoked), (cli.PKG / "bin" / "board.py", ["--all"], "cos board"))
         self.assertTrue(os.access(path, os.X_OK), path)
 
+    def test_restart_me_runs_restart_py_as_me(self):
+        (path, argv), invoked = self.execs(lambda: cli.main(["restart-me", "--next"]))
+        self.assertEqual((path, argv[1:], invoked),
+                         (cli.PKG / "bin" / "restart.py", ["--me", "--next"], "cos restart-me"))
+
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
         self.assertIn("prompt <cos|lead|lead-codemode|distill>", cos(["help", "prompt"]).stdout)
@@ -160,7 +165,8 @@ class HelpTests(unittest.TestCase):
 
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),
-                         set(cli.SCRIPTS) | set(cli.HANDLERS) | {"board", "queue", "decide", "watches", "version"})
+                         set(cli.SCRIPTS) | set(cli.HANDLERS)
+                         | {"board", "queue", "decide", "watches", "restart-me", "version"})
 
     def test_help_for_a_command_prints_its_usage_and_hints(self):
         for name in cli.COMMANDS:
