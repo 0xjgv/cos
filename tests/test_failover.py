@@ -26,6 +26,7 @@ import revive  # noqa: E402
 
 FIX = Path(__file__).resolve().parent / "failover"
 RESET = 1796218457  # the real cap record's apiErrorParams.rate_limit_info.resetsAt
+CAP = "1ff4a0d0-bbcc-4fd1-a469-512232134bc4"  # its uuid
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 SLUG = "-tmp-proj"
 RULE = "─" * 80
@@ -89,7 +90,9 @@ class LastLimit(unittest.TestCase):
             path = FIX / f"{kind}.transcript.jsonl"
             last = json.loads(path.read_text().splitlines()[-1])
             self.assertNotEqual(last["type"], "assistant", "the error is not the last record")
-            self.assertEqual(failover.last_limit(path), want, kind)
+            got = failover.last_limit(path)
+            self.assertEqual(got[:2], want, kind)
+            self.assertTrue(got[2], "the record's uuid")
 
     def test_a_later_normal_reply_clears_the_cap(self):
         path = self.tmp / "t.jsonl"
@@ -302,7 +305,7 @@ class Leads(World):
         self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertTrue(ledger[1][5].startswith("failover: default hit its usage cap"), ledger[1][5])
-        self.assertEqual(self.state_file()["moved"], {c.sid: RESET})
+        self.assertEqual(self.state_file()["moved"], {c.sid: [CAP, RESET]})
         self.assertEqual(self.state_file()["caps"], {"default": RESET})
         self.assertEqual(self.popups, [])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -403,6 +406,22 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups), a.keys, b.keys), (1, [], []), "one pop-up per earliest reset")
 
+    def test_a_fresh_cap_on_the_new_account_with_the_same_reset_counts_where_the_copied_one_does_not(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.resumed()
+        new = next(x for x in self.claudes if x.name == "lead-1")
+        self.run_main("--auto")
+        self.assertEqual((self.state_file()["caps"], self.popups), ({"default": RESET}, []), "the copied cap")
+        with new.log.open("a") as f:
+            fresh = json.loads((FIX / "cap.jsonl").read_text().splitlines()[0])
+            f.write(json.dumps(dict(fresh, uuid="fresh-cap", sessionId=c.sid)) + "\n")
+        self.run_main("--auto")
+        self.assertEqual(self.state_file()["caps"], {"default": RESET, self.work: RESET})
+        (text,) = self.popups
+        self.assertIn("every Claude account is capped", text)
+        self.assertEqual(len(self.calls("rex-agents")), 1, "nowhere left to move it")
+
     def test_a_cap_whose_reset_passed_is_dropped_and_that_account_takes_sessions_again(self):
         self.lead(1)
         b = self.lead(2, account=self.work)
@@ -481,7 +500,7 @@ class Leads(World):
         c = self.lead(1)
         path = self.state / ".sessions" / "failover.json"
         path.parent.mkdir(parents=True)
-        for recs, want in (({"moved": {c.sid: RESET}}, ""), ({"caps": {self.work: RESET}}, "would pop up")):
+        for recs, want in (({"moved": {c.sid: [CAP, RESET]}}, ""), ({"caps": {self.work: RESET}}, "would pop up")):
             path.write_text(json.dumps(recs))
             _, out = self.run_main("--dry-run")
             self.assertNotIn("would move", out, recs)

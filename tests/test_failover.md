@@ -30,6 +30,7 @@ the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
 three capped at once, one busy, each move once to the same account across two passes, while the two moved first read their copied cap and it counts for neither account;
 with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
+a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;
 once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
 a lead that does not exit after `/exit` pops up the human once, nothing resumes, and the next pass types nothing;
 a pid alive after `/exit` under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no key;

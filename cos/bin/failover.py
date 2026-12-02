@@ -11,8 +11,9 @@ copied there, then a lead resumes through rex-agents and a chief through cos chi
 stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing moves, and the
 human gets one pop-up per earliest reset.
 
-Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: the resets_at
-it moved for}, "alerted": the earliest reset last popped up, or null}."""
+Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
+the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null}: the uuid, since a
+fresh cap on the new account can carry the same reset as the copied one."""
 import json
 import os
 import shlex
@@ -56,8 +57,8 @@ def classify(record):
 
 
 def last_limit(path):
-    """classify() of the transcript's last assistant record, past the metadata Claude Code writes after it; None when
-    there is none or the file cannot be read."""
+    """classify() of the transcript's last assistant record, past the metadata Claude Code writes after it, with that
+    record's uuid; None when there is none, it is no limit or the file cannot be read."""
     try:
         with open(path, "rb") as f:
             f.seek(max(0, f.seek(0, os.SEEK_END) - TAIL))
@@ -70,7 +71,8 @@ def last_limit(path):
         except ValueError:
             continue
         if isinstance(r, dict) and r.get("type") == "assistant":
-            return classify(r)
+            got = classify(r)
+            return got and (*got, r.get("uuid"))
     return None
 
 
@@ -140,7 +142,7 @@ def exited(s):
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
 
 
-def move(s, at, to, moved, save, dry):
+def move(s, at, uuid, to, moved, save, dry):
     """Moves the capped session s (capped until at) to the account to, at a safe point; False when it failed after a
     key reached its pane."""
     say = lambda msg: print(f"{s['name']}: {msg}")
@@ -180,7 +182,7 @@ def move(s, at, to, moved, save, dry):
     if start is None:
         say("waits: ps cannot read its process")
         return True
-    moved[s["sid"]] = at
+    moved[s["sid"]] = [uuid, at]
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
     ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
     if not ok:
@@ -257,20 +259,21 @@ def main(argv):
     records = nullcontext((revive.peek("failover.json"), lambda: None)) if dry else revive.records("failover.json")
     with records as (recs, save):
         caps = recs["caps"] = {a: r for a, r in (recs.get("caps") or {}).items() if r > t}
-        moved = recs["moved"] = {sid: r for sid, r in (recs.get("moved") or {}).items() if r > t}
+        moved = recs["moved"] = {sid: m for sid, m in (recs.get("moved") or {}).items()
+                                 if isinstance(m, list) and len(m) == 2 and m[1] > t}
         capped = []
         for s in found:
             got = last_limit(s["transcript"])
-            if got and got[0] == "cap" and got[1] and got[1] > t and moved.get(s["sid"]) != got[1]:
+            if got and got[0] == "cap" and got[1] and got[1] > t and moved.get(s["sid"], [None])[0] != got[2]:
                 caps[s["account"]] = max(caps.get(s["account"], 0), got[1])
-                capped.append((s, got[1]))
-        stuck = [s for s, _ in capped if target(s["account"], caps) is None]
+                capped.append((s, got[1], got[2]))
+        stuck = [s for s, _, _ in capped if target(s["account"], caps) is None]
         if stuck:
             alert(recs, caps, len(stuck), dry)
-        for s, at in capped:
+        for s, at, uuid in capped:
             to = target(s["account"], caps)
             if to:
-                failed += not move(s, at, to, moved, save, dry)
+                failed += not move(s, at, uuid, to, moved, save, dry)
     return 1 if failed and argv != ["--auto"] else 0
 
 
