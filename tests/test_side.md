@@ -31,6 +31,18 @@ never wider or taller than the terminal;
 at 72 and 40 columns no line cut inside a word (each word before a `…` is a word of the pane drawn uncut), the to-do's long request title and the key table included;
 the problems, the last key's result and the key help winning the rows;
 and below 60 columns the to-do's count line, the next row in two rows at most, the counts and the selected item's title and options.
+The merge order (`side.merge_order`, from a fixture board and Restate read): ready PRs first,
+then the rest by PR number,
+each after the listed task it waits on (`after=`, `wait_for`),
+a held PR `held`,
+an unread one `not read`,
+a merged one dropped,
+and with no Restate read the same order by dependencies;
+each status word from a fixture `PR.last` (`checks running`, `conflict` over `failing`, `changes requested`, `in review`, `ready`);
+drawn between the to-do and needs you at 80 columns as position, number, title and status to the right edge, with `… 2 more` past five rows, and no escape unless `links` is set, then each PR number an OSC 8 link and the rows otherwise the same;
+below 60 columns the number and status only;
+at 80x24, 80x16, 80x12, 40x20 and 40x10 with a three-option ask, every option drawn, the section at most five rows and its `… N more` row when cut, never taller than the pane;
+on a Claude Code chief's pane, under the to-do and its rule.
 The open requests come from `board.requests_lines` given the ledger's board, uncut, `no open requests` when it returns none and a read failure named.
 After a refresh the selection follows its item where it moved, then its id to a new head, else stays at its place.
 Reading a key through a pipe: an escape sequence (an arrow, an SS3 arrow, Shift+Up, F5) is one key whole, two arrows in one read are two keys, and a lone ESC and an Alt key are one each.
@@ -54,4 +66,5 @@ Shift+Up and F5 on an ask with five options decide nothing, leave the selection 
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
 then `t` decides nothing and says it does nothing here, pointing at `?`;
+with a stub Restate admin answering one `PR.last` and a stub `gh` that leaves a mark if called, a task with that PR shows as ` 1 #11 … ready` under `MERGE ORDER (1)`, its number an OSC 8 link in the terminal's bytes, and `gh` is never called;
 at 107x9 an ask with four options shows `options hidden: enlarge the pane`, and `1`, Enter and `a` decide nothing and say so.

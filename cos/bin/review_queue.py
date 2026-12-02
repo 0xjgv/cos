@@ -295,7 +295,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if s.get("ready"):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], held=len(f.get("held") or "") >= 7 and s["sha"].startswith(f["held"]),
+                        sha=s["sha"], held=held(f, s["sha"]),
                         title=s["title"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
@@ -335,6 +335,12 @@ def watch_items(objects, claimed=()):
         except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
     return items
+
+
+def held(fields, sha):
+    """Whether the chief sent the task's PR back at head sha: the task's held field is that head (7+ characters)."""
+    h = fields.get("held") or ""
+    return len(h) >= 7 and sha.startswith(h)
 
 
 def full(text):
