@@ -469,6 +469,12 @@ fi
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+# A rerun clears what an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from these.
+if [[ -n $state ]]; then
+  [[ -n $mode ]] || fields+=(mode=)
+  [[ -n $profile ]] || fields+=(profile=)
+  [[ -n $harness_field ]] || fields+=(harness=)
+fi
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
