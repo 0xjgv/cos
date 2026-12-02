@@ -38,6 +38,9 @@ class SubscriberTests(unittest.TestCase):
             self.assertTrue(conforms(got, ingress.Subscriber), (field, got))
             if field in derived:
                 self.assertEqual(got[field], derived[field], field)
+                # The writer stores "" for one a subscribe left out: an earlier build's hook sends no person or cwd.
+                [got] = ingress.subscribers({"subscribers": [dict(ENTRY, **{field: ""})]})
+                self.assertEqual(got[field], derived[field], field)
 
     @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
     def test_the_writer_writes_a_subscriber(self):

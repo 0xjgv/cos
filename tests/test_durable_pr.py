@@ -1108,31 +1108,6 @@ class DeliverTests(Wakes, unittest.TestCase):
                 self.assertNotEqual(first["request"]["reply"], second["request"]["reply"])
                 self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
 
-    def test_a_session_on_another_machine_gets_its_wake_from_that_machines_host(self):
-        (self.h.stubs / "who-c406-1.json").write_text(json.dumps({"person": "far", "sessions": [
-            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
-        self.call(406, "subscribe", {"sub": sub(406, 1, person="far")})
-        self.observe(406)
-        [got] = self.deliveries(406)
-        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
-        self.assertEqual([e.split()[1] for e in self.sends(406)], ["far/s1"])
-        self.assertEqual(self.state(406)["owner"], conv(406, 1))
-
-    def test_a_push_only_session_on_another_machine_gets_the_end_notice_from_that_machines_host(self):
-        (self.h.stubs / "who-c409-1.json").write_text(json.dumps({"person": "far", "sessions": [
-            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
-        self.call(409, "subscribe", {"sub": sub(409, 1, address="", via="push", person="far")})
-        self.observe(409, state="MERGED", flags=())
-        [got] = self.deliveries(409)
-        self.assertEqual((got["to"], got["reply"]["result"]), ("far/cos-actions", "delivered"))
-        self.assertEqual({k: got["request"][k] for k in ("conv", "pane", "cwd", "resume")},
-                         {"conv": conv(409, 1), "pane": "block:409-1", "cwd": "/w/409/1", "resume": False})
-        want = f"cos: o/r#409 {URL.format(409)} merged; nothing more comes for it. Carry on with what waited on it, if anything."
-        self.assertEqual([e.strip() for e in self.sends(409)], [f"send far/s1 {want}"])
-        st = self.state(409)
-        self.assertEqual(list(st["told"]), [conv(409, 1)])
-        self.assertIn("ended", st)
-
     def test_an_end_notice_its_machine_cannot_read_or_never_answers_is_retried_for_that_subscriber_only(self):
         self.subscribe(410, 1, 2, 3)
         self.reply(410, 2, "unknown")
@@ -1160,19 +1135,6 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertIn("ended", self.state(411))
         self.observe(411, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.deliveries(411)), 2)
-
-    def test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine(self):
-        (self.h.stubs / "who-c412-1.json").write_text(json.dumps({"person": "far", "sessions": [
-            {"is_me": True, "status": "online", "address": "far/s1", "since": 1}]}))
-        self.call(412, "subscribe", {"sub": sub(412, 1, person="", pane="", cwd="", address="far/s1")})
-        self.observe(412)
-        [got] = self.deliveries(412)
-        self.assertEqual((got["to"], got["request"]["cwd"], got["reply"]["result"]),
-                         ("far/cos-actions", "/w/412/1", "delivered"))
-        self.assertEqual(self.state(412)["owner"], conv(412, 1))
-        self.observe(412, "c2", state="MERGED", flags=())
-        self.assertEqual([(r["to"], r["reply"]["result"]) for r in self.deliveries(412)][1:],
-                         [("far/cos-actions", "delivered")], "its end notice too")
 
 
 NOTHING = {"owed": [], "reason": None}

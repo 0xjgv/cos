@@ -150,17 +150,14 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual((mcp, sorted(hooks)), (None, ["cos"]))
         self.assertFalse((self.root / "reason.log").exists())
 
-    def test_an_agy_chief_records_the_conversation_it_resumes(self):
+    def test_a_resumed_agy_chief_records_its_conversation_and_opens_with_a_turn_so_reason_lists_it(self):
         self.stub_agy()
         for flag in ("--resume", "--conversation", "-r"):
             args = self.launched(self.cli("chief", "--harness", "agy", "--report", flag, "g-1"))
             self.assertEqual(args[args.index(flag) + 1], "g-1")
             self.assertEqual(self.recorded()["conv"], "g-1")
-
-    def test_a_resumed_agy_chief_opens_with_a_turn_so_reason_lists_it(self):
-        self.stub_agy()
-        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--resume", "g-1"))
-        self.assertEqual(args[-2:], ["-i", "cos: this chief resumed; read the mail Reason hands you and your ledger inbox."])
+            self.assertEqual(args[-2:], ["-i", "cos: this chief resumed; read the mail Reason hands you and your ledger "
+                                               "inbox."])
         args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--resume", "g-1", "-i", "mine"))
         self.assertEqual(args.count("-i"), 1)
         self.assertNotIn("-i", self.launched(self.cli("chief", "--harness", "agy", "--report")))

@@ -136,7 +136,7 @@ grep -qF '`me/second`' "$tmp/brief s3.md" && ! grep -qF '`me/cos-chief-home`' "$
 [[ $(grep -cF -- "${marker:-Your parent, the session}" "$tmp/brief s3.md") == 1 ]] ||
   fail "old rex rerun parent: the terms are in the brief more than once"
 # Leads open in the playground, cos-chief-leads, never the parent's tab: --with a lead in the first of its tabs
-# with room, else a new tab of it. tests/test_leadpane.py has the grid rule at two window sizes.
+# with room, else a new tab of it. tests/test_leadpane.py has the rule itself: sizes, unsized tabs, other panes, resizes.
 placed() { # lead, then the placement its launch must get
   printf 'Do %s.\n' "$1" >"$tmp/brief $1.md"
   start "$1" >/dev/null || fail "placement $1: exited $?"
@@ -147,22 +147,6 @@ chief_tab "$(jq -nc --arg o "$me" '[{block_id: "block:w0", label: "rex-agents:\(
 placed p3 "--new-session cos-chief-leads"  # the chief's tab has room, and takes no lead
 playground 1
 placed p4 "--with l0"
-playground 2
-rm -f "$tmp/rex-api"
-placed p5 "--with l0"
-[[ ! -e $tmp/rex-api ]] || fail "placement p5: an even tab resized: $(cat "$tmp/rex-api")"
-echo '{"columns": 139, "rows": 40, "desired": [{"columns": 139, "rows": 40}]}' >"$tmp/size"
-placed p6 "--new-session cos-chief-leads"  # a third lead would stack two rows of 19 in 40
-echo '{"columns": 120, "rows": 40, "desired": [{"columns": 120, "rows": 40}]}' >"$tmp/size"
-playground 1
-placed p7 "--new-session cos-chief-leads"  # 120 columns hold one lead
-rm "$tmp/size"
-playground 1
-placed p8 "--new-session cos-chief-leads"  # no client has sized the playground
-jq '(.[] | select(.label == "cos-chief-leads") | .windows[0].layers[0].blocks[0].label) = "shell"' "$tmp/rex.json" >"$tmp/rex.new" &&
-  mv "$tmp/rex.new" "$tmp/rex.json"
-echo '{"columns": 281, "rows": 71, "desired": [{"columns": 281, "rows": 71}]}' >"$tmp/size"
-placed p9 "--new-session cos-chief-leads"  # a tab holding another pane takes no lead
 rm "$tmp/size"
 chief_tab
 touch "$tmp/no-reason"

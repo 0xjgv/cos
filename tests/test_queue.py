@@ -583,29 +583,25 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(self.log()), before)
 
     def test_decide_refuses_inside_an_agent(self):
+        # tests/test_human.py runs every marker and parent through the check; one each proves decide and --next run it.
         before, clean = len(self.log()), self.env
-        for key, who in (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                         ("CODEX_THREAD_ID", "a Codex session"),
-                         ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"), ("COS_ROLE", "a cos agent")):
-            self.env = dict(clean, **{key: "x"})
-            out = self.decide("cos-x:ask:#13", "approve", code=3)
-            self.assertIn(f"only the human decides, and {key} is set ({who}); nothing recorded", out)
-            self.assertEqual(self.cos("queue", "--json").returncode, 0)
+        self.env = dict(clean, CLAUDECODE="x")
+        out = self.decide("cos-x:ask:#13", "approve", code=3)
+        self.assertIn("only the human decides, and CLAUDECODE is set (a Claude Code session); nothing recorded", out)
+        self.assertEqual(self.cos("queue", "--json").returncode, 0)
         self.env = clean
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
 
     def test_decide_refuses_an_agent_that_unsets_or_empties_its_markers(self):
         before, clean = len(self.log()), self.env
-        for env, want in (({"FAKE_PS_AGENT": "claude"}, "claude (pid 4194305) runs it"),
-                          ({"FAKE_PS_AGENT": "codex", "CLAUDECODE": ""}, "codex (pid 4194305) runs it"),
-                          ({"FAKE_PS_TTY": "??"}, "it has no terminal")):
-            self.env = dict(clean, **env)
-            self.assertIn(f"only the human decides, and {want}; nothing recorded",
-                          self.decide("cos-x:ask:#13", "approve", code=3))
-            got = self.cos("queue", "--next", input="a")
-            self.assertEqual(got.returncode, 3, env)
-            self.assertIn(f"only the human decides, and {want}", got.stderr)
+        self.env = dict(clean, FAKE_PS_AGENT="codex", CLAUDECODE="")
+        self.assertIn("only the human decides, and codex (pid 4194305) runs it; nothing recorded",
+                      self.decide("cos-x:ask:#13", "approve", code=3))
+        self.env = dict(clean, FAKE_PS_AGENT="claude")
+        got = self.cos("queue", "--next", input="a")
+        self.assertEqual(got.returncode, 3, got.stderr)
+        self.assertIn("only the human decides, and claude (pid 4194305) runs it", got.stderr)
         self.assertEqual(len(self.log()), before)
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
         self.env = clean

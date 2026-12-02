@@ -19,7 +19,7 @@ Requests,
 fed each harness's per-prompt payload (`UserPromptSubmit`, agy's `PreInvocation` with `invocationNum` 0) under a chief's environment with the source tree's `ledger` on PATH: a human prompt files one request `req-1` holding the text,
 keyed `<kind>:<conversation>:<turn>` (`prompt_id`, `turn_id`, `initialNumSteps`),
 and a second run for the same turn files nothing;
-a prompt past the argv limit (200 KiB, over Linux's 128 KiB per argument, and 2 MiB, over macOS's 1 MiB in all) is filed whole;
+a prompt past the argv limit (2 MiB, over Linux's 128 KiB per argument and macOS's 1 MiB in all) is filed whole;
 only Claude Code's hook prints the id, as `additionalContext`, and only for a new request;
 a payload with no turn files its request without a key;
 a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's line, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;

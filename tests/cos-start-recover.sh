@@ -70,7 +70,7 @@ cp "$tmp/r.before" "$tmp/tasks/r.json"
 
 touch "$tmp/resumable"
 # The resume is placed by the same rule as a launch: a new tab of the playground (none yet), else --with a lead in a
-# tab with room; cos writes no rex-agents record.
+# tab with room (tests/test_leadpane.py); cos writes no rex-agents record.
 rm -f "$tmp/log"
 out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
@@ -80,14 +80,6 @@ out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --new-session cos-chief-leads --name r --task "* ]] ||
   fail "recover resumable: not a new playground tab: $(tail -n 1 "$tmp/argv")"
 [[ ! -e $tmp/home/.local/state/rex-agents ]] || fail "recover resumable: cos wrote rex-agents state"
-playground 1
-echo '{"columns": 281, "rows": 71, "desired": [{"columns": 281, "rows": 71}]}' >"$tmp/size"
-: >"$tmp/workers"
-recover >/dev/null || fail "recover, a playground tab with room: exited $?"
-[[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --with l0 --name r --task "* ]] ||
-  fail "recover, a playground tab with room: $(tail -n 1 "$tmp/argv")"
-rm "$tmp/size"
-chief_tab
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 rm "$tmp/resumable"
 : >"$tmp/workers"

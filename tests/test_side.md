@@ -58,10 +58,8 @@ on a scratch ledger whose chief is the test's own process (a stub `reason-networ
 with stub `ledger` (the real CLI),
 `rex-agents` and `rex`,
 `tests/fixtures/bin/ps` showing a human's terminal,
-and Restate at a closed port: it refuses with exit 3 and records nothing when `LEDGER_AS`,
-`CLAUDECODE`,
-`CODEX_THREAD_ID`,
-`ANTIGRAVITY_CONVERSATION_ID` or `COS_ROLE` is set;
+and Restate at a closed port: it refuses with exit 3 and records nothing when an agent marker (`CLAUDECODE`) is set,
+`tests/test_human.py` running every marker through the check;
 an ask filed on its ledger, and one on another ledger beside it (as the count line), shows within a quarter of the minute between Restate reads, with `COS_STATE` pointing elsewhere;
 a key pressed as a refresh brings an item to the selection is not applied, and says so (with a 10 s grace, run as `side.py` itself, so a loaded machine cannot outrun it, then ended by SIGUSR1 so the test does not wait it out);
 the waits allow 60 s and return once their check passes.

@@ -667,12 +667,12 @@ class Pane(unittest.TestCase):
         self.fail("timed out")
 
     def test_it_refuses_inside_an_agent_and_records_nothing(self):
+        # One marker proves cos side runs the check; tests/test_human.py runs every marker through it.
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
-        for key in AGENT_VARS:
-            got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
-                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=60)
-            self.assertEqual(got.returncode, 3, key)
-            self.assertIn(f"only the human decides, and {key} is set", got.stderr)
+        got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
+                             text=True, env=dict(self.env, CLAUDECODE="x"), stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(got.returncode, 3, got.stderr)
+        self.assertIn("only the human decides, and CLAUDECODE is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def test_the_merge_order_comes_from_the_ledger_and_restates_admin_with_no_gh_call_and_links_on_a_terminal(self):
