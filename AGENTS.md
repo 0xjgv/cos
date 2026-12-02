@@ -12,7 +12,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief),
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py` and `revive.py`),
-`cos side` runs `side.py` (which imports `review_queue.py` and `leadpane.py`; `cos chief` imports it to open the pane),
+`cos side` runs `side.py` (which imports `review_queue.py`, `claim.py` and `leadpane.py`; `cos chief` imports it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),

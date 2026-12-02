@@ -51,7 +51,10 @@ a question the note did not give (another ledger's id, a relabelled option, swap
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
 a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
-a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing and Other text sending the PR back;
+a merge label merging at the head it names (7 characters),
+refused with nothing recorded and no `gh pr merge` once the head moved,
+Hold recording nothing,
+each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
 `questions()`'s shapes: Approve and Reject for no option, a lone option recommended beside Reject, the first 4 options with the first recommended and the rest listed in the text, a repeated option id shown whole, and a ready PR's Merge and Hold.

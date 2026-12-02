@@ -856,9 +856,17 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
         said = self.ask("PostToolUse", qs, "t2", {r["question"]: "Hold"}, prompt_id="p2")
         self.assertIn("cos-x:ready:r: held; nothing recorded", said["hookSpecificOutput"]["additionalContext"])
-        qs = self.asked("p3")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p3"))
-        self.ask("PostToolUse", qs, "t3", {r["question"]: "split the migration first"}, prompt_id="p3")
+        # Each question once a session: the held merge, and the asks asked at p1, are not offered again.
+        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p3")
+        self.assertNotIn("AskUserQuestion", json.dumps(said))
+        # At its next head it is another question, offered again.
+        self.prs["r"]["sha"] = "8" * 40
+        self.sync()
+        qs = self.asked("p4")
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs], ["cos-x:ready:r]"])
+        r = qs[0]
+        self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p4"))
+        self.ask("PostToolUse", qs, "t3", {r["question"]: "split the migration first"}, prompt_id="p4")
         self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", ""),
                                             ("cos-x:ready:r", "reject", "split the migration first")])
         self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])

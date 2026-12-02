@@ -411,7 +411,7 @@ def chief(kind, conv):
 def asks(ledger, conv):
     """The chief conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
     changes it: typed, the prompt_id of the human's last typed prompt, else null; offered, the questions that
-    prompt's note gave, whole; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
+    prompt's note gave, whole; asked, the questions the human was asked this session (the last 100); cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its
     PostToolUse has not read."""
     path = Path(ledger) / "asks" / f"{quote(conv.split(':', 1)[1], safe='')}.json"
     try:
@@ -421,6 +421,7 @@ def asks(ledger, conv):
     if not (isinstance(state, dict) and isinstance(state.get("cleared"), list)):
         state = {"typed": None, "cleared": []}
     state.setdefault("offered", [])
+    state.setdefault("asked", [])
     yield state
     path.parent.mkdir(exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -442,19 +443,21 @@ def asking(kind, conv, hook):
     ledger = chief(kind, conv)
     if not ledger:
         return None
-    human, offered = typed(hook.get("prompt")), []
-    if human:
-        import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
-        items = review_queue.waiting(ledger)
-        offered = review_queue.questions(items)
+    human, fresh = typed(hook.get("prompt")), []
     with asks(ledger, conv) as state:
+        if human:
+            import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
+            # Each decision once a session: one the human held or left unanswered stays in cos queue, and comes back
+            # here only as another question (a ready PR at its next head).
+            fresh = [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i])
+                     if q not in state["asked"]]
         state["typed"] = hook.get("prompt_id") if human else None
-        state["offered"] = offered
-    if not offered:
+        state["offered"] = fresh[:4]
+    if not fresh:
         return None
-    many = len(items) > 1
-    return (f"cos: {len(items)} decision{'s wait' if many else ' waits'} on the human: end this reply with one "
-            f"AskUserQuestion call passing exactly questions={json.dumps(offered)}")
+    many = len(fresh) > 1
+    return (f"cos: {len(fresh)} decision{'s wait' if many else ' waits'} on the human: end this reply with one "
+            f"AskUserQuestion call passing exactly questions={json.dumps(fresh[:4])}")
 
 
 def cleared(kind, conv, hook):
@@ -487,6 +490,9 @@ def answered(kind, conv, hook):
         if tid not in state["cleared"]:
             return None
         state["cleared"].remove(tid)
+        given = hook["tool_input"]["questions"]
+        state["asked"] = (state["asked"] + [q for q in given if isinstance(q, dict) and TAG.search(
+            str(q.get("question")))])[-100:]
     import review_queue
     answers = (hook.get("tool_response") or {}).get("answers") or {}
     # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.
