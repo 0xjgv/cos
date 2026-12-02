@@ -57,15 +57,20 @@ def look(t, live):
     return ("gone", mine[0]) if state else ("live", None)
 
 
+def resume_argv(t, text, config=None):
+    """The rex-agents resume reopen runs for t's lead, before leadpane places it; config as reopen's."""
+    argv = ["rex-agents", "resume", "--name", t.get("lead") or t.get("id"), "--task", text]
+    return argv + ["--env", f"CLAUDE_CONFIG_DIR={config}"] if config is not None else argv
+
+
 def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
     resumed. config: the Claude Code config dir it resumes on from now, "" for the default account (none); None keeps
     the one rex-agents recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner = f["owner"]
-    resume = ["rex-agents", "resume", "--name", lead, "--task", text]
+    resume = resume_argv(t, text, config)
     if config is not None:
-        resume += ["--env", f"CLAUDE_CONFIG_DIR={config}"]
         # rex-agents puts its caller's own CLAUDE_CONFIG_DIR back over an empty one.
         env.pop("CLAUDE_CONFIG_DIR", None)
     close = pane and ["rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"]]
@@ -142,6 +147,15 @@ def now():
     return time.time()
 
 
+def peek(name):
+    """The --auto record name as it stands, {} when there is none, read without its lock: a dry run's."""
+    try:
+        recs = json.loads((Path(state_root()) / ".sessions" / name).read_text())
+    except (OSError, ValueError):
+        recs = {}
+    return recs if isinstance(recs, dict) else {}
+
+
 @contextmanager
 def records(name="revives.json"):
     """(an --auto record, revive's {conv: {ledger, dead, tries, stopped, popped, pane}} by default, and a function that
@@ -150,11 +164,7 @@ def records(name="revives.json"):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            recs = json.loads(path.read_text())
-        except (OSError, ValueError):
-            recs = {}
-        recs = recs if isinstance(recs, dict) else {}
+        recs = peek(name)
 
         def save():
             tmp = path.with_suffix(".tmp")

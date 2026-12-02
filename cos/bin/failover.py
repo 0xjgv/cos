@@ -19,10 +19,12 @@ import shlex
 import shutil
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import deliver
 import effects
+import identities
 import restart
 import revive
 from revive import popup
@@ -82,16 +84,6 @@ def short(account):
 
 def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
-
-
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def sessions():
@@ -168,18 +160,26 @@ def move(s, at, to, moved, save, dry):
         if no:
             say(f"not moved: {no[1]}")
             return True
-        lead = t.get("lead") or t["id"]
-        by_hand = shlex.join(["env", *config, f"LEDGER_DIR={ledger}", "rex-agents", "resume", "--name", lead, "--env",
-                              f"CLAUDE_CONFIG_DIR={'' if to == 'default' else to}"])
+        owner = (t.get("fields") or {}).get("owner") or ""
+        if identities.owner_hash(owner) is None:
+            say("not moved: its task records no owner")
+            return True
+        # What reopen runs, as its owner, before leadpane places it.
+        by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
+                              *revive.resume_argv(t, text, "" if to == "default" else to)])
     else:
         ledger = s["ledger"]
         try:
-            cwd = json.loads((Path(ledger) / "chief.json").read_text()).get("cwd") or "~"
+            cwd = json.loads((Path(ledger) / "chief.json").read_text()).get("cwd") or str(Path.home())
         except (OSError, ValueError, AttributeError):
-            cwd = "~"
+            cwd = str(Path.home())
         by_hand = f"cd {shlex.quote(cwd)} && " + shlex.join(
             ["env", *config, f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", s["sid"], text])
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
+    start = restart.started(s["pid"])  # read before /exit, so a pid reused after it reads as exited
+    if start is None:
+        say("waits: ps cannot read its process")
+        return True
     moved[s["sid"]] = at
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
     ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
@@ -188,15 +188,22 @@ def move(s, at, to, moved, save, dry):
         say(f"waits: {why}")
         return True
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
-    if not restart.until(lambda: not alive(s["pid"]), EXIT_S):
+    if not restart.until(lambda: not restart.alive(s["pid"], start), EXIT_S):
         popup(f"{stuck}, but it has not exited after {EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {EXIT_S} s")
         return False
-    copy(s["transcript"], to)
+    try:
+        copy(s["transcript"], to)
+    except OSError as exc:
+        popup(f"{stuck}, but copying its transcript there failed ({exc}); copy {s['transcript']} into "
+              f"{home(to) / 'projects'}/, then by hand: {by_hand}")
+        say(f"failed: copying its transcript: {exc}")
+        return False
     if s["kind"] == "lead":
-        restart.until(lambda: exited(s), EXIT_S)
+        # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
+        closed = restart.until(lambda: exited(s), EXIT_S) and not revive.husk(s["pane"])
         notes = []
-        if not revive.reopen(ledger, t, s["pane"] if revive.husk(s["pane"]) else None, text, notes.append,
+        if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append,
                              "" if to == "default" else to):
             popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
             say(f"failed: {'; '.join(notes)}")
@@ -247,7 +254,8 @@ def main(argv):
         print("cos failover: rex-agents status --all failed", file=sys.stderr)
         return 1
     t, failed = now(), 0
-    with (restart.nullrecords() if dry else revive.records("failover.json")) as (recs, save):
+    records = nullcontext((revive.peek("failover.json"), lambda: None)) if dry else revive.records("failover.json")
+    with records as (recs, save):
         caps = recs["caps"] = {a: r for a, r in (recs.get("caps") or {}).items() if r > t}
         moved = recs["moved"] = {sid: r for sid, r in (recs.get("moved") or {}).items() if r > t}
         capped = []

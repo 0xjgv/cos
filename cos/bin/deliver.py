@@ -235,7 +235,13 @@ def transcript_home(native):
                                       os.environ.get("COS_LEAD_CONFIG"),
                                       *sorted(str(d) for d in Path.home().glob(".claude-*") if d.is_dir())) if h)
     # cos failover leaves a copy in each account a session moved from: the newest is the one it runs on.
-    found = [(p.stat().st_mtime, h) for h in homes for p in Path(h).glob(f"projects/*/{native}.jsonl")]
+    found = []
+    for h in homes:
+        for p in Path(h).glob(f"projects/*/{native}.jsonl"):
+            try:
+                found.append((p.stat().st_mtime, h))
+            except OSError:
+                pass  # gone since the glob, or a dangling link
     return max(found)[1] if found else None
 
 

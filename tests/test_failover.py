@@ -8,6 +8,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -33,7 +34,9 @@ STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"argv": [os.path.basename(sys.argv[0]), *sys.argv[1:]],
-                        "config": os.environ.get("CLAUDE_CONFIG_DIR"), "ledger": os.environ.get("LEDGER_DIR")}) + "\\n")
+                        "config": os.environ.get("CLAUDE_CONFIG_DIR"), "ledger": os.environ.get("LEDGER_DIR"),
+                        "as": os.environ.get("CLAUDE_CODE_SESSION_ID")}) + "\\n")
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
 
@@ -113,7 +116,8 @@ class Claude:
         self.w, self.pid, self.sid, self.account, self.name, self.kind = w, pid, sid(n), account, name, kind
         self.status, self.composer, self.shell, self.keys = "idle", "", "", []
         self.idle_s, self.rc = 600, False  # how long its status has held; whether Remote Control is connected
-        self.state = "claude"  # claude, shell or gone
+        self.state = "claude"  # claude, shell, gone, or frozen (exited, its pane open with no shell)
+        self.start = "s"  # its start as ps prints it
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": "0123456789abcdef", "session": "session:s", "block": f"block:{pid}"}
         self.log = w.config(account) / "projects" / SLUG / f"{self.sid}.jsonl"
@@ -189,7 +193,7 @@ class World(unittest.TestCase):
             os.environ.pop(key, None)
         self.t = RESET - 3600.0
         self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
-        self.refused = None
+        self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
         pane = lambda p: next((c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
         patches = [
             mock.patch.object(failover, "now", lambda: self.t),
@@ -201,10 +205,9 @@ class World(unittest.TestCase):
             mock.patch.object(restart, "vt", lambda p: pane(p).screen() if pane(p) else ""),
             mock.patch.object(restart, "rex_send", lambda p, text: pane(p).send(text)),
             mock.patch.object(restart, "rex_key", lambda p, key: pane(p).key(key)),
-            mock.patch.object(restart, "alive", lambda pid, start: any(c.pid == pid and c.state == "claude"
-                                                                       for c in self.claudes)),
-            mock.patch.object(failover, "alive", lambda pid: any(c.pid == pid and c.state == "claude"
-                                                                 for c in self.claudes)),
+            mock.patch.object(restart, "started", lambda pid: next((c.start for c in self.claudes
+                                                                    if c.pid == pid and c.state == "claude"),
+                                                                   self.reused.get(pid))),
             mock.patch.object(revive, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
             mock.patch.object(effects, "live_workers", lambda env=None: [c.pane for c in self.claudes
                                                                         if c.kind == "lead" and c.state != "gone"]),
@@ -222,8 +225,8 @@ class World(unittest.TestCase):
     def config(self, account):
         return self.home / ".claude" if account == "default" else Path(account)
 
-    def lead(self, n, account="default", transcript="cap", name=None):
-        c = Claude(self, 100 + n, n, account, name or f"lead-{n}", transcript=transcript)
+    def lead(self, n, account="default", transcript="cap", name=None, pid=None):
+        c = Claude(self, pid or 100 + n, n, account, name or f"lead-{n}", transcript=transcript)
         self.claudes.append(c)
         self.tasks.append({"id": f"t{n}", "lead": c.name, "state": "active",
                            "fields": {"owner": CHIEF, "lead_conversation": f"claude-code:{c.sid}"}})
@@ -423,6 +426,70 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups), c.keys.count(("send", "/exit"))), (1, 1))
 
+    def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
+        a, b = self.lead(1), self.lead(2)
+        real = shutil.copy
+
+        def full(src, dst):
+            if a.sid in str(src):
+                raise OSError(28, "No space left on device")
+            return real(src, dst)
+        with mock.patch.object(failover.shutil, "copy", full):
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("lead-1: failed: copying its transcript", out)
+        (text,) = self.popups
+        self.assertIn("No space left on device", text)
+        self.assertIn("rex-agents resume --name lead-1", text)
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-2"], "lead-2 still moves")
+
+    def test_the_by_hand_line_runs_what_the_failed_resume_ran(self):
+        self.lead(1)
+        os.environ["STUB_EXIT"] = "1"
+        self.run_main("--auto")
+        del os.environ["STUB_EXIT"]
+        (text,) = self.popups
+        line = text.split("By hand: ", 1)[1]
+        subprocess.run(shlex.split(line), check=True)
+        ran, by_hand = [dict(c, seen=None) for c in self.calls("rex-agents")]
+        self.assertEqual(by_hand, ran)
+        self.assertEqual(ran["as"], CHIEF.split(":", 1)[1], "as its task's owner")
+
+    def test_an_exited_lead_whose_pane_stays_open_without_a_shell_has_it_closed_before_the_resume(self):
+        c = self.lead(1)
+        c.on_exit = "frozen"
+        self.run_main("--auto")
+        close = ["rex", "--autostart=false", "block", "close", "-s", c.pane["session"], c.pane["block"]]
+        self.assertEqual([x["argv"] for x in self.calls("rex")], [close])
+        self.assertEqual(len(self.calls("rex-agents")), 1)
+
+    def test_a_pid_reused_after_exit_reads_as_exited(self):
+        c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
+        self.reused[c.pid] = "a later start"
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.popups, [])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_lead_whose_process_ps_cannot_read_gets_no_key(self):
+        c = self.lead(1)
+        with mock.patch.object(restart, "started", lambda pid: None):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("lead-1: waits: ps cannot read its process", out)
+
+    def test_dry_run_reads_the_record_and_writes_nothing(self):
+        c = self.lead(1)
+        path = self.state / ".sessions" / "failover.json"
+        path.parent.mkdir(parents=True)
+        for recs, want in (({"moved": {c.sid: RESET}}, ""), ({"caps": {self.work: RESET}}, "would pop up")):
+            path.write_text(json.dumps(recs))
+            _, out = self.run_main("--dry-run")
+            self.assertNotIn("would move", out, recs)
+            self.assertIn(want, out)
+            self.assertEqual(json.loads(path.read_text()), recs)
+            self.assertEqual(os.listdir(path.parent), ["failover.json"], "no lock either")
+        self.assertEqual(c.keys, [])
+
     def test_dry_run_prints_and_changes_nothing(self):
         c = self.lead(1)
         code, out = self.run_main("--dry-run")
@@ -481,6 +548,15 @@ class Chiefs(World):
         self.run_main("--auto")
         (typed,) = self.typed
         self.assertEqual(typed, self.line(c, "default", shlex.split(typed)[-1]))
+
+    def test_a_chief_with_no_cwd_recorded_reopens_in_home(self):
+        self.chief()
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        del rec["cwd"]
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        self.run_main("--auto")
+        (typed,) = self.typed
+        self.assertTrue(typed.startswith(f"cd {shlex.quote(str(self.home))} && "), typed)
 
     def test_a_chief_whose_pane_shows_no_shell_after_exit_pops_up_the_exact_line(self):
         c = self.chief()

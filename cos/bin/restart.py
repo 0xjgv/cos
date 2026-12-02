@@ -398,10 +398,15 @@ def restart(s, to):
     return False, f"still not on {to} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def alive(pid, start):
-    """Whether pid is the process cos chief recorded: its start as ps prints it in UTC (cos/chief.py started())."""
+def started(pid):
+    """pid's start as ps prints it in UTC (cos/chief.py started()), or None when ps finds no such process or fails."""
     ok, out, _ = effects.run("ps", "-o", "lstart=", "-p", str(pid), env=dict(os.environ, TZ="UTC", LC_ALL="C"))
-    return ok and out.strip() == start
+    return out.strip() if ok else None
+
+
+def alive(pid, start):
+    """Whether pid is the process that started at start, so a reused pid is not: chief.json's start, say."""
+    return started(pid) == start
 
 
 def chiefs():

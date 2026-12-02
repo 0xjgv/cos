@@ -746,5 +746,23 @@ class Deliver(unittest.TestCase):
                          "with Reason down a write keeps the recorded identity")
 
 
+class TranscriptHome(unittest.TestCase):
+    def test_a_transcript_gone_after_the_glob_is_skipped(self):
+        import deliver
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        native = "5e551011-0000-4000-8000-000000000001"
+        gone, kept = (home / config / "projects" / "-tmp-proj" / f"{native}.jsonl" for config in (".claude",
+                                                                                                    ".claude-work"))
+        for path in (gone, kept):
+            path.parent.mkdir(parents=True)
+        gone.symlink_to(home / "nowhere")  # a dangling link: the glob finds it, stat does not
+        kept.write_text("{}\n")
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(key, None)
+            self.assertEqual(deliver.transcript_home(native), str(home / ".claude-work"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,10 +32,16 @@ three capped at once, one busy, each move once to the same account across two pa
 with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
 once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
 a lead that does not exit after `/exit` pops up the human once, nothing resumes, and the next pass types nothing;
+a pid alive after `/exit` under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no key;
+a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
+when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
+a lead whose process exited but whose pane Rex left open with no shell gets that pane closed (`rex block close`) before its one resume;
 `--dry-run` prints the move and types, runs and writes nothing;
+`--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.
 Chiefs: a capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> <text>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
 a chief whose human has text in its prompt gets no key;
 a chief on Remote Control still moves, and the human gets one pop-up naming its new account and telling them to reconnect Remote Control;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
+a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.

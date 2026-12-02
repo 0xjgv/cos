@@ -64,3 +64,4 @@ and `cos machine --write --orchestrator <person>`,
 each kept by a later `--write` that names only another,
 bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`; `--auto-watchdog` with no value or `0`; `--auto-failover no`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity.
+`transcript_home` skips a transcript the glob finds but stat does not (a dangling link) and returns the account whose copy exists.
