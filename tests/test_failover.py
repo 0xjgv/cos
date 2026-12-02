@@ -1,0 +1,610 @@
+"""`cos failover` (cos/bin/failover.py): which sessions hit their account's usage cap, read from real Claude Code
+2.1.334 records, and how a capped lead or chief moves to the next account in the same conversation. HOME is a temp
+dir holding the accounts; Rex panes, the ledger boards, Reason and the clock are faked, and rex-agents, ledger, rex
+and claude are stubs on PATH; nothing real runs."""
+import hashlib
+import io
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import effects  # noqa: E402
+import failover  # noqa: E402
+import leadpane  # noqa: E402
+import restart  # noqa: E402
+import revive  # noqa: E402
+
+FIX = Path(__file__).resolve().parent / "failover"
+RESET = 1796218457  # the real cap record's apiErrorParams.rate_limit_info.resetsAt
+CAP = "1ff4a0d0-bbcc-4fd1-a469-512232134bc4"  # its uuid
+CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
+SLUG = "-tmp-proj"
+RULE = "─" * 80
+# Logs each call, and whether CLAUDE_CONFIG_DIR was in its environment at all.
+STUB = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["STUB_LOG"], "a") as f:
+    f.write(json.dumps({"argv": [os.path.basename(sys.argv[0]), *sys.argv[1:]],
+                        "config": os.environ.get("CLAUDE_CONFIG_DIR"), "ledger": os.environ.get("LEDGER_DIR"),
+                        "as": os.environ.get("CLAUDE_CODE_SESSION_ID")}) + "\\n")
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+"""
+
+
+def record(kind):
+    return json.loads((FIX / f"{kind}.jsonl").read_text())
+
+
+def sid(n):
+    return f"5e551011-0000-4000-8000-{n:012d}"
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class Classify(unittest.TestCase):
+    def test_the_real_cap_record_is_a_cap_with_its_reset(self):
+        self.assertEqual(failover.classify(record("cap")), ("cap", RESET))
+
+    def test_the_real_per_minute_429_is_rate_and_the_real_529_is_overloaded(self):
+        self.assertEqual(failover.classify(record("rate")), ("rate", None))
+        self.assertEqual(failover.classify(record("overloaded")), ("overloaded", None))
+
+    def test_the_reset_is_rate_limit_infos_and_the_text_is_never_read(self):
+        r = record("cap")
+        r["quotaLimits"]["resetsAt"] = 1
+        r["message"]["content"][0]["text"] = "something else"
+        self.assertEqual(failover.classify(r), ("cap", RESET))
+        r = record("rate")
+        r["message"]["content"][0]["text"] = record("cap")["message"]["content"][0]["text"]
+        self.assertEqual(failover.classify(r), ("rate", None), "the cap's words on a 429 are no cap")
+
+    def test_a_normal_reply_or_another_record_is_none(self):
+        r = record("cap")
+        for k in ("apiError", "apiErrorParams", "quotaLimits", "error", "isApiErrorMessage", "apiErrorStatus",
+                  "apiErrorType"):
+            r.pop(k)
+        self.assertIsNone(failover.classify(r))
+        self.assertIsNone(failover.classify({"type": "last-prompt"}))
+        self.assertIsNone(failover.classify(None))
+
+
+class LastLimit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_each_real_transcript_reads_as_its_error_past_the_metadata_after_it(self):
+        for kind, want in (("cap", ("cap", RESET)), ("rate", ("rate", None)), ("overloaded", ("overloaded", None))):
+            path = FIX / f"{kind}.transcript.jsonl"
+            last = json.loads(path.read_text().splitlines()[-1])
+            self.assertNotEqual(last["type"], "assistant", "the error is not the last record")
+            got = failover.last_limit(path)
+            self.assertEqual(got[:2], want, kind)
+            self.assertTrue(got[2], "the record's uuid")
+
+    def test_a_later_normal_reply_clears_the_cap(self):
+        path = self.tmp / "t.jsonl"
+        shutil.copyfile(FIX / "cap.transcript.jsonl", path)
+        with path.open("a") as f:
+            f.write(json.dumps({"type": "assistant", "message": {"role": "assistant",
+                                                                 "content": [{"type": "text", "text": "OK"}]}}) + "\n")
+            f.write(json.dumps({"type": "last-prompt", "lastPrompt": "go on"}) + "\n")
+        self.assertIsNone(failover.last_limit(path))
+
+    def test_no_transcript_or_an_unreadable_line_is_none(self):
+        self.assertIsNone(failover.last_limit(None))
+        self.assertIsNone(failover.last_limit(self.tmp / "missing.jsonl"))
+        path = self.tmp / "t.jsonl"
+        path.write_text("{not json\n")
+        self.assertIsNone(failover.last_limit(path))
+
+
+class Claude:
+    """One Claude Code process in a Rex pane: its registry entry under its account, its transcript, its screen, and
+    what /exit does to its pane (a lead's closes, as Rex closes a rex-agents worker's; a chief's shows its shell)."""
+
+    def __init__(self, w, pid, n, account, name, kind="lead", transcript="cap"):
+        self.w, self.pid, self.sid, self.account, self.name, self.kind = w, pid, sid(n), account, name, kind
+        self.status, self.composer, self.shell, self.keys = "idle", "", "", []
+        self.idle_s, self.rc = 600, False  # how long its status has held; whether Remote Control is connected
+        self.state = "claude"  # claude, shell, gone, or frozen (exited, its pane open with no shell)
+        self.start = "s"  # its start as ps prints it
+        self.on_exit = "shell" if kind == "chief" else "gone"
+        self.pane = {"name": name, "owner": "0123456789abcdef", "session": "session:s", "block": f"block:{pid}"}
+        self.log = w.config(account) / "projects" / SLUG / f"{self.sid}.jsonl"
+        if transcript:
+            self.log.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(FIX / f"{transcript}.transcript.jsonl", self.log)
+        self.set(status="idle")
+
+    def set(self, status):
+        self.status = status
+        reg = {"pid": self.pid, "sessionId": self.sid, "name": self.name, "version": "2.1.334", "status": status,
+               "statusUpdatedAt": int((self.w.t - self.idle_s) * 1000), "kind": "interactive"}
+        if self.rc:
+            reg["bridgeSessionId"] = "session_01abc"
+        path = self.w.config(self.account) / "sessions" / f"{self.pid}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(reg))
+
+    def screen(self):
+        if self.state != "claude":
+            return "% " + self.shell + "\n"
+        return "\n".join(["❯ hi", "  ⎿  You've hit your 5-hour limit · resets 2:34pm (Europe/Madrid)", RULE,
+                          "❯\xa0" + self.composer, RULE, "  ⚠ Usage limit reached · limit resets 2:34pm",
+                          "    Continuing automatically at 2:34pm · Esc to cancel"]) + "\n"
+
+    def send(self, text):
+        self.keys.append(("send", text))
+        if self.state == "claude":
+            self.composer += text
+        else:
+            self.shell += text
+
+    def key(self, name):
+        self.keys.append(("key", name))
+        if name != "enter":
+            return
+        if self.state == "claude" and self.composer == "/exit" and self.status == "idle":
+            if self.on_exit != "claude":
+                (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
+            self.state, self.composer = self.on_exit, ""
+        elif self.state == "shell":
+            self.w.typed.append(self.shell)
+            self.shell, self.state = "", "claude"  # cos chief runs claude again in the pane
+
+
+class World(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.home = self.tmp / "home"
+        self.work = str(self.home / ".claude-work")
+        (self.home / ".claude").mkdir(parents=True)
+        (self.home / ".claude.json").write_text("{}")
+        Path(self.work).mkdir()
+        (Path(self.work) / ".claude.json").write_text("{}")
+        (self.home / ".claude-old").mkdir()  # no .claude.json: no account
+        self.state = self.tmp / "state"
+        self.ledger = self.state / "cos-x"
+        self.ledger.mkdir(parents=True)
+        (self.ledger / "events.jsonl").write_text("")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for tool in ("rex-agents", "ledger", "rex", "claude"):
+            (self.bin / tool).write_text(STUB)
+            (self.bin / tool).chmod(0o755)
+        self.stub_log = self.tmp / "stub.log"
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "COS_STATE": str(self.state),
+                                           "STUB_LOG": str(self.stub_log), "CLAUDE_CONFIG_DIR": self.work,
+                                           "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("LEDGER_DIR", "COS_LEAD_CONFIG"):
+            os.environ.pop(key, None)
+        self.t = RESET - 3600.0
+        self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
+        self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
+        pane = lambda p: next((c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
+        patches = [
+            mock.patch.object(failover, "now", lambda: self.t),
+            mock.patch.object(restart, "now", lambda: self.t),
+            mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
+            mock.patch.object(restart, "foreground", lambda p: (lambda c: c.pid if c and c.state == "claude"
+                                                                 else None)(pane(p))),
+            mock.patch.object(restart, "screen", lambda p: pane(p).screen() if pane(p) else ""),
+            mock.patch.object(restart, "vt", lambda p: pane(p).screen() if pane(p) else ""),
+            mock.patch.object(restart, "rex_send", lambda p, text: pane(p).send(text)),
+            mock.patch.object(restart, "rex_key", lambda p, key: pane(p).key(key)),
+            mock.patch.object(restart, "lstart", lambda pid: next((c.start for c in self.claudes
+                                                                   if c.pid == pid and c.state == "claude"),
+                                                                  self.reused.get(pid))),
+            mock.patch.object(revive, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
+            mock.patch.object(effects, "live_workers", lambda env=None: [c.pane for c in self.claudes
+                                                                        if c.kind == "lead" and c.state != "gone"]),
+            mock.patch.object(effects, "ledgers", lambda: (str(self.state), [str(self.ledger)])),
+            mock.patch.object(effects, "read_board", lambda env=None: {"tasks": self.tasks}),
+            mock.patch.object(effects, "refusal", lambda t, conv=None, elsewhere=True, clean=True: self.refused),
+            mock.patch.object(leadpane, "run", lambda ledger, command, execute, owner=None, ignore=None:
+                              execute(command)),
+            mock.patch.object(failover, "popup", lambda text: (self.popups.append(text), True)[1]),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def config(self, account):
+        return self.home / ".claude" if account == "default" else Path(account)
+
+    def lead(self, n, account="default", transcript="cap", name=None, pid=None):
+        c = Claude(self, pid or 100 + n, n, account, name or f"lead-{n}", transcript=transcript)
+        self.claudes.append(c)
+        self.tasks.append({"id": f"t{n}", "lead": c.name, "state": "active",
+                           "fields": {"owner": CHIEF, "lead_conversation": f"claude-code:{c.sid}"}})
+        return c
+
+    def chief(self, n=9, account="default", transcript="cap", args=None):
+        c = Claude(self, 100 + n, n, account, "chief", kind="chief", transcript=transcript)
+        self.claudes.append(c)
+        config = str(self.config(account))
+        # session null, as cos chief records it: Rex sets REX_BLOCK in a pane, not REX_SESSION.
+        proc = {"pid": c.pid, "start": "s", "pane": c.pane["block"], "session": None, "config": config}
+        (self.ledger / "chief.json").write_text(json.dumps({
+            "procs": [proc], "conv": c.sid, "previous": None, "pane": c.pane["block"], "session": None,
+            "cwd": str(self.tmp / "repo"), "config": config, **({"args": args} if args is not None else {})}))
+        return c
+
+    def resumed(self):
+        """Each lead rex-agents resumed since the last call comes back on the account it was resumed on, as rex-agents
+        would run it: a new process with the same conversation and the transcript the move copied."""
+        for call in self.calls("rex-agents"):
+            if call.get("seen"):
+                continue
+            argv = call["argv"]
+            name = argv[argv.index("--name") + 1]
+            to = argv[argv.index("--env") + 1].split("=", 1)[1] or "default"
+            old = next(c for c in self.claudes if c.name == name)
+            new = Claude(self, old.pid + 1000, int(old.sid[-12:]), to, name, transcript=None)
+            self.assertTrue(new.log.exists(), "the move copied its transcript")
+            self.claudes[self.claudes.index(old)] = new
+        self.seen = len(self.calls("rex-agents"))
+
+    def calls(self, tool):
+        lines = self.stub_log.read_text().splitlines() if self.stub_log.exists() else []
+        got = [json.loads(line) for line in lines]
+        return [dict(c, seen=i < getattr(self, "seen", 0)) for i, c in
+                enumerate(c for c in got if c["argv"][0] == tool)]
+
+    def run_main(self, *argv):
+        with redirect_stdout(io.StringIO()) as out:
+            code = failover.main(list(argv))
+        return code, out.getvalue()
+
+    def state_file(self):
+        path = self.state / ".sessions" / "failover.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def with_reset(self, c, at):
+        """c's transcript with its cap record's reset moved to at."""
+        lines = c.log.read_text().splitlines()
+        for i, line in enumerate(lines):
+            r = json.loads(line)
+            if r.get("apiError") == "usage_limit_reached":
+                r["apiErrorParams"]["rate_limit_info"]["resetsAt"] = at
+                lines[i] = json.dumps(r)
+        c.log.write_text("\n".join(lines) + "\n")
+
+
+class Leads(World):
+    def test_a_capped_lead_moves_to_the_next_account_in_the_same_conversation(self):
+        c = self.lead(1)
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(c.keys, [("send", "/exit"), ("key", "enter")])
+        (call,) = self.calls("rex-agents")
+        argv = call["argv"]
+        self.assertEqual(argv[:5] + argv[6:], ["rex-agents", "resume", "--name", "lead-1", "--task", "--env",
+                                               f"CLAUDE_CONFIG_DIR={self.work}"])
+        self.assertIn("usage cap", argv[5])
+        self.assertIn("~/.claude-work", argv[5])
+        self.assertIn("Continue where you stopped", argv[5])
+        self.assertEqual(call["ledger"], str(self.ledger))
+        self.assertEqual(sha(Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"), sha(c.log))
+        ledger = [x["argv"] for x in self.calls("ledger")]
+        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
+        self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
+        self.assertTrue(ledger[1][5].startswith("failover: default hit its usage cap"), ledger[1][5])
+        self.assertEqual(self.state_file()["moved"], {c.sid: [CAP, RESET]})
+        self.assertEqual(self.state_file()["caps"], {"default": RESET})
+        self.assertEqual(self.popups, [])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_move_to_the_default_account_passes_an_empty_config_and_rex_agents_runs_without_one(self):
+        self.lead(1, account=self.work)
+        self.run_main("--auto")
+        (call,) = self.calls("rex-agents")
+        self.assertEqual(call["argv"][-2:], ["--env", "CLAUDE_CONFIG_DIR="])
+        self.assertIsNone(call["config"], "rex-agents adds its caller's CLAUDE_CONFIG_DIR back over an empty one")
+        self.assertIn("account=default", self.calls("ledger")[0]["argv"])
+
+    def test_the_copy_keeps_the_original_byte_identical_and_takes_the_directory_beside_it(self):
+        c = self.lead(1)
+        c.log.chmod(0o600)
+        side = c.log.with_suffix("") / "subagents" / "agent-1.jsonl"
+        side.parent.mkdir(parents=True)
+        side.write_text('{"type": "assistant"}\n')
+        before = sha(c.log)
+        self.run_main("--auto")
+        moved = Path(self.work) / "projects" / SLUG
+        self.assertEqual(sha(c.log), before)
+        self.assertEqual(sha(moved / f"{c.sid}.jsonl"), before)
+        self.assertEqual((moved / c.sid / "subagents" / "agent-1.jsonl").read_text(), side.read_text())
+        self.assertTrue(side.exists(), "copied, never moved")
+        self.assertEqual((moved / f"{c.sid}.jsonl").stat().st_mode & 0o777, 0o600, "as private as the original")
+
+    def test_a_lead_that_is_not_idle_waits_for_a_later_pass(self):
+        c = self.lead(1)
+        c.set("busy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("lead-1: waits", out)
+        self.assertEqual(self.state_file()["moved"], {})
+        c.set("idle")
+        self.run_main("--auto")
+        self.assertEqual(len(self.calls("rex-agents")), 1)
+
+    def test_a_lead_idle_less_than_restart_stales_window_waits(self):
+        c = self.lead(1)
+        c.idle_s = restart.IDLE_S - 1
+        c.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn(f"lead-1: waits: idle {restart.IDLE_S - 1} s of {restart.IDLE_S}", out)
+        self.t += 1
+        self.run_main("--auto")
+        self.assertEqual(len(self.calls("rex-agents")), 1)
+
+    def test_a_lead_whose_registry_says_idle_but_not_since_when_waits(self):
+        c = self.lead(1)
+        path = self.config("default") / "sessions" / f"{c.pid}.json"
+        path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "statusUpdatedAt"}))
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("lead-1: waits: its registry says idle but not since when", out)
+
+    def test_a_human_typing_in_its_prompt_keeps_it(self):
+        c = self.lead(1)
+        c.composer = "half a thought"
+        self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+
+    def test_transient_errors_move_nothing(self):
+        a, b = self.lead(1, transcript="rate"), self.lead(2, transcript="overloaded")
+        _, out = self.run_main("--auto")
+        self.assertEqual((a.keys, b.keys, self.calls("rex-agents"), self.popups), ([], [], [], []))
+        self.assertEqual(self.state_file()["caps"], {})
+
+    def test_a_lead_the_resume_guard_refuses_is_not_moved(self):
+        c = self.lead(1)
+        self.refused = ("failed", "t1's PR https://github.com/o/r/pull/7 is merged: cos close t1, never resume it")
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("cos close t1", out)
+
+    def test_many_capped_at_once_each_move_once_to_the_same_account_across_two_passes(self):
+        self.lead(1)
+        self.lead(2)
+        self.lead(3).set("busy")
+        self.run_main("--auto")
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1", "lead-2"])
+        self.resumed()  # their copied transcripts still end with the cap they left
+        self.claudes[2].set("idle")
+        self.run_main("--auto")
+        self.resumed()
+        self.run_main("--auto")
+        calls = self.calls("rex-agents")
+        self.assertEqual([x["argv"][3] for x in calls], ["lead-1", "lead-2", "lead-3"])
+        self.assertEqual({x["argv"][-1] for x in calls}, {f"CLAUDE_CONFIG_DIR={self.work}"})
+        self.assertEqual(self.state_file()["caps"], {"default": RESET}, "the cap they carried is not ~/.claude-work's")
+        self.assertEqual(self.popups, [])
+
+    def test_every_account_capped_pops_up_once_with_the_earliest_reset_and_moves_nothing(self):
+        a, b = self.lead(1), self.lead(2, account=self.work)
+        early = RESET - 1800
+        self.with_reset(b, early)
+        _, out = self.run_main("--auto")
+        self.assertEqual((a.keys, b.keys, self.calls("rex-agents")), ([], [], []))
+        (text,) = self.popups
+        self.assertIn("every Claude account is capped", text)
+        self.assertIn(time.strftime("%H:%M", time.localtime(early)), text)
+        self.assertIn("on ~/.claude-work", text)
+        self.assertIn("2 sessions wait", text)
+        self.assertEqual(self.state_file()["alerted"], early)
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups), a.keys, b.keys), (1, [], []), "one pop-up per earliest reset")
+
+    def test_a_fresh_cap_on_the_new_account_with_the_same_reset_counts_where_the_copied_one_does_not(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.resumed()
+        new = next(x for x in self.claudes if x.name == "lead-1")
+        self.run_main("--auto")
+        self.assertEqual((self.state_file()["caps"], self.popups), ({"default": RESET}, []), "the copied cap")
+        with new.log.open("a") as f:
+            fresh = json.loads((FIX / "cap.jsonl").read_text().splitlines()[0])
+            f.write(json.dumps(dict(fresh, uuid="fresh-cap", sessionId=c.sid)) + "\n")
+        self.run_main("--auto")
+        self.assertEqual(self.state_file()["caps"], {"default": RESET, self.work: RESET})
+        (text,) = self.popups
+        self.assertIn("every Claude account is capped", text)
+        self.assertEqual(len(self.calls("rex-agents")), 1, "nowhere left to move it")
+
+    def test_a_cap_whose_reset_passed_is_dropped_and_that_account_takes_sessions_again(self):
+        self.lead(1)
+        b = self.lead(2, account=self.work)
+        early = RESET - 1800
+        self.with_reset(b, early)
+        self.run_main("--auto")
+        self.t = early + 1
+        self.run_main("--auto")
+        self.assertEqual(self.state_file()["caps"], {"default": RESET})
+        (call,) = self.calls("rex-agents")
+        self.assertEqual((call["argv"][3], call["argv"][-1]), ("lead-1", f"CLAUDE_CONFIG_DIR={self.work}"))
+        self.assertEqual(b.keys, [], "past its reset, ~/.claude-work's own lead stays")
+
+    def test_a_lead_that_does_not_exit_pops_up_the_human_and_is_not_tried_again(self):
+        c = self.lead(1)
+        c.on_exit = "claude"  # /exit goes nowhere
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.calls("rex-agents"), [])
+        (text,) = self.popups
+        self.assertIn("lead-1", text)
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups), c.keys.count(("send", "/exit"))), (1, 1))
+
+    def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
+        a, b = self.lead(1), self.lead(2)
+        real = shutil.copy
+
+        def full(src, dst):
+            if a.sid in str(src):
+                raise OSError(28, "No space left on device")
+            return real(src, dst)
+        with mock.patch.object(failover.shutil, "copy", full):
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("lead-1: failed: copying its transcript", out)
+        (text,) = self.popups
+        self.assertIn("No space left on device", text)
+        self.assertIn("rex-agents resume --name lead-1", text)
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-2"], "lead-2 still moves")
+
+    def test_the_by_hand_line_runs_what_the_failed_resume_ran(self):
+        self.lead(1)
+        os.environ["STUB_EXIT"] = "1"
+        self.run_main("--auto")
+        del os.environ["STUB_EXIT"]
+        (text,) = self.popups
+        line = text.split("By hand: ", 1)[1]
+        subprocess.run(shlex.split(line), check=True)
+        ran, by_hand = [dict(c, seen=None) for c in self.calls("rex-agents")]
+        self.assertEqual(by_hand, ran)
+        self.assertEqual(ran["as"], CHIEF.split(":", 1)[1], "as its task's owner")
+
+    def test_an_exited_lead_whose_pane_stays_open_without_a_shell_has_it_closed_before_the_resume(self):
+        c = self.lead(1)
+        c.on_exit = "frozen"
+        self.run_main("--auto")
+        close = ["rex", "--autostart=false", "block", "close", "-s", c.pane["session"], c.pane["block"]]
+        self.assertEqual([x["argv"] for x in self.calls("rex")], [close])
+        self.assertEqual(len(self.calls("rex-agents")), 1)
+
+    def test_a_pid_reused_after_exit_reads_as_exited(self):
+        c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
+        self.reused[c.pid] = "a later start"
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.popups, [])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_lead_whose_process_ps_cannot_read_gets_no_key(self):
+        c = self.lead(1)
+        with mock.patch.object(restart, "lstart", lambda pid: None):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("lead-1: waits: ps cannot read its process", out)
+
+    def test_dry_run_reads_the_record_and_writes_nothing(self):
+        c = self.lead(1)
+        path = self.state / ".sessions" / "failover.json"
+        path.parent.mkdir(parents=True)
+        for recs, want in (({"moved": {c.sid: [CAP, RESET]}}, ""), ({"caps": {self.work: RESET}}, "would pop up")):
+            path.write_text(json.dumps(recs))
+            _, out = self.run_main("--dry-run")
+            self.assertNotIn("would move", out, recs)
+            self.assertIn(want, out)
+            self.assertEqual(json.loads(path.read_text()), recs)
+            self.assertEqual(os.listdir(path.parent), ["failover.json"], "no lock either")
+        self.assertEqual(c.keys, [])
+
+    def test_dry_run_prints_and_changes_nothing(self):
+        c = self.lead(1)
+        code, out = self.run_main("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("lead-1: would move from default to ~/.claude-work", out)
+        self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()), ([], [], None))
+
+    def test_bad_usage(self):
+        for argv in (["--auto", "--dry-run"], ["--bogus"], ["x"]):
+            with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(failover.main(argv), 2, argv)
+            self.assertIn("usage: cos failover", err.getvalue())
+
+
+class Chiefs(World):
+    def line(self, c, to, text):
+        config = ["-u", "CLAUDE_CONFIG_DIR"] if to == "default" else [f"CLAUDE_CONFIG_DIR={to}"]
+        return f"cd {shlex.quote(str(self.tmp / 'repo'))} && " + shlex.join(
+            ["env", *config, f"LEDGER_DIR={self.ledger}", "cos", "chief", "--resume", c.sid, text])
+
+    def test_a_capped_chief_types_exit_then_its_reopen_line_on_the_next_account(self):
+        c = self.chief()
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(c.keys[:2], [("send", "/exit"), ("key", "enter")])
+        (typed,) = self.typed
+        text = shlex.split(typed)[-1]
+        self.assertEqual(typed, self.line(c, self.work, text))
+        self.assertIn("usage cap", text)
+        self.assertEqual(c.keys[2:], [("send", typed), ("key", "enter")])
+        self.assertTrue((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists())
+        self.assertEqual((self.calls("rex-agents"), self.popups), ([], []))
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_keeps_its_own_flags_on_the_next_account_but_not_the_ones_naming_its_conversation(self):
+        settings = '{"model": "opus", "env": {"A": "b c"}}'
+        c = self.chief(args=["--session-id", "s-1", "--model", "opus", "--settings", settings, "--resume", "--continue",
+                             "--permission-mode", "plan"])
+        self.run_main("--auto")
+        (typed,) = self.typed
+        argv = shlex.split(typed.split(" && ", 1)[1])
+        self.assertEqual(argv[argv.index("chief") + 1:-1], ["--model", "opus", "--settings", settings,
+                                                            "--permission-mode", "plan", "--resume", c.sid])
+
+    def test_a_chief_whose_human_is_typing_is_not_moved(self):
+        c = self.chief()
+        c.composer = "a reply half written"
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.typed, self.popups), ([], [], []))
+        self.assertIn("cos-x chief: waits: its prompt holds other text", out)
+
+    def test_a_chief_on_remote_control_still_moves_and_the_human_is_told_once_to_reconnect_it(self):
+        c = self.chief()
+        c.rc = True
+        c.set("idle")
+        self.run_main("--auto")
+        self.assertEqual(len(self.typed), 1)
+        (text,) = self.popups
+        self.assertIn("Remote Control", text)
+        self.assertIn("to ~/.claude-work", text)
+        self.run_main("--auto")
+        self.assertEqual(len(self.popups), 1)
+
+    def test_a_chief_moving_to_the_default_account_drops_claude_config_dir(self):
+        c = self.chief(account=self.work)
+        self.run_main("--auto")
+        (typed,) = self.typed
+        self.assertEqual(typed, self.line(c, "default", shlex.split(typed)[-1]))
+
+    def test_a_chief_with_no_cwd_recorded_reopens_in_home(self):
+        self.chief()
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        del rec["cwd"]
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        self.run_main("--auto")
+        (typed,) = self.typed
+        self.assertTrue(typed.startswith(f"cd {shlex.quote(str(self.home))} && "), typed)
+
+    def test_a_chief_whose_pane_shows_no_shell_after_exit_pops_up_the_exact_line(self):
+        c = self.chief()
+        c.on_exit = "gone"
+        self.run_main("--auto")
+        self.assertEqual(self.typed, [])
+        (text,) = self.popups
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+        self.assertIn(f"CLAUDE_CONFIG_DIR={self.work}", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

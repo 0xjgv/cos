@@ -566,6 +566,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
             "PermissionRequest": [{"matcher": "AskUserQuestion", "hooks": [hook]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
+        self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])

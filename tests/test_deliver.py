@@ -274,6 +274,18 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
 
+    def test_a_session_cos_failover_moved_resumes_on_the_account_with_its_newest_copy(self):
+        work = self.home / ".claude-work"
+        self.transcript()
+        self.transcript(work)
+        left = self.home / ".claude" / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl"
+        os.utime(left, (1, 1))
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
+        os.utime(work / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl", (0, 0))
+        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        self.assertEqual(self.acts(calls)[0]["argv"][7:9], ["--", str(self.box / "claude")], "moved back to default")
+
     def test_a_copy_of_a_claude_dash_dir_is_no_config_home(self):
         # cp -r ~/.claude-work ~/.claude-work.bak: a name cos start --account refuses is a copy, not an account.
         for name in (".claude-work.bak", ".claude-work.old", ".claude-work~", ".claude-work.2026-12-02"):
@@ -712,7 +724,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_canary": None}
+                "auto_failover": None, "auto_canary": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -738,6 +750,11 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_watchdog="off")), "a later write keeps it")
         want["auto_watchdog"] = "off"
+        self.assertEqual((run("--write", "--auto-failover", "off").returncode, written()),
+                         (0, dict(want, auto_failover="off")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, auto_failover="off")), "a later write keeps it")
+        want["auto_failover"] = "off"
         self.assertEqual((run("--write", "--auto-canary", "off").returncode, written()),
                          (0, dict(want, auto_canary="off")))
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
@@ -750,6 +767,7 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
                      ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"],
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
+                     ["--write", "--auto-failover", "no"],
                      ["--write", "--auto-canary"], ["--write", "--auto-canary", "1"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), want, "a refused write changes nothing")
@@ -757,6 +775,24 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
                          (0, dict(want, auto_restart="on")),
                          "with Reason down a write keeps the recorded identity")
+
+
+class TranscriptHome(unittest.TestCase):
+    def test_a_transcript_gone_after_the_glob_is_skipped(self):
+        import deliver
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        native = "5e551011-0000-4000-8000-000000000001"
+        gone, kept = (home / config / "projects" / "-tmp-proj" / f"{native}.jsonl" for config in (".claude",
+                                                                                                    ".claude-work"))
+        for path in (gone, kept):
+            path.parent.mkdir(parents=True)
+        gone.symlink_to(home / "nowhere")  # a dangling link: the glob finds it, stat does not
+        kept.write_text("{}\n")
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+                os.environ.pop(key, None)
+            self.assertEqual(deliver.transcript_home(native), str(home / ".claude-work"))
 
 
 if __name__ == "__main__":
