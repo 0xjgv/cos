@@ -18,6 +18,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
+`cos doorbell` runs `doorbell.py` (which imports `claim.py`, `effects.py`, `ingress.py` and `restart.py`, and `review_queue.py` through `claim.py` for a Claude Code chief's decisions),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
 `distill.py` imports `actions.py`,
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
@@ -76,6 +77,7 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Leads, sessions and the chief never poll; keep it that way.
   The exceptions are local and spend no model turn: an agy chief's `cos doorbell` reads this machine's Reason every few seconds and types one line into the idle chief's pane when it holds mail, since Reason hands an Antigravity CLI session its mail only at its next turn;
+  a Claude Code chief's `cos doorbell` reads its ledger's decisions and restate-server once a minute and types one line into the idle chief's pane when one is overdue (README's Decisions in the chief);
   and `cos side`, the chief's side pane, stats each ledger's `events.jsonl` once a second, reads the ledgers again when one changes, and reads Rex and restate-server's admin SQL API at most once a minute, with no `gh` call.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.

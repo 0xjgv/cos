@@ -48,6 +48,8 @@ if "inspect" in sys.argv:
 elif "split" in sys.argv:
     print(json.dumps({{"block_ids": ["block:side"]}}))
 """)
+        # cos from PATH, which a chief in Rex starts its doorbell with: never the installed one.
+        self.script("cos", '#!/bin/sh\necho "cos from PATH: $*"\n')
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -212,6 +214,19 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def splits(self):
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
+
+    def test_a_claude_chief_in_rex_starts_its_doorbell(self):
+        log, ledger = self.root / "ledger" / "doorbell.log", os.path.realpath(self.root / "ledger")
+        self.launched(self.cli("chief", "--report"))
+        self.wait_for(lambda: log.is_file() and "doorbell" in log.read_text())
+        pid = self.recorded()["procs"][0]["pid"]
+        self.assertEqual(log.read_text(), f"cos from PATH: doorbell {ledger} {pid} block:first session:chief-tests\n")
+        # Outside Rex, or --help first: none.
+        log.unlink()
+        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report")
+        time.sleep(0.5)
+        self.assertFalse(log.exists())
 
     def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
         args = self.launched(self.cli("chief", "--report"))

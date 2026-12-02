@@ -22,7 +22,7 @@ and a second run for the same turn files nothing;
 a prompt past the argv limit (200 KiB, over Linux's 128 KiB per argument, and 2 MiB, over macOS's 1 MiB in all) is filed whole;
 only Claude Code's hook prints the id, as `additionalContext`, and only for a new request;
 a payload with no turn files its request without a key;
-a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's line, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;
+a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's two lines, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;
 a lead (`LEDGER_DIR` without `COS_ROLE=chief`) and a chief without `LEDGER_DIR` file nothing, not even in the git repository of the hook's cwd;
 a `ledger` that hangs ends the hook within 4.5 s with a `timed out` line in the `hook.log` beside the ledger, and a reply the hook cannot read (not JSON, a list, no `task`, `null`) leaves a `bad reply` line there and prints nothing.
 Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface;

@@ -265,6 +265,13 @@ the chief's `UserPromptSubmit` hook (`cos claim-hook`) reads the ledger's asks f
 ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone),
 and hands the chief the exact questions for the first 4,
 which it asks at the end of its reply.
+A decision that has waited `COS_ASK_AFTER_MIN` minutes (15) comes on any chief turn, not only one you typed: a lead's message, a WAKE, a task notification, the doorbell's ring.
+On such a turn the hook offers the overdue questions alone, the first 4, and only while nothing waits on the chief (the gate below), which spends nothing of your next prompt's hold.
+A question whose dialog closed unanswered since your last prompt opens no dialog by itself on such a turn, since you are away; it comes beside a newly overdue one, which leads, and with your next prompt.
+An idle chief takes no turn, so in Rex `cos chief` starts `cos doorbell` beside a Claude Code chief too, as beside an agy one (Harnesses).
+Once a minute it reads what the chief's next turn would offer;
+when a decision is overdue and nothing waits on the chief, it types `cos: a decision waits on the human.` into the chief's prompt with the agy doorbell's guards (idle, so no dialog open, the prompt empty, checked again before Enter), and that turn's hook hands the questions.
+It rings at most once in `COS_BELL_MIN` minutes (30) unless another decision is overdue, a ring that met a draft or a busy chief counting as one, and logs to `<ledger>/doorbell.log`.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
@@ -284,7 +291,7 @@ A dialog you leave open closes by itself after `COS_ASK_MIN` minutes (10, at mos
 which Claude Code runs while it shows the dialog,
 waits that long and then denies the call,
 which closes the dialog with no `PostToolUse`,
-so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
+so nothing is recorded and the items stay in `cos queue` and come back with your next prompt or beside a newly overdue one (measured on 2.1.334).
 Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish;
 the call is uncleared before the deny, so no `ledger decide --dialog` records it meanwhile, but an answer you give in the moment the deny goes out still records: Claude Code then ignores the deny and runs `PostToolUse`, which only your answer brings.
 The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
@@ -297,7 +304,7 @@ Only your answer decides, never the model's.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
 which a `PreToolUse` hook sees and a human's answer never shows in (measured on 2.1.334, where the dialog still shows and your pick replaces the model's): the chief's `PreToolUse` hook denies a tagged question whose input carries `answers`,
 one that is not exactly as its note gave it (text, header, options and their descriptions, `multiSelect`),
-and one on a turn you did not type (a lead's message, a WAKE, a cos notice: you may be away, and the dialog would hold the chief);
+and one on a turn whose note did not offer it (an earlier turn's, or one whose note offered none);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the chief, so it records only an item that call asked, while it is cleared ([Only the human decides](#only-the-human-decides)).
@@ -403,10 +410,17 @@ with no live chief, or one outside Rex or in a pane Rex no longer has, it refuse
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
 On a Claude Code chief's ledger (`cos chief` records `asks` in its `chief.json`, read at each draw; a chief started before this build has none) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
-so the pane shows the to-do and the merge order (half the rows left at most),
+so the pane shows the to-do,
+the merge order and the decisions waiting on you,
 then one line,
-`N decisions wait: answered in the chief, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
+`N here: answered in the chief, or `cos queue --next`` (`None here: answered in their chiefs, or `cos queue --next`` when only other ledgers' wait,
+`No decision waits` with none),
+with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
 and takes `q` alone: no key there decides.
+**Waiting on you** lists every ledger's decisions, cos watch's included: each ask and each ready PR not held, one row each with its age, ledger, kind's icon and short title, oldest first.
+A row is marked `!`, and bold red on a terminal, once its decision has waited `COS_ASK_AFTER_MIN` minutes (15 by default), and the header counts those.
+It is read-only, a second view of what the chiefs ask, so a decision no chief asks still shows; it comes from the queue the pane reads already, so its ages move on each ledger event and at least once a minute.
+On a Claude Code chief's pane it takes half the rows at least when it needs them and the merge order half of those left; on a Codex or agy chief's pane it shows between the merge order and the next row, six rows at most, in the rows the selected item leaves, beside this ledger's own list.
 The rest of this section is the pane of a Codex or agy chief.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.

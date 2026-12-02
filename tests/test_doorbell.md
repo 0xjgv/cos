@@ -8,3 +8,14 @@ A failed ring waits `AGAIN_S` too;
 the conversation rejoins its PRs once Reason lists it, and only once (`claim.resumed`), and a WAKE it prints comes to the chief as Reason mail, sent again until a send succeeds;
 the editor mode the launch names (`COS_AGY_EDITOR`) beats the user's settings.json either way.
 agy draws its rules and an empty prompt's placeholder in grey (SGR 38;5;8): the placeholder reads as an empty prompt and is typed over, from the prompt row alone.
+A Claude Code chief that asks the human its decisions (`chief.json`'s `asks`),
+against the fake Claude Code pane of `tests/test_restart.py`,
+a faked `review_queue.waiting` and `claim.owed`,
+and a real question state file: idle with an empty prompt and a decision overdue,
+it gets `cos: a decision waits on the human.` and Enter,
+a line the hook calls untyped,
+and never a Reason read;
+a draft in its prompt, an open question (its registry reads `waiting`), something waiting on the chief, nothing past `COS_ASK_AFTER_MIN` or a decision asked already this session gets no key;
+it rings again only after `COS_BELL_MIN` minutes, a failed ring counting as one, and at once for a newly overdue decision;
+a read that raises costs that minute's ring, logged, not the doorbell;
+and it reads the decisions once a minute, not each step.

@@ -16,6 +16,7 @@ import reaper
 
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
+LEAD = '<reason-message from="me/r@m">done</reason-message>'  # a lead's message, a prompt no human typed
 
 
 def iso(ago_s):
@@ -780,10 +781,11 @@ class Queue(unittest.TestCase):
             if i["status"] == "open" and i["to"] == "driver":
                 self.assertEqual(self.cos("ledger", "answer", str(i["n"]), "handled", env=env).returncode, 0)
 
-    def asked(self, prompt_id, env=None):
-        """The questions the chief, its inbox handled, is told to ask on the human's prompt prompt_id."""
+    def asked(self, prompt_id, env=None, prompt="what needs me?"):
+        """The questions the chief, its inbox handled, is told to ask on the turn prompt prompt_id starts, the human's
+        own by default."""
         self.handled()
-        said = self.hook("UserPromptSubmit", env, prompt="what needs me?", prompt_id=prompt_id)
+        said = self.hook("UserPromptSubmit", env, prompt=prompt, prompt_id=prompt_id)
         note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
         self.assertRegex(note, r"^cos: \d+ decisions? waits? on the human: end this reply with one AskUserQuestion "
                                r"call passing exactly questions=\[")
@@ -849,21 +851,75 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PostToolUse", qs, "t2", {qs[1]["question"]: "merge"}))
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
 
-    def test_a_cos_question_on_a_turn_the_human_did_not_type_is_denied(self):
+    def test_a_cos_question_on_a_turn_whose_note_did_not_offer_it_is_denied(self):
         qs = self.asked("p1")
-        # A lead's message reaches the chief as a prompt: its turn is not the human's, and it is told nothing.
-        self.assertIsNone(self.hook("UserPromptSubmit", prompt='<reason-message from="me/r@m">done</reason-message>',
-                                    prompt_id="p2"))
+        # A lead's message reaches the chief as a prompt, the human's turn no more: with no decision waiting 10 hours,
+        # it is told nothing.
+        late = dict(self.chief_env(), COS_ASK_AFTER_MIN="600")
+        self.assertIsNone(self.hook("UserPromptSubmit", late, prompt=LEAD, prompt_id="p2"))
+        # On that turn, and at p1, an earlier turn whose note did offer them.
         for prompt_id in ("p2", "p1"):
             said = self.ask("PreToolUse", qs, f"t-{prompt_id}", prompt_id=prompt_id)["hookSpecificOutput"]
             self.assertEqual(said["permissionDecision"], "deny")
-            self.assertIn("a prompt the human typed", said["permissionDecisionReason"])
+            self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
         self.assertIsNone(self.ask("PostToolUse", qs, "t-p2", {qs[0]["question"]: "Approve"}, prompt_id="p2"))
         self.assertEqual(self.decisions(), [])
         # The chief's own questions, untagged, are not cos's.
         own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
                 "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
         self.assertIsNone(self.ask("PreToolUse", own, "t-own", prompt_id="p2"))
+
+    def test_a_decision_waiting_past_the_threshold_is_asked_on_any_turn_and_recorded_as_the_humans(self):
+        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
+        # A lead's message: the decisions 2 hours old or more (ask #13 at 3 h, the ready PRs at 4 and 5 h), not
+        # ask #15 at 1 h, which waits for the human's own prompt.
+        qs = self.asked("p1", env, prompt=LEAD)
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs],
+                         ["cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]"])
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        said = self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"})["hookSpecificOutput"]
+        self.assertIn("answered inbox item #13: approve: use 9090", said["additionalContext"])
+        self.assertEqual([(e["item"], e["by"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [("cos-x:ask:#13", "human", "dialog")])
+        # Asked once: a cos notice's turn is offered none of them again.
+        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt="cos: a decision waits on the human.",
+                                    prompt_id="p2"))
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3")], ["cos-x:ask:#15]"])
+
+    def test_a_question_from_an_earlier_turn_is_denied(self):
+        qs = self.asked("p1", prompt=LEAD)
+        self.assertEqual(self.asked("p2", prompt=LEAD), qs)
+        said = self.ask("PreToolUse", qs, "t1", prompt_id="p1")["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
+        self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
+
+    def test_overdue_decisions_wait_while_something_waits_on_the_chief(self):
+        # Lead r's DONE and the fixture's heartbeat alerts wait on the chief: a lead's message hands no question.
+        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r")
+        self.assertEqual(self.cos("ledger", "ask", "r", "DONE: PR #1", "--to", "driver", env=env).returncode, 0)
+        self.assertIsNone(self.hook("UserPromptSubmit", prompt=LEAD, prompt_id="p1"))
+        # It spends no hold: the human's next prompt is still held once.
+        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p2")
+        self.assertIn("held while these wait on you: 3 open items", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(len(self.asked("p3", prompt=LEAD)), 4)
+
+    def test_a_question_left_unanswered_comes_again_beside_a_new_one_or_on_the_humans_prompt(self):
+        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
+        qs = self.asked("p1", env, prompt=LEAD)
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        said = self.hook("PermissionRequest", dict(env, COS_ASK_MIN="0.02"), tool_name="AskUserQuestion",
+                         tool_input={"questions": qs}, prompt_id="p1")
+        self.assertEqual(said["hookSpecificOutput"]["decision"]["behavior"], "deny")
+        # The human is away: a later lead's message asks them none of it again by itself.
+        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt=LEAD, prompt_id="p2"))
+        # Once ask #15 is overdue too, it comes first, with the ones left unanswered beside it.
+        sooner = dict(env, COS_ASK_AFTER_MIN="30")
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3", sooner, prompt=LEAD)],
+                         ["cos-x:ask:#15]", "cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]"])
+        # The human's own prompt hands every one, and after it a lead's message asks the overdue ones by themselves.
+        self.assertEqual(len(self.asked("p4")), 4)
+        self.assertEqual(self.asked("p5", env, prompt=LEAD), qs)
 
     def test_the_chiefs_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
         qs = self.asked("p1")

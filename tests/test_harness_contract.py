@@ -446,8 +446,8 @@ class Contract(unittest.TestCase):
             "</reason-message>\nFrom p's agent.",
             # Codex exec and agy's TUI send /compact as the prompt (captured); /clear and a command tag likewise.
             "/compact", "/compact keep the queue", "/clear", "<command-name>/compact</command-name>",
-            # The lines cos types into a chief: the doorbell's and a resumed agy chief's first.
-            doorbell.LINE, chief.AGY_RESUMED, "  \n ")
+            # The lines cos types into a chief: the doorbell's two and a resumed agy chief's first.
+            doorbell.LINE, doorbell.DECISION, chief.AGY_RESUMED, "  \n ")
         for kind in self.kinds():
             with self.subTest(kind):
                 ledger, env = self.chief_env(kind)
