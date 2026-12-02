@@ -274,7 +274,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         done, ledger = chief("myrepo", "--harness", "agy")
         self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
         self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
-        self.assertEqual(json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())["harness"], "agy")
+        agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
+        self.assertEqual((agy["harness"], "asks" in agy), ("agy", False))
         done, _ = chief("myrepo")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cos-myrepo already has a live chief", done.stderr)
@@ -459,16 +460,19 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        # cos's hook on every event it reads, the tool events on Bash only.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
+        # human) only.
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
-            **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
+            **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])
+        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side).
+        self.assertIs(rec["asks"], True)
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])

@@ -468,7 +468,8 @@ def launch(args):
                     "procs": [me], "conv": conv,
                     "previous": old.get("conv") if old and old.get("conv") != conv else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    **({"harness": harness} if harness != "claude" else {})})
+                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself.
+                    **({"harness": harness} if harness != "claude" else {"asks": True})})
             if with_side and os.environ.get("REX_BLOCK"):
                 open_side(ledger)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
@@ -491,10 +492,14 @@ def launch(args):
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
+        # AskUserQuestion: the hook records the human's answers to the chief's questions (cos queue's decisions).
+        # timeout: a merge's gh calls take up to 3 minutes and one AskUserQuestion holds up to 4; a hook killed
+        # between a merge and its record loses the record.
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
                     **({"autoMemoryDirectory": str(memory_dir)} if memory_dir else {}),
-                    "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
+                    "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
+                                  else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
