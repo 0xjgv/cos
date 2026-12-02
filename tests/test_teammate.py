@@ -180,6 +180,15 @@ AGY_RUN = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
 SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key")
 
 
+def codex_config(args):
+    """Each -c value of a codex argv, read as TOML as codex reads it."""
+    config = {}
+    for i, arg in enumerate(args):
+        if arg == "-c":
+            config.update(tomllib.loads(args[i + 1]))
+    return config
+
+
 def filesystem(args):
     """The filesystem table of a codex argv's permissions profile."""
     return tomllib.loads(next(a for a in args if a.startswith("permissions.")))["permissions"]["teammate"]["filesystem"]
@@ -248,16 +257,13 @@ class OtherHarnessTest(RepoTest):
         got, args, kwargs = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
         self.assertEqual(got, ("ANSWER: 7", None, "t-1"))
         self.assertEqual(args[:4], ["codex", "exec", "-m", "gpt-6.2-astra"])
-        config = {}
-        for i, arg in enumerate(args):
-            if arg == "-c":
-                config.update(tomllib.loads(args[i + 1]))  # codex reads each -c value as TOML
+        config = codex_config(args)
         self.assertEqual({k: config.get(k) for k in ("model_reasoning_effort", "approval_policy", "default_permissions",
                                                      "web_search")},
                          {"model_reasoning_effort": "high", "approval_policy": "never", "default_permissions": "teammate",
                           "web_search": "disabled"})
         # git dies on a global config it cannot read, and ~ is denied.
-        self.assertEqual(config["shell_environment_policy"], {"set": {"GIT_CONFIG_GLOBAL": "/dev/null"}})
+        self.assertEqual(config["shell_environment_policy"]["set"]["GIT_CONFIG_GLOBAL"], "/dev/null")
         terms = config["developer_instructions"]
         self.assertTrue(terms.startswith("CONTRACT\n\nROLE"), terms)
         self.assertIn(str(self.home / "memory"), terms)
@@ -280,6 +286,54 @@ class OtherHarnessTest(RepoTest):
         self.assertNotIn("resume", args)
         self.assertIn("Question from me/cos:\n\nhow many?", args[-1])
 
+    def test_a_codex_teammates_shell_makes_a_here_docs_temp_file_in_the_temp_dir_its_fence_writes(self):
+        # zsh makes it at TMPPREFIX, /tmp/zsh unless set, which the fence denies: a tidy's `cat > memory/x.md <<'EOF'`
+        # emptied the note, then failed. codex's :tmpdir is $TMPDIR, and no dir when that is unset (measured).
+        for tmpdir, prefix in ((f"{self.tmp}/T/", f"{self.tmp}/T/zsh"), (f"{self.tmp}/T", f"{self.tmp}/T/zsh"),
+                               (None, None)):
+            with mock.patch.dict(os.environ, TMPDIR=tmpdir or ""):
+                if not tmpdir:
+                    del os.environ["TMPDIR"]
+                _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+            config = codex_config(args)
+            self.assertEqual(config["shell_environment_policy"]["set"].get("TMPPREFIX"), prefix, tmpdir)
+            self.assertEqual(config["permissions"]["teammate"]["filesystem"][":tmpdir"], "write", tmpdir)
+
+    def test_a_codex_teammate_is_denied_the_git_dir_a_separate_git_dir_checkout_or_a_submodule_keeps_outside_it(self):
+        # It holds each commit, a .env HEAD dropped included, and git reads it wherever it lies.
+        sep, lib = self.tmp / "sep", self.repo / "vendor/lib"
+        self.git("init", "-q", f"--separate-git-dir={self.tmp / 'sep.git'}", str(sep), cwd=self.tmp)
+        (sep / "FACT.txt").write_text("one\n")
+        self.git("add", "FACT.txt", cwd=sep)
+        self.git("commit", "-qm", "one", cwd=sep)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sep), "vendor/lib", cwd=self.repo)
+        for top, git_dir in ((sep, self.tmp / "sep.git"), (lib, self.repo / ".git/modules/vendor/lib")):
+            self.home = write_profile(top / "teammates/t/PROFILE.md", "description: d\n").parent
+            _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+            (snapshot, _), = copies(args).items()
+            paths = {git_dir / "HEAD": "deny", git_dir / "objects/ab/cd": "deny", Path(snapshot) / "FACT.txt": "read"}
+            self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths},
+                             {str(p): v for p, v in paths.items()}, top)
+
+    def test_a_codex_teammate_is_denied_a_file_made_in_its_repo_during_the_run(self):
+        # The repo is denied whole and its folder read under that deny: under codex sandbox the folder's shell, git in
+        # the snapshot and codex exec's start all ran so. A repo that holds the snapshot keeps a deny per entry beside
+        # it, since git stats each dir above the snapshot.
+        later = [self.repo / "late.txt", self.repo / "newdir/late.txt", self.repo / "teammates/late.txt"]
+        own = {self.home / "PROFILE.md": "read", self.home / "memory/new.md": "write"}
+        for home in (Path.home(), self.tmp):  # the repo outside the home dir, then under it
+            with mock.patch.dict(os.environ, HOME=str(home)):
+                _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+            paths = {**dict.fromkeys(later, "deny"), **own}
+            self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths},
+                             {str(p): v for p, v in paths.items()}, home)
+        with mock.patch.dict(os.environ, COS_STATE=str(self.repo / ".state")):
+            _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+        (snapshot, _), = copies(args).items()
+        paths = {self.repo: "read", Path(snapshot) / "FACT.txt": "read", self.repo / "FACT.txt": "deny",
+                 self.repo / ".git/HEAD": "deny", **own}
+        self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths}, {str(p): v for p, v in paths.items()})
+
     def test_a_new_teammates_first_codex_or_agy_run_has_a_memory_folder_to_write(self):
         # Their fence grants write on memory/ only as it exists: with none, the run saves no note.
         for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
@@ -300,10 +354,10 @@ class OtherHarnessTest(RepoTest):
         with mock.patch.dict(os.environ, HOME=str(self.tmp), PATH=f"{codex.parent}:{os.environ['PATH']}"):
             _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)  # the repo and the teammate under ~
         fs = filesystem(args)
-        denies += [self.repo / "FACT.txt", self.repo / ".git/HEAD"]  # the repo the snapshot copies
-        # The dirs above the teammate's folder stay readable: git and cd stat each one, and a ~ deny would stop them.
+        denies += [self.repo, self.repo / "FACT.txt", self.repo / ".git/HEAD"]  # the repo the snapshot copies
+        # ~ stays readable: git stats each dir above the snapshot, and a ~ deny would stop it.
         reads = [Path(*copies(args)) / "FACT.txt", self.home / "PROFILE.md", self.tmp / ".codex/AGENTS.md",
-                 Path("/usr/bin/git"), self.tmp, self.repo, codex]
+                 Path("/usr/bin/git"), self.tmp, codex]
         self.assertEqual({str(p): access(fs, str(p)) for p in reads + denies},
                          {**dict.fromkeys(map(str, reads), "read"), **dict.fromkeys(map(str, denies), "deny")})
         self.assertEqual(access(fs, str(self.home / "memory/note.md")), "write")
@@ -451,7 +505,7 @@ class OtherHarnessTest(RepoTest):
         self.assertFalse(seen["snapshot"].exists())
         self.assertEqual(worktrees(self.repo), [str(self.repo)])
 
-    def test_a_codex_or_agy_teammate_is_refused_before_it_runs_when_it_would_read_a_secret_file_or_no_repo(self):
+    def test_a_codex_or_agy_teammate_is_refused_before_it_runs_when_it_would_read_a_secret_file_no_repo_or_no_commit(self):
         (self.repo / ".env.example").write_text("SECRET=\n")  # a tracked template holds no secret
         self.git("add", ".env.example", cwd=self.repo)
         self.git("commit", "-qm", "template", cwd=self.repo)
@@ -492,6 +546,9 @@ class OtherHarnessTest(RepoTest):
         self.assertIn(f"would read {self.home / '.env.local'}", refusal(self.home))
         plain = write_profile(self.tmp / "plain/teammates/pl/PROFILE.md", "description: d\n").parent
         self.assertIn(f"{self.tmp / 'plain'} is not the top of a git work tree", refusal(plain))
+        self.git("init", "-q", cwd=self.tmp / "plain")
+        self.assertIn(f"{self.tmp / 'plain'} has no commits yet, and a codex or agy teammate reads a snapshot of its "
+                      f"HEAD; commit first, or run the teammate on claude", refusal(plain))
 
     def test_a_snapshot_a_killed_run_left_is_removed_by_the_next_run_and_a_failed_run_leaves_none(self):
         left = self.tmp / "state/teammates/rv/snapshots/left"
@@ -1078,7 +1135,8 @@ class GlobalAskTest(RepoTest):
                 args = self.ask("codex:gpt-6.1-sol:high")
             (snapshot, repo), = copies(args).items()
             paths = {self.repo / ".git/HEAD": "deny", self.repo / ".git/objects/ab/cd": "deny",
-                     self.wt / "sub/x.py": "deny", Path(snapshot) / "sub/x.py": "read"}
+                     self.wt / "sub/x.py": "deny", self.wt / "made-during-the-run.txt": "deny",
+                     Path(snapshot) / "sub/x.py": "read"}
             self.assertEqual((repo, {str(p): access(filesystem(args), str(p)) for p in paths}),
                              (str(self.wt), {str(p): v for p, v in paths.items()}), home)
 

@@ -154,14 +154,11 @@ def worktree(cwd=None):
     return None if done.returncode else Path(done.stdout.strip())
 
 
-def shared_git_dir(repo):
-    """The git dir a worktree's git commands read outside it, its main checkout's .git, as the worktree's .git file and
-    that dir's commondir name it; None for a main checkout or a dir outside git."""
-    try:
-        linked = Path(repo, (Path(repo) / ".git").read_text().removeprefix("gitdir:").strip())
-        return (linked / (linked / "commondir").read_text().strip()).resolve()
-    except OSError:
-        return None
+def git_dirs(repo):
+    """The git dirs outside the work tree at repo that its git reads: a linked worktree's own and the .git it shares
+    with its main checkout, a --separate-git-dir checkout's, a submodule's; none for a main checkout."""
+    found = git(repo, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").splitlines()
+    return [d for d in dict.fromkeys(Path(f).resolve() for f in found) if not d.is_relative_to(Path(repo).resolve())]
 
 
 def lesson_dirs(asker_dir):
@@ -171,7 +168,7 @@ def lesson_dirs(asker_dir):
     if not asker_dir:
         return {}
     repo = main_checkout(asker_dir)
-    checkout = repo and shared_git_dir(asker_dir) == repo / ".git" and worktree(repo) == repo
+    checkout = repo and repo / ".git" in git_dirs(asker_dir) and worktree(repo) == repo
     return {"dir": str(asker_dir), **({"repo": str(repo)} if checkout else {})}
 
 
@@ -303,9 +300,11 @@ def profile_of(name):
 
 def beside(root, keep):
     """Each entry under root, level by level down to the paths in keep, that holds none of them: denied, they leave
-    those paths and the dirs above them readable, which git and cd stat on the way."""
+    those paths and the dirs above them readable, which git and cd stat on the way. Root itself when it holds none."""
     # shortcut: an entry made after this lists the dirs (a ~/.npmrc written during a run) is not denied; deny root
     # itself instead once codex can grant the stat of a dir without its contents.
+    if not any(k.is_relative_to(root) for k in keep):
+        return [root]
     on = {root, *(a for k in keep for a in (k, *k.parents) if a.is_relative_to(root))}
     return [entry for folder in sorted(on) if folder.is_dir() and not any(folder.is_relative_to(k) for k in keep)
             for entry in sorted(folder.iterdir()) if entry not in on]
@@ -378,26 +377,32 @@ def claude_reply(done):
 def codex_argv(home, terms, harness, prompt, resume, copies):
     """codex exec with no user config, rules (a ~/.codex/rules allow runs its command outside the sandbox), apps, hooks
     or web search. Its permissions profile writes only memory/ and the temp dir (workspace-write would open the cwd)
-    and reads the disk but the secrets and the repos the snapshots copy, whose .git holds each commit, a credential
-    HEAD dropped included; of ~, as a claude teammate reads only its working dirs, it reads the snapshots, its own
-    folder, CODEX_READS and the codex on PATH. Each other entry on the way down to them, under ~ and under each repo,
-    is denied, and the git dir a worktree shares (a deny of ~ or of a repo itself would deny the stat of the dirs above
-    them, which git needs); the secret globs stay denied under each repo too, for a .env made there during the run. The
-    most specific rule wins. git gets no global config, since it dies on one it cannot read. Each -c value is TOML; a
-    JSON string is one. A thread resumes with `resume <id>` after the options, which then still apply."""
+    and reads the disk but the secrets and the repos the snapshots copy, with each git dir a repo keeps outside it
+    (git_dirs), which hold each commit, a credential HEAD dropped included; of ~, as a claude teammate reads only its
+    working dirs, it reads the snapshots, its own folder, CODEX_READS and the codex on PATH. The most specific rule
+    wins, so a repo is denied whole and the teammate's folder in it still reads. Under ~, and under a repo that holds a
+    snapshot or codex's own files, each other entry on the way down to them is denied instead, since a deny of a dir
+    above a snapshot denies its stat, which git needs; the secret globs stay denied under each repo too, for a .env made
+    there during the run. git gets no global config, since it dies on one it cannot read, and zsh makes a here-doc's
+    temp file in $TMPDIR, the temp dir codex grants (none when unset), not at /tmp/zsh, where the redirect empties its
+    file and then fails. Each -c value is TOML; a JSON string is one. A thread resumes with `resume <id>` after the
+    options, which then still apply."""
     toml = lambda value: json.dumps(value, ensure_ascii=False)
     exe = shutil.which("codex")
     reads = [*copies, home, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
     repos = list(map(Path, copies.values()))
-    closed = [*(entry for root in [Path.home(), *repos] for entry in beside(root, reads)),
-              *filter(None, map(shared_git_dir, repos))]
+    closed = [*beside(Path.home(), reads), *(entry for repo in repos for entry in beside(repo, set(reads) - {home})),
+              *(d for repo in repos for d in git_dirs(repo))]
     filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
                   **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), ":tmpdir": "write",
                   str(home / "memory"): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
+    tmp = os.environ.get("TMPDIR")
+    shell = {"GIT_CONFIG_GLOBAL": "/dev/null", **({"TMPPREFIX": f"{tmp.rstrip('/')}/zsh"} if tmp else {})}
+    env = ",".join(f"{name}={toml(value)}" for name, value in shell.items())
     return ["codex", "exec", "-m", harness["model"], "-c", f"model_reasoning_effort={toml(harness['effort'])}",
             "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "hooks",
-            "-c", 'web_search="disabled"', "-c", 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null"}',
+            "-c", 'web_search="disabled"', "-c", f"shell_environment_policy.set={{{env}}}",
             "-c", 'approval_policy="never"', "-c", f"developer_instructions={toml(terms + notes(home))}",
             "-c", 'default_permissions="teammate"', "-c", f"permissions.teammate.filesystem={{{table}}}",
             "-C", str(home), "--json", *(["resume", resume] if resume else []), prompt]
@@ -450,8 +455,9 @@ def snapshots(home, repos):
     reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the teammate's
     state folder, with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit,
     stash, remote URL or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the
-    harness starts for a dir that is no git work tree's top, and when HEAD, a snapshot or the teammate's own folder
-    holds a file with a name SECRETS denies. Each is removed after the run, and those a killed run left, at the next."""
+    harness starts for a dir that is no git work tree's top or has no commit, and when HEAD, a snapshot or the
+    teammate's own folder holds a file with a name SECRETS denies. Each is removed after the run, and those a killed
+    run left, at the next."""
     root = state(home.name) / "snapshots"
     shutil.rmtree(root, ignore_errors=True)  # those a killed run left: under run.lock no other run has one
     root.mkdir(parents=True)
@@ -461,6 +467,11 @@ def snapshots(home, repos):
             if worktree(repo) != repo.resolve():
                 raise profiles.Error(f"{repo} is not the top of a git work tree, and a codex or agy teammate reads "
                                      f"only a snapshot of one; run the teammate on claude to read {repo}")
+            try:
+                git(repo, "rev-parse", "--verify", "-q", "HEAD")
+            except RuntimeError:
+                raise profiles.Error(f"{repo} has no commits yet, and a codex or agy teammate reads a snapshot of its "
+                                     f"HEAD; commit first, or run the teammate on claude") from None
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
             # diff-index, unlike diff, never rewrites the repo's index. git says D for a path out of the index, gone
