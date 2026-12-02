@@ -35,7 +35,7 @@ CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet
 # Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
 # and `teammates`. A profile's skills list never turns them off.
 BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "skills_on", "plugins", "memory", "permission_mode")
+CLAUDE_ONLY = ("skills", "skills_on", "plugins", "permission_mode")
 # shortcut: the choices `claude --help` lists for --permission-mode; update when Claude Code adds one.
 PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual", "plan")
 
@@ -196,6 +196,57 @@ def state_root():
                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
+def key(url):
+    """<owner>-<repo> from a remote URL (git@host:o/r.git, https://host/o/r, ssh://git@host:22/o/r.git), or None."""
+    path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*/|^[^/:]+:", "", url.strip()).rstrip("/").removesuffix(".git")
+    parts = [re.sub(r"[^A-Za-z0-9_.-]", "", p) for p in path.split("/")[-2:]]
+    return "-".join(parts) if len(parts) == 2 and all(parts) else None
+
+
+def git(root, *args):
+    """git's output in root, stripped; empty when it fails."""
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def main_checkout(root):
+    """The main checkout of root's repo, whose path Claude Code keys the memory of each of its worktrees by; root
+    itself when git does not say."""
+    common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return str(Path(common).parent) if common.endswith("/.git") else str(root)
+
+
+def ledger_name(root):
+    """The ledger name of the repo checked out at root: cos-<its dir>."""
+    return ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
+
+
+def repo_memory(root, name):
+    """The memory folder every chief of root's repo shares, not made: <state root>/memory/<owner>-<repo> by root's
+    origin remote, so each clone and worktree of the repo shares it; with no remote that parses, <state
+    root>/memory/<name>, the repo's ledger name (cos-<repo dir>), never a harness's own (cos-<repo dir>.<harness>)."""
+    return (state_root() / "memory" / (key(git(root, "remote", "get-url", "origin")) or name)).resolve()
+
+
+def memory_index(folder):
+    """MEMORY.md's first 200 lines, as Claude Code loads them; empty when there is none."""
+    try:
+        return "\n".join((Path(folder) / "MEMORY.md").read_text(errors="replace").splitlines()[:200]).strip()
+    except OSError:
+        return ""
+
+
+def lead_settings():
+    """The Claude Code settings every lead launches with, and `cos profile` does not: no memory of Claude Code's own,
+    and no edit to the chiefs' memory or a profile's old one. A deny rule matches the resolved path; `//` starts an
+    absolute one."""
+    root = state_root().resolve()
+    return {"autoMemoryEnabled": False,
+            "permissions": {"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}}
+
+
 def config_dir():
     return Path(os.environ.get("COS_LEAD_CONFIG") or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
@@ -207,7 +258,7 @@ def installed_plugins():
         return {}
 
 
-def settings(meta, name, path, worktree):
+def settings(meta, worktree):
     """Claude Code settings to layer over the user's settings for this session."""
     out = {}
     if "skills" in meta:
@@ -228,13 +279,6 @@ def settings(meta, name, path, worktree):
         out.setdefault("skillOverrides", {}).update({s: "on" for s in meta["skills_on"]})
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
-    memory = Path(meta["memory"]).expanduser() if meta.get("memory") else state_root() / "profiles" / name / "memory"
-    if meta.get("memory", "").startswith("./") and path.parent.parent == roots()[0][0]:
-        memory = path.absolute().parent / memory
-    if not memory.is_absolute():
-        raise Error(f"profile {name}: memory must be an absolute path: {meta['memory']}")
-    # shortcut: sessions of one profile running at once write this memory unlocked; add a lock if their writes collide.
-    out["autoMemoryDirectory"] = str(memory)
     return out
 
 
@@ -322,7 +366,7 @@ def fit(name, kind, harness="", worktree=None):
         if "codex_plugin" in meta:
             raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {harness}")
         out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
-        out["settings"] = settings(meta, name, path, worktree)
+        out["settings"], out["lead_settings"] = settings(meta, worktree), lead_settings()
     out.update(terms=terms, inline=inline_files(name, meta.get("inline") or (), out["plugin_dir"]),
                permission_mode=meta.get("permission_mode", ""))
     return out

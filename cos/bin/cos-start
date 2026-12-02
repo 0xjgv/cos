@@ -102,15 +102,17 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-# The profile's terms, harness and Claude Code settings, from profiles.py: the lead's with no profile, and the one an old
-# name stands for. The task (the error for a new one) goes with it, for the efforts a human allowed it.
+# The profile's terms, harness and Claude Code settings, and those of every Claude lead, from profiles.py: the lead's
+# profile with none, and the one an old name stands for. The task (the error for a new one) goes with it, for the
+# efforts a human allowed it.
 set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "profile=\(.name) kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "profile=\(.name) kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode)"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
+  lead_settings=$(jq -c '.lead_settings // {}' <<<"$out")
   inline=()
   while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   durable_terms=0
@@ -203,7 +205,7 @@ set_sysprompt() {
   [[ $help == *--settings* ]] && settings=1
   [[ $help == *--config* ]] && config=1
   [[ -z $settings_json || $settings == 1 ]] ||
-    echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile $profile's" >&2
+    echo "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not profile $profile's" >&2
   sysprompt=1
   if [[ $help != *--append-system-prompt-file* ]]; then
     (( ! durable_terms )) || die "profile $profile needs rex-agents launch --append-system-prompt-file: update rex-agents"
@@ -211,7 +213,7 @@ set_sysprompt() {
     echo "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" >&2
   fi
   [[ $kind != claude || $settings == 1 ]] ||
-    echo "cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard" >&2
+    echo "cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard and writes its own memory" >&2
   # A Codex lead's hooks (the push subscription, the merge guard, the WAKE gate) ride rex-agents' --config.
   [[ $kind != codex ]] || (( config )) || die "a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents"
 }
@@ -307,20 +309,22 @@ launch_steps() {
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   # cos's hook: a Codex lead's on each event it reads, with the lead's PATH, since Codex runs a hook with zsh -c, which
   # reads ~/.zshenv first; a Claude lead's merge guard and terms reload, beside the hooks of the user's own settings.
+  # A lead reads its repo's memory in its terms and writes no shared memory: not Codex's memories, which every Codex
+  # session of the user shares, nor, on Claude Code, its own memory or any under the state root.
   local e codex_hook
   codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
   codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"
   if [[ $kind == codex ]]; then
     for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
+    launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
-    settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
-      command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
+    settings_json=$(jq -c --argjson lead "$lead_settings" '. + $lead | .hooks.PreToolUse += [{matcher: "Bash",
+      hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
       command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
   fi
   if [[ -n $settings_json ]] && (( settings )); then
-    [[ -z $memory_dir ]] || step memory "mkdir -p $(q "$memory_dir")"
     launch+=(--settings "$settings_json")
   fi
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)

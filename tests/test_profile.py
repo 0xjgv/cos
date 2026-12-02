@@ -1,5 +1,6 @@
 """Covers cos/bin/profiles.py: the harness grammar, a user profile winning a name clash, and the Claude Code
-settings a profile's skills, plugins and memory turn into, its permission mode, and the files it inlines."""
+settings a profile's skills and plugins turn into, a Claude lead's memory settings, its permission mode, and the files
+it inlines."""
 
 import contextlib
 import io
@@ -84,13 +85,26 @@ class ResolveTests(unittest.TestCase):
     def overlay(self, name, kind, frontmatter, terms):
         (self.config / "cos/profiles" / name / f"on-{kind}.md").write_text(f"---\n{frontmatter}---\n{terms}\n")
 
-    def test_no_lists_keeps_the_users_skills_and_plugins_and_gives_the_profile_its_memory(self):
+    def test_no_lists_keeps_the_users_skills_and_plugins(self):
         self.profile("bare", "description: d\n")
         got = profiles.resolve("bare")
         self.assertEqual((got["model"], got["effort"], got["harness"]), ("claude-opus-5-5", "medium", "claude:opus:medium"))
-        self.assertEqual(got["settings"], {"autoMemoryDirectory": str(self.tmp / "home/.local/state/cos/profiles/bare/memory")})
+        self.assertEqual(got["settings"], {})
 
-    def test_skills_plugins_and_memory_scope_the_lead(self):
+    def test_a_claude_lead_reads_memory_alone_and_a_profile_keeps_none(self):
+        # The state root through a link: Claude Code matches a deny rule on the resolved path.
+        real = self.tmp / "real state"
+        real.mkdir()
+        (self.tmp / "state").symlink_to(real)
+        os.environ["COS_STATE"] = str(self.tmp / "state")
+        self.profile("bare", "description: d\nmemory: ./memory\n")  # a profile's memory key is ignored
+        got = profiles.resolve("bare")
+        self.assertEqual(got["settings"], {})
+        root = real.resolve()
+        self.assertEqual(got["lead_settings"], {"autoMemoryEnabled": False, "permissions": {"deny": [
+            f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}})
+
+    def test_skills_and_plugins_scope_the_lead(self):
         worktree = self.tmp / "wt"
         (worktree / ".claude/skills/repo-skill").mkdir(parents=True)
         (worktree / ".claude/skills/repo-skill/SKILL.md").touch()
@@ -100,8 +114,7 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["settings"], {
             "skillOverrides": {"other": "off", "repo-skill": "off"},
-            "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False},
-            "autoMemoryDirectory": str(self.tmp / "home/mem")})
+            "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False}})
 
     def test_skills_on_turns_a_skill_on_alone_and_over_the_skills_list(self):
         self.profile("alone", "skills_on: other, absent\n")
@@ -154,6 +167,7 @@ class ResolveTests(unittest.TestCase):
             self.assertEqual(got["plugin_dir"], str(cache / "0.9.155"))
             self.assertEqual(got["inline"], [str(cache / "0.9.155" / file) for file in CODEX_FILES])
             self.assertEqual((got["settings"], got["permission_mode"]), ({}, ""))
+            self.assertNotIn("lead_settings", got)
             self.assertEqual(got["overlay"], str(ROOT / "cos/agents/profiles/lead/on-codex.md"))
             self.assertRegex(got["terms"], r"^## Profile: lead\n\nWork in poteto-mode from the pstack plugin at `PLUGIN`")
             self.assertNotIn("You work in poteto-mode", got["terms"])
@@ -212,17 +226,15 @@ class ResolveTests(unittest.TestCase):
         self.profile("missing", "plugins: nope@x\n")
         self.profile("codex", "harness: codex:gpt-6.1-sol\nskills: craft\nmemory: /m\n")
         self.profile("codex-on", "harness: codex:gpt-6.1-sol\nskills_on: how\n")
-        self.profile("relative", "memory: mem\n")
         self.profile("codex-mode", "harness: codex:gpt-6.1-sol\npermission_mode: plan\n")
         self.profile("claude-with-codex-plugin", "codex_plugin: pstack@pstack-claude\n")
         self.profile("gone", "plugins: pstack@cursor-plugins\ninline: PLUGIN/nope.md\n")
         self.profile("no-plugin", "inline: PLUGIN/skills/poteto-mode/SKILL.md\n")
         self.profile("rel", "inline: notes.md\n")
         for name, error in (("missing", "profile missing needs the Claude Code plugin nope@x: claude plugin install nope@x"),
-                            ("codex", "profile codex: skills, memory apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
+                            ("codex", "profile codex: skills apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("codex-on", "profile codex-on: skills_on apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
                             ("codex-mode", "profile codex-mode: permission_mode apply to claude harnesses only, not codex:gpt-6.1-sol:medium"),
-                            ("relative", "profile relative: memory must be an absolute path: mem"),
                             ("claude-with-codex-plugin", "profile claude-with-codex-plugin: codex_plugin applies to codex harnesses only, not claude:opus:medium"),
                             ("gone", f"profile gone: no file {self.plugin}/nope.md to inline"),
                             ("no-plugin", "profile no-plugin: PLUGIN/skills/poteto-mode/SKILL.md requires a plugin"),

@@ -5,16 +5,26 @@ PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 # A Claude lead's terms: its harness preface, lead.md under its parent's address, then the lead profile's terms (PROFILE.md,
-# its Claude overlay, LEAD.md) and the files it inlines; in its settings cos's merge guard and, on SessionStart, cos
-# terms, which compares the terms it would render now with COS_TERMS, the terms file's digest.
+# its Claude overlay, LEAD.md), the files it inlines and, last, its repo's memory, read-only: the test repo has no
+# origin until the recover tests add one (mem_key), so its chief's folder is cos-<main checkout dir>, which no chief
+# has made. In its settings Claude Code's own memory off and every edit under the state root's memory folders denied,
+# cos's merge guard and, on SessionStart, cos terms, which compares the terms it would render now with COS_TERMS, the
+# terms file's digest.
+memory_terms() {
+  printf '\n## Repo memory\n\nThis repo'"'"'s memory is in `%s`, read-only to you.\n\nMEMORY.md is empty.\n' \
+    "$HOME/.local/state/cos/memory/${mem_key:-cos-myrepo}"
+}
 lead_terms() {
   cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
   local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
   for f in PROFILE.md on-claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
   sed "${fill[@]}" "$root/agents/profiles/lead/LEAD.md"
   awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
+  memory_terms
 }
-guarded() { jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
+guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: false,
+  permissions: {deny: ["Edit(/\($s)/memory/**)", "Edit(/\($s)/profiles/*/memory/**)"]}} |
+  .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
   .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}]' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
@@ -219,9 +229,11 @@ printf -- '---\nname: poteto-mode\n---\n%s\n' "$skill_line" >"$pstack/skills/pot
 printf '%s\n' "$adapter_line" >"$pstack/docs/harness/claude-code.md"
 jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+# The lead profile's memory folder from before, which no start makes now.
 memory="$HOME/.local/state/cos/profiles/lead/memory"
-psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true},\"autoMemoryDirectory\":\"$memory\"}"
+psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true}}"
 psettings=$(guarded "$psettings")
+memory_terms >"$tmp/memory.md"
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -471,7 +483,7 @@ $out"
 # The dry run digests the terms it would write: the start's file.
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env COS_TERMS=$(digest "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file or its digest in $dry"
-[[ $(grep -c "^" <<<"$dry") == 6 ]] || fail "dry run: want 6 commands (task, worktree, fields, terms, memory, launch), got $dry"
+[[ $(grep -c "^" <<<"$dry") == 5 ]] || fail "dry run: want 5 commands (task, worktree, fields, terms, launch), got $dry"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
   fail "second parent: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
@@ -606,8 +618,11 @@ unset COS_LEAD_CONFIG
 addendum="$tmp/addendum.md"
 sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
 codemode_heading=$(head -n 1 "$addendum")
+# The Code Mode terms come last but for the repo's memory, which only a terms file holds ($2 names a brief).
 ends_with_addendum() {
-  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
+  local want=("$addendum")
+  [[ -n ${2-} ]] || want+=("$tmp/memory.md")
+  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(cat "${want[@]}" | grep -c '^')" "$1") <(cat "${want[@]}")
 }
 grep -qxF -- "$codemode_heading" "$tmp/brief a.terms.md" "$tmp/brief b.terms.md" && fail "default start appended the code-mode terms"
 grep -q 'mode=' "$tmp/log" && fail "default start set a mode: $(cat "$tmp/log")"
@@ -694,15 +709,15 @@ grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md"
   fail "profile: inlined files out of order"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
-[[ -d $memory ]] || fail "profile: no memory dir $memory"
+[[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "profile: a start made a memory folder"
 [[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
-  fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
+  fail "profile: launch without the lead's settings: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
 rm -f "$tmp/log"
 err=$(start q 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
-[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile lead's
-cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard" ]] ||
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not profile lead's
+cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard and writes its own memory" ]] ||
   fail "profile, no --settings: stderr $err"
 grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"
@@ -722,11 +737,12 @@ for bad in "" "  " $'one\ntwo'; do
 done
 rm -f "$tmp/log"
 start t --profile trial >/dev/null || fail "user profile: exited $?"
-tmemory="$HOME/.config/cos/profiles/trial/memory"
 grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
   fail "user profile: not its harness: $(cat "$tmp/log")"
-grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"cos terms --hook || true\",\"timeout\":30}]}]}} --disallowed-tools" "$tmp/log" ||
+# Its memory key is ignored: a lead writes no memory of its own.
+grep -qF -- "--settings $(guarded '{"skillOverrides":{"other":"off"},"enabledPlugins":{"pstack@cursor-plugins":false}}') --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
+[[ ! -e $HOME/.config/cos/profiles/trial/memory ]] || fail "user profile: made its memory folder"
 grep -qF -- "profile=trial harness=claude:sonnet:high model=claude-sonnet-5-5 effort=high owner=" "$tmp/log" ||
   fail "user profile: no harness, model or effort field: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
@@ -768,9 +784,11 @@ rm -f "$tmp/log"
 start v --profile bare --harness codex:gpt-6.1-sol --why "a codex trial" >/dev/null || fail "codex harness: exited $?"
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
+# Codex's own memories, shared by every Codex session of the user, are not written by a lead.
+grep -qF -- " --config memories.generate_memories=false" "$tmp/log" || fail "codex harness: writes Codex's memories: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha profile=bare harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
   fail "codex harness: field $(cat "$tmp/log")"
-cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: bare') ||
+cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: bare'; memory_terms) ||
   fail "codex harness: terms not the Codex preface, lead.md and the profile's: $(head -c 300 "$tmp/brief v.terms.md")"
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
 # Codex runs a hook with zsh -c, which reads ~/.zshenv first: the hook names the lead's PATH, so a startup file (here
@@ -805,7 +823,7 @@ printf 'Keys only.\n' >"$tmp/brief ko.md"
 rm -f "$tmp/log"
 start ko --profile keysonly >/dev/null || fail "keys-only overlay: exited $?"
 grep -qF -- "--permission-mode auto --task-file $tmp/brief ko.md" "$tmp/log" || fail "keys-only overlay: launch $(cat "$tmp/log")"
-cmp -s "$tmp/brief ko.terms.md" <(cat "$root/agents/harness/claude-code.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: keysonly') ||
+cmp -s "$tmp/brief ko.terms.md" <(cat "$root/agents/harness/claude-code.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: keysonly'; memory_terms) ||
   fail "keys-only overlay: terms $(cat "$tmp/brief ko.terms.md")"
 # Terms at the end of a brief (an old rex-agents): a sed that fails on any of the profile's files fails the terms step,
 # not only one on its last file.
@@ -901,7 +919,8 @@ grep -q '^Work in poteto-mode' "$tmp/brief sol.terms.md" || fail "Sol: missing t
 grep -q -e '^You work in poteto-mode' -e '^codex_plugin:' -e '^inline:' -e PLUGIN "$tmp/brief sol.terms.md" &&
   fail "Sol: the Claude terms, a frontmatter line or a placeholder in the terms"
 grep -qF -- "$sol_skill" "$tmp/brief sol.terms.md" || fail "Sol: missing Codex plugin path"
-cmp -s <(tail -n 3 "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n") || fail "Sol: inlined files out of order"
+cmp -s <(tail -n "$((3 + $(grep -c '^' "$tmp/memory.md")))" "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n"; memory_terms) ||
+  fail "Sol: inlined files out of order"
 cmp -s "$tmp/brief sol.md" "$tmp/legacy-sol.md" || fail "Sol: changed the legacy brief"
 # cos terms renders, from the fields cos start records, the terms cos start wrote: the lead on Codex, then on Claude
 # Code. The stub ledger keeps a task's fields once its tasks/<task>.json exists.
@@ -934,7 +953,7 @@ grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex: passed the f
 [[ ! -e "$tmp/brief d.terms.md" ]] || fail "old rex: wrote a terms file"
 head -1 "$tmp/brief d.md" | grep -qxF 'Old rex.' || fail "old rex: brief lost its text"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
-ends_with_addendum "$tmp/brief d.md" || fail "old rex: brief $(cat "$tmp/brief d.md")"
+ends_with_addendum "$tmp/brief d.md" brief || fail "old rex: brief $(cat "$tmp/brief d.md")"
 rm "$tmp/old-rex"
 : >"$tmp/workers"
 echo todo >"$tmp/tasks/d"
@@ -952,6 +971,9 @@ git init -q --bare "$tmp/origin.git"
 git -C "$repo" worktree add -q -b feat-r "$rwt"
 gitc commit -q --allow-empty -m pushed
 gitc remote add origin "$tmp/origin.git"
+# The repo's memory folder is now its origin's <owner>-<repo>: the origin path's last two parts.
+mem_key="${tmp##*/}-origin"
+memory_terms >"$tmp/memory.md"
 gitc push -q -u origin feat-r 2>/dev/null
 gitc commit -q --allow-empty -m 'unpushed work'
 echo wip >"$rwt/wip.txt"
@@ -1125,7 +1147,7 @@ recover >/dev/null 2>&1 || fail "old rex recover: exited $?"
 new4="$rbrief.recover-4.md"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
 [[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
-ends_with_addendum "$new4" || fail "old rex recover: brief $(cat "$new4")"
+ends_with_addendum "$new4" brief || fail "old rex recover: brief $(cat "$new4")"
 # --recover takes the profile from the task too, before the code-mode terms, and refuses --profile; a task recorded as
 # poteto, the lead's old name, recovers as the lead and records it.
 rm "$tmp/old-rex"

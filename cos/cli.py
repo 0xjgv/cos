@@ -461,7 +461,7 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, profile memory,
+                          `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
@@ -577,12 +577,10 @@ def launch_profile(args):
         if kind == "claude":
             if env.get("COS_LEAD_CONFIG"):
                 env["CLAUDE_CONFIG_DIR"] = env["COS_LEAD_CONFIG"]
-            settings = spec["settings"]
-            Path(settings["autoMemoryDirectory"]).mkdir(parents=True, exist_ok=True)
             command.extend(["--effort", spec["effort"]])
             if spec["permission_mode"]:
                 command.extend(["--permission-mode", spec["permission_mode"]])
-            command.extend(["--settings", json.dumps(settings), f"--append-system-prompt={terms}"])
+            command.extend(["--settings", json.dumps(spec["settings"]), f"--append-system-prompt={terms}"])
         else:
             # TOML basic strings follow JSON escaping and also forbid raw DEL.
             instructions = json.dumps(terms, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -1257,7 +1255,8 @@ def _launch_lines():
         out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
     else:
         launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a lead keeps its own memory, skills and plugins, not its profile's",
+        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not its profile's, and writes its own "
+                               "memory",
                  "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
                                                 "with inline files refuses to start"}
         gaps = [flag for flag in lacks if flag not in launch]

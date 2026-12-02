@@ -338,13 +338,13 @@ class ProfileLaunchTests(unittest.TestCase):
         args = run["args"]
         self.assertEqual(args[:4], ["--model", "claude-sonnet-5-5", "--effort", "high"])
         self.assertEqual(args[4], "--settings")
+        # A human's session keeps Claude Code's own memory: the profile's memory key is ignored and nothing is made.
         self.assertEqual(json.loads(args[5]), {
-            "autoMemoryDirectory": str(profile_dir / "memory"),
             "enabledPlugins": {"trial@sample": True},
             "skillOverrides": {"nested": "off", "other": "off"},
         })
         self.assertEqual(args[6:], [f"--append-system-prompt=- Read `{plugin}/SKILL.md`.\n\n# Skill\nFollow it.\n"])
-        self.assertTrue((profile_dir / "memory").is_dir())
+        self.assertFalse((profile_dir / "memory").exists())
         self.assertFalse((self.tmp / "state").exists())
 
     def test_claude_gets_the_profiles_permission_mode_after_its_effort(self):
@@ -646,8 +646,8 @@ class DoctorTests(unittest.TestCase):
     def test_a_missing_or_old_rex_agents_is_a_problem(self):
         stub(self.bin, "rex-agents", 'echo "  --model <m>"')
         self.assertEqual(self.problems(self.doctor()), [
-            "PROBLEM rex-agents launch lacks --settings: a lead keeps its own memory, skills and plugins, not its "
-            "profile's; update rex-agents",
+            "PROBLEM rex-agents launch lacks --settings: a Claude lead keeps its own skills and plugins, not its "
+            "profile's, and writes its own memory; update rex-agents",
             "PROBLEM rex-agents launch lacks --append-system-prompt-file: a lead's terms go at the end of its brief, "
             "and a Codex profile with inline files refuses to start; update rex-agents"])
         (self.bin / "rex-agents").unlink()
