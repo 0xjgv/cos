@@ -341,15 +341,22 @@ def record_chief(kind, native):
 
 
 def chiefs_own(pids):
-    """Whether the nearest agent process above this hook is one of pids, the chief's: a session the chief starts from
-    its shell (`claude -p`, `claude --resume`) runs its hooks under the chief's process too, but under its own first."""
+    """Whether this hook runs in the chief's own session, under one of pids: a session the chief starts from its shell
+    (`claude -p`, `claude --resume`) runs its hooks under the chief's process too, but under its own agent process
+    first. A chief process not named as an agent (an npm install's node) may wrap its harness's own process, so for it
+    any agent between counts as its own."""
     import human
     try:
         rows = human.table()
     except (OSError, subprocess.TimeoutExpired):
         return False
     chain, _ = human.lineage(rows or {}, os.getpid())
-    return next((p in pids for p in chain[1:] if p in pids or rows[p][2] in human.AGENTS), False)
+    between = False
+    for p in chain[1:]:
+        if p in pids:
+            return not (between and rows[p][2] in human.AGENTS)
+        between = between or rows[p][2] in human.AGENTS
+    return False
 
 
 def stopped(conv, decision="block"):

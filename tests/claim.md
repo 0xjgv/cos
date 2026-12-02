@@ -46,6 +46,7 @@ a Claude Code `PreToolUse` (and a Codex one under `--harness codex`) prints `{"h
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
 A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing;
 one from a session the chief starts from its shell (`claude -p`, or `claude --resume` of another conversation), whose nearest agent process is its own `claude`, leaves `chief.json` as it was.
+A chief process not named as an agent, as an npm install's node wrapper, counts the agent below it as its own and records.
 The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
