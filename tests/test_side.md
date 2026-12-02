@@ -38,6 +38,7 @@ a held PR `held`,
 an unread one `not read`,
 a merged one dropped,
 and with no Restate read the same order by dependencies;
+a PR after a task with no PR that waits on another PR placed after that PR, a `wait_for` counted only while its task is blocked, a `pr` with escapes after a PR URL, an int `pr`, a task with no id, an int `held` and `checks` of `None` left out without a crash;
 each status word from a fixture `PR.last` (`checks running`, `conflict` over `failing`, `changes requested`, `in review`, `ready`);
 drawn between the to-do and needs you at 80 columns as position, number, title and status to the right edge, with `… 2 more` past five rows, and no escape unless `links` is set, then each PR number an OSC 8 link and the rows otherwise the same;
 below 60 columns the number and status only;

@@ -187,6 +187,20 @@ class Render(unittest.TestCase):
         self.assertEqual(side.merge_order(None, objects), [])
         self.assertEqual([r["number"] for r in side.merge_order(found, None)], [11, 12, 9, 10, 13, 14, 15])
 
+    def test_the_merge_order_follows_waits_through_a_task_with_no_pr_and_skips_bad_data(self):
+        task = lambda tid, **f: {"id": tid, "title": tid, "state": "active", "fields": f}
+        tasks = [task("c", pr=pr_url(10)), task("b", after="c"), task("a", pr=pr_url(5), after="b"),
+                 # wait_for counts only while its task is blocked on it.
+                 task("d", pr=pr_url(3), wait_for="c"),
+                 # Never a link to anything but a PR's URL, and never a crash on data the ledger CLI does not write.
+                 task("x", pr=pr_url(7) + "\x07\x1b[2J\x1b]0;pwned\x07"), task("y", pr=8), {"title": "no id"},
+                 task("z", pr=pr_url(9), held=7)]
+        objects = {("PR", pr_url(n)): {"last": pr_last(n, f"pr {n}", ready=n == 3)} for n in (3, 5, 9, 10)}
+        objects[("PR", pr_url(9))]["last"]["checks"] = None
+        got = [(r["number"], r["url"], r["status"]) for r in side.merge_order({"tasks": tasks, "requests": []},
+                                                                             objects)]
+        self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
+
     def test_a_status_word_per_pr_from_its_last_read(self):
         for flags, checks, ready, want in (((), "PENDING", False, "checks running"), (["conflict", "ci-failed"],
                                            "FAILURE", False, "conflict"),
@@ -666,6 +680,7 @@ class Pane(unittest.TestCase):
                 pass
         admin = http.server.HTTPServer(("127.0.0.1", 0), Admin)
         threading.Thread(target=admin.serve_forever, daemon=True).start()
+        self.addCleanup(admin.server_close)
         self.addCleanup(admin.shutdown)
         # gh fails the test if called: it leaves a mark.
         stub(self.tmp / "bin", "gh", f"#!/bin/sh\ntouch {self.tmp}/gh-called\nexit 1\n")

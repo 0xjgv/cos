@@ -166,22 +166,38 @@ def status_word(s, fields, after, wait_for, wait_status):
 
 
 def merge_order(found, objects):
-    """The ledger's open PRs in the order to merge them, each {task, number, title, url, status}: those cos queue
-    lists ready first, then the rest, each after the open tasks it waits on (after=, wait_for), ties by PR number.
-    From the board (found) and the Restate read (objects) the pane has already: no gh call."""
+    """The ledger's open PRs in the order to merge them, each {task, number, title, url, status}: those ready to merge
+    now first (a held one is not), then the rest, each after the open tasks it waits on (after=, a blocked task's
+    wait_for), through tasks with no PR too, ties by PR number. From the board (found) and the Restate read (objects)
+    the pane has already: no gh call. A task with bad data is left out, as cos queue leaves it out."""
     if not found:
         return []
-    prs, rows = board.reads(objects or {}, found["tasks"]), []
+    prs, waits, rows = board.reads(objects or {}, found["tasks"]), {}, []
     for t, after, wait_for, wait_status in effects.open_rows(found):
-        f = t.get("fields") or {}
-        url = f.get("pr") or ""
-        m = prstate.URL.search(url)
-        s = review_queue.matched(prs.get(t["id"]), url)
-        if not m or s.get("state") in ("MERGED", "CLOSED"):
+        waits[t.get("id")] = {after, wait_for if wait_status == "waiting" else "-"} - {"-"}
+        try:
+            f = t.get("fields") or {}
+            url = prstate.pr_key(f.get("pr"))  # the PR's URL alone: the link's target reaches the terminal
+            if not url:
+                continue
+            s = review_queue.matched(prs.get(t["id"]), f["pr"])
+            if s.get("state") in ("MERGED", "CLOSED"):
+                continue
+            rows.append({"task": t["id"], "number": int(url.rsplit("/", 1)[1]), "url": url,
+                         "title": prstate.one_line(s.get("title") or t.get("title")),
+                         "status": status_word(s, f, after, wait_for, wait_status)})
+        except (KeyError, TypeError, AttributeError):
             continue
-        rows.append({"task": t["id"], "number": int(m[3]), "url": url, "deps": {after, wait_for} - {"-"},
-                     "title": prstate.one_line(s.get("title") or t.get("title")),
-                     "status": status_word(s, f, after, wait_for, wait_status)})
+
+    def deps(task, seen):
+        """Every open task task waits on, directly or through others."""
+        for d in waits.get(task, ()):
+            if d not in seen:
+                seen.add(d)
+                deps(d, seen)
+        return seen
+    for r in rows:
+        r["deps"] = deps(r["task"], set())
     rows.sort(key=lambda r: (r["status"] != "ready", r["number"]))
     listed, ordered = {r["task"] for r in rows}, []
     while rows:
