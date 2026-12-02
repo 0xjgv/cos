@@ -66,15 +66,11 @@ def context(folder):
 
 
 def configs():
-    """Claude Code's config dirs on this machine: $CLAUDE_CONFIG_DIR, then ~/.claude and each ~/.claude-<account>
-    holding projects/ (not a ~/.claude.bak), each once."""
-    found = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
-    found += sorted(p for p in Path.home().glob(".claude*")
-                    if re.fullmatch(r"\.claude(-[A-Za-z0-9_]+)?", p.name) and (p / "projects").is_dir())
-    seen = {}
-    for p in found:
-        seen.setdefault(p.resolve(), p)
-    return list(seen.values())
+    """The Claude Code config dirs cos knows (actions.homes(): $CLAUDE_CONFIG_DIR, ~/.claude and each ~/.claude-<account>,
+    not a ~/.claude.bak) that hold projects/."""
+    sys.path.insert(0, str(Path(__file__).parent / "bin"))
+    import actions
+    return [Path(h) for h in actions.homes() if (Path(h) / "projects").is_dir()]
 
 
 def same(a, b):

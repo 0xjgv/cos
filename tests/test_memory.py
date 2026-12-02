@@ -20,7 +20,7 @@ class MigrateTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
         self.folder = self.state / "memory" / "o-r"
-        self.env = {k: v for k, v in os.environ.items() if k not in ("XDG_STATE_HOME", "LEDGER_DIR")}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("XDG_STATE_HOME", "LEDGER_DIR", "COS_LEAD_CONFIG")}
         self.env.update(HOME=str(self.home), COS_STATE=str(self.state), PYTHONPATH=str(ROOT),
                         CLAUDE_CONFIG_DIR=str(self.home / ".claude-work"))
 

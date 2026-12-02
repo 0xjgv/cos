@@ -172,7 +172,7 @@ HELP = (
          "shared folder", "w", ("memory migrate [--config <dir>]...",), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<repo dir>); run this once in the repo, by hand: nothing migrates on its own",
-            "it copies each config dir's projects/<repo path>/memory there ($CLAUDE_CONFIG_DIR, ~/.claude and each ~/.claude-<account> "
+            "it copies each config dir's projects/<repo path>/memory there ($CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each ~/.claude-<account> "
             "with projects/, or each `--config <dir>`), renames it memory.pre-cos and links its path to the folder",
             "a file that differs from one already there is kept beside it as <name>.<config dir><ext>, and MEMORY.md "
             "gains the lines it lacks; nothing is deleted",
