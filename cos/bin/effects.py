@@ -64,14 +64,9 @@ def request_reviewers(pr, number, who, timeout=None):
                            f"repos/{m[1]}/{m[2]}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
 
 
-def item_key(key):
-    """key as ledger ask takes it: each character it refuses dashed, cut to 128."""
-    return re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
-
-
 def ask(task, text, to, key, env=None, timeout=None):
     """ledger ask with an idempotency key, so a repeated ask reuses its open item; its number, or None."""
-    key = item_key(key)
+    key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
     ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", key,
                        env=env, timeout=timeout)
     try:

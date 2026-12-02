@@ -16,10 +16,13 @@ record.
 Then, from one read of every PR object in Restate (COS_RESTATE_ADMIN; one line and no PR pass when it does not
 answer), each open task whose PR is not read merged or closed: when the PR object lists no entry for the lead's
 conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any
-session there, as its push would have; a declined entry stays declined. When the PR, read open, holds a wake no live
-session takes (missed, or flagged while the lead has no live pane), one inbox item keyed orphan:<PR>:<wake key> goes to
-the driver and the chief is rung, once per wake key.
+session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays declined.
+When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
+live pane), and no other active subscriber owns the PR, one inbox item per wake key goes to the driver, keyed
+orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
+item is answered first; the task's record keeps the item rung.
 """
+import hashlib
 import json
 import os
 import sys
@@ -204,11 +207,10 @@ def subscribe(t, url, conv, live):
     ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
 
 
-def follow(ledger, tasks, prs, live, auto):
+def follow(ledger, tasks, prs, live, recs, save, items, auto):
     """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
-    subscribed, and a PR read open whose wake no live session takes (missed, or flagged with its lead's pane gone) is
-    filed for the chief and rung once per wake key: an item keyed orphan:<PR>:<wake key> on the task's history, open or
-    not, means told (ledger inbox lists open items only)."""
+    subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung. items are the
+    ledger's open inbox items: an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     for t in tasks:
         url = prstate.pr_key((t.get("fields") or {}).get("pr"))
@@ -220,39 +222,49 @@ def follow(ledger, tasks, prs, live, auto):
             s = state["last"] if isinstance(state.get("last"), dict) else {}
             if s.get("state") in ("MERGED", "CLOSED"):
                 continue
-            conv = effects.lead_conversation(t)
-            if conv and all(x["conv"] != conv for x in ingress.subscribers(state)):
+            conv, subs = effects.lead_conversation(t), ingress.subscribers(state)
+            if conv and all(x["conv"] != conv for x in subs):
                 if auto:
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
+            owner = state.get("owner")
+            held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
-            gone = not missed and bool(s.get("flags")) and not effects.lead_panes(t, live)[1]
+            waits = bool(s.get("flags")) or s.get("ready") is True
+            gone = not missed and waits and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
-            if s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
+            if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
                 continue
-            item = effects.item_key(f"orphan:{url}:{wake}")
+            item = "orphan:" + hashlib.sha256(f"{url}\n{wake}".encode()).hexdigest()[:16]
+            if (recs.get(key) or {}).get("told") == item:
+                continue
             shown = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
                                       "ledger", "show", t["id"], "--json", env=env)
             if shown is None:
                 print(f"{key}: {url}: ledger show failed, tried again next pass")
                 continue
-            if any(isinstance(e, dict) and e.get("key") == item for e in shown["history"]):
+            if any(isinstance(e, dict) and e.get("key") == item for e in shown["history"]) \
+                    and all(i.get("key") != item for i in items):
                 continue
-            why = f"needs {wake.split('/')[1].replace('+', ' ')} and " + (
+            flags = wake.split("/")[1].replace("+", " ")
+            why = (f"needs {flags}" if flags else "is ready to merge") + " and " + (
                 "its lead has no live pane" if gone else "no session can take its wake")
             if not auto:
                 print(f"{key}: {url} {why}: would file it for its chief and ring it")
                 continue
             hint = effects.resume_hint({"fields": {"owner": conv, "cwd": t["fields"].get("worktree")}}) if conv else ""
-            text = (f"cos watchdog: {url} {why} (task {key}). Steer or reopen its lead (cos revive"
+            text = (f"cos watchdog: {url} {why} (task {key}, wake {wake}). Steer or reopen its lead (cos revive"
                     + (f"; by hand: {hint}" if hint else "") + f"), or take the PR: cos watch {url} --take.")
             n = effects.ask(t["id"], text, "driver", item, env=env)
             if n is None:
                 print(f"{key}: {url} {why}: ledger ask failed, tried again next pass")
                 continue
-            rang = review_queue.send_chief(ledger, text)[0]
-            print(f"{key}: {url} {why}: filed #{n}, " + ("rang its chief" if rang else "its chief not reached"))
+            got = tell("chief", ledger, None, text)
+            if got != "unknown":
+                recs.setdefault(key, {})["told"] = item
+                save()
+            print(f"{key}: {url} {why}: filed #{n}, " + SAID[got].format("chief"))
         except Exception as exc:  # the ledger's other tasks run
             print(f"{key}: PR check failed: {type(exc).__name__}: {exc}")
 
@@ -309,7 +321,7 @@ def watch(ledger, live, recs, save, auto, prs=None):
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
     if prs is not None:
-        follow(ledger, board["tasks"], prs, live, auto)
+        follow(ledger, board["tasks"], prs, live, recs, save, items, auto)
 
 
 def read_prs():
