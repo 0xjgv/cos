@@ -145,7 +145,7 @@ Candidates were rejected for size (over about 1500 lines), no brief, no clean si
 
 ## Results
 
-Run on 2026-12-02 over all 19 diffs: 447 findings, every one graded by the Claude and the Codex adjudicators.
+Run on 2026-12-02 over all 19 diffs: 447 findings, every one graded by the Claude and the Codex adjudicators; 29 are set aside as unverifiable (below), leaving 418 in every count.
 `cross-family-review.findings.jsonl` beside this file holds every finding with its reviewer, each adjudicator's grade, root and evidence, and the final grade; `cross-family-review.metrics.json` holds the per-diff counts the tables below sum.
 API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $60.82), under the approved $190; $51.60 of it is Gemini, including runs the quota cut off.
 
@@ -166,6 +166,11 @@ API-equivalent spend was $141.60 at list prices (reviews $80.79, adjudication $6
   A later search of the same inputs for the corpus's PR numbers (#151-#189) found only reviewers' probes with a fake `o/r/pull/184` URL, on d02.
   Every hit is benign: the reviewers' own probes of the repository's merge-command parsing (`claim.py`) with fake `github.com/o/r` URLs, or a `grep` for `gh pr create` in the repository's prompts.
   No review was dropped for it.
+- 29 findings (claude-a 9, claude-b 10, codex 10) claim that artifacts the lead keeps out of git are missing: `.cos/evidence.json`, `.cos/` state tables, saved scratch scripts and their outputs.
+  A `git archive` checkout cannot show those either way, so the claims are unverifiable, and they are left out of every count; the adjudicators had graded 12 of them material under the strict bound, 9 as `blocker`.
+  Three of them (d14) also rest on d14's brief, which is its task's brief for a Restate audit, while the frozen PR is a claim-hook fix the lead shipped from the same task.
+  Each of the four diffs with strictly material ones (d04, d05, d07, d14) had one from each reviewer, so the r3 and strict unique counts did not move (lenient lost one or two) and no verdict changed.
+  The list is `UNVERIFIABLE` in the scorer and `"grade": "unverifiable"` in the findings file (PR #198 review).
 - No review hit the 25-minute limit; the longest was Gemini's at 19 minutes, the longest Codex review 946 s.
 
 ### Held-out defect diffs
@@ -175,12 +180,12 @@ Grades are the 2-of-3 majority (`r3`); known-defect recall is identical under bo
 
 | Reviewer | Findings | Material (strict-lenient) | Nit | Wrong | Precision (strict-lenient) | Recall | Recall excl. outside | USD | Wall median s |
 |---|---|---|---|---|---|---|---|---|---|
-| claude-a | 69 | 48 (40-59) | 15 | 6 | 0.70 (0.58-0.86) | 19/47 | 19/43 | 11.33 | 174 |
-| claude-b | 70 | 48 (41-61) | 14 | 8 | 0.69 (0.59-0.87) | 19/47 | 19/43 | 11.32 | 151 |
-| codex | 152 | 104 (62-147) | 43 | 5 | 0.68 (0.41-0.97) | 28/47 | 28/43 | 19.49 | 528 |
+| claude-a | 62 | 44 (36-53) | 14 | 4 | 0.71 (0.58-0.85) | 19/47 | 19/43 | 11.33 | 174 |
+| claude-b | 63 | 44 (37-55) | 14 | 5 | 0.70 (0.59-0.87) | 19/47 | 19/43 | 11.32 | 151 |
+| codex | 146 | 100 (58-141) | 42 | 4 | 0.68 (0.40-0.97) | 28/47 | 28/43 | 19.49 | 528 |
 
 Codex found more known defects alone (28 against 19 severity-weighted; 24 against 17 defects) and wrote more than twice the findings, at about the same precision under the majority.
-The bounds differ most on Codex: on the 17 held-out diffs the Codex adjudicator graded 197 of 204 Codex findings material, the Claude adjudicator 71 (see Adjudicator lean).
+The bounds differ most on Codex: on the 17 held-out diffs the Codex adjudicator graded 190 of 196 Codex findings material, the Claude adjudicator 67 (see Adjudicator lean).
 
 ### Recall by who first found each defect
 
@@ -212,20 +217,20 @@ The evidence free of that selection is the new root causes below, graded materia
 
 | Reviewer | Findings | Material (strict-lenient) | Nit | Wrong | USD | Wall median s |
 |---|---|---|---|---|---|---|
-| claude-a | 17 | 5 (5-14) | 9 | 3 | 4.20 | 164 |
-| claude-b | 18 | 8 (8-14) | 8 | 2 | 3.86 | 156 |
-| codex | 52 | 9 (9-50) | 41 | 2 | 6.65 | 787 |
+| claude-a | 16 | 5 (5-14) | 8 | 3 | 4.20 | 164 |
+| claude-b | 16 | 8 (8-14) | 6 | 2 | 3.86 | 156 |
+| codex | 50 | 9 (9-49) | 39 | 2 | 6.65 | 787 |
 
-Codex wrote three times the findings on code that held up, 41 of them nits; few were `wrong`.
+Codex wrote three times the findings on code that held up, 39 of them nits; few were `wrong`.
 The material findings on clean controls are unverified latent defects or adjudicator leniency; nothing in the history confirms them.
 
 ### Pilot (d03, d12): all four reviewers, no verdict
 
 | Reviewer | Findings | Material | Wrong | Precision | Recall | USD | Wall median s |
 |---|---|---|---|---|---|---|---|
-| claude-a | 13 | 7 | 3 | 0.54 | 3/7 | 1.70 | 168 |
-| claude-b | 11 | 5 | 2 | 0.45 | 3/7 | 2.04 | 201 |
-| codex | 30 | 17 | 4 | 0.57 | 6/7 | 3.40 | 418 |
+| claude-a | 12 | 7 | 2 | 0.58 | 3/7 | 1.70 | 168 |
+| claude-b | 10 | 5 | 1 | 0.50 | 3/7 | 2.04 | 201 |
+| codex | 28 | 17 | 2 | 0.61 | 6/7 | 3.40 | 418 |
 | gemini | 15 | 13 | 0 | 0.87 | 5/7 | 6.91 | 1121 |
 
 Gemini had the best precision and no `wrong` finding on two diffs, at twice Codex's cost and nearly three times its wall time.
@@ -238,15 +243,15 @@ Bar 3 counts `wrong` under the majority grade in every column.
 
 | Class | Diffs | Grading | claude-b unique | codex unique | Bar 1: extra per diff (>= 0.2) | Bar 2: USD per extra (<= 20) | Bar 3: wrong per extra (<= 3) | Bar 4: median wall s (<= 1500) | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| all | 17 | r3 | 23 | 73 | 2.94 | 0.22 | 0.14 | 670 | pass |
-| all | 17 | strict | 18 | 35 | 1.00 | 0.64 | 0.41 | 670 | pass |
-| all | 17 | lenient | 35 | 150 | 6.76 | 0.10 | 0.06 | 670 | pass |
+| all | 17 | r3 | 23 | 73 | 2.94 | 0.22 | 0.12 | 670 | pass |
+| all | 17 | strict | 18 | 35 | 1.00 | 0.64 | 0.35 | 670 | pass |
+| all | 17 | lenient | 34 | 148 | 6.71 | 0.10 | 0.05 | 670 | pass |
 | bug-fix | 5 | r3 | 8 | 22 | 2.80 | 0.16 | 0.00 | 540 | pass |
 | bug-fix | 5 | strict | 5 | 11 | 1.20 | 0.38 | 0.00 | 540 | pass |
-| bug-fix | 5 | lenient | 11 | 35 | 4.80 | 0.09 | 0.00 | 540 | pass |
-| feature | 11 | r3 | 14 | 50 | 3.27 | 0.22 | 0.17 | 671 | pass |
-| feature | 11 | strict | 12 | 23 | 1.00 | 0.73 | 0.55 | 671 | pass |
-| feature | 11 | lenient | 22 | 108 | 7.82 | 0.09 | 0.07 | 671 | pass |
+| bug-fix | 5 | lenient | 10 | 35 | 5.00 | 0.09 | 0.00 | 540 | pass |
+| feature | 11 | r3 | 14 | 50 | 3.27 | 0.22 | 0.14 | 671 | pass |
+| feature | 11 | strict | 12 | 23 | 1.00 | 0.73 | 0.45 | 671 | pass |
+| feature | 11 | lenient | 22 | 106 | 7.64 | 0.10 | 0.06 | 671 | pass |
 | test | 1 | r3 | 1 | 1 | 0.00 | - | - | 917 | no verdict |
 
 Codex clears every bar for bug-fix and feature under all three gradings.
@@ -254,8 +259,8 @@ The strict column counts a Codex root cause only when the Claude adjudicator, wh
 Other gradings, computed after the fact, also pass bar 1: new root causes only, strict (all 0.76 per diff, bug-fix 0.80, feature 0.82); the Claude adjudicator alone (all 0.82, bug-fix 0.60, feature 1.00).
 Bar 1 is driven partly by volume: Codex writes twice the findings, and more findings reach more root causes.
 Bar 2 is far from binding: Codex costs $0.64 more per diff than a Claude review at list price.
-Bars 2 and 3 do not price nits: Codex writes 3.6 nits per held-out defect diff (a Claude review 1.2) and 8 per clean control (Claude 2).
-Priced like a `wrong` finding, nits would sink feature on bar 3: strict (nit + wrong) per extra defect is 6.09 for feature (4.27 net of `claude-b`'s own) and 2.50 for bug-fix (1.17 net).
+Bars 2 and 3 do not price nits: Codex writes 3.5 nits per held-out defect diff (a Claude review 1.2) and 8 per clean control (Claude 1-2).
+Priced like a `wrong` finding, nits would sink feature on bar 3: strict (nit + wrong) per extra defect is 5.82 for feature (4.09 net of `claude-b`'s own) and 2.50 for bug-fix (1.50 net).
 
 ### Tokens and time
 
@@ -278,10 +283,11 @@ Because the Claude adjudicator leans against Codex, the strict bound is conserva
 
 | Adjudicator | Graded material: Claude findings | Codex findings | Gemini findings (pilot) | Agrees with the final grade on materiality |
 |---|---|---|---|---|
-| Claude | 120/198 = 0.61 | 84/234 = 0.36 | 10/15 = 0.67 | 375/447 = 0.84 |
-| Codex | 153/198 = 0.77 | 226/234 = 0.97 | 14/15 = 0.93 | 312/447 = 0.70 |
+| Claude | 120/198 = 0.61 | 84/234 = 0.36 | 10/15 = 0.67 | 347/418 = 0.83 |
+| Codex | 153/198 = 0.77 | 226/234 = 0.97 | 14/15 = 0.93 | 291/418 = 0.70 |
 | Gemini (pilot: all findings) | 12/24 = 0.50 | 17/30 = 0.57 | 14/15 = 0.93 | - |
 
+The material shares and split counts cover all 447 graded findings, the unverifiable ones included, since they measure the adjudicators; the agreement column covers the 418 counted.
 In the pilot, where all three graded every finding, each of Codex and Gemini graded its own family's findings highest; Claude graded Gemini's highest, then its own, then Codex's.
 The Claude adjudicator's higher agreement with the final grade partly reflects the fallback: on the 70 split findings with no Gemini vote, the final grade is the lower one, usually Claude's.
 
@@ -291,14 +297,15 @@ Two-adjudicator result beside the 2-of-3 one: known-defect recall does not move,
 
 20 final grades drawn at random (seed 20261202; 6 from the pilot) were graded again, blind to reviewer and to every vote, by a fresh Claude subagent of the lead reading the code at each head, and run where it could (the d06 merge-guard regex).
 
-- Known-defect mapping: 20 of 20 agree (5 map to a known defect, 15 to none).
-- Material or not: 16 of 20 agree (0.80); exact grade: 12 of 20.
+- One sampled finding (c04 F16) is now unverifiable; the spot check had called it `wrong` for that reason. The rest are over the other 19.
+- Known-defect mapping: 19 of 19 agree (5 map to a known defect, 14 to none).
+- Material or not: 15 of 19 agree (0.79); exact grade: 12 of 19.
 - Three of the four material disagreements are Codex findings that the Claude adjudicator called `nit`, the Codex adjudicator `blocker`, and Gemini's tie-break `real` (d01, d04, d05); the spot check called all three `nit`, with the Claude adjudicator.
   The fourth is a `claude-b` finding both adjudicators called `blocker` and the spot check `nit` (d05).
 
 The sample held 7 Codex findings: the majority called 3 material, the spot check none.
 The spot check is itself a Claude reading, so it cannot settle the lean; it does say the majority grade may overstate Codex's material count, which is why the recommendation rests on the strict bound.
-It sampled none of the 71 held-out Codex findings material under the strict bound, so it says nothing about them.
+It sampled none of the 67 held-out Codex findings material under the strict bound, so it says nothing about them.
 `cross-family-review.spotcheck.json` beside this file holds each sampled finding's final grade, votes and the spot check's grade and evidence.
 
 ### Limits
@@ -318,7 +325,7 @@ It sampled none of the 71 held-out Codex findings material under the strict boun
   Run `codex exec -s read-only` (high effort) beside the lead's Claude review before the PR opens; it clears all four bars under every grading, by six times bar 1 when both adjudicators must agree, and stays under bar 3 even with nits priced in.
 - **feature (11): add a Codex review, with its nits filtered.**
   It clears all four pre-set bars under every grading, by five times bar 1 when both adjudicators must agree; but with nits priced like `wrong` findings it fails bar 3, so pass the lead only Codex findings of major severity or above, and measure that filter before relying on it.
-- For both, expect about 2.4 times a Claude review's findings, 41% of them nits (79% on clean code), and about 11 minutes of wall time (median 670 s, at most 16 minutes).
+- For both, expect about 2.5 times a Claude review's findings, 41% of them nits (78% on clean code), and about 11 minutes of wall time (median 670 s, at most 16 minutes).
   The evidence rests on new root causes both adjudicators graded material, at 0.76 more per diff than a second Claude run, not on known defects, where the gain is confined to the Codex-found stratum.
   This tests Codex, not cross-family review in general.
 - **test (1 diff), refactor and prompt-only (none): no verdict.**

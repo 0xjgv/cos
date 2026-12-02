@@ -52,6 +52,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 4,
     "nit": 1,
@@ -73,10 +74,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 7,
+    "unverifiable": 1,
+    "findings": 6,
     "material": 4,
     "nit": 2,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N2": 1,
      "d01-k2": 1,
@@ -93,6 +95,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 11,
     "nit": 4,
@@ -123,6 +126,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 2,
     "nit": 1,
@@ -142,10 +146,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 7,
+    "unverifiable": 1,
+    "findings": 6,
     "material": 1,
     "nit": 2,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "d01-k2": 1
     },
@@ -159,6 +164,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 3,
     "nit": 4,
@@ -181,6 +187,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 4,
     "nit": 1,
@@ -202,13 +209,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 7,
-    "material": 6,
+    "unverifiable": 1,
+    "findings": 6,
+    "material": 5,
     "nit": 2,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N2": 1,
-     "claude:N3": 1,
      "d01-k2": 1,
      "claude:N6": 1,
      "claude:N7": 1,
@@ -224,6 +231,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 14,
     "nit": 4,
@@ -311,6 +319,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 2,
@@ -336,6 +345,7 @@
     ]
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 7,
     "nit": 2,
@@ -363,6 +373,7 @@
     ]
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 14,
     "material": 8,
     "nit": 6,
@@ -394,6 +405,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 2,
@@ -419,6 +431,7 @@
     ]
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 5,
     "nit": 2,
@@ -444,6 +457,7 @@
     ]
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 14,
     "material": 7,
     "nit": 6,
@@ -474,6 +488,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 2,
@@ -499,6 +514,7 @@
     ]
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 7,
     "nit": 2,
@@ -526,6 +542,7 @@
     ]
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 14,
     "material": 12,
     "nit": 6,
@@ -608,6 +625,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -627,6 +645,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 1,
@@ -647,10 +666,11 @@
     ]
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 2,
+    "findings": 13,
     "material": 7,
     "nit": 5,
-    "wrong": 3,
+    "wrong": 1,
     "roots": {
      "d03-k2": 1,
      "claude:N3": 1,
@@ -672,6 +692,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 6,
     "nit": 0,
@@ -698,6 +719,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -717,6 +739,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 1,
@@ -737,10 +760,11 @@
     ]
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 2,
+    "findings": 13,
     "material": 5,
     "nit": 5,
-    "wrong": 3,
+    "wrong": 1,
     "roots": {
      "d03-k2": 1,
      "d03-k1": 1,
@@ -760,6 +784,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 0,
@@ -784,6 +809,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 4,
     "nit": 2,
@@ -804,6 +830,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 1,
@@ -824,21 +851,20 @@
     ]
    },
    "codex": {
-    "findings": 15,
-    "material": 14,
+    "unverifiable": 2,
+    "findings": 13,
+    "material": 12,
     "nit": 5,
-    "wrong": 3,
+    "wrong": 1,
     "roots": {
      "codex:N2": 1,
      "d03-k2": 1,
-     "codex:N5": 1,
      "claude:N1": 1,
      "claude:N3": 1,
      "d03-k1": 1,
      "d03-k3": 1,
      "claude:N11": 1,
      "codex:N12": 1,
-     "codex:N13": 1,
      "claude:N6": 1,
      "claude:N12": 1,
      "claude:N8": 1,
@@ -856,6 +882,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 6,
     "nit": 0,
@@ -934,15 +961,15 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 8,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 7,
     "nit": 0,
     "wrong": 0,
     "roots": {
      "codex:N4": 1,
      "d04-k2": 1,
      "codex:N8": 3,
-     "codex:N9": 3,
      "codex:N11": 3,
      "codex:N3": 1,
      "codex:N6": 1,
@@ -958,14 +985,14 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 6,
     "nit": 1,
     "wrong": 0,
     "roots": {
      "codex:N3": 1,
      "codex:N6": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "d04-k2": 1,
      "codex:N12": 1,
@@ -981,8 +1008,9 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 14,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 13,
     "nit": 1,
     "wrong": 0,
     "roots": {
@@ -991,7 +1019,6 @@
      "d04-k2": 1,
      "codex:N6": 1,
      "codex:N7": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "codex:N11": 3,
      "codex:N12": 1,
@@ -1014,15 +1041,15 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 8,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 7,
     "nit": 0,
     "wrong": 0,
     "roots": {
      "codex:N4": 1,
      "d04-k2": 1,
      "codex:N8": 3,
-     "codex:N9": 3,
      "codex:N11": 3,
      "codex:N3": 1,
      "codex:N6": 1,
@@ -1038,14 +1065,14 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 6,
     "nit": 1,
     "wrong": 0,
     "roots": {
      "codex:N3": 1,
      "codex:N6": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "d04-k2": 1,
      "codex:N12": 1,
@@ -1061,15 +1088,15 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 9,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 8,
     "nit": 1,
     "wrong": 0,
     "roots": {
      "codex:N2": 1,
      "d04-k2": 1,
      "codex:N6": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "codex:N11": 3,
      "codex:N12": 1,
@@ -1089,15 +1116,15 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 8,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 7,
     "nit": 0,
     "wrong": 0,
     "roots": {
      "codex:N4": 1,
      "d04-k2": 1,
      "codex:N8": 3,
-     "codex:N9": 3,
      "codex:N11": 3,
      "codex:N3": 1,
      "codex:N6": 1,
@@ -1113,15 +1140,15 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 7,
     "nit": 1,
     "wrong": 0,
     "roots": {
      "codex:N3": 1,
      "codex:N5": 1,
      "codex:N6": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "d04-k2": 1,
      "codex:N12": 1,
@@ -1137,8 +1164,9 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 15,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 14,
     "nit": 1,
     "wrong": 0,
     "roots": {
@@ -1147,7 +1175,6 @@
      "d04-k2": 1,
      "codex:N6": 1,
      "codex:N7": 1,
-     "codex:N9": 3,
      "codex:N8": 3,
      "codex:N10": 1,
      "codex:N11": 3,
@@ -1208,8 +1235,9 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 8,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 6,
     "nit": 1,
     "wrong": 0,
     "roots": {
@@ -1218,8 +1246,7 @@
      "claude:N7": 3,
      "claude:N8": 1,
      "claude:N2": 3,
-     "claude:N14": 1,
-     "claude:N9": 1
+     "claude:N14": 1
     },
     "known_found": [],
     "wall_s": 113,
@@ -1229,14 +1256,14 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 10,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 9,
+    "material": 7,
     "nit": 1,
     "wrong": 1,
     "roots": {
      "claude:N2": 3,
      "claude:N7": 3,
-     "claude:N9": 1,
      "d05-k2": 1,
      "claude:N10": 1,
      "claude:N13": 1,
@@ -1253,8 +1280,9 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 12,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 11,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1264,7 +1292,6 @@
      "claude:N7": 3,
      "claude:N10": 1,
      "claude:N8": 1,
-     "claude:N9": 1,
      "claude:N13": 1,
      "claude:N15": 1,
      "d05-k2": 1,
@@ -1284,16 +1311,16 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 8,
-    "material": 5,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 4,
     "nit": 1,
     "wrong": 0,
     "roots": {
      "claude:N1": 1,
      "claude:N4": 1,
      "claude:N7": 3,
-     "claude:N2": 3,
-     "claude:N9": 1
+     "claude:N2": 3
     },
     "known_found": [],
     "wall_s": 113,
@@ -1303,14 +1330,14 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 10,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 9,
+    "material": 6,
     "nit": 1,
     "wrong": 1,
     "roots": {
      "claude:N2": 3,
      "claude:N7": 3,
-     "claude:N9": 1,
      "d05-k2": 1,
      "claude:N10": 1,
      "claude:N13": 1,
@@ -1326,8 +1353,9 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 10,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 9,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1335,7 +1363,6 @@
      "claude:N7": 3,
      "claude:N10": 1,
      "claude:N8": 1,
-     "claude:N9": 1,
      "claude:N13": 1,
      "claude:N15": 1,
      "d05-k2": 1,
@@ -1355,8 +1382,9 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 8,
-    "material": 8,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 7,
     "nit": 1,
     "wrong": 0,
     "roots": {
@@ -1366,8 +1394,7 @@
      "claude:N8": 1,
      "claude:N2": 3,
      "claude:N11": 1,
-     "claude:N14": 1,
-     "claude:N9": 1
+     "claude:N14": 1
     },
     "known_found": [],
     "wall_s": 113,
@@ -1377,14 +1404,14 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 10,
-    "material": 10,
+    "unverifiable": 1,
+    "findings": 9,
+    "material": 9,
     "nit": 1,
     "wrong": 1,
     "roots": {
      "claude:N2": 3,
      "claude:N7": 3,
-     "claude:N9": 1,
      "d05-k2": 1,
      "claude:N10": 1,
      "claude:N11": 1,
@@ -1403,8 +1430,9 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 15,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 14,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1416,7 +1444,6 @@
      "claude:N10": 1,
      "claude:N8": 1,
      "claude:N12": 1,
-     "claude:N9": 1,
      "claude:N13": 1,
      "claude:N15": 1,
      "d05-k2": 1,
@@ -1483,10 +1510,11 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 6,
+    "unverifiable": 1,
+    "findings": 5,
     "material": 2,
     "nit": 2,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "d06-k1": 3,
      "codex:N12": 1
@@ -1501,10 +1529,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
+    "unverifiable": 1,
+    "findings": 3,
     "material": 3,
     "nit": 0,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "d06-k2": 1,
      "codex:N5": 1,
@@ -1523,10 +1552,11 @@
     ]
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 1,
+    "findings": 14,
     "material": 10,
     "nit": 4,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "codex:N1": 1,
      "codex:N3": 1,
@@ -1555,10 +1585,11 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 6,
+    "unverifiable": 1,
+    "findings": 5,
     "material": 1,
     "nit": 2,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "d06-k1": 3
     },
@@ -1572,10 +1603,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
+    "unverifiable": 1,
+    "findings": 3,
     "material": 3,
     "nit": 0,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "d06-k2": 1,
      "codex:N5": 1,
@@ -1594,10 +1626,11 @@
     ]
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 1,
+    "findings": 14,
     "material": 4,
     "nit": 4,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "codex:N3": 1,
      "d06-k1": 3,
@@ -1620,15 +1653,15 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 6,
-    "material": 5,
+    "unverifiable": 1,
+    "findings": 5,
+    "material": 4,
     "nit": 2,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "d06-k1": 3,
      "codex:N9": 1,
      "codex:N12": 1,
-     "codex:N2": 1,
      "claude:N4": 1
     },
     "known_found": [
@@ -1641,12 +1674,12 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
-     "codex:N2": 1,
      "d06-k2": 1,
      "codex:N5": 1,
      "d06-k1": 3
@@ -1664,10 +1697,11 @@
     ]
    },
    "codex": {
-    "findings": 15,
-    "material": 15,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 14,
     "nit": 4,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "codex:N1": 1,
      "codex:N3": 1,
@@ -1682,8 +1716,7 @@
      "codex:N11": 1,
      "codex:N13": 1,
      "codex:N14": 1,
-     "codex:N15": 1,
-     "codex:N17": 1
+     "codex:N15": 1
     },
     "known_found": [
      "d06-k1",
@@ -1747,8 +1780,9 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 8,
-    "material": 6,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 5,
     "nit": 1,
     "wrong": 1,
     "roots": {
@@ -1756,8 +1790,7 @@
      "claude:N4": 1,
      "claude:N9": 1,
      "d07-k2": 1,
-     "claude:N20": 1,
-     "claude:N14": 3
+     "claude:N20": 1
     },
     "known_found": [
      "d07-k2"
@@ -1769,13 +1802,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 3,
     "nit": 1,
     "wrong": 3,
     "roots": {
      "claude:N8": 1,
-     "claude:N14": 3,
      "claude:N7": 1,
      "d07-k2": 1
     },
@@ -1791,8 +1824,9 @@
     ]
    },
    "codex": {
-    "findings": 15,
-    "material": 12,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 11,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1802,7 +1836,6 @@
      "claude:N9": 1,
      "claude:N11": 1,
      "claude:N12": 1,
-     "claude:N14": 3,
      "claude:N15": 1,
      "claude:N3": 1,
      "claude:N16": 1,
@@ -1824,15 +1857,15 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 8,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 3,
     "nit": 1,
     "wrong": 1,
     "roots": {
      "claude:N4": 1,
      "claude:N9": 1,
-     "d07-k2": 1,
-     "claude:N14": 3
+     "d07-k2": 1
     },
     "known_found": [
      "d07-k2"
@@ -1844,13 +1877,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 3,
     "nit": 1,
     "wrong": 3,
     "roots": {
      "claude:N8": 1,
-     "claude:N14": 3,
      "claude:N7": 1,
      "d07-k2": 1
     },
@@ -1866,8 +1899,9 @@
     ]
    },
    "codex": {
-    "findings": 15,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 6,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1875,7 +1909,6 @@
      "claude:N7": 1,
      "d07-k2": 1,
      "claude:N9": 1,
-     "claude:N14": 3,
      "claude:N8": 1,
      "claude:N17": 1
     },
@@ -1894,8 +1927,9 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 8,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 6,
     "nit": 1,
     "wrong": 1,
     "roots": {
@@ -1904,8 +1938,7 @@
      "claude:N4": 1,
      "claude:N9": 1,
      "d07-k2": 1,
-     "claude:N20": 1,
-     "claude:N14": 3
+     "claude:N20": 1
     },
     "known_found": [
      "d07-k2"
@@ -1917,13 +1950,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
-    "material": 5,
+    "unverifiable": 1,
+    "findings": 7,
+    "material": 4,
     "nit": 1,
     "wrong": 3,
     "roots": {
      "claude:N8": 1,
-     "claude:N14": 3,
      "claude:N7": 1,
      "d07-k2": 1,
      "claude:N19": 1
@@ -1940,8 +1973,9 @@
     ]
    },
    "codex": {
-    "findings": 15,
-    "material": 15,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 14,
     "nit": 3,
     "wrong": 0,
     "roots": {
@@ -1953,7 +1987,6 @@
      "claude:N11": 1,
      "claude:N12": 1,
      "claude:N13": 1,
-     "claude:N14": 3,
      "claude:N15": 1,
      "claude:N3": 1,
      "claude:N10": 1,
@@ -2018,6 +2051,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 8,
     "material": 4,
     "nit": 2,
@@ -2039,6 +2073,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -2060,6 +2095,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 9,
     "nit": 6,
@@ -2088,6 +2124,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 8,
     "material": 3,
     "nit": 2,
@@ -2108,6 +2145,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -2129,6 +2167,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 5,
     "nit": 6,
@@ -2153,6 +2192,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 8,
     "material": 6,
     "nit": 2,
@@ -2176,6 +2216,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 6,
     "nit": 1,
@@ -2199,6 +2240,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 15,
     "nit": 6,
@@ -2265,10 +2307,11 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2280,10 +2323,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2295,6 +2339,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 1,
     "nit": 1,
@@ -2312,10 +2357,11 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2327,10 +2373,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2342,6 +2389,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 0,
     "nit": 1,
@@ -2357,10 +2405,11 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2372,10 +2421,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 1,
     "nit": 1,
-    "wrong": 1,
+    "wrong": 0,
     "roots": {
      "claude:N1": 1
     },
@@ -2387,6 +2437,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 2,
     "nit": 1,
@@ -2458,6 +2509,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -2477,6 +2529,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -2497,6 +2550,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 10,
     "nit": 4,
@@ -2530,6 +2584,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -2549,6 +2604,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 3,
     "nit": 2,
@@ -2569,6 +2625,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 4,
     "nit": 4,
@@ -2596,6 +2653,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 5,
     "nit": 2,
@@ -2617,6 +2675,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 5,
     "material": 5,
     "nit": 2,
@@ -2639,6 +2698,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 14,
     "nit": 4,
@@ -2718,6 +2778,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 3,
     "nit": 0,
@@ -2739,6 +2800,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 2,
     "nit": 0,
@@ -2758,6 +2820,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 6,
     "nit": 1,
@@ -2783,6 +2846,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 3,
     "nit": 0,
@@ -2804,6 +2868,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 2,
     "nit": 0,
@@ -2823,6 +2888,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 4,
     "nit": 1,
@@ -2846,6 +2912,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 3,
     "nit": 0,
@@ -2867,6 +2934,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 2,
     "material": 2,
     "nit": 0,
@@ -2886,6 +2954,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 7,
     "nit": 1,
@@ -2954,10 +3023,11 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 4,
     "nit": 1,
-    "wrong": 3,
+    "wrong": 2,
     "roots": {
      "d12-k2": 1,
      "d12-k1": 1,
@@ -2975,10 +3045,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 3,
     "nit": 3,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "codex:N1": 1,
      "d12-k1": 1,
@@ -2995,6 +3066,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 10,
     "nit": 4,
@@ -3023,6 +3095,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 7,
     "nit": 2,
@@ -3049,10 +3122,11 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 4,
     "nit": 1,
-    "wrong": 3,
+    "wrong": 2,
     "roots": {
      "d12-k2": 1,
      "d12-k1": 1,
@@ -3070,10 +3144,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 3,
     "nit": 3,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "codex:N1": 1,
      "d12-k1": 1,
@@ -3090,6 +3165,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 8,
     "nit": 4,
@@ -3116,6 +3192,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 6,
     "nit": 2,
@@ -3141,10 +3218,11 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 7,
     "nit": 1,
-    "wrong": 3,
+    "wrong": 2,
     "roots": {
      "d12-k2": 1,
      "claude:N4": 1,
@@ -3165,10 +3243,11 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 8,
+    "unverifiable": 1,
+    "findings": 7,
     "material": 6,
     "nit": 3,
-    "wrong": 2,
+    "wrong": 1,
     "roots": {
      "codex:N1": 1,
      "codex:N8": 1,
@@ -3188,6 +3267,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 15,
     "nit": 4,
@@ -3221,6 +3301,7 @@
     "leaks": []
    },
    "gemini": {
+    "unverifiable": 0,
     "findings": 9,
     "material": 8,
     "nit": 2,
@@ -3294,9 +3375,10 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 5,
+    "unverifiable": 1,
+    "findings": 4,
     "material": 2,
-    "nit": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "d13-k4": 1,
@@ -3313,6 +3395,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 3,
@@ -3330,9 +3413,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 1,
+    "findings": 14,
     "material": 4,
-    "nit": 8,
+    "nit": 7,
     "wrong": 3,
     "roots": {
      "claude:N4": 1,
@@ -3353,9 +3437,10 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 5,
+    "unverifiable": 1,
+    "findings": 4,
     "material": 2,
-    "nit": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "d13-k4": 1,
@@ -3372,6 +3457,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 3,
@@ -3389,9 +3475,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
+    "unverifiable": 1,
+    "findings": 14,
     "material": 4,
-    "nit": 8,
+    "nit": 7,
     "wrong": 3,
     "roots": {
      "claude:N4": 1,
@@ -3412,12 +3499,12 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 5,
-    "material": 4,
-    "nit": 3,
+    "unverifiable": 1,
+    "findings": 4,
+    "material": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {
-     "claude:N1": 1,
      "d13-k4": 1,
      "claude:N12": 1,
      "d13-k2": 1
@@ -3433,6 +3520,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 3,
     "nit": 3,
@@ -3452,9 +3540,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 15,
-    "material": 14,
-    "nit": 8,
+    "unverifiable": 1,
+    "findings": 14,
+    "material": 13,
+    "nit": 7,
     "wrong": 3,
     "roots": {
      "claude:N4": 1,
@@ -3467,7 +3556,6 @@
      "claude:N9": 1,
      "claude:N10": 1,
      "d13-k2": 1,
-     "claude:N1": 1,
      "claude:N13": 1,
      "codex:N15": 1,
      "claude:N15": 1
@@ -3517,12 +3605,12 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
     "wrong": 0,
     "roots": {
-     "codex:N1": 3,
      "d14-k1": 1
     },
     "known_found": [
@@ -3535,13 +3623,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
     "wrong": 0,
     "roots": {
      "d14-k1": 1,
-     "codex:N1": 3,
      "codex:N3": 1
     },
     "known_found": [
@@ -3554,13 +3642,13 @@
     "leaks": []
    },
    "codex": {
-    "findings": 9,
-    "material": 7,
+    "unverifiable": 1,
+    "findings": 8,
+    "material": 6,
     "nit": 2,
     "wrong": 0,
     "roots": {
      "d14-k1": 1,
-     "codex:N1": 3,
      "codex:N4": 1,
      "codex:N3": 1,
      "codex:N6": 1
@@ -3577,12 +3665,12 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
     "wrong": 0,
     "roots": {
-     "codex:N1": 3,
      "d14-k1": 1
     },
     "known_found": [
@@ -3595,13 +3683,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
-    "material": 3,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 2,
     "nit": 0,
     "wrong": 0,
     "roots": {
-     "d14-k1": 1,
-     "codex:N1": 3
+     "d14-k1": 1
     },
     "known_found": [
      "d14-k1"
@@ -3613,13 +3701,13 @@
     "leaks": []
    },
    "codex": {
-    "findings": 9,
-    "material": 5,
+    "unverifiable": 1,
+    "findings": 8,
+    "material": 4,
     "nit": 2,
     "wrong": 0,
     "roots": {
      "d14-k1": 1,
-     "codex:N1": 3,
      "codex:N6": 1
     },
     "known_found": [
@@ -3634,12 +3722,12 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
     "wrong": 0,
     "roots": {
-     "codex:N1": 3,
      "d14-k1": 1
     },
     "known_found": [
@@ -3652,13 +3740,13 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 4,
-    "material": 4,
+    "unverifiable": 1,
+    "findings": 3,
+    "material": 3,
     "nit": 0,
     "wrong": 0,
     "roots": {
      "d14-k1": 1,
-     "codex:N1": 3,
      "codex:N3": 1
     },
     "known_found": [
@@ -3671,13 +3759,13 @@
     "leaks": []
    },
    "codex": {
-    "findings": 9,
-    "material": 9,
+    "unverifiable": 1,
+    "findings": 8,
+    "material": 8,
     "nit": 2,
     "wrong": 0,
     "roots": {
      "d14-k1": 1,
-     "codex:N1": 3,
      "codex:N2": 1,
      "codex:N4": 1,
      "codex:N3": 1,
@@ -3716,6 +3804,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -3734,6 +3823,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -3752,6 +3842,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 5,
     "nit": 10,
@@ -3773,6 +3864,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -3791,6 +3883,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 4,
     "nit": 1,
@@ -3809,6 +3902,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 5,
     "nit": 10,
@@ -3830,6 +3924,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 6,
     "nit": 1,
@@ -3850,6 +3945,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 5,
     "nit": 1,
@@ -3869,6 +3965,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 15,
     "material": 15,
     "nit": 10,
@@ -3920,6 +4017,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 2,
@@ -3935,6 +4033,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 3,
@@ -3950,9 +4049,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 14,
+    "unverifiable": 1,
+    "findings": 13,
     "material": 1,
-    "nit": 13,
+    "nit": 12,
     "wrong": 0,
     "roots": {
      "codex:N1": 1
@@ -3967,6 +4067,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 2,
@@ -3982,6 +4083,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 1,
     "nit": 3,
@@ -3997,9 +4099,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 14,
+    "unverifiable": 1,
+    "findings": 13,
     "material": 1,
-    "nit": 13,
+    "nit": 12,
     "wrong": 0,
     "roots": {
      "codex:N1": 1
@@ -4014,6 +4117,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 4,
     "nit": 2,
@@ -4031,6 +4135,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 4,
     "material": 4,
     "nit": 3,
@@ -4049,9 +4154,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 14,
-    "material": 13,
-    "nit": 13,
+    "unverifiable": 1,
+    "findings": 13,
+    "material": 12,
+    "nit": 12,
     "wrong": 0,
     "roots": {
      "codex:N2": 1,
@@ -4062,7 +4168,6 @@
      "codex:N8": 1,
      "codex:N9": 1,
      "codex:N10": 1,
-     "codex:N11": 1,
      "codex:N13": 1,
      "codex:N14": 1,
      "codex:N12": 1,
@@ -4098,6 +4203,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 0,
     "nit": 2,
@@ -4111,6 +4217,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 0,
@@ -4127,6 +4234,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 2,
     "nit": 5,
@@ -4145,6 +4253,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 0,
     "nit": 2,
@@ -4158,6 +4267,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 0,
@@ -4174,6 +4284,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 2,
     "nit": 5,
@@ -4192,6 +4303,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 1,
     "nit": 2,
@@ -4207,6 +4319,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 3,
     "material": 2,
     "nit": 0,
@@ -4223,6 +4336,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 7,
     "material": 7,
     "nit": 5,
@@ -4266,9 +4380,10 @@
   },
   "r3": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 0,
-    "nit": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {},
     "known_found": [],
@@ -4279,9 +4394,10 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 5,
+    "unverifiable": 2,
+    "findings": 3,
     "material": 1,
-    "nit": 4,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "codex:N4": 1
@@ -4294,9 +4410,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 10,
+    "unverifiable": 1,
+    "findings": 9,
     "material": 1,
-    "nit": 8,
+    "nit": 7,
     "wrong": 1,
     "roots": {
      "codex:N4": 1
@@ -4311,9 +4428,10 @@
   },
   "r2_strict": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 0,
-    "nit": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {},
     "known_found": [],
@@ -4324,9 +4442,10 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 5,
+    "unverifiable": 2,
+    "findings": 3,
     "material": 1,
-    "nit": 4,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "codex:N4": 1
@@ -4339,9 +4458,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 10,
+    "unverifiable": 1,
+    "findings": 9,
     "material": 1,
-    "nit": 8,
+    "nit": 7,
     "wrong": 1,
     "roots": {
      "codex:N4": 1
@@ -4356,9 +4476,10 @@
   },
   "r2_lenient": {
    "claude-a": {
-    "findings": 3,
+    "unverifiable": 1,
+    "findings": 2,
     "material": 2,
-    "nit": 3,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "codex:N2": 1,
@@ -4372,9 +4493,10 @@
     "leaks": []
    },
    "claude-b": {
-    "findings": 5,
+    "unverifiable": 2,
+    "findings": 3,
     "material": 3,
-    "nit": 4,
+    "nit": 2,
     "wrong": 0,
     "roots": {
      "codex:N2": 1,
@@ -4389,9 +4511,10 @@
     "leaks": []
    },
    "codex": {
-    "findings": 10,
+    "unverifiable": 1,
+    "findings": 9,
     "material": 9,
-    "nit": 8,
+    "nit": 7,
     "wrong": 1,
     "roots": {
      "codex:N3": 1,
@@ -4434,6 +4557,7 @@
   },
   "r3": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 1,
     "material": 0,
     "nit": 1,
@@ -4447,6 +4571,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 0,
     "material": 0,
     "nit": 0,
@@ -4460,6 +4585,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 0,
     "nit": 5,
@@ -4475,6 +4601,7 @@
   },
   "r2_strict": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 1,
     "material": 0,
     "nit": 1,
@@ -4488,6 +4615,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 0,
     "material": 0,
     "nit": 0,
@@ -4501,6 +4629,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 0,
     "nit": 5,
@@ -4516,6 +4645,7 @@
   },
   "r2_lenient": {
    "claude-a": {
+    "unverifiable": 0,
     "findings": 1,
     "material": 1,
     "nit": 1,
@@ -4531,6 +4661,7 @@
     "leaks": []
    },
    "claude-b": {
+    "unverifiable": 0,
     "findings": 0,
     "material": 0,
     "nit": 0,
@@ -4544,6 +4675,7 @@
     "leaks": []
    },
    "codex": {
+    "unverifiable": 0,
     "findings": 6,
     "material": 6,
     "nit": 5,
