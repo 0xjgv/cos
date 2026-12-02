@@ -1,18 +1,18 @@
 # Repository Guidelines
 
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
-The tools are Bash scripts in `cos/bin/`, and two Python ones, `distill.py` and `revive.py`, all shipped as package data and run by `cos/cli.py`; prompts live in `cos/agents/`.
+The tools are the Bash and Python scripts in `cos/bin/`, all shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
 Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`,
 `identities.py`,
 `ingress.py`,
 `watches.py`,
 `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
-`cos claim-hook` runs `claim.py` (which imports `ingress.py`),
+`cos claim-hook` runs `claim.py` (which imports `ingress.py`, and `review_queue.py` for a Claude Code chief's prompts and AskUserQuestion calls),
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it and `deliver.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief),
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py` and `revive.py`),
-`cos side` runs `side.py` (which imports `review_queue.py` and `leadpane.py`; `cos chief` imports it to open the pane),
+`cos side` runs `side.py` (which imports `review_queue.py`, `claim.py` and `leadpane.py`; `cos chief` imports it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),
@@ -22,9 +22,9 @@ A script finds its siblings and prompts relative to its own path (`$(dirname "$(
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
 `cos doctor --alert`,
-`cos revive --auto` and the weekend `cos distill`;
+`cos revive --auto`,
+the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
-Moved from `~/.utils` at 5cda6bf.
 
 ## Commands
 
@@ -36,7 +36,9 @@ Moved from `~/.utils` at 5cda6bf.
   `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
   so no test reaches this machine's restate-server,
   and `REASON_NETWORK` at a path that does not exist,
-  so a test that forgets its Reason stub sends nothing and never pops up the human.
+  so a test that forgets its Reason stub sends nothing and never pops up the human,
+  and `COS_INVOKED_AS` empty,
+  so `cos check`'s own invocation never shows in a script's rerun line.
   It is cos's `check` (`cos start --check "make test"`).
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.

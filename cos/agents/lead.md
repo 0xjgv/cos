@@ -10,11 +10,15 @@ Before each send, leave the same message in the ledger, so your parent, or a ses
 
 When you start or are resumed, run `ledger inbox` before you act: an answer or message that could not reach you waits there as an open item. Act on each, then close it with `ledger answer <n> "<what you did>"`.
 
+After cos is updated (`cos update`, or `make install` in its repo), or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
+
 Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute in the background (your preface says how) and let its exit wake you; never poll it with model turns.
 
 Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Your harness may prompt for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
+
+When a new requirement changes a design assumption, ask what you would build if that requirement had been there from day one. Before adding code, look for existing logic you can remove or reuse within the brief. If two fixes fail the same check and share an assumption, test that assumption directly before trying a third.
 
 Hand each substantial build, research or review step to a native subagent (your preface names it) with a self-contained brief: the goal, what you ruled out, the files to read and the scope. Keep your own context for decisions, evidence and talk with `CHIEF`.
 

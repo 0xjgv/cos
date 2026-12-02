@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import fcntl
 import json
 import os
@@ -16,7 +17,7 @@ import uuid
 import webbrowser
 from pathlib import Path
 
-from . import __commit__, __version__
+from . import __commit__, __version__, canary
 from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate
@@ -61,23 +62,27 @@ HELP = (
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
-            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation; on "
+            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
+            "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main or no "
+            "main fetched for an hour; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "a session Reason does not list cannot be woken: in it run `/mcp` and reconnect reason-network, or "
             "restart it; `reason-network doctor` checks the daemon",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint and its commit, paused invocations), elsewhere the orchestrator's ingress and commit, and, "
+            "the endpoint and its commit, paused invocations) and distill and the canary there, elsewhere the "
+            "orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up "
             "once per problem, again only once it has cleared and come back",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
             "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
             "pass, and one late past its deadline is a problem, its age on a clock that stops in sleep and restarts "
             "at boot")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog <value>]...]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
+                    "--auto-canary <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-canary on|off]]",), (
             "`--write` records them, from reason-network who and rex whoami, in <state root>/machine.json, "
             "which the hooks and `cos teammate host` read with no network call",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
@@ -90,7 +95,9 @@ HELP = (
             "`--auto-revive off`, `--auto-restart off` and `--auto-watchdog off` stop `cos serve` running "
             "`cos revive --auto`, `cos restart-stale --auto` and `cos watchdog --auto` here from its next minute, with "
             "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART or COS_AUTO_WATCHDOG at 1 or "
-            "0 in `cos serve`'s environment overrides its switch")),
+            "0 in `cos serve`'s environment overrides its switch",
+            "`--auto-canary off`, on the orchestrator, stops `cos serve`'s canary, which runs `make test` on each new "
+            "cos main or release; COS_AUTO_CANARY at 1 or 0 overrides it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only: com.0xjgv.cos keeps `cos serve` running (`--host-only` unless machine.json names this "
@@ -114,7 +121,11 @@ HELP = (
             "on the orchestrator: the Restate endpoint on 127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
             "a minute after start and every 15 minutes, `cos revive --auto`, `cos restart-stale --auto` and "
             "`cos watchdog --auto` each minute unless switched off (see `cos machine`), and `cos distill` on Saturday "
-            "and Sunday from 10:00, once a day",
+            "and Sunday from 10:00, once a day: a failed run is retried an hour after it, 3 runs a day at most, "
+            "and `cos doctor` reports the failed day",
+            "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
+            "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
+            "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto` and `cos watchdog --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: "
@@ -312,7 +323,27 @@ HELP = (
             "gets /restart typed into its prompt: same process, pane and conversation, on the installed version",
             "Remote Control is disconnected first and reconnects by itself, under a new link",
             "a busy, shell or waiting session waits; a chief is told once per version, never restarted",
-            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version")),
+            "`--auto`, which `cos serve` runs each minute unless `cos machine --write --auto-restart off`, stops after 3 tries per version",
+            "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
+        ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me [--force] ["<note>"]',), (
+            "run it from a Claude Code session in a Rex pane, then end your turn: once the session has been idle 5 s, "
+            "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
+            "onto <version>; continue: <note>` over Reason, never into the prompt",
+            "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
+            "and hook code loaded anew; the appended system prompt (the terms) stays as launched until a fresh launch; "
+            "a chief too, on any version",
+            "a second while one is pending keeps the first; a prompt that reaches the session first drops it",
+            "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
+            "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
+            "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
+            "nothing its last restart loaded has changed",
+            "`--force` skips that last check, after a change it does not see: a hook script, a skill, a local plugin, "
+            "a project's .claude/settings",
+            "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
+            "of the task the session leads, else you by pop-up",
+            "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
+            "the window is narrowed, not closed")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -332,7 +363,9 @@ HELP = (
             "`--since <time>` keeps the tasks closed after it",
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run and opens nothing",
+            "`cos distill --dry-run` previews the run, the closed tasks retro read first, and opens nothing",
+            "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
+            "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
             "(~/Code/cos)")),
         ("cost", "[--since <YYYY-MM-DD>] [--json]", "tokens and your touches per PR, from this machine's transcripts",
@@ -985,6 +1018,45 @@ def _sweep_problems():
                      f"restart it with {KICK}"}
 
 
+def _distill_problems():
+    """cos serve's weekend distill on the orchestrator failed or late, as one problem {"distill": text}: a failed day
+    in .distill-failed (cleared by the next good run), else a last good run in .distill-ran over DISTILL_STALE_DAYS
+    ago. Neither file (distill never ran here) is no problem."""
+    last, failed = serve_loop.distill_record()
+    if failed:
+        day, attempts, _ = failed
+        return {"distill": f"cos distill failed on {day} ({attempts} {'attempt' if attempts == 1 else 'attempts'}); "
+                           f"see {profile_config.state_root()}/distill/{day}.log"}
+    try:
+        age = (datetime.date.today() - datetime.date.fromisoformat(last)).days
+    except ValueError:
+        return {}
+    if age <= serve_loop.DISTILL_STALE_DAYS:
+        return {}
+    return {"distill": f"cos distill last ran on {last}, over {serve_loop.DISTILL_STALE_DAYS} days ago; see cos "
+                       "serve's log ~/.local/state/cos/cos-launchd.log"}
+
+
+def _canary():
+    """The canary's state (cos/canary.py) as (text, failed), or None: its last pass for the installed cos failing,
+    else no main fetched for canary.UNFETCHED_S, else that pass passing; none yet, or one for another version, which
+    the next pass replaces, says nothing."""
+    record = canary.result()
+    record = record if record and record.get("version") == __version__ else None
+    sha = str((record or {}).get("sha"))[:7]
+    if record and record.get("exit") != 0:
+        return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+    if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
+        since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
+        return f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", True
+    return (f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False) if record else None
+
+
+def _canary_problems():
+    found = _canary()
+    return {"canary": found[0]} if found and found[1] else {}
+
+
 def _alert(problems):
     """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
     machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
@@ -1113,7 +1185,8 @@ def doctor(args):
     if args:
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs), **_sweep_problems()})
+                       **_machine_problems(procs), **_sweep_problems(),
+                       **(_distill_problems() | _canary_problems() if orchestrator else {})})
     problems = []
 
     def line(text, problem=False):
@@ -1185,9 +1258,13 @@ def doctor(args):
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
-    for key, command in (("auto_revive", "revive"), ("auto_restart", "restart-stale"), ("auto_watchdog", "watchdog")):
+    loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
+             "auto_watchdog": "cos watchdog --auto", **({"auto_canary": "the canary"} if orchestrator else {})}
+    for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
-        line(f"cos serve runs cos {command} --auto: {'on' if on else 'off'} ({why})")
+        line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
+    if orchestrator and (found := _canary()):
+        line(*found)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -1206,7 +1283,8 @@ def doctor(args):
              "run `reason-network setup` from this shell", problem=not on)
     for text, problem in _launch_lines():
         line(text, problem)
-    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems()}.values():
+    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
+                 **(_distill_problems() if orchestrator else {})}.values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")
@@ -1487,6 +1565,8 @@ def main(argv=None):
         run("board.py", rest, "cos board")
     if command in ("queue", "decide"):
         run("review_queue.py", [command, *rest], f"cos {command}")
+    if command == "restart-me":
+        run("restart.py", rest, "cos restart-me")
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):
