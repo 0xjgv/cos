@@ -257,6 +257,10 @@ Known gap: `cos cost`, `cos improve` and `cos audit` read only Claude Code trans
 ### Model limits
 
 `cos start` and `cos profile` refuse a model at an effort over the limits in `${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`.
+A resume (`cos start --recover` or `cos revive` reopening a lead's own conversation) is not checked again: it reruns the model and effort the conversation launched on,
+which the limits allowed then,
+and a conversation on another model or effort than its task's is never resumed but relaunched,
+and the relaunch is checked.
 The file is yours: cos never writes it, and a chief or lead never edits it.
 
 ```json
@@ -267,18 +271,20 @@ Each key of `max_effort` is an `fnmatch` pattern on the resolved model ID (`clau
 A pattern that is exactly `*` caps only a model no other pattern matches; among the other patterns that match, every rule applies, so the strictest wins.
 A model no pattern matches is uncapped.
 So `{"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}` lets Astra run at `max`, Fable at `high` and every other model at `xhigh`.
-A lifted rule is set aside before that match, so `*` applies in its place: with `claude-fable-*:high` lifted, Fable runs at `xhigh` at most, and Fable at `max` needs `*:xhigh` lifted too.
 A rule's name is `<pattern>:<cap>`, such as `claude-fable-*:high`.
 With no file, cos applies the default above: Fable at `high` at most, every other model at `xhigh`, so no `max` or `ultra`.
 A malformed file (bad JSON, a `version` other than 1, `max_effort` missing or not an object, an unknown effort) refuses every launch, naming its path.
-A refusal names the file and each rule the launch breaks.
-Only you lift a rule,
-for one task: the chief files `ledger ask <task> "limit_override=<rule> <reason>" --to human` (a lead not started yet gets its task first, `ledger new --lead <lead> -- <lead> "<title>"`),
-and your approval of that ask in `cos queue` or `cos decide` lifts that rule for that task alone,
+A refusal names the file and each rule the launch breaks, and prints the ask that would allow it.
+Only you allow more,
+for one task and up to the effort you approve: the chief files `ledger ask <task> "limit_override=<pattern>:<effort> <model> at <effort>: <why>" --to human` (a lead not started yet gets its task first, `ledger new --lead <lead> -- <lead> "<title>"`),
+and your approval of that ask in `cos queue` or `cos decide` lets that task run a model the pattern matches up to that effort and no higher,
+in place of the file's rules for it,
+`*` included,
 `cos start --recover` included.
-A `limit_override` field on the task lifts nothing, and `ledger decide` refuses in an agent's session.
-Nor does an approved ask with options (`--option`) lift anything, since `cos queue` records picking any option as an approve.
-`cos profile` has no task, so you lift its caps by editing the file.
+So approving `limit_override=claude-fable-*:xhigh` lets that task run Fable at `xhigh` but not `max`; with two approvals for one model the higher holds.
+A `limit_override` field on the task allows nothing, and `ledger decide` refuses in an agent's session.
+Nor does an approved ask with options (`--option`) allow anything, since `cos queue` records picking any option as an approve.
+`cos profile` has no task, so you raise its caps by editing the file.
 
 `claude-2*`, `claude-instant-*` and `claude-3-*` are retired (`RETIRED` in `cos/bin/profiles.py`), refused at any effort.
 A lead whose task records a retired model is neither relaunched nor resumed,

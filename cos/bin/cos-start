@@ -92,7 +92,7 @@ else
   die "ledger show $lead failed"
 fi
 # The profile's terms, harness and Claude Code settings, from profiles.py: the lead's with no profile, and the one an old
-# name stands for. The task (the error for a new one) goes with it, for the limits a human lifted on it.
+# name stands for. The task (the error for a new one) goes with it, for the efforts a human allowed it.
 set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
