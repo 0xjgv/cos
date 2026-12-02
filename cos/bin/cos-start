@@ -21,6 +21,8 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
+# An account name, as actions.accounts() reads ~/.claude-<name>: a copy such as ~/.claude-work.bak is none.
+account_re='^[a-z0-9][a-z0-9_-]*$'
 repo="" branch="" title="" brief="" done_text="" dry=0 mode="" profile="" harness="" why="" account_flag="" requires="" check=""
 while (( $# )); do
   case $1 in
@@ -41,7 +43,7 @@ while (( $# )); do
       [[ $2 =~ [^[:space:]] && $2 != *$'\n'* ]] || die "--why takes the reason for the pick on one line: '$2'"
       why=$2 ;;
     --account)
-      [[ $2 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "--account takes default or an account name, [a-z0-9][a-z0-9_-]*: '$2'"
+      [[ $2 =~ $account_re ]] || die "--account takes default or an account name, [a-z0-9][a-z0-9_-]*: '$2'"
       account_flag=$2 ;;
     --requires)
       [[ $2 =~ ^[a-z0-9][a-z0-9:-]*(,[a-z0-9][a-z0-9:-]*)*$ ]] ||
@@ -125,7 +127,10 @@ if (( ! recover )); then
     account=$HOME/.claude-$account_flag
     if [[ ! -f $account/.claude.json ]]; then
       known=default
-      for f in "$HOME"/.claude-*/.claude.json; do [[ -f $f ]] && f=${f%/.claude.json} && known+=", ${f##*/.claude-}"; done
+      for f in "$HOME"/.claude-*/.claude.json; do
+        n=${f%/.claude.json} && n=${n##*/.claude-}
+        [[ -f $f && $n =~ $account_re ]] && known+=", $n"
+      done
       die "no account '$account_flag': no $account/.claude.json; accounts: $known"
     fi
   fi
@@ -247,19 +252,24 @@ fail() {
   exit 1
 }
 terms_steps() {
-  local dest=$1 op='>>' had=0
+  local dest=$1 had=0
   terms_file=""
   if (( sysprompt )) && { (( recover || durable_terms )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
-    terms_file=${1%.md}.terms.md dest=${1%.md}.terms.md op='>'
+    # terms.py writes the whole file, each run anew: the renderer `cos terms --hook` compares a lead's against.
+    terms_file=${1%.md}.terms.md
+    terms_cmd=(python3 "$pkg/bin/terms.py" lead --parent "$parent" ${profile:+--profile "$profile"}
+      ${harness:+--harness "$harness"} --worktree "$wt" ${mode:+--code-mode})
+    step terms "$(q "${terms_cmd[@]}") > $(q "$terms_file")"
+    return 0
   fi
+  # Else the terms go at the end of the brief (an old rex-agents), unless they are there already.
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
-  [[ -z $terms_file ]] || grep -qF -- "$marker${parent:-none}\`" "$dest" 2>/dev/null || had=0
   # The lead's harness preface first: it says how that harness does what the terms name.
   local preface=$pkg/agents/harness/claude-code.md
   [[ $kind != codex ]] || preface=$pkg/agents/harness/codex.md
-  (( had )) || step terms "{ cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } $op $(q "$dest")"
-  # Terms already at the end of the brief (an old rex-agents) name the parent of the run that wrote them.
-  if (( had )) && [[ -z $terms_file ]] && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
+  (( had )) || step terms "{ cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } >> $(q "$dest")"
+  # Terms already at the end of the brief name the parent of the run that wrote them.
+  if (( had )) && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
     local old
     old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
@@ -274,13 +284,21 @@ terms_steps() {
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#${parent:-none}#g" "$codemode_terms") >> $(q "$dest")"
 }
+# The terms file's digest, COS_TERMS; a dry run wrote none, so it digests what the terms step would write.
+terms_digest() {
+  if (( dry )); then "${terms_cmd[@]}"; else cat "$terms_file"; fi | shasum -a 256 | cut -c 1-16
+}
 launch_steps() {
   local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
   # rex-agents refuses Claude Code's flags for a Codex worker.
   [[ $kind != claude ]] || launch+=(--permission-mode "${permission:-bypassPermissions}")
   launch+=(--task-file "$2")
-  [[ -z $terms_file ]] || launch+=(--append-system-prompt-file "$terms_file")
+  if [[ -n $terms_file ]]; then
+    launch+=(--append-system-prompt-file "$terms_file")
+    # After a /restart or /compact, which keep the terms the lead launched on, its cos terms --hook compares them.
+    [[ $kind != claude ]] || launch+=(--env "COS_TERMS=$(terms_digest)")
+  fi
   local lead_path=$pkg/shims:$PATH
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead)
   [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
@@ -288,7 +306,7 @@ launch_steps() {
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
   # cos's hook: a Codex lead's on each event it reads, with the lead's PATH, since Codex runs a hook with zsh -c, which
-  # reads ~/.zshenv first; a Claude lead's merge guard, beside the hooks of the user's own settings.
+  # reads ~/.zshenv first; a Claude lead's merge guard and terms reload, beside the hooks of the user's own settings.
   local e codex_hook
   codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
   codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"
@@ -298,6 +316,8 @@ launch_steps() {
   if [[ $kind == claude ]] && (( settings )); then
     settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
       command: "cos claim-hook --harness claude-code || true"}]}]' <<<"${settings_json:-"{}"}")
+    [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
+      command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
   fi
   if [[ -n $settings_json ]] && (( settings )); then
     [[ -z $memory_dir ]] || step memory "mkdir -p $(q "$memory_dir")"
@@ -477,6 +497,12 @@ fi
 harness_field=""
 [[ -z $profile$harness ]] || harness_field=$harness_spec
 fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+# A rerun clears what an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from these.
+if [[ -n $state ]]; then
+  [[ -n $mode ]] || fields+=(mode=)
+  [[ -n $profile ]] || fields+=(profile=)
+  [[ -n $harness_field ]] || fields+=(harness=)
+fi
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

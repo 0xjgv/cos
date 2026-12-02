@@ -323,13 +323,21 @@ def window(recs, w, nth, close):
     return status, end, labels, version
 
 
+def accounts():
+    """Each ~/.claude-<name> directory whose name `cos start --account` takes, [a-z0-9][a-z0-9_-]* in any case (APFS
+    folds it, so --account work runs ~/.claude-Work): a copy such as ~/.claude-work.bak, .old, ~ or .2026-12-02 is no
+    account."""
+    home = os.path.expanduser("~/.claude-")
+    return sorted(d for d in glob.glob(glob.escape(home) + "*")
+                  if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", d[len(home):], re.I) and os.path.isdir(d))
+
+
 def homes():
     """The Claude Code config homes that hold transcripts: CLAUDE_CONFIG_DIR (else ~/.claude), COS_LEAD_CONFIG,
-    ~/.claude, then each ~/.claude-* directory (an account a lead runs on, such as ~/.claude-work, which this
-    process's environment may not name)."""
+    ~/.claude, then each of accounts() (an account a lead runs on, such as ~/.claude-work, which this process's
+    environment may not name)."""
     home = os.path.expanduser("~/.claude")
-    found = [os.environ.get("CLAUDE_CONFIG_DIR") or home, os.environ.get("COS_LEAD_CONFIG"), home,
-             *sorted(d for d in glob.glob(glob.escape(home) + "-*") if os.path.isdir(d))]
+    found = [os.environ.get("CLAUDE_CONFIG_DIR") or home, os.environ.get("COS_LEAD_CONFIG"), home, *accounts()]
     # normpath: CLAUDE_CONFIG_DIR=~/.claude/ is ~/.claude, so deliver.transcript_home never resumes under the slash form.
     return list(dict.fromkeys(os.path.normpath(h) for h in found if h))
 

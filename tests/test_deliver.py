@@ -274,6 +274,20 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
 
+    def test_a_copy_of_a_claude_dash_dir_is_no_config_home(self):
+        # cp -r ~/.claude-work ~/.claude-work.bak: a name cos start --account refuses is a copy, not an account.
+        for name in (".claude-work.bak", ".claude-work.old", ".claude-work~", ".claude-work.2026-12-02"):
+            self.transcript(self.home / name)
+        reply, calls, _ = self.deliver(pane=None)
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("no transcript", reply["why"])
+        # A capital letter is no copy: APFS folds case, so cos start --account lead runs ~/.claude-Lead.
+        self.transcript(self.home / ".claude-Lead")
+        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        self.assertEqual(reply["result"], "resumed")
+        self.assertEqual(self.acts(calls)[0]["argv"][7:10],
+                         ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={self.home / '.claude-Lead'}"])
+
     def test_claude_config_dir_spelled_with_a_slash_is_still_the_default_home(self):
         # CLAUDE_CONFIG_DIR=~/.claude/ names ~/.claude: setting it on the resume would read ~/.claude/.claude.json.
         self.transcript(self.home / ".claude")

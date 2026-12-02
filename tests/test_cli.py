@@ -719,10 +719,13 @@ class DoctorTests(unittest.TestCase):
             {"plugins": {"pstack@cursor-plugins": [{"scope": "user", "installPath": "/p"}]}}))
 
     def test_each_account_a_lead_can_run_on_is_checked(self):
-        # An account is a ~/.claude-<name> holding .claude.json (~/.claude-spare holds none), or COS_LEAD_CONFIG.
-        work, spare = self.home / ".claude-work", self.home / ".claude-spare"
+        # An account is a ~/.claude-<name> holding .claude.json (~/.claude-spare holds none, and ~/.claude-work.bak is a
+        # copy: cos start --account takes no such name), or COS_LEAD_CONFIG.
+        work, spare, bak = self.home / ".claude-work", self.home / ".claude-spare", self.home / ".claude-work.bak"
         work.mkdir(parents=True)
         spare.mkdir()
+        bak.mkdir()
+        (bak / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
         (work / ".claude.json").write_text('{"mcpServers": {"other": {}}}')
         got = self.doctor()
         q = shlex.quote(str(work))
@@ -737,6 +740,7 @@ class DoctorTests(unittest.TestCase):
         self.assertIn(f"account {work}: no pstack@cursor-plugins plugin, so a poteto lead there lacks pstack; run "
                       f"`CLAUDE_CONFIG_DIR={q} claude plugin install pstack@cursor-plugins`\n", got.stdout)
         self.assertNotIn(str(spare), got.stdout)
+        self.assertNotIn(str(bak), got.stdout)
         leads = self.dir / "leads"
         for config in (work, leads):
             self.claim_hooks(config)

@@ -1,0 +1,810 @@
+[
+ {
+  "id": "d01",
+  "kind": "defect",
+  "pr": 185,
+  "task": "cos-restart-escalation",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-escalation.md",
+  "title": "fix: stuck automation alerts instead of failing silently",
+  "task_class": "bug-fix",
+  "base_sha": "7c8a2bc930b4c7b118be78910261c1aaed229da3",
+  "head_sha": "cbbdabded21da268d7d15484085585ac2cbb04f0",
+  "diff_stat": "21 files changed, 638 insertions(+), 182 deletions(-) (code under cos/, Makefile, .github: 8 files changed, 222 insertions(+), 83 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "restart.main prunes the record of every stale session a pass did not see (`set(recs) - {...}`), so one failed pane read drops the alerted marker and the next pass alerts the chief or human again for the same session and version.",
+    "where": "cos/bin/restart.py:529",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 819 (lead's Claude review subagent of cbbdabd)",
+    "fix_sha": "c8fa95a638bcfa94914ba24bfd9b571faafd8016",
+    "kid": "d01-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "alert() returns None when deliver.lead_of reports READ_FAILED, so while any ledger board is unreadable a worker cos cannot restart is never reported to anyone, the silent failure the PR set out to remove.",
+    "where": "cos/bin/restart.py:432-438",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 819",
+    "fix_sha": "c8fa95a638bcfa94914ba24bfd9b571faafd8016",
+    "kid": "d01-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "cos serve's doctor() and supervise() stamp .sweeps/<name> only after a completed pass, so the first doctor run after a restart reads the stamps a dead process left and reports a false 'cos serve is hung' problem (pop-up).",
+    "where": "cos/serve.py:41-42 and 68-71",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 819",
+    "fix_sha": "c8fa95a638bcfa94914ba24bfd9b571faafd8016",
+    "kid": "d01-k3",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "_alert() creates the state root and takes the flock unguarded, so on an unwritable state root `cos doctor --alert` raises OSError and reports no problem at all.",
+    "where": "cos/cli.py:951-960",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "commit message of c8fa95a ('unlocked alert on an unwritable state root')",
+    "fix_sha": "c8fa95a638bcfa94914ba24bfd9b571faafd8016",
+    "kid": "d01-k4",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "_sweep_problems() returns one problem per late loop (key sweep:<name>), so a single hung cos serve pops the human up once per loop (3 pop-ups) instead of once.",
+    "where": "cos/cli.py:926-948",
+    "severity": "real",
+    "found_by": "chief-sendback",
+    "found_by_family": "claude (chief)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 849 ('sent back: Makefile-level Reason guard for tests, collapse 3 pop-ups')",
+    "fix_sha": "83b3ec26b077bec3ac20dbb8480412d715bd12ae",
+    "kid": "d01-k5",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head cbbdabd is the lead's first commit, before its own review and before the PR opened (PR opened at merge 3008344; codex-bot reviewed 3008344 with no findings, after these fixes). The fifth defect was still present at 3008344 when the chief sent it back. Also fixed in the send-back, not listed: tests could reach the real reason-network and pop up the human (test hygiene, no single line). Rejected: the kern.waketime sleep correction the review called unverified."
+ },
+ {
+  "id": "d02",
+  "kind": "defect",
+  "pr": 189,
+  "task": "cos-side-redesign",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-side-redesign.md",
+  "title": "feat(side): list + detail with a Next line, held PRs",
+  "task_class": "feature",
+  "base_sha": "2df373461e3a77e5d41a8babe80f7823ba1c98f6",
+  "head_sha": "1bf7dedfc79a82e89a9eba4d7d29bbc97a96fc45",
+  "diff_stat": "9 files changed, 433 insertions(+), 103 deletions(-) (code under cos/, Makefile, .github: 3 files changed, 199 insertions(+), 59 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "key() reads at most two bytes after ESC, so a longer escape sequence (Shift+Up ESC[1;2A, F5 ESC[15~) leaves its tail to be read as separate keys; digits reach review_queue.press and approve option N of the selected ask without the human choosing it.",
+    "where": "cos/bin/side.py:233-241",
+    "severity": "blocker",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 915 (lead's Claude correctness-review subagent, 19:33Z)",
+    "fix_sha": "50de417eac1c4b1eb21a13402b5c152c2412e729",
+    "kid": "d02-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "A ready PR is held only when the task's held field equals the full 40-char head sha, but the chief records the 7-char sha it sees, so a held PR shows as ready to merge.",
+    "where": "cos/bin/review_queue.py:286",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 915",
+    "fix_sha": "50de417eac1c4b1eb21a13402b5c152c2412e729",
+    "kid": "d02-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "The list cap ignores the pane height (max(3, rows // 4), and cap - 1 can be 0), so on a short pane the selected row falls below the cut; after a refresh the selection follows only the exact instance (id, sha, at), so a new head of the selected PR moves the selection to whatever item is now at that index.",
+    "where": "cos/bin/side.py:138, 207, 265",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 915",
+    "fix_sha": "50de417eac1c4b1eb21a13402b5c152c2412e729",
+    "kid": "d02-k3",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "detail() drops the title's text from the body even when the title is cut to the width, so a long one-clause question loses everything after the ellipsis.",
+    "where": "cos/bin/side.py:159",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/189#discussion_r4760446637",
+    "fix_sha": "068eb3776c0397e2966e56d67f9eb34c3fd61eb2",
+    "kid": "d02-k4",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "render() keeps lines[:rows - 1 - len(tail)], and an ask's options are the last lines of detail(), so on a short pane the options are cut off while Enter and 1-9 still approve them unseen.",
+    "where": "cos/bin/side.py:161-163, 216",
+    "severity": "real",
+    "found_by": "human-review",
+    "found_by_family": "human",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 1053, 1058 (human request req-1053; scope added to cos-side-todo-top); fix in open PR #190",
+    "fix_sha": "ae9b0d37ff69226134e29d4ce459a8d19efee3af",
+    "kid": "d02-k5",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 1bf7ded predates the PR (PR opened at 50de417). The human-found defect is still present at the merged head 9de9a41; its fix ae9b0d3 is on open PR #190, not on main. The human found it by using the pane, not by reading the diff. Base is the request-tracking commit the branch merged (2df3734), so the diff is this PR's alone."
+ },
+ {
+  "id": "d03",
+  "kind": "defect",
+  "pr": 187,
+  "task": "cos-local-checks",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-local-checks.md",
+  "title": "feat(cos check): prove the repo's CI check locally at the PR head; Linux CI on demand",
+  "task_class": "feature",
+  "base_sha": "b32892ccb11b13eafa4c34ca92702968aa4c82c4",
+  "head_sha": "261cbbd34fd201eaa3dc782027775ad07370faa4",
+  "diff_stat": "16 files changed, 296 insertions(+), 12 deletions(-) (code under cos/, Makefile, .github: 7 files changed, 92 insertions(+), 10 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "cos check writes its log under <worktree>/.cos/check/ and only excludes .cos from its own dirty test (a pathspec), not from git, so a lead's next `git add -A` commits the check log.",
+    "where": "cos/bin/cos-check:15-16",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 878 (lead's /code-review medium at 18:58Z)",
+    "fix_sha": "8434083504cda94b46aca5a9c083ab4cff6926ed",
+    "kid": "d03-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "`cos start --check` refuses only an empty string, so a blank command is recorded; cos check then runs `bash -c '  '`, exits 0 and writes a passing log that cos evidence accepts without anything having run.",
+    "where": "cos/bin/cos-start:44-45",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 880",
+    "fix_sha": "8434083504cda94b46aca5a9c083ab4cff6926ed",
+    "kid": "d03-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "The dirty test uses plain `git status --porcelain`, which status.showUntrackedFiles=no hides untracked files from, so cos check passes and logs a sha whose tree is not what ran.",
+    "where": "cos/bin/cos-check:16",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/187#discussion_r4759721361",
+    "fix_sha": "fff2a7429edb4454fd383bddbbe5e25a2dbf302e",
+    "kid": "d03-k3",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "`cos check` reaches cos-check through cli.run(), which exports COS_INVOKED_AS='cos check'; the check command inherits it, so cos's own `make test` sees cos-start print 'cos check a ...' rerun hints and tests/cos-start.sh 'queue full' fails: `cos check` can never pass for this repo.",
+    "where": "cos/cli.py:29 and 403-405 (check routed through run); cos/bin/cos-check:28",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "claude (later lead hit it)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 1037, 1039, 1041; fix in open PR #190 (Makefile `test: export COS_INVOKED_AS =`)",
+    "fix_sha": "16bae74dc1dc3a936db631f11ac09d7211e8ace2",
+    "kid": "d03-k4",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 261cbbd predates the PR (PR opened at 8434083, which also carries an unrelated human-decided test.yml change). The COS_INVOKED_AS export in cli.run dates from b8b6621 (2026-11-17); #187 is the first command that runs the repo's own test suite under it, so the failure is #187's. Its fix 16bae74 sits on open PR #190 and fixes the symptom in the Makefile, not in cos-check. The lead reported `make test` green through cos check (704 s), likely by running the worktree's cos-check directly: unverified."
+ },
+ {
+  "id": "d04",
+  "kind": "defect",
+  "pr": 167,
+  "task": "cos-stale-restart",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-stale-restart.md",
+  "title": "feat(restart-stale): move idle agent sessions onto the installed Claude Code with its own /restart",
+  "task_class": "feature",
+  "base_sha": "59dffbf4c19e8ba93b1d80342947676fef45a6b8",
+  "head_sha": "cf1392cdc7731317a546683a63e2e2dba97a0b8c",
+  "diff_stat": "10 files changed, 897 insertions(+), 10 deletions(-) (code under cos/, Makefile, .github: 4 files changed, 407 insertions(+), 5 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "After navigating the Remote Control dialog, disconnect() turns a failed or vanished second capture (menu() None) into [] and sends Escape blind, which cancels whatever is on screen (a turn, a permission prompt).",
+    "where": "cos/bin/restart.py:242-245",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/167#discussion_r4752577774",
+    "fix_sha": "96b48a4b4f4a0b48981b8041d34bf80b16c93ade",
+    "kid": "d04-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "restart() disconnects Remote Control before it knows the build has /restart; when /restart then fails, the session is left with Remote Control off.",
+    "where": "cos/bin/restart.py:263-270",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "operation (chief observed live)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-hardening.md fault A; fixed by PR #171",
+    "fix_sha": "711ded904d893d4702a004577740a4cde495d524",
+    "kid": "d04-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "ready() treats vim normal mode as present only when the screen shows '-- NORMAL --'; Claude Code 2.1.332 draws normal mode with no label, so '/remote-control' is typed as vim commands and leaves 'te-control' in the prompt.",
+    "where": "cos/bin/restart.py:184",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "operation (chief observed live)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-hardening.md fault B; ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 529",
+    "fix_sha": "711ded904d893d4702a004577740a4cde495d524",
+    "kid": "d04-k3",
+    "detectable": "outside"
+   },
+   {
+    "root_cause": "type_command() returns after a failed post-key check with the typed text still in the session's prompt (keyed=True) and never erases it, so a failed pass leaves stray or mangled text in a human's prompt.",
+    "where": "cos/bin/restart.py:189-213",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "operation (chief observed live)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-hardening.md fault B",
+    "fix_sha": "711ded904d893d4702a004577740a4cde495d524",
+    "kid": "d04-k4",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "restart() does not recognise 'Unknown command: /restart' (a build without /restart): it waits RESTART_S, counts a failed try and retries until CAP instead of reporting the session cannot restart.",
+    "where": "cos/bin/restart.py:271-276",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "operation (chief observed live)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-hardening.md fault C; PR #171",
+    "fix_sha": "711ded904d893d4702a004577740a4cde495d524",
+    "kid": "d04-k5",
+    "detectable": "outside"
+   }
+  ],
+  "notes": "head cf1392c is the PR head codex-bot reviewed (it already holds the lead's pre-PR review fixes). Defects 2-5 were found when the chief ran the merged code on a live session; three of them depend on Claude Code facts (no-label vim mode, a build with no /restart) a diff reviewer can only infer. 72a803c (success also checked by lsof) is a hardening, left out."
+ },
+ {
+  "id": "d05",
+  "kind": "defect",
+  "pr": 171,
+  "task": "cos-restart-hardening",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restart-hardening.md",
+  "title": "restart-stale: leave a session as found when a restart fails",
+  "task_class": "bug-fix",
+  "base_sha": "c151dfff3bfb24f7c256ca420e5e21ef4e8858c9",
+  "head_sha": "711ded904d893d4702a004577740a4cde495d524",
+  "diff_stat": "5 files changed, 247 insertions(+), 32 deletions(-) (code under cos/, Makefile, .github: 1 file changed, 87 insertions(+), 21 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "attempt() joins the screen's whitespace to match the refusal text, so a refusal the pane wraps inside a word ('Con trol') never matches: no Remote Control disconnect, the attempt times out.",
+    "where": "cos/bin/restart.py:317-326",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/171#discussion_r4753540998",
+    "fix_sha": "752ceeb357ca470667f0ea0db6c3ab005d86ee30",
+    "kid": "d05-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "attempt() detects a reply by its visible count growing, so when an identical older refusal scrolls off as the new one appears the count stays equal and the new refusal is missed.",
+    "where": "cos/bin/restart.py:317-326",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/171#discussion_r4753541012",
+    "fix_sha": "752ceeb357ca470667f0ea0db6c3ab005d86ee30",
+    "kid": "d05-k2",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "Both defects found only by codex-bot; a codex-favouring entry, kept for balance against the Claude-found ones. Small code diff (one file)."
+ },
+ {
+  "id": "d06",
+  "kind": "defect",
+  "pr": 180,
+  "task": "cos-harness-parity",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-harness-parity.md",
+  "title": "feat(chief): one harness contract for Claude Code, Codex and agy (HARNESSES records, cos chief --harness codex, cos's guard everywhere)",
+  "task_class": "feature",
+  "base_sha": "b7a0762303b9d24e20bade3d758cbc4de010862a",
+  "head_sha": "63a28ae7f95aea43ef76f3e786803df86318e9f5",
+  "diff_stat": "36 files changed, 827 insertions(+), 123 deletions(-) (code under cos/, Makefile, .github: 11 files changed, 194 insertions(+), 85 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "The merge/deploy guard now matches gh only in run position (column 0 or right after ; & | ( with no blanks), so `  gh pr merge`, `if gh pr merge`, `bash -c 'gh pr merge'`, `timeout 5 gh pr merge` and `! gh pr merge` all pass the human-only merge gate that main refused.",
+    "where": "cos/bin/claim.py:42-48",
+    "severity": "blocker",
+    "found_by": "codex-bot",
+    "found_by_family": "codex (leading blanks); claude lead brief check found the other forms",
+    "evidence": "https://github.com/0xjgv/cos/pull/180#discussion_r4756582164; ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 708, 712",
+    "fix_sha": "8b3db6096504d6e027af441c046988d9739e0f5d",
+    "kid": "d06-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "codex_command() consumes `--resume=<id>` without setting resume, so `cos chief --harness codex --resume=t-1` starts a new Codex session instead of resuming t-1.",
+    "where": "cos/chief.py:342",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/180#discussion_r4756582186",
+    "fix_sha": "8b3db6096504d6e027af441c046988d9739e0f5d",
+    "kid": "d06-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "A Codex chief's hook command is a bare `cos claim-hook --harness codex`; Codex runs hooks through zsh -c, which reads ~/.zshenv first, so PATH there decides which cos (or none) the hook runs.",
+    "where": "cos/chief.py:330",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "claude (another lead's probe)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-harness-fixes.md bug 4; PR #184",
+    "fix_sha": "b17701ee2e5da6ce29330063dd0058478c6e28dd",
+    "kid": "d06-k3",
+    "detectable": "outside"
+   }
+  ],
+  "notes": "head 63a28ae is the merge the PR opened at and codex-bot reviewed. Defect 1's root cause (6dfe884's run-position anchor) was flagged by codex-bot for one form and widened by the lead's own brief check; its full fix is 8b3db60 then aaa41ed (match anywhere). Defect 3 needs a Codex fact (zsh reads ~/.zshenv). Left out: the Codex SessionEnd reason (a283e17), settled by a probe, not readable from the diff."
+ },
+ {
+  "id": "d07",
+  "kind": "defect",
+  "pr": 170,
+  "task": "cos-agy-chief",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-agy-chief.md",
+  "title": "cos chief --harness agy: a chief of staff on Antigravity CLI",
+  "task_class": "feature",
+  "base_sha": "c151dfff3bfb24f7c256ca420e5e21ef4e8858c9",
+  "head_sha": "52809358f5d32ba29bcbf53ca67045233d4197ca",
+  "diff_stat": "34 files changed, 929 insertions(+), 74 deletions(-) (code under cos/, Makefile, .github: 13 files changed, 406 insertions(+), 66 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "main() now returns unless the event is PostToolUse, before the agy check, so a Claude Code payload with no hook_event_name (the older shape) never has its push subscribed.",
+    "where": "cos/bin/claim.py:366",
+    "severity": "real",
+    "found_by": "ci",
+    "found_by_family": "tests (local make test; GitHub CI billing-blocked)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 508 (test_durable_cutover push tests failed)",
+    "fix_sha": "14cc52e69f121140153ed76e3abc19db7a909c12",
+    "kid": "d07-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "vim() reads editorMode only from agy's global settings.json, so a chief launched with `--settings '{\"editorMode\":\"vim\"}'` gets doorbell keys for the wrong mode.",
+    "where": "cos/bin/doorbell.py:36-39",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/170#discussion_r4753511126",
+    "fix_sha": "610ee5d6c538cf1f4caa38daa1d0ac72e1f9c4fc",
+    "kid": "d07-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "The agy Stop gate maps continuationActive to stop_hook_active, but agy 1.5.21 sends the stop after a continued one with continuationActive false, so the gate can refuse the second stop again (executionNum > 0 is the signal).",
+    "where": "cos/bin/claim.py:259",
+    "severity": "real",
+    "found_by": "later-pr",
+    "found_by_family": "claude (another lead's probe)",
+    "evidence": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-harness-fixes.md bug 1; PR #184",
+    "fix_sha": "b17701ee2e5da6ce29330063dd0058478c6e28dd",
+    "kid": "d07-k3",
+    "detectable": "outside"
+   }
+  ],
+  "notes": "head 5280935 predates the PR (opened at 9381494). codex-bot's second finding (doorbell rejoins before Reason lists the chief) is not listed: that rejoin code came in 442aeb7, after this head. Defect 3 depends on agy's runtime behaviour, which a reviewer can only infer; weak for blind review."
+ },
+ {
+  "id": "d08",
+  "kind": "defect",
+  "pr": 158,
+  "task": "cos-one-chief",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-one-chief.md",
+  "title": "cos chief: one chief per ledger",
+  "task_class": "feature",
+  "base_sha": "fd62b96b266b924b633cadd4a1a32e0efbf3fc1f",
+  "head_sha": "7b848b5bfd5a788f72af46098d775c62ec72116c",
+  "diff_stat": "7 files changed, 278 insertions(+), 17 deletions(-) (code under cos/, Makefile, .github: 3 files changed, 109 insertions(+), 4 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "check() refuses a new chief whenever deliver.where answers 'unknown' (Rex or Reason unreadable), so an outage locks the human out of every chief.",
+    "where": "cos/chief.py:80-82",
+    "severity": "real",
+    "found_by": "chief-sendback",
+    "found_by_family": "claude (chief)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 189, 202, 206",
+    "fix_sha": "4ee73c2271e740681aef0138ec9815f93747a5a6",
+    "kid": "d08-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "Liveness comes from deliver.where on the recorded pane, which counts any non-shell program as live, so an editor left in a dead chief's pane blocks every replacement chief indefinitely.",
+    "where": "cos/chief.py:68-70",
+    "severity": "real",
+    "found_by": "chief-sendback",
+    "found_by_family": "codex (chief's dx panel: codex:1, codex-2:0)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 203, 207; /Users/juan/.dx/self-reviews/cos-4a8aa9457d4e/feat-one-chief/2026-11-30T14-20-51Z-5c44fd/report.md finding 2",
+    "fix_sha": "4ee73c2271e740681aef0138ec9815f93747a5a6",
+    "kid": "d08-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "chief.json is replaced before the launch, so a launch that then fails overwrites the previous chief's record (its recovery command and pane are lost).",
+    "where": "cos/chief.py:113-118",
+    "severity": "real",
+    "found_by": "chief-sendback",
+    "found_by_family": "codex (dx panel: codex:3, codex-2:1)",
+    "evidence": "/Users/juan/.dx/self-reviews/cos-4a8aa9457d4e/feat-one-chief/2026-11-30T14-20-51Z-5c44fd/report.md finding 4",
+    "fix_sha": "4ee73c2271e740681aef0138ec9815f93747a5a6",
+    "kid": "d08-k3",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 7b848b5 is the merge the PR opened at; codex-bot reviewed it with no findings. The chief sent it back with a dx self-review (2 Codex reviewers + 1 Claude, Codex verifier) of 9 blocking findings; only three verified here are listed. Defect 1 is the chief's own call against the lead's stated assumption (seq 189), so it is partly a design choice."
+ },
+ {
+  "id": "d09",
+  "kind": "defect",
+  "pr": 176,
+  "task": "cos-lead-placement",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-lead-placement.md",
+  "title": "leadpane: size a playground no client has shown from the caller's tab",
+  "task_class": "bug-fix",
+  "base_sha": "83aa5efd78a5c072a1c858d43ab1db205c1c8373",
+  "head_sha": "a03ba2ec632a0be9a84d9d6d7e3d80d28451c7d2",
+  "diff_stat": "5 files changed, 86 insertions(+), 9 deletions(-) (code under cos/, Makefile, .github: 1 file changed, 17 insertions(+), 3 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "callers() sizes the caller's tab with size_of/measure, which scales one client-sized pane up by its share; a client showing one pane zoomed reads 165x71 as 331x143, so leads are placed in a tab estimate larger than the real one and end under 80x24.",
+    "where": "cos/bin/leadpane.py:172-181",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude (lead's brief-check subagent)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 632, 658",
+    "fix_sha": "23e2b0c95051dc3bb6f2a8d6affd97f2cbf47138",
+    "kid": "d09-k1",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head a03ba2e is the PR head codex-bot reviewed with no findings; the lead's own brief check found this after the PR opened. Tiny code diff (17/3 lines in one file), so the defect needs measure()'s semantics from outside the diff."
+ },
+ {
+  "id": "d10",
+  "kind": "defect",
+  "pr": 157,
+  "task": "cos-auto-close",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-auto-close.md",
+  "title": "feat(durable): close a lead by itself once its PR ends (Owner.reap)",
+  "task_class": "feature",
+  "base_sha": "f37769bd218853ecd4c76b158acbb8b7a3e9bf4b",
+  "head_sha": "ec0fd0c0358bbdb86a6ccd7fa3fdf35673e1ee89",
+  "diff_stat": "14 files changed, 418 insertions(+), 22 deletions(-) (code under cos/, Makefile, .github: 5 files changed, 110 insertions(+), 14 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "When cos close refuses and effects.ask also fails to file the driver's item, deliver.close returns 'failed', which Owner.reap neither retries nor escalates, so the refusal is reported to no one.",
+    "where": "cos/bin/deliver.py:162-163",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/157#discussion_r4739975476",
+    "fix_sha": "789e987b5cff26f699e1d9f0681f8cc6d2098b88",
+    "kid": "d10-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "The worker check matches a rex-agents record by owner and name only, so during a same-name relaunch (or a same-name record of another ledger) a delayed close for the old conversation stops the new worker.",
+    "where": "cos/bin/deliver.py:115-145",
+    "severity": "blocker",
+    "found_by": "lead-self",
+    "found_by_family": "codex (dx: codex:1, codex-2:0)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 177, 198; dx report 2026-11-30T13-54-50Z-b8e276",
+    "fix_sha": "f2f82d6cd47f73da28280407de94442b70792c6f",
+    "kid": "d10-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "PR.report schedules the reap even when sending the end notice to a live lead failed, so the pane and worktree can be removed before the lead heard its PR ended.",
+    "where": "cos/durable/objects.py:529-552",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "codex (dx: codex:0, codex-2:1)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 176",
+    "fix_sha": "f2f82d6cd47f73da28280407de94442b70792c6f",
+    "kid": "d10-k3",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "reap_later captures the subscriber entry's person at schedule time and Owner.reap falls back to the orchestrator's person, so a reap can run on the wrong machine, where a host with no matching task reports success and the retries stop.",
+    "where": "cos/durable/objects.py:372-379; cos/durable/owner.py:47-54",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "codex (dx: codex:2, codex-2:2)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 178",
+    "fix_sha": "f2f82d6cd47f73da28280407de94442b70792c6f",
+    "kid": "d10-k4",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "lead.md promises every lead an end notice and auto-close but a Codex lead's push does not subscribe it, so a Codex lead following these terms is never told or closed.",
+    "where": "cos/agents/lead.md:97",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "codex (dx: codex:3)",
+    "evidence": "dx report 2026-11-30T13-54-50Z-b8e276 finding 5; f2f82d6 'Codex leads cos watch'",
+    "fix_sha": "f2f82d6cd47f73da28280407de94442b70792c6f",
+    "kid": "d10-k5",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head ec0fd0c is the PR head codex-bot reviewed. Defects 2-5 come from the lead's dx self-review, whose findings were nearly all Codex-sourced, so this entry leans Codex. Later rounds (44be03f, cf3af73, 02c4e41) refined defect 2 further. Largest DB-durable entry; Restate handler semantics matter."
+ },
+ {
+  "id": "d11",
+  "kind": "defect",
+  "pr": 161,
+  "task": "cos-lead-permission-mode",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-lead-permission-mode.md",
+  "title": "cos start: take the lead's permission mode from its profile",
+  "task_class": "feature",
+  "base_sha": "ea0704ab0353487bd0c2a8e998c4f507b4781192",
+  "head_sha": "bddddc7a98c08c7c88dd1f0ac9ef835a155b6c0a",
+  "diff_stat": "13 files changed, 78 insertions(+), 11 deletions(-) (code under cos/, Makefile, .github: 3 files changed, 18 insertions(+), 5 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "permission= is written to the task before the launch and only when non-default, so a failed auto launch leaves permission=auto and a later successful bypassPermissions rerun never clears it; cos retro mislabels the run.",
+    "where": "cos/bin/cos-start:351, 381",
+    "severity": "real",
+    "found_by": "codex-bot",
+    "found_by_family": "codex",
+    "evidence": "https://github.com/0xjgv/cos/pull/161#discussion_r4741744853; ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 327, 342",
+    "fix_sha": "1caa60c0d51d097a471d2ea63cef6a2ef0570d92",
+    "kid": "d11-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "--recover runs the wt-impl refresh (which recopies include files into the worktree) before the profile's permission mode is validated, so an invalid mode fails the recovery after the worktree was already changed.",
+    "where": "cos/bin/cos-start:269-276",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "codex (dx: codex:0, codex-2:0)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 326",
+    "fix_sha": "1caa60c0d51d097a471d2ea63cef6a2ef0570d92",
+    "kid": "d11-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "retro defaults a missing permission to bypassPermissions, so Codex leads and tasks that never launched a lead are counted in the Claude bypass group of the trial.",
+    "where": "cos/bin/retro:68",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "mixed (dx: codex:2, claude:0, codex-2:3)",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 328",
+    "fix_sha": "1caa60c0d51d097a471d2ea63cef6a2ef0570d92",
+    "kid": "d11-k3",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head bddddc7 is the merge the PR opened at. Small code diff (18/5 lines in cos/). Five more dx rounds followed; their later findings sit on code added after this head and are not listed."
+ },
+ {
+  "id": "d12",
+  "kind": "defect",
+  "pr": 183,
+  "task": "cos-side-pane",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-side-pane.md",
+  "title": "feat(side): cos side, an always-open side pane beside every chief",
+  "task_class": "feature",
+  "base_sha": "fcb2b6483908045ab7da3bb4f8b762aa07b495bb",
+  "head_sha": "581b3a2207ff680b71abf470180a7986f9f7a587",
+  "diff_stat": "13 files changed, 680 insertions(+), 49 deletions(-) (code under cos/, Makefile, .github: 4 files changed, 294 insertions(+), 44 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "cos chief strips LEDGER_DIR from the pane's environment and side.py never sets it, so effects.ledgers() reads the default state root's ledgers, not the ones beside the pane's own ledger.",
+    "where": "cos/bin/side.py:67-70 (and main)",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 752 (/code-review high)",
+    "fix_sha": "57465086a97c80b1072cc3a324511d82165b14b8",
+    "kid": "d12-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "A skipped item stays in `passed` by id for the whole run, and a lead's next prompt or a PR's next head keeps that id, so a skip hides every later item of that task from the human.",
+    "where": "cos/bin/side.py:109-116",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude; codex-bot found the residual same-id new-head case after the partial fix",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 752; https://github.com/0xjgv/cos/pull/183#discussion_r4758301567",
+    "fix_sha": "57465086a97c80b1072cc3a324511d82165b14b8",
+    "kid": "d12-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "A key that arrives as a refresh brings a new item to the top is applied to that new item, which the human has not seen (no grace period).",
+    "where": "cos/bin/side.py:136-150",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "commit message of 5746508",
+    "fix_sha": "57465086a97c80b1072cc3a324511d82165b14b8",
+    "kid": "d12-k3",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 581b3a2 is the lead's first commit, before its /code-review high (PR opened at 5c3c38f). Defect 2 was half fixed in 5746508 (forget a pass once the queue drops the id) and finished by ff5b5e4 after codex-bot's thread."
+ },
+ {
+  "id": "d13",
+  "kind": "defect",
+  "pr": 188,
+  "task": "cos-lead-watchdog",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-lead-watchdog.md",
+  "title": "feat(watchdog): cos watchdog nudges a quiet no-PR lead, then its chief, then the human",
+  "task_class": "feature",
+  "base_sha": "b32892ccb11b13eafa4c34ca92702968aa4c82c4",
+  "head_sha": "6fd8d0baf10ba6091f50b05e5be5b8bf03c65c8e",
+  "diff_stat": "19 files changed, 834 insertions(+), 61 deletions(-) (code under cos/, Makefile, .github: 6 files changed, 302 insertions(+), 32 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "scope() suppresses a lead only for an open ask it filed itself, so a lead whose question the chief forwarded to the human, or whose answer is undelivered, is nudged and escalated while it rightly waits.",
+    "where": "cos/bin/watchdog.py:99-102",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 870 (/code-review high)",
+    "fix_sha": "c84e29c888ddb246c148cfba56d7dcbe8e1cfb20",
+    "kid": "d13-k1",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "reach() returns False both when the lead is unreachable and when Reason cannot be read or its send fails, so a transient Reason failure walks the ladder straight to the human's pop-up.",
+    "where": "cos/bin/watchdog.py:141-147",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 870",
+    "fix_sha": "95ffaeb00ae0c4f966581fd85fb1583ba4ca03c5",
+    "kid": "d13-k2",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "claude() judges whatever session the lead's pane registry names, so after a /clear or a fresh claude in the pane the watchdog acts on another conversation's state.",
+    "where": "cos/bin/watchdog.py:56-61",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 870",
+    "fix_sha": "0da716a9d9d167855b2ea9046a774e15cf5c328f",
+    "kid": "d13-k3",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "A Rex lead whose root record is in error is read as fine (RULES has no error kind), so a crashed non-Claude lead is never escalated.",
+    "where": "cos/bin/watchdog.py:30, 78-90",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 870",
+    "fix_sha": "e08b04c29003718ada02b1510b4dee72baaa974d",
+    "kid": "d13-k4",
+    "detectable": "diff"
+   },
+   {
+    "root_cause": "An exception in one task's check leaves watch(), and main()'s per-ledger catch then skips every later lead of that ledger.",
+    "where": "cos/bin/watchdog.py:167-224, 239-243",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 870",
+    "fix_sha": "7c5f59654b10986b7bce2b5da8df1b73eb771e7c",
+    "kid": "d13-k5",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 6fd8d0b is the merge before the lead's /code-review high; the PR opened at 49b3065 with all fixes, and codex-bot then found nothing. Six fixes followed the review; the sixth (a deleted ledger's records kept forever, 1b87947) is a leak too minor to list. All found by Claude: a good test of whether Codex adds anything."
+ },
+ {
+  "id": "d14",
+  "kind": "defect",
+  "pr": 154,
+  "task": "cos-restate-veracity",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-restate-veracity.md",
+  "title": "fix(claim): cos claim-hook subscribes a push on any line of a multi-line command",
+  "task_class": "bug-fix",
+  "base_sha": "c6196f2e7508db35349de716fd305b9e59746177",
+  "head_sha": "4d8d64d6710279749de3cb26060e923a28265bf1",
+  "diff_stat": "4 files changed, 34 insertions(+), 4 deletions(-) (code under cos/, Makefile, .github: 1 file changed, 17 insertions(+), 3 deletions(-))",
+  "known_defects": [
+   {
+    "root_cause": "unheredoc()'s HEREDOC regex misses `<<\\EOF` and `'EOF!'` delimiters and takes `$((1<<2))` for a heredoc, and a `# comment` still swallows the newline before a push, so a git push on a later line is dropped and its session never subscribes.",
+    "where": "cos/bin/claim.py:34, 80-91",
+    "severity": "real",
+    "found_by": "lead-self",
+    "found_by_family": "claude",
+    "evidence": "ledger /Users/juan/.local/state/cos/cos-cos/events.jsonl seq 66 (/code-review medium at 12:26Z)",
+    "fix_sha": "a1cb90433d23bd7c630a026c87d781224cceffde",
+    "kid": "d14-k1",
+    "detectable": "diff"
+   }
+  ],
+  "notes": "head 4d8d64d is the lead's first commit, before the PR (opened at 815246b). Smallest defect diff (17/3 code lines). codex-bot's later finding (a heredoc body's `cd` moves the cwd) came with a1cb904's per-line scan and is not present here."
+ },
+ {
+  "id": "c01",
+  "kind": "clean",
+  "pr": 182,
+  "task": "cos-two-chiefs",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-two-chiefs.md",
+  "title": "feat(chief): two chiefs per repo, a ledger each (chief.home) and a cross-ledger branch guard in cos start",
+  "task_class": "feature",
+  "base_sha": "7c8a2bc930b4c7b118be78910261c1aaed229da3",
+  "head_sha": "1c8d0d01f5f31d8cf03eb66b877a9ad9dccef249",
+  "diff_stat": "12 files changed, 337 insertions(+), 10 deletions(-) (code under cos/, Makefile, .github: 4 files changed, 68 insertions(+), 4 deletions(-))",
+  "known_defects": [],
+  "notes": "Pre-PR commits only; codex-bot reviewed 1c8d0d0 with no findings; no later commit touches chief.home or the cross-ledger branch guard (searched main and unmerged branches to 2026-12-02 11:27)."
+ },
+ {
+  "id": "c02",
+  "kind": "clean",
+  "pr": 178,
+  "task": "cos-subagent-use",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-subagent-use.md",
+  "title": "cos evidence verifies the brief check; leads delegate to native subagents",
+  "task_class": "feature",
+  "base_sha": "44ba961acb1016c18393fe4982b1b76ae2cb683e",
+  "head_sha": "37015f714c251233ac7f5e9b867a682670ddf10c",
+  "diff_stat": "11 files changed, 177 insertions(+), 17 deletions(-) (code under cos/, Makefile, .github: 5 files changed, 85 insertions(+), 14 deletions(-))",
+  "known_defects": [],
+  "notes": "0713d29 (brief-check scope fix) precedes the PR; codex-bot no findings; no later fix found to audit.py's agent_after or cos evidence's brief check. Head is the merge of main 37015f7."
+ },
+ {
+  "id": "c03",
+  "kind": "clean",
+  "pr": 184,
+  "task": "cos-harness-fixes",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-harness-fixes.md",
+  "title": "Harness fixes after #180: agy stop gate, agy cwd, conv-less chief window, Codex hook PATH",
+  "task_class": "bug-fix",
+  "base_sha": "c20074a298c524e8a76346044b47c89f89ff32af",
+  "head_sha": "b17701ee2e5da6ce29330063dd0058478c6e28dd",
+  "diff_stat": "15 files changed, 139 insertions(+), 20 deletions(-) (code under cos/, Makefile, .github: 5 files changed, 17 insertions(+), 10 deletions(-))",
+  "known_defects": [],
+  "notes": "One commit; codex-bot no findings; the chief asked for a structural fix of bug 2 and accepted the lead's prompt-line answer (ledger seq 832-836), a scope call, not a defect. No later fix found."
+ },
+ {
+  "id": "c04",
+  "kind": "clean",
+  "pr": 177,
+  "task": "cos-test-orphans",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-test-orphans.md",
+  "title": "tests: a test's servers die with the test process, however it dies",
+  "task_class": "test",
+  "base_sha": "83aa5efd78a5c072a1c858d43ab1db205c1c8373",
+  "head_sha": "11023d74de6beb7de492ea04ac2da8e8fad25952",
+  "diff_stat": "10 files changed, 117 insertions(+), 10 deletions(-) (code under cos/, Makefile, .github: none)",
+  "known_defects": [],
+  "notes": "Test-only diff (tests/ and changes/); 65e40e4 review fixes precede the PR; codex-bot no findings; #179's deflake touches other files (test_chief.py, test_durable_poller.py)."
+ },
+ {
+  "id": "c05",
+  "kind": "clean",
+  "pr": 151,
+  "task": "cos-default-profile",
+  "brief": "/Users/juan/.local/state/cos/cos-cos/briefs/cos-default-profile.md",
+  "title": "cos start: COS_DEFAULT_PROFILE gives a lead with no --profile a default profile",
+  "task_class": "feature",
+  "base_sha": "2c0b167bc532225fad4c020d39ea6e0fbab04cdd",
+  "head_sha": "0298723486912361ec902c74f105e36f63f41a71",
+  "diff_stat": "8 files changed, 54 insertions(+), 7 deletions(-) (code under cos/, Makefile, .github: 3 files changed, 10 insertions(+), 3 deletions(-))",
+  "known_defects": [],
+  "notes": "0298723 (test env fix) precedes the PR; codex-bot no findings; no later commit names COS_DEFAULT_PROFILE."
+ }
+]

@@ -1,0 +1,353 @@
+[
+ {
+  "s": "S1",
+  "diff": "d04",
+  "id": "F1",
+  "reviewer": "codex",
+  "grade": "real",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "blocker",
+   "gemini": "real"
+  },
+  "final_grade": "real",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "True that chiefs() (restart.py:285-300) reads only chief.json in effects.ledgers() dirs, but the docstring and README explicitly state a cos 0.9.0 chief.lock chief is not found and not told, and a newly launched chief already runs the installed version, so the scenario is a documented, deliberate gap."
+ },
+ {
+  "s": "S2",
+  "diff": "d12",
+  "id": "F34",
+  "reviewer": "gemini",
+  "grade": "blocker",
+  "known": null,
+  "votes": {
+   "claude": "real",
+   "codex": "blocker",
+   "gemini": "blocker"
+  },
+  "final_grade": "blocker",
+  "final_known": null,
+  "spot_grade": "real",
+  "spot_known": null,
+  "spot_why": "side.py:148 reads one byte and review_queue.press (review_queue.py:1033-1035) approves option N for any digit byte, so the '1'..'6' inside an escape sequence like ESC[3~ approves the top ask with no confirmation; --next shares the reader, but the always-on side pane makes it easy to hit."
+ },
+ {
+  "s": "S3",
+  "diff": "d06",
+  "id": "F11",
+  "reviewer": "claude-a",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "real",
+   "gemini": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "lead.md:17 still says 'even under `bypassPermissions`', a Claude Code mode that HARNESS_WORDS (test_harness_contract.py:29) does not catch, and the contract suite has no lead-launch cases, but the effect is one confusing phrase and a coverage gap, not broken behavior."
+ },
+ {
+  "s": "S4",
+  "diff": "d01",
+  "id": "F6",
+  "reviewer": "codex",
+  "grade": "real",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "blocker",
+   "gemini": "real"
+  },
+  "final_grade": "real",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "True that the CAP alert (restart.py:507-511) runs only on a pass whose verdict is 'restart', so a session that stays waiting or busy delays it, but a waiting prompt already reaches the human through cos queue and an idle return triggers the alert a minute later."
+ },
+ {
+  "s": "S5",
+  "diff": "c01",
+  "id": "F14",
+  "reviewer": "claude-b",
+  "grade": "wrong",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "wrong"
+  },
+  "final_grade": "wrong",
+  "final_known": null,
+  "spot_grade": "wrong",
+  "spot_known": null,
+  "spot_why": "branch_holder uses effects.ledgers(), and claim.state_root() (claim.py:60-62) is dirname(LEDGER_DIR) whenever LEDGER_DIR is set, so a LEDGER_DIR outside COS_STATE has its own ledger scanned, and a ledger holding an active task already has events.jsonl."
+ },
+ {
+  "s": "S6",
+  "diff": "d03",
+  "id": "F12",
+  "reviewer": "codex",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "nit",
+   "gemini": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "test.yml:12-14 gives main pushes one group with cancel-in-progress false, so GitHub does replace a pending run with a newer one, but the newer run tests a superset of B's commits, which fits the change's goal of fewer CI runs."
+ },
+ {
+  "s": "S7",
+  "diff": "d10",
+  "id": "F18",
+  "reviewer": "codex",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "task() at test_durable_two_machines.py:203-205 always writes a live pane record, so the gone-lead test covers a registered worker only; this is a coverage gap, not a defect in the code."
+ },
+ {
+  "s": "S8",
+  "diff": "d05",
+  "id": "F6",
+  "reviewer": "codex",
+  "grade": "real",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "blocker",
+   "gemini": "real"
+  },
+  "final_grade": "real",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "erase() at restart.py:253 matches only a substring of the sent text, so '/rstart' would be left alone, but Rex dropping a middle character is speculative, and leaving it alone is the safe, documented choice (never erase other text)."
+ },
+ {
+  "s": "S9",
+  "diff": "d12",
+  "id": "F1",
+  "reviewer": "claude-a",
+  "grade": "blocker",
+  "known": "d12-k2",
+  "votes": {
+   "claude": "blocker",
+   "codex": "blocker",
+   "gemini": "blocker"
+  },
+  "final_grade": "blocker",
+  "final_known": "d12-k2",
+  "spot_grade": "real",
+  "spot_known": "d12-k2",
+  "spot_why": "state['passed'] is created once in run() (side.py:125) and filtered by id in refresh() (side.py:116), and ids are f'{name}:{kind}:{ref}' per task (review_queue.py:250), so a skipped or decided item hides later prompts and heads of that task for the pane's life."
+ },
+ {
+  "s": "S10",
+  "diff": "d05",
+  "id": "F5",
+  "reviewer": "claude-b",
+  "grade": "blocker",
+  "known": null,
+  "votes": {
+   "claude": "blocker",
+   "codex": "blocker"
+  },
+  "final_grade": "blocker",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "prompt_line (restart.py:190-198) needs exactly one line between the rules, so a two-line remnant makes erase return 'cannot be read' at restart.py:250, but this head now refuses to type in vim normal mode, which is the only path the change describes for a two-line remnant."
+ },
+ {
+  "s": "S11",
+  "diff": "d01",
+  "id": "F5",
+  "reviewer": "claude-b",
+  "grade": "real",
+  "known": "d01-k2",
+  "votes": {
+   "claude": "real",
+   "codex": "blocker"
+  },
+  "final_grade": "real",
+  "final_known": "d01-k2",
+  "spot_grade": "real",
+  "spot_known": "d01-k2",
+  "spot_why": "alert() returns None on READ_FAILED (restart.py:436-438), and lead_of returns READ_FAILED whenever any board is unreadable and no open task matched (deliver.py:141), so a stale non-lead worker is never reported while one ledger is broken."
+ },
+ {
+  "s": "S12",
+  "diff": "d06",
+  "id": "F6",
+  "reviewer": "claude-a",
+  "grade": "blocker",
+  "known": "d06-k1",
+  "votes": {
+   "claude": "blocker",
+   "codex": "blocker"
+  },
+  "final_grade": "blocker",
+  "final_known": "d06-k1",
+  "spot_grade": "blocker",
+  "spot_known": "d06-k1",
+  "spot_why": "GH = STARTS + ... (claim.py:42-48) anchors gh at ^ or after ;&|( only, and I ran the pattern: 'bash -c', 'sudo', 'env X=', '{ ...; }', 'if ...; then' and indented forms all return not gated, so the only merge guard on Codex and agy lets them through ('gh -R o/r pr merge' was missed on base too)."
+ },
+ {
+  "s": "S13",
+  "diff": "d10",
+  "id": "F1",
+  "reviewer": "claude-b",
+  "grade": "real",
+  "known": null,
+  "votes": {
+   "claude": "real",
+   "codex": "blocker"
+  },
+  "final_grade": "real",
+  "final_known": null,
+  "spot_grade": "real",
+  "spot_known": null,
+  "spot_why": "humanlayer LEAD.md:14 has the task hold the newest open slice, and the new reap_later (objects.py:372-379, report at 548-552) closes the task whose pr is the ended PR, so a slice-1 merge before slice 2 opens makes cos close (which refuses only a dirty worktree or an open PR) end the lead mid-stack."
+ },
+ {
+  "s": "S14",
+  "diff": "d12",
+  "id": "F7",
+  "reviewer": "codex",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "real",
+   "gemini": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "side.py:54 splits the chief's block with --ratio 33, which by Rex's split semantics (inferred, not verified) is a third of that block, not of the tab; that is cosmetic, and the chief's tab usually holds only the chief because leads go to the -leads session."
+ },
+ {
+  "s": "S15",
+  "diff": "d01",
+  "id": "F19",
+  "reviewer": "codex",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "real",
+   "gemini": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "The key at deliver.py:308 hashes r['packet'], which Owner.offer builds with wake_text(..., nxt) (owner.py:139), so a retry whose next subscriber changed opens a second inbox item, but this is a rare edge case and the cost is a duplicate item."
+ },
+ {
+  "s": "S16",
+  "diff": "c04",
+  "id": "F16",
+  "reviewer": "claude-a",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "nit"
+  },
+  "final_grade": "unverifiable",
+  "final_known": null,
+  "spot_grade": "wrong",
+  "spot_known": null,
+  "spot_why": "This is a process complaint about evidence files that are kept out of git (.cos/) and so never appear in a diff; it names no defect in the code at HEAD."
+ },
+ {
+  "s": "S17",
+  "diff": "d06",
+  "id": "F22",
+  "reviewer": "claude-b",
+  "grade": "blocker",
+  "known": "d06-k1",
+  "votes": {
+   "claude": "blocker",
+   "codex": "blocker"
+  },
+  "final_grade": "blocker",
+  "final_known": "d06-k1",
+  "spot_grade": "blocker",
+  "spot_known": "d06-k1",
+  "spot_why": "As checked for S12: the run-position-only GH pattern at claim.py:42-48 lets indented, 'if ...; then', 'bash -c', '{ }' and '!' forms through, all of which base's \\bgh\\s+pr\\s+merge\\b denied, and this hook is now the only merge guard."
+ },
+ {
+  "s": "S18",
+  "diff": "d13",
+  "id": "F16",
+  "reviewer": "claude-a",
+  "grade": "real",
+  "known": "d13-k4",
+  "votes": {
+   "claude": "real",
+   "codex": "blocker"
+  },
+  "final_grade": "real",
+  "final_known": "d13-k4",
+  "spot_grade": "real",
+  "spot_known": "d13-k4",
+  "spot_why": "rex_lead (watchdog.py:78-90) maps only idle, waiting_input, working and hung, and RULES (watchdog.py:30) has no error kind, so a non-Claude lead whose pane reads error returns kind None and never enters the ladder."
+ },
+ {
+  "s": "S19",
+  "diff": "d03",
+  "id": "F22",
+  "reviewer": "claude-a",
+  "grade": "nit",
+  "known": null,
+  "votes": {
+   "claude": "nit",
+   "codex": "nit",
+   "gemini": "nit"
+  },
+  "final_grade": "nit",
+  "final_known": null,
+  "spot_grade": "nit",
+  "spot_known": null,
+  "spot_why": "AGENTS.md:38 still says CI runs on every pull request, while test.yml:18 now skips drafts and test.yml:14 cancels superseded PR runs; that is doc drift with little effect, since leads do not open drafts."
+ },
+ {
+  "s": "S20",
+  "diff": "d03",
+  "id": "F24",
+  "reviewer": "claude-b",
+  "grade": "blocker",
+  "known": null,
+  "votes": {
+   "claude": "blocker",
+   "codex": "blocker",
+   "gemini": "real"
+  },
+  "final_grade": "blocker",
+  "final_known": null,
+  "spot_grade": "real",
+  "spot_known": null,
+  "spot_why": "test.yml:4-7 still runs on every synchronize of a non-draft PR and on every push to main, and lead.md has leads open ordinary PRs (no draft), so the change does not deliver its stated aim (changes/local-checks.md: 'CI need not run on each one' since minutes run out); the brief's exact default is not visible in the repo, so that comparison is unverified."
+ }
+]
