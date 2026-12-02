@@ -1,6 +1,7 @@
 """`cos watchdog` (cos/bin/watchdog.py): which no-PR leads it watches, when each kind of quiet opens an incident, and
 whom it tells: the lead, then its chief, then the human. The ledger is the package's own; Rex, rex-agents and Reason
 are stub commands, the Claude Code registry and transcripts are files in a temp config, and the clock is patched."""
+import hashlib
 import io
 import json
 import os
@@ -534,6 +535,10 @@ class Watchdog(unittest.TestCase):
     def item_numbers(self):
         return [i["n"] for i in self.inbox()]
 
+    def orphan(self, wake):
+        """The key of PR 7's orphan item for wake."""
+        return "orphan:" + hashlib.sha256(f"{self.PR}\n{wake}".encode()).hexdigest()[:16]
+
     def test_a_pr_its_pr_object_does_not_list_the_lead_of_gets_one_subscribe(self):
         (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "person": "me"}))
         self.pr_task()  # never read: its lead's push was not seen
@@ -566,10 +571,10 @@ class Watchdog(unittest.TestCase):
         self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[gone],
                      missed={"key": missed, "packet": "WAKE conflict"})
         self.tick()
-        self.assertEqual(self.items(), [("driver", f"orphan:{self.PR}:{missed}", "open")])
+        self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
         self.assertEqual(self.to(), [CHIEF_AT])
         text = self.sent()[0][1]
-        for part in (self.PR, "needs conflict", "cos-x/a", f"claude --resume {SID}", f"cos watch {self.PR} --take"):
+        for part in (self.PR, "needs conflict", f"wake {missed}", "cos-x/a", f"claude --resume {SID}", f"cos watch {self.PR} --take"):
             self.assertIn(part, text)
         self.tick(MIN)
         n = self.item_numbers()[0]
@@ -581,7 +586,7 @@ class Watchdog(unittest.TestCase):
         self.restate.rows = pr_rows(self.PR, last=self.read(flags=("conflict",), sha="c" * 40), subscribers=[gone],
                                     missed={"key": again, "packet": "WAKE conflict"})
         self.tick(MIN)
-        self.assertEqual(self.items()[-1], ("driver", f"orphan:{self.PR}:{again}", "open"))
+        self.assertEqual(self.items()[-1], ("driver", self.orphan(again), "open"))
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.restate.sent, [])
 
@@ -593,13 +598,74 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.sent(), [], "its lead's pane is live")
         (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
         self.tick(MIN)
-        self.assertEqual(self.items(), [("driver", f"orphan:{self.PR}:{last['wake_key']}", "open")])
+        self.assertEqual(self.items(), [("driver", self.orphan(last["wake_key"]), "open")])
         self.assertEqual(self.to(), [CHIEF_AT])
         self.assertIn("needs review-threads", self.sent()[0][1])
         self.tick(MIN)
         self.restate.rows = pr_rows(self.PR, last=self.read(sha="d" * 40), subscribers=[{"conv": LEAD}])
         self.tick(MIN)
         self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT]), "told once; a PR with no flags needs no one")
+
+    def test_a_ready_pr_whose_lead_has_no_live_pane_goes_to_the_chief_once_per_head(self):
+        ready = dict(self.read(), ready=True)
+        self.pr_task(last=ready, subscribers=[{"conv": LEAD}])
+        self.tick()
+        self.assertEqual(self.sent(), [], "its lead's pane is live")
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(ready["wake_key"]), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn(f"{self.PR} is ready to merge and its lead has no live pane", self.sent()[0][1])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT], "once per head")
+
+    def test_a_wake_another_active_subscriber_owns_is_no_orphan(self):
+        last, other = self.read(flags=("conflict",)), {"conv": "codex:other", "status": "active"}
+        self.pr_task(last=last, owner="codex:other", subscribers=[{"conv": LEAD}, other])
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))  # its lead's pane is gone
+        self.tick()
+        self.assertEqual((self.sent(), self.items()), ([], []), "another session holds the wake")
+        self.restate.rows = pr_rows(self.PR, last=last, owner="codex:other",
+                                    subscribers=[{"conv": LEAD}, dict(other, status="offline")])
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
+
+    def test_two_wake_keys_on_one_head_file_one_item_each(self):
+        sha, gone = "b" * 40, {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        threads = sha + "/review-threads/" + ",".join(f"thread-{i}" for i in range(20))  # past 128 characters
+        self.pr_task()
+        for wake in (threads + ",x", threads + ",y"):
+            self.restate.rows = pr_rows(self.PR, last=self.read(flags=("review-threads",), sha=sha),
+                                        subscribers=[gone], missed={"key": wake, "packet": "WAKE review-threads"})
+            self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(threads + ",x"), "open"),
+                                        ("driver", self.orphan(threads + ",y"), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
+        self.assertIn(f"wake {threads},y", self.sent()[1][1])
+
+    def test_a_ring_reason_fails_is_tried_again_while_its_item_is_open(self):
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+
+        def missed(sha):
+            self.restate.rows = pr_rows(self.PR, last=self.read(flags=("conflict",), sha=sha), subscribers=[gone],
+                                        missed={"key": f"{sha}/conflict/", "packet": "WAKE conflict"})
+        self.pr_task()
+        missed("b" * 40)
+        (self.tmp / "send-fails").write_text(CHIEF_AT + "\n")
+        self.assertIn("its chief unknown, tried again next pass", self.tick())
+        (self.tmp / "send-fails").unlink()
+        self.assertIn("told its chief", self.tick(MIN))
+        self.tick(MIN)
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT, CHIEF_AT]), "one item; rung until delivered")
+        missed("c" * 40)
+        (self.tmp / "send-fails").write_text(CHIEF_AT + "\n")
+        self.tick(MIN)
+        n = self.item_numbers()[-1]
+        subprocess.run(["ledger", "answer", str(n), "on it"], check=True, capture_output=True,
+                       env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+        (self.tmp / "send-fails").unlink()
+        self.tick(MIN)
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT] * 3), "answered: not filed or rung again")
 
     def test_an_unreachable_restate_skips_the_pr_pass_with_one_line(self):
         self.restate.shutdown()
