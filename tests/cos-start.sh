@@ -1129,6 +1129,16 @@ err=$(recover 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model: exited $status with '$err'"
 [[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
   fail "retired model: want only the ask, ran $(cat "$tmp/log")"
+# A deleted profile stops it too: the model is checked before the profile is read.
+jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+status=0
+err=$(recover 2>&1 >/dev/null) || status=$?
+[[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model, deleted profile: exited $status with '$err'"
+[[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
+  fail "retired model, deleted profile: want only the ask, ran $(cat "$tmp/log")"
+jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # Once the chief sets the human's pick on the task, a conversation whose rex-agents record runs another model or effort
 # is relaunched on the task's, not resumed (a resume reruns the record's); one on the task's resumes.
 jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"

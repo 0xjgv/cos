@@ -331,6 +331,9 @@ class ResolveTests(unittest.TestCase):
             self.assertIn("is retired", err.getvalue())
         self.assertFalse(profiles.retired("claude-opus-5-5"))
         self.assertTrue(profiles.retired("claude-3-opus-20240229"))
+        # A given harness is checked before the profile is read, so a recover whose profile is gone still stops.
+        with self.assertRaises(profiles.Unavailable):
+            profiles.resolve("no-such", harness="claude:claude-3-opus-20240229:low")
 
 
 if __name__ == "__main__":
