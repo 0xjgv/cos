@@ -460,7 +460,7 @@ def main(argv):
         return 2
     why = review_queue.agent()
     if why:
-        print(f"cos side: only the human decides, and {why}; nothing shown. `cos chief` opens it without them.",
+        print(f"cos side: only the human decides, and {why}; nothing shown. `cos chief` opens it in a pane for you.",
               file=sys.stderr)
         return 3
     if not sys.stdin.isatty():

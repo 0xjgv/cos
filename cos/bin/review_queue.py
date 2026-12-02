@@ -58,8 +58,8 @@ item is open, so two runs never both send it; a run that dies between a send and
 again on the next run.
 An id not in the queue now (unknown, or no longer waiting) is refused and nothing is written.
 reject and note need --reason. Only the human decides: cos decide, and the page's writes, refuse
-inside an agent (LEDGER_AS, CLAUDECODE, CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID or COS_ROLE set) and write
-nothing;
+unless the human runs them (human.py: no agent marker set, no agent CLI among its parents, a terminal)
+and write nothing;
 cos queue reads for anyone.
 
 A Claude Code chief puts its ledger's asks and ready PRs (not held) to the human with AskUserQuestion, up to 4 at
@@ -101,6 +101,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
+import human
 import ingress
 import prstate
 import restart
@@ -111,9 +112,6 @@ RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
-AGENT_MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
-                 ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"),
-                 ("COS_ROLE", "a cos agent"))
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
 # The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
@@ -476,7 +474,7 @@ def show(items):
 
 
 def agent():
-    return next((f"{key} is set ({who})" for key, who in AGENT_MARKERS if os.environ.get(key)), None)
+    return human.not_human()
 
 
 def decide(qid, verdict, reason, shown=None):
@@ -497,10 +495,11 @@ def find(qid):
     return item, live, None
 
 
-def as_human(qid, verdict, reason, shown=None, found=None, in_chief=False):
+def as_human(qid, verdict, reason, shown=None, found=None, tid=None):
     """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
     chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
-    else None. found, a find(qid) the caller made already. in_chief: the chief's own hook decides (deliver)."""
+    else None. found, a find(qid) the caller made already. tid, the chief's AskUserQuestion call the human answered,
+    when its hook decides (act)."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
@@ -515,7 +514,7 @@ def as_human(qid, verdict, reason, shown=None, found=None, in_chief=False):
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
     with in_ledger(item["dir"]):
-        return act(item, qid, verdict, reason, live, in_chief)
+        return act(item, qid, verdict, reason, live, tid)
 
 
 def waiting(ledger):
@@ -570,14 +569,14 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer, shown=None):
+def dialog(qid, answer, shown=None, tid=None):
     """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, refused when the head moved; Hold records nothing; anything else
     sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
-    records nothing. Called from inside the chief's process, it drops the
-    agent markers there while it records: the answer is the human's own."""
+    records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the chief, ledger decide
+    records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
         return 0, f"cos: {qid}: not answered; nothing recorded"
@@ -599,11 +598,7 @@ def dialog(qid, answer, shown=None):
         verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
     else:
         return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
-    marked = {k: os.environ.pop(k) for k, _ in AGENT_MARKERS if k in os.environ}
-    try:
-        return as_human(qid, verdict, reason, shown, found, in_chief=True)
-    finally:
-        os.environ.update(marked)
+    return as_human(qid, verdict, reason, shown, found, tid)
 
 
 @contextmanager
@@ -665,7 +660,7 @@ def answer(item, verdict, reason, merged):
             + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
 
 
-def act(item, qid, verdict, reason, live, in_chief=False):
+def act(item, qid, verdict, reason, live, tid=None):
     kind, t = item["kind"], item["t"]
     merged = None
     if kind == "ready" and verdict == "approve":
@@ -679,6 +674,7 @@ def act(item, qid, verdict, reason, live, in_chief=False):
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
     args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
+    args += [f"--dialog={tid}"] if tid is not None else []
     ok, out, err = run(*args)
     try:
         got = json.loads(out) if ok else {}
@@ -699,7 +695,7 @@ def act(item, qid, verdict, reason, live, in_chief=False):
         lines.append(f"{item['lead']} waits on a prompt; {focus(item)}")
     if text:
         who = item["lead"] if t else "the chief"
-        state, how = deliver(item["dir"], told, t, text, live, in_chief)
+        state, how = deliver(item["dir"], told, t, text, live, tid is not None)
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
         lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")

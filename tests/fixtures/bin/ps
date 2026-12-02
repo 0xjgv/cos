@@ -1,0 +1,12 @@
+#!/bin/sh
+# ps for tests, put first on PATH: the process table cos/bin/human.py reads shows its caller run from a human's
+# terminal. FAKE_PS_TTY sets the caller's terminal (?? for none); FAKE_PS_AGENT names an agent CLI that runs it.
+# Every other ps is the real one.
+[ "$*" = "-A -o pid=,ppid=,tty=,comm=" ] || exec /bin/ps "$@"
+agent=4194305  # above any pid_max: no real process has it
+if [ -n "$FAKE_PS_AGENT" ]; then
+    echo "$PPID $agent ${FAKE_PS_TTY:-ttys001} /usr/bin/python3"
+    echo "$agent 1 ttys001 /usr/local/bin/$FAKE_PS_AGENT"
+else
+    echo "$PPID 1 ${FAKE_PS_TTY:-ttys001} /usr/bin/python3"
+fi

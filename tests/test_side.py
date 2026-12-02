@@ -484,7 +484,9 @@ class Pane(unittest.TestCase):
         stub(bin_, "reason-network", f'#!/bin/sh\ncase $1 in who) cat {t}/who ;; send) shift; echo "$*" >>{t}/sent ;; '
                                      f'esac\n')
         self.env = {k: v for k, v in os.environ.items() if k not in (*AGENT_VARS, "LEDGER_DIR", "CLAUDE_CODE_SESSION_ID")}
-        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+        # The fixture's ps shows a human's terminal to the human check (human.py).
+        self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
+                        XDG_STATE_HOME=str(t / "xdg"),
                         REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN="http://127.0.0.1:9",
                         COS_RESTATE_INGRESS="http://127.0.0.1:9", CLAUDE_CONFIG_DIR=str(t / "claude"))
         self.ledger = t / "state/cos-x"

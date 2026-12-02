@@ -32,6 +32,7 @@ a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<s
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and each agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written;
+with `tests/fixtures/bin/ps` first on `PATH` (every case's), `claude` or `codex` among its parents with the markers unset or empty, or no terminal, refused by `cos decide` and `--next` with nothing written, and the human's decision recorded with `via: terminal`;
 `cos queue --next` showing one item in full with the recommended option,
 a reason typed on a skipped item left with it,
 Enter taking it,
@@ -46,7 +47,7 @@ and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead.
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
-a cleared call's answers recorded as the human's and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
+a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
 a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
@@ -57,6 +58,7 @@ Hold recording nothing,
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
+The hooks run there as a chief's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`).
 `questions()`'s shapes: Approve and Reject for no option,
 a lone option recommended beside Reject,
 the first 4 options with the first recommended and the rest listed in the text,
