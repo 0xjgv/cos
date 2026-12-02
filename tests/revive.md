@@ -13,6 +13,8 @@ never resumes a lead whose recorded `model` is retired (its conversation would r
 failing it,
 never resumes a lead whose rex-agents record runs another model or effort than its task's `model=` and `effort=`,
 failing it with its `cos start --recover` line,
+closing the husk pane of both,
+so that relaunch finds no live worker (with Rex down, the close's error follows the reason),
 while one whose record matches its task resumes,
 a task with no owner and one not active/review/blocked,
 fails on an unreadable pane,
