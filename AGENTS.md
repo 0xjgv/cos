@@ -22,7 +22,8 @@ A script finds its siblings and prompts relative to its own path (`$(dirname "$(
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
 `cos doctor --alert`,
-`cos revive --auto` and the weekend `cos distill`;
+`cos revive --auto`,
+the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
@@ -35,7 +36,9 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
   so no test reaches this machine's restate-server,
   and `REASON_NETWORK` at a path that does not exist,
-  so a test that forgets its Reason stub sends nothing and never pops up the human.
+  so a test that forgets its Reason stub sends nothing and never pops up the human,
+  and `COS_INVOKED_AS` empty,
+  so `cos check`'s own invocation never shows in a script's rerun line.
   It is cos's `check` (`cos start --check "make test"`).
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
