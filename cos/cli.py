@@ -24,7 +24,8 @@ from .bin import ingress, prstate
 from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
-from .chief import launch as launch_chief
+from . import memory as chief_memory
+from .chief import launch as launch_chief, repo
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
@@ -170,6 +171,15 @@ HELP = (
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it")),
+        ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
+         "shared folder", "w", ("memory migrate [--config <dir>]...",), (
+            "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
+            "cos-<repo dir>); run this once in the repo, by hand: nothing migrates on its own",
+            "it copies each config dir's projects/<repo path>/memory there ($CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each ~/.claude-<account> "
+            "with projects/, or each `--config <dir>`), renames it memory.pre-cos and links its path to the folder",
+            "a file that differs from one already there is kept beside it as <name>.<config dir><ext>, and MEMORY.md "
+            "gains the lines it lacks; nothing is deleted",
+            "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--profile <name>|default] [--harness <spec>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
@@ -499,6 +509,14 @@ def prompt(args):
         text = text.replace("CHIEF", args[2])
     sys.stdout.write(text)
     return 0
+
+
+def memory(args):
+    given = args[2::2]
+    if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
+        print(usage("memory"), file=sys.stderr)
+        return 2
+    return chief_memory.migrate(*repo(), given or chief_memory.configs())
 
 
 def launch_profile(args):
@@ -1597,7 +1615,7 @@ def install_launchd(args):
     return int(failed)
 
 
-HANDLERS = {"chief": launch_chief, "directory": directory, "pr": pr,
+HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
             "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
