@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>|default] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--profile <name>] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -64,10 +64,10 @@ if (( recover )); then
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
   [[ -z $harness || -n $why ]] || die '--harness needs --why "<reason>": the pick and its reason go on the task'
-  # COS_DEFAULT_PROFILE stands in for a missing --profile; --profile default is the plain lead.
-  # --recover keeps the task's recorded profile, so it never reads the variable.
-  [[ -n $profile ]] || profile=${COS_DEFAULT_PROFILE-}
-  [[ $profile != default ]] || profile=""
+  [[ $profile != default ]] ||
+    die "--profile default is gone: every lead runs the lead profile, so omit --profile; for small work pass a lower effort with --harness"
+  # profiles.py keeps the alias for --recover of a task recorded under it; a new start must name its harness and why.
+  [[ $profile != poteto-sol ]] || die "profile poteto-sol is gone: pass --harness codex:gpt-6.2-sol:high --why <reason>"
 fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
@@ -102,20 +102,19 @@ elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
 else
   die "ledger show $lead failed"
 fi
-# The profile's terms, harness and Claude Code settings, from profiles.py; with no profile, the default harness.
-# The task (the error for a new one) goes with it, for the efforts a human allowed it.
+# The profile's terms, harness and Claude Code settings, from profiles.py: the lead's with no profile, and the one an old
+# name stands for. The task (the error for a new one) goes with it, for the efforts a human allowed it.
 set_profile() {
   local out file
   out=$(python3 "$pkg/bin/profiles.py" resolve ${profile:+"$profile"} ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
     die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
+  eval "$(jq -r '@sh "profile=\(.name) kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) overlay_terms=\(.overlay) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) memory_dir=\(.settings.autoMemoryDirectory // "")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
   settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
   inline=()
   while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   durable_terms=0
   [[ $kind != codex || ${#inline[@]} == 0 ]] || durable_terms=1
-  [[ -n $profile ]] || return 0
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
 }
@@ -135,12 +134,9 @@ if (( ! recover )); then
     fi
   fi
   use_account
-  existing_worktree=""
-  if [[ -n $profile ]] || (( dry )); then
-    existing_worktree=$(git -C "$repo" worktree list --porcelain |
-      awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
-    [[ -d $existing_worktree ]] || existing_worktree=""
-  fi
+  existing_worktree=$(git -C "$repo" worktree list --porcelain |
+    awk -v b="branch refs/heads/$branch" '/^worktree /{p = substr($0, 10)} $0 == b {print p; exit}')
+  [[ -d $existing_worktree ]] || existing_worktree=""
   set_profile "${existing_worktree:-$repo}"
   [[ -z $account_flag || $kind == claude ]] || die "--account picks a Claude Code account: a $kind lead takes none"
 fi
@@ -257,8 +253,8 @@ terms_steps() {
   if (( sysprompt )) && { (( recover || durable_terms )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
     # terms.py writes the whole file, each run anew: the renderer `cos terms --hook` compares a lead's against.
     terms_file=${1%.md}.terms.md
-    terms_cmd=(python3 "$pkg/bin/terms.py" lead --parent "$parent" ${profile:+--profile "$profile"}
-      ${harness:+--harness "$harness"} --worktree "$wt" ${mode:+--code-mode})
+    terms_cmd=(python3 "$pkg/bin/terms.py" lead --parent "$parent" --profile "$profile" --harness "$harness_spec"
+      --worktree "$wt" ${mode:+--code-mode})
     step terms "$(q "${terms_cmd[@]}") > $(q "$terms_file")"
     return 0
   fi
@@ -274,10 +270,14 @@ terms_steps() {
     old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
   fi
-  if [[ -n $profile ]] && ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
-    local sources=("$profile_terms") lead_terms=${profile_terms%/*}/LEAD.md
-    [[ ! -f $lead_terms ]] || sources+=("$lead_terms")
-    step profile-terms "sed $(q -e '1,/^---$/d' -e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g" "${sources[@]}") >> $(q "$dest")"
+  if ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
+    # PROFILE.md, the harness's overlay, then LEAD.md. sed numbers lines across its files, so each file with
+    # frontmatter gets a sed of its own; && fails the step on any of them.
+    local fill=(-e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g") lead_terms=${profile_terms%/*}/LEAD.md
+    local parts="sed $(q -e '1,/^---$/d' "${fill[@]}" "$profile_terms")"
+    [[ -z $overlay_terms ]] || parts+=" && sed $(q -e '1,/^---$/d' "${fill[@]}" "$overlay_terms")"
+    [[ ! -f $lead_terms ]] || parts+=" && sed $(q "${fill[@]}" "$lead_terms")"
+    step profile-terms "{ $parts; } >> $(q "$dest")"
     # Each inlined file follows a blank line, as cos profile joins them.
     (( ! ${#inline[@]} )) || step profile-inline "awk $(q 'FNR == 1 { print "" } 1') $(q "${inline[@]}") >> $(q "$dest")"
   fi
@@ -300,8 +300,8 @@ launch_steps() {
     [[ $kind != claude ]] || launch+=(--env "COS_TERMS=$(terms_digest)")
   fi
   local lead_path=$pkg/shims:$PATH
-  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead)
-  [[ -z $profile ]] || launch+=(--env "COS_PROFILE=$profile")
+  launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead
+    --env "COS_PROFILE=$profile")
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   [[ $mode != codemode ]] || launch+=(--env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
@@ -467,7 +467,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "profile=$profile" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -494,15 +494,10 @@ else
 fi
 # Claude Code skills come from the worktree the lead launches in.
 [[ $kind != claude ]] || set_profile "$wt"
-harness_field=""
-[[ -z $profile$harness ]] || harness_field=$harness_spec
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} ${profile:+"profile=$profile"} ${harness_field:+"harness=$harness_field"} "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
-# A rerun clears what an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from these.
-if [[ -n $state ]]; then
-  [[ -n $mode ]] || fields+=(mode=)
-  [[ -n $profile ]] || fields+=(profile=)
-  [[ -n $harness_field ]] || fields+=(harness=)
-fi
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "profile=$profile" "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+# A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
+# these fields, and every run records its profile and harness.
+[[ -z $state || -n $mode ]] || fields+=(mode=)
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"

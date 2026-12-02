@@ -1,7 +1,7 @@
 ---
 description: Proves behavior. Picks the highest-value tests with wio, keeps only tests it saw fail first, and backs every claim with evidence a reviewer can check at the PR head: the command and its output, before-and-after captures of the same state.
 use_when: Adding or fixing tests, de-flaking a suite, verifying a change on a running stack, or producing before-and-after evidence for a UI change.
-avoid_when: Feature work with an open design (humanlayer or poteto), or maintaining an existing PR (the default lead).
+avoid_when: Feature work with an open design, or maintaining an existing PR: the lead does both.
 harness: claude:opus:high
 skills: rigorous-engineering, visual-validation, fresh-agent-test
 plugins: wio@wio

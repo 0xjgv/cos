@@ -1,0 +1,68 @@
+
+===== identities.record_conversation: the rex-agents record kinds cos reads
+$ python3
+claude -> claude-code:abc-123
+codex -> codex:abc-123
+antigravity -> None
+agy -> None
+
+===== deliver.resume: a gone session with no rex-agents record, per harness (scratch state root)
+$ python3
+codex:abc-123 -> ('failed', 'no resume here for a codex session with no rex-agents record')
+antigravity:abc-123 -> ('failed', 'no resume here for a antigravity session with no rex-agents record')
+
+===== revive.tracked: which leads cos revive --auto watches
+$ python3
+claude-code:abc-123 -> False
+codex:abc-123 -> False
+antigravity:abc-123 -> False
+
+===== revive.py: why --auto skips Codex
+$ grep
+197:    of it. A Codex session records its clean exits (any SessionEnd) but is not tracked here: its transcript is
+198-    not read, so --auto leaves it to cos revive."""
+199-    kind, native = OWNER.fullmatch(conv).groups()
+
+===== restart.py: restart-stale reads Claude Code's session registry only
+$ grep
+179:    return {"pid": reg["pid"], "conv": f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
+
+===== rex-agents resume: Codex reopens with codex resume <id>
+$ grep
+778:            argv = [executable, *(["resume"] if resume else []), "--no-daemon"]
+810:        tail = [resume] if kind == "codex" and resume else []
+
+===== rex-agents resume --help (real)
+$ /Users/juan/.local/bin/rex-agents resume --help
+usage: rex-agents resume [-h] --name NAME [--task TASK |
+                         --task-file TASK_FILE] [--tab |
+                         --new-session [LABEL] | --with WORKER]
+                         [--env KEY=VALUE]
+
+options:
+  -h, --help            show this help message and exit
+  --name NAME
+  --task TASK           The worker's first prompt
+  --task-file TASK_FILE
+  --tab                 Open the worker in a new tab of the driver's session
+  --new-session [LABEL]
+                        Open the worker in a tab of the Rex session LABEL,
+                        created if needed; LABEL defaults to the worker's name
+  --with WORKER         Open the worker beside your worker WORKER, in its tab
+  --env KEY=VALUE       Replace a recorded worker variable, here and in the
+                        record; KEY= removes it; repeatable
+[exit 0]
+
+===== cos start --recover: a recorded gpt-* model relaunches as codex; anything else as claude
+$ grep
+300:    harness=claude:$model:$effort
+301:    [[ $model != gpt-* ]] || harness=codex:$model:$effort
+
+===== tests: Codex resume and revive cases
+$ python3.13 -m unittest ...
+test_a_lead_known_only_by_its_rex_agents_record_is_closed_claude_or_codex (tests.test_deliver.Deliver.test_a_lead_known_only_by_its_rex_agents_record_is_closed_claude_or_codex) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.634s
+
+OK
