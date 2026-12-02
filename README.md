@@ -937,12 +937,14 @@ At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos t
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
 A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, so `chief.json` records its new account;
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
-A session that does not exit, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.
+A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
+A session that does not exit, a transcript copy that fails, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.
 A session with Remote Control connected still moves, and you get one pop-up to reconnect it with `/remote-control`.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
+The two accounts are different organizations, so Claude Code drops the earlier thinking on resume ("Claude can't use thinking from another organization") and the first turn after a move rebuilds the cache.
 When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-failover off` (read each minute, so with no restart) or `COS_AUTO_FAILOVER=0` in its environment switches it off.
-`cos failover` alone runs one pass and prints it; `--dry-run` prints what it would do and changes nothing.
+`cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing.
 `<state root>/.sessions/failover.json` holds each capped account's reset, the cap each moved session left, and the reset last popped up.
 Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
 
