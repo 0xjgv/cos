@@ -193,11 +193,18 @@ def where_runs(rec, procs):
     return procs[0] if "pane" in procs[0] else rec
 
 
+def own_config(config):
+    """config, or None for the default account's ~/.claude: claude run with CLAUDE_CONFIG_DIR=~/.claude keeps its
+    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers."""
+    return config if config and os.path.realpath(config) != os.path.realpath(Path.home() / ".claude") else None
+
+
 def reopening(ledger, rec):
     """(rec's harness; `cos chief --resume <conv>` in its chief's directory on ledger, a function of the conversation;
     the harness's own command that reopens a conversation there, and the one that lists them)."""
     harness = rec.get("harness") if rec.get("harness") in KINDS else "claude"
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and harness == "claude" else ""
+    config = own_config(rec.get("config")) if harness == "claude" else None
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: (f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief "
                         f"{'' if harness == 'claude' else f'--harness {harness} '}--resume {shlex.quote(c)}")
@@ -551,7 +558,7 @@ def launch(args):
                 # Forced past a live chief: its record stays and holds this process too, so the ledger stays
                 # held until both exit.
                 verdict = "join" if recorded(ledger) else None
-            config = None if harness != "claude" else env.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+            config = None if harness != "claude" else own_config(env.get("CLAUDE_CONFIG_DIR"))
             me = {"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):

@@ -38,6 +38,7 @@ starts a new conversation;
 a Codex chief that exited, even cleanly, is resumed as `codex resume <conv>`;
 an exited agy chief starts anew, and a chief whose record has no `args` (a cos before 0.15.0) is resumed;
 a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
+a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 under `COS_CHIEF_REVIVE=1`, `cos revive --auto`'s reopen, a `--resume` that would join the live chief exits 1 with the record unchanged, and the variable never reaches claude;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;

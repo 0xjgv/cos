@@ -767,7 +767,24 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         default = self.root / "home" / ".claude"
         self.record(live=False, config=str(default))
         self.assertIn("--resume", self.launched(self.cli("chief", "--report")))
-        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (None, str(default)))
+        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (None, None))
+
+    def test_a_default_account_chief_records_and_exports_no_config_dir(self):
+        # CLAUDE_CONFIG_DIR=~/.claude is not the default: claude then keeps its state in ~/.claude/.claude.json, not
+        # ~/.claude.json, and loses the user's MCP servers.
+        default = str(self.root / "home" / ".claude")
+        for given in (None, default):
+            with self.subTest(given):
+                (self.root / "ledger" / "chief.json").unlink(missing_ok=True)
+                env = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+                self.launched(self.cli("chief", "--report", "--fresh",
+                                       env=env if given is None else dict(env, CLAUDE_CONFIG_DIR=given)))
+                self.assertIsNone(self.recorded()["config"])
+        # A record from before this fix holds the default's path: its reopen lines export nothing either.
+        self.record(config=default)
+        refused = self.cli("chief", "--report")
+        self.assertIn("cos chief --resume old-chief", refused.stderr)
+        self.assertNotIn("CLAUDE_CONFIG_DIR=", refused.stderr)
 
     def test_cos_serves_reopen_never_joins_a_chief_that_came_back(self):
         # COS_CHIEF_REVIVE=1 marks cos revive --auto's reopen, which saw the chief dead a moment before.
