@@ -295,8 +295,8 @@ def new(name, description, harness, globally=False):
 
 def entries(log):
     """The log's records, each line that holds a JSON object in UTF-8, and how many other non-blank lines it skipped: a
-    line cut short by a killed ask, or any other. cos evidence skips them too, so one lost record never
-    hides the rest from a thread, tidy or the report."""
+    line cut short by a killed ask, or any other. cos evidence skips a torn line too, so one lost record never hides
+    the rest from a thread, tidy or the report."""
     found, skipped = [], 0
     for line in log.read_bytes().split(b"\n") if log.exists() else []:
         if not line.strip():
