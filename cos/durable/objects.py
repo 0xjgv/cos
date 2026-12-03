@@ -457,7 +457,10 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     acks = pushed and owner == me and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
     # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
-    answered = pushed and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
+    # Only the push cos claim-hook sends as it happens (Branch.subscribe's forward: branch) counts; one Branch.promote
+    # carries may predate the wake.
+    answered = pushed and arg.get("branch") is True and bool(missed) \
+        and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
         and (await ctx.get("delivered", type_hint=dict) or {}).get(missed["key"]) == me
     # An ended PR left the poller: a subscribe reads it again, in case it reopened.
     if merged is None and not owns and not acks and not missed and not ended:
@@ -466,6 +469,10 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
         ctx.set("subscribers", merged)
     if answered:
         ctx.clear("missed")
+        # An offer of the answered wake to another subscriber goes too, so its report hands it to nobody.
+        if pending is not None and pending["key"] == missed["key"]:
+            ctx.clear("pending")
+            pending = None
         missed = None
     if owns or answered and next(s for s in merged or subs if s["owner"] == me)["status"] != "declined":
         ctx.set("owner", me)
@@ -550,7 +557,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     now = await ctx.time()
     last = await ctx.get("last", type_hint=dict) or {}
     kept = keep_conflict(s, last)
-    held, s = kept is not s, kept
+    unconfirmed, s = kept is not s and kept["flags"] == ["conflict"], kept
     since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
@@ -576,11 +583,16 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     wake_key = s["wake_key"]
     if (await ctx.get("backoff", type_hint=dict) or {}).get("key", wake_key) != wake_key:
         ctx.clear("backoff")
-    # A conflict held through UNKNOWN (keep_conflict) wakes nobody: GitHub has yet to confirm it.
-    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}) or held:
+    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
         return
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
+    # A conflict alone held through UNKNOWN (keep_conflict) wakes nobody: GitHub has yet to confirm it. A pending wake
+    # of another key gives way, as at any new key.
+    if unconfirmed:
+        if not same:
+            ctx.clear("pending")
+        return
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
     # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):
@@ -661,9 +673,9 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_ACK_MIN after a delivery with no ack: its holder is offline (no ack) and the wake goes to the next. A
-    retry timer (an unread report in a failover) offers it again. Neither acts once the PR's last read has another
-    wake key: the pending wake stays for its holder to ack, until a read clears it. A pending written before phase
-    reads as delivered."""
+    retry timer (an unread report in a failover) offers it again. While the PR's last read has another wake key,
+    neither acts but to fire again an ack delay later: the pending wake stays for its holder to ack, until a read
+    clears it or comes back to it. A pending written before phase reads as delivered."""
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
     if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") \
@@ -672,8 +684,10 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     phase, tried = pending.get("phase", "delivered"), pending.get("tried", [])
     if phase == "offered":
         return
-    last = await ctx.get("last", type_hint=dict)
-    if last and last["wake_key"] != pending["key"]:
+    read = (await ctx.get("last", type_hint=dict) or {}).get("wake_key")
+    if read and read != pending["key"]:
+        ctx.object_send(timeout, key=ctx.key(), arg=arg, send_delay=ack_delay(),
+                        idempotency_key=f"timeout:{ctx.key()}:{pending['key']}:{ctx.request().id}")
         return
     if phase == "delivered":
         ctx.set("subscribers", offline(await entries_of(ctx), pending["to"], "no ack", iso(await ctx.time())))
