@@ -50,6 +50,7 @@ and nothing typed on the next pass;
 a chief on the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief with Remote Control connected keeps it and never gets `/remote-control`;
 a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt gets no key;
+a suspended chief with another Claude Code in front of it in its pane gets no key, though its registry says idle and a prompt shows;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;
 a chief whose status stays shell 3600 s waits and alerts nobody, since the hung-shell notice is a worker's;
 a chief in no Rex pane is left alone.

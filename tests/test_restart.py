@@ -659,6 +659,13 @@ class Chief(Base):
         self.run_main("--auto")
         self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
 
+    def test_a_suspended_chief_with_another_claude_code_in_front_gets_no_key(self):
+        # Its registry says idle, and the prompt on screen is the other session's: /exit would end that one.
+        with mock.patch.object(restart, "foreground", lambda pane: self.c.pid + 1):
+            _, out = self.run_main("--auto")
+        self.assertIn(f"lead-a: not restarted: its pane's foreground is not its Claude Code (pid {self.c.pid})", out)
+        self.assertEqual((self.c.keys, self.popped), ([], []))
+
     def test_a_chief_in_a_long_shell_waits_and_alerts_nobody(self):
         self.c.status, self.c.idle_since = "shell", self.t - restart.SHELL_S
         _, out = self.run_main("--auto")

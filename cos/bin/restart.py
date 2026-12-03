@@ -535,7 +535,7 @@ def flags(args):
 def reopen_chief(s, text, stuck, to=None, config=None, after=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
-    (type_command), then, once its process ended and its pane shows its shell, after() when given (failover's
+    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows its shell, after() when given (failover's
     transcript copy: why it failed, or None), and `cd <its cwd> && env <config> LEDGER_DIR=<ledger> cos chief <its
     flags> --resume <id> <text>` typed there, under config (its own by default). ok once a Claude Code process in its
     pane runs that conversation, on to when given; Remote Control, which its settings turn on, comes back by itself on
@@ -560,7 +560,10 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False, "another pass is reopening it", False
-        ok, why, _ = type_command(pane, pid, "/exit", lambda: ready(pane, pid, s["config"]))
+        def check():  # a suspended chief has another program in front of it, which a key would reach instead
+            return ready(pane, pid, s["config"]) if foreground(pane) == pid else \
+                f"its pane's foreground is not its Claude Code (pid {pid})"
+        ok, why, _ = type_command(pane, pid, "/exit", check)
         if not ok:
             return False, why, False
 
