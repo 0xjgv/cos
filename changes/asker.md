@@ -15,3 +15,4 @@ Gone with the chief's dialog: the decisions its prompt hook handed it, the hold 
 The side pane decides whether or not an asker runs, so a dismissed or interrupted asker never leaves you without a way to decide.
 A chief started before this build keeps its old hooks until its next `cos chief`: cos denies the questions it would ask, so its decisions wait for the asker; start one with `cos asker` meanwhile.
 A chief dialog left open across the update records nothing when answered: answer or close open chief dialogs before updating, then restart the chief.
+Stale sessions and Account failover do not move the asker; once it exits, the reopen starts it on the chief's account.

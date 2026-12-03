@@ -258,6 +258,7 @@ It runs in the chief's directory, which Claude Code already trusts (in a folder 
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
 After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
+Neither Stale sessions nor Account failover moves the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the chief's.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -1121,7 +1122,7 @@ A Claude Code without `/restart` (one outside its native install root, `${XDG_DA
 A session launched with a flag `/restart` cannot carry over (`--append-system-prompt-file`, a tool allowlist or restricted settings) answers "Can't switch to the new version from inside this session".
 The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
-A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt and no open question (`AskUserQuestion` makes its registry say `waiting`), but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
+A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt, but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
 It gets `/exit` only while its own process is its pane's foreground: a chief suspended under another program, another Claude Code say, gets no key.
 cos types `/exit`,
 waits for its process to end and its pane to show its shell,
