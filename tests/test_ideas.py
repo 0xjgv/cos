@@ -27,7 +27,7 @@ causes=$(printf '%s\\n' "$@" | sed -n 's/^Causes: //p')
 ideas=$(printf '%s\\n' "$@" | sed -n 's/^Ideas: //p')
 cp "$ideas" "$STUB/ideas.seen"
 [ -f "$STUB/causes" ] && cp "$STUB/causes" "$causes"
-exit 0
+exit "$(cat "$STUB/claude-exit" 2>/dev/null || echo 0)"
 """
 
 
@@ -122,10 +122,10 @@ class IdeasTests(unittest.TestCase):
                                              if isinstance(items, int) else items)
         (self.tmp / "queue-exit").write_text(str(exit_code))
 
-    def distill(self, *args, env=None):
+    def distill(self, *args, env=None, code=0):
         got = subprocess.run([sys.executable, str(self.pkg / "cos/bin/distill.py"), *args], capture_output=True,
                              text=True, cwd=self.tmp, env=dict(self.env, **(env or {})))
-        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(got.returncode, code, got.stdout + got.stderr)
         return got.stdout
 
     def report(self, name="suggestions.md"):
@@ -284,6 +284,26 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual((self.asks(), self.item(ask["n"])[0]), ({}, "answered"))
         self.assertEqual([i["key"] for i in self.items("cos-a") + self.items("cos-b")],
                          [f"idea-outcome:cos-x:{ask['n']}"] * 2)
+
+    def test_a_run_that_fails_once_its_session_would_start_still_triages(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        # The session fails: the run fails with its error, and asks about the box all the same.
+        (self.tmp / "claude-exit").write_text("1")
+        self.distill(code=1)
+        self.assertEqual(list(self.asks()), [f"idea-ask:cos-x:idea-{n}"])
+        self.assertEqual(self.report("log").splitlines()[-1], "distill: RuntimeError: the session exited 1")
+        # So does a run that returns early: no cos source repo to run the session in.
+        m = self.idea("cos-b/lead-2", "split the queue page", "--problem", "slow")
+        self.assertIn("distill: no cos source repo at ", self.distill(env={"COS_SRC": str(self.tmp / "gone")}, code=1))
+        self.assertEqual(sorted(self.asks()), [f"idea-ask:cos-x:idea-{n}", f"idea-ask:cos-x:idea-{m}"])
+        # A triage that fails too leaves the run's own error standing, its own in the log before it.
+        [suggestions] = (self.state / "distill").glob("????-??-??.suggestions.md")
+        suggestions.unlink()
+        suggestions.mkdir()
+        self.distill(code=1)
+        log = self.report("log").splitlines()
+        self.assertEqual(log[-1], "distill: RuntimeError: the session exited 1")
+        self.assertTrue(log[-2].startswith("distill: suggestion box: IsADirectoryError: "), log)
 
     def test_an_answer_that_is_no_choice_of_the_human_reads_as_later(self):
         first = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
