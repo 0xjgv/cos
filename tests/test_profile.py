@@ -313,7 +313,7 @@ class ResolveTests(unittest.TestCase):
             profiles.resolve(harness=spec, task=task)
         return str(caught.exception)
 
-    def test_the_default_limits_cap_fable_at_high_and_every_model_at_xhigh(self):
+    def test_the_default_limits_cap_fable_at_high_astra_at_max_and_every_other_model_at_xhigh(self):
         path = self.config / "cos/limits.json"
         self.assertEqual(self.refused("claude:opus:max"),
                          f"claude-opus-5-5 at effort max is over the limits in {path}: *:xhigh; only the human allows "
@@ -325,7 +325,10 @@ class ResolveTests(unittest.TestCase):
         # `*` applies only to a model no other pattern matches: fable at max breaks its own rule alone.
         self.assertIn(": claude-fable-*:high;", self.refused("claude:fable:max"))
         self.profile("bare", "description: d\n")
-        for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet"):
+        # The packaged reviewer teammate runs Astra at max.
+        self.assertIn(f"over the limits in {path}: gpt-6.2-astra*:max;", self.refused("codex:gpt-6.2-astra:ultra"))
+        for spec in ("claude:fable:high", "claude:opus:xhigh", "codex:gpt-6.1-sol:xhigh", "claude:sonnet",
+                     "codex:gpt-6.2-astra:max"):
             self.assertEqual(profiles.resolve("bare", harness=spec)["harness"],
                              spec if spec.count(":") == 2 else spec + ":medium")
         self.profile("big", "harness: claude:opus:max\n")

@@ -30,8 +30,6 @@ from cos.bin import profiles  # noqa: E402
 
 SONNET = profiles.parse_harness("claude:sonnet:high")
 REAL_RUN = subprocess.run
-# The human's limits file: astra at max passes, fable stays at high.
-HUMANS_LIMITS = {"version": 1, "max_effort": {"gpt-6.2-astra*": "max", "claude-fable-*": "high", "*": "xhigh"}}
 
 
 def hours_ago(n):
@@ -389,6 +387,77 @@ class OtherHarnessTest(RepoTest):
         paths = {self.repo: "read", Path(snapshot) / "FACT.txt": "read", self.repo / "FACT.txt": "deny",
                  self.repo / ".git/HEAD": "deny", **own}
         self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths}, {str(p): v for p, v in paths.items()})
+
+    def test_a_codex_teammate_is_denied_each_mounted_volume_but_the_way_to_what_it_reads(self):
+        # Another repo on a mounted volume reads under the fence's `/` read. A link there (/Volumes/Macintosh HD -> /)
+        # is never denied: codex aborts on that deny (measured on codex-cli 0.173.0).
+        volumes = self.tmp / "Volumes"
+        (volumes / "shared/project-b").mkdir(parents=True)
+        (volumes / "shared/project-b/report.txt").write_text("b\n")
+        for root in (volumes, self.tmp):  # the repo on no volume, then on one
+            (root / "Macintosh HD").symlink_to("/")
+            with mock.patch.object(teammate, "VOLUMES", root):
+                _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+            fs = filesystem(args)
+            (snapshot, _), = copies(args).items()
+            paths = {volumes / "shared/project-b/report.txt": "deny", Path(snapshot) / "FACT.txt": "read",
+                     self.home / "PROFILE.md": "read", self.home / "memory/x.md": "write"}
+            self.assertEqual({str(p): access(fs, str(p)) for p in paths}, {str(p): v for p, v in paths.items()}, root)
+            self.assertNotIn(str(root / "Macintosh HD"), fs, root)
+            (root / "Macintosh HD").unlink()
+
+    def test_a_codex_teammate_is_refused_when_codex_system_config_gives_it_an_mcp_server(self):
+        # --ignore-user-config still loads these files, and a -c override merges into their mcp_servers table rather
+        # than replacing it (codex-rs/config/src/merge.rs at rust-v0.173.0), so the server would keep its tools.
+        system, managed = self.tmp / "etc/config.toml", self.tmp / "etc/managed_config.toml"
+        system.parent.mkdir()
+        with mock.patch.object(teammate, "CODEX_SYSTEM", (system, managed)):
+            self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")  # none
+            system.write_text('model = "gpt-6.2-astra"\n')
+            self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+            for path, text in ((system, '[mcp_servers.db]\ncommand = "db-mcp"\n'),
+                               (managed, 'mcp_servers.db.url = "https://db.example.com/mcp"\n')):
+                path.write_text(text)
+                with self.assertRaisesRegex(profiles.Error, f"{re.escape(str(path))} gives codex an MCP server"):
+                    self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail("codex ran"))
+                path.write_text("")
+            self.assertEqual(self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)[0][0], "ANSWER: 7")
+
+    def test_a_codex_or_agy_teammate_is_refused_a_repo_that_holds_a_file_a_home_dir_deny_names(self):
+        # A dotfiles repo: the ~/.netrc deny names a path in the home dir, so a file is refused by its name or its
+        # path in the repo, committed or only staged.
+        for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/id_ed25519", True),
+                             (".aws/credentials", False)):
+            (self.repo / path).parent.mkdir(exist_ok=True)
+            (self.repo / path).write_text("machine x login y password z\n")
+            self.git("add", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", path, cwd=self.repo)
+            for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+                with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / path))}"):
+                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.git("rm", "-q", "-f", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", f"no {path}", cwd=self.repo)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+
+    def test_a_snapshot_whose_head_moved_after_its_check_is_refused(self):
+        # The secret check reads HEAD before the clone: a commit that lands between them never reaches the teammate.
+        def run(command, **kwargs):
+            if command[0] != "git":
+                self.fail(f"{command[0]} ran")
+            if "clone" in command:
+                (self.repo / ".env").write_text("SECRET=1\n")
+                self.git("add", ".env", cwd=self.repo)
+                self.git("commit", "-qm", "env", cwd=self.repo)
+            return REAL_RUN(command, **kwargs)
+        for spec in ("codex:gpt-6.2-astra:high", "agy:gemini-4-neon-xhigh"):
+            with mock.patch.object(teammate.subprocess, "run", side_effect=run), \
+                    self.assertRaisesRegex(profiles.Error, f"{re.escape(str(self.repo))}'s HEAD moved"):
+                teammate.answer(self.home, "T", teammate.parse_harness(spec), "me/cos", "q")
+            self.assertEqual(list((self.tmp / "state/teammates/rv/snapshots").iterdir()), [], spec)
+            self.git("rm", "-q", ".env", cwd=self.repo)
+            self.git("commit", "-qm", "no env", cwd=self.repo)
 
     def test_a_new_teammates_first_codex_or_agy_run_has_a_memory_folder_to_write(self):
         # Their fence grants write on memory/ only as it exists: with none, the run saves no note.
@@ -898,15 +967,19 @@ class LocateTest(RepoTest):
                 return str(e)
         limits = self.tmp / "config/cos/limits.json"
         # No task lifts a teammate's limit, so the refusal names the file, not a lead's `ledger ask`.
-        refused = verdict("codex:gpt-6.2-astra:max")
-        self.assertIn(f"gpt-6.2-astra at effort max is over the limits in {limits}: *:xhigh; a teammate's harness "
+        refused = verdict("codex:gpt-6.1-sol:max")
+        self.assertIn(f"gpt-6.1-sol at effort max is over the limits in {limits}: *:xhigh; a teammate's harness "
                       f"must fit", refused)
         self.assertNotIn("ledger ask", refused)
-        limits.parent.mkdir(parents=True)
-        limits.write_text(json.dumps(HUMANS_LIMITS))
+        # The packaged caps let astra run at max, as the packaged reviewer does, and fable at high.
         self.assertEqual(verdict("codex:gpt-6.2-astra:max"), "ok")
+        self.assertIn("gpt-6.2-astra at effort ultra is over the limits", verdict("codex:gpt-6.2-astra:ultra"))
         self.assertIn("claude-fable-5-2 at effort xhigh is over the limits", verdict("claude:fable:xhigh"))
         self.assertEqual(verdict("claude:fable:high"), "ok")
+        # The human's own file replaces them.
+        limits.parent.mkdir(parents=True)
+        limits.write_text(json.dumps({"version": 1, "max_effort": {"*": "xhigh"}}))
+        self.assertIn("gpt-6.2-astra at effort max is over the limits", verdict("codex:gpt-6.2-astra:max"))
         # An agy model ID carries its level: gemini-4-neon-xhigh is checked at xhigh, a bare one at medium.
         limits.write_text(json.dumps({"version": 1, "max_effort": {"gemini-*": "high"}}))
         self.assertIn("gemini-4-neon-xhigh at effort xhigh is over the limits", verdict("agy:gemini-4-neon-xhigh"))
@@ -1001,13 +1074,15 @@ class GlobalTest(StateTest):
 
     def test_new_with_no_description_writes_the_packaged_role_and_harness_replaces_its_line(self):
         (self.tmp / "out").mkdir()
-        roles = self.tmp / "config/cos/teammates"
-        refused = cos("teammate", "new", "reviewer", "--global", "--harness", "codex:gpt-6.2-astra:max",
-                      cwd=self.tmp / "out")
+        roles, limits = self.tmp / "config/cos/teammates", self.tmp / "config/cos/limits.json"
+        # The human's limits file wins over the packaged caps, which let the reviewer run astra at max.
+        limits.parent.mkdir(parents=True)
+        limits.write_text(json.dumps({"version": 1, "max_effort": {"*": "xhigh"}}))
+        refused = cos("teammate", "new", "reviewer", "--global", cwd=self.tmp / "out")
         self.assertEqual((refused.returncode, refused.stdout, refused.stderr.count("\n")), (1, "", 1), refused.stderr)
         self.assertIn("gpt-6.2-astra at effort max is over the limits", refused.stderr)
         self.assertFalse(roles.exists())
-        (self.tmp / "config/cos/limits.json").write_text(json.dumps(HUMANS_LIMITS))
+        limits.unlink()  # a clean install
         for name in ("design-advisor", "optimizer", "reviewer"):
             made = cos("teammate", "new", name, "--global", cwd=self.tmp / "out")
             self.assertEqual((made.returncode, made.stderr), (0, ""), name)
@@ -1242,6 +1317,39 @@ class GlobalAskTest(RepoTest):
         self.assertEqual(list(copies(args).values()), [str(self.wt), str(other)])
         permissions = json.loads(args[args.index("--settings") + 1])["permissions"]
         self.assertEqual(permissions["allow"], [*(f"read_file({s})" for s in copies(args)), f"write_file({self.home}/memory)"])
+
+    def test_a_tidy_on_codex_or_agy_skips_a_lesson_whose_repo_it_may_not_read_and_tidies_the_rest(self):
+        self.ask("claude:sonnet:high")
+        bad = self.tmp / "bad"
+        bad.mkdir()
+        self.git("init", "-q", cwd=bad)
+        (bad / "cert.pem").write_text("KEY\n")
+        self.git("add", "cert.pem", cwd=bad)
+        self.git("commit", "-qm", "cert", cwd=bad)
+        self.lessons_from(self.wt, bad)
+        for spec in ("codex:gpt-6.1-sol:high", "agy:gemini-4-neon-xhigh"):
+            write_profile(self.home / "PROFILE.md", f"description: d\nharness: {spec}\n")
+            (self.tmp / "state/teammates/g/tidy.json").unlink(missing_ok=True)
+            runs = []
+
+            def run(command, **kwargs):
+                if command[0] == "git":
+                    return REAL_RUN(command, **kwargs)
+                runs.append(command)
+                return {"codex": CODEX_RUN, "agy": AGY_RUN}[command[0]]
+            with mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stdout") as out, \
+                    mock.patch("sys.stderr") as err:
+                rc = teammate.tidy("g")
+            printed = lambda stream: "".join(c.args[0] for c in stream.write.call_args_list)
+            self.assertEqual((rc, len(runs), printed(out)), (0, 1, "ANSWER: 7\n"), (spec, printed(err)))
+            self.assertEqual(list(copies(runs[0]).values()), [str(self.wt)], spec)
+            prompt = runs[0][-1] if spec.startswith("codex") else runs[0][runs[0].index("-p") + 1]
+            self.assertIn(json.dumps(str(self.wt)), prompt, spec)
+            self.assertNotIn(json.dumps(str(bad)), prompt, spec)
+            self.assertEqual(printed(err).count("\n"), 1, spec)
+            self.assertIn("skipped the lesson from", printed(err), spec)
+            self.assertIn(f"would read {bad / 'cert.pem'}", printed(err), spec)
+            self.assertEqual(json.loads((self.tmp / "state/teammates/g/tidy.json").read_text())["lessons"], 2, spec)
 
     def test_a_lesson_from_a_worktree_that_is_gone_by_its_tidy_reads_the_repos_main_checkout(self):
         self.ask("claude:sonnet:high")

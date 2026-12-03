@@ -77,15 +77,17 @@ fi
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
 [[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
-# Each consult the lead recorded, checked against this machine's teammate log: a teammate on another machine logs there.
+# Each consult the lead recorded, checked against this machine's teammate log: an answer on that thread to this task, as
+# `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there.
 teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
 while IFS=$'\x1f' read -r name thread outcome; do
   log="$teammates/$name/requests.jsonl"
   if [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
-    jq -ne --arg s "$thread" 'any(inputs; .session == $s and .outcome == "answered")' "$log" >/dev/null 2>&1; then
+    jq -ne --arg s "$thread" --arg t "$id" 'any(inputs; .session == $s and .outcome == "answered"
+      and (.from == $t or (.from | tostring | startswith($t + " via "))))' "$log" >/dev/null 2>&1; then
     echo "consult: $name $thread: $outcome"
   else
-    echo "unverified: consult: $name $thread is not in this machine's teammate log"
+    echo "unverified: consult: $name $thread: $outcome (no answer to $id on that thread in this machine's teammate log)"
   fi
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev")

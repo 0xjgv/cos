@@ -60,22 +60,31 @@ unverified: brief check: $sha is not a commit in $wt
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
-# Consults: each printed with its outcome, one whose thread this machine's teammate log has not answered unverified.
+# Consults: each printed with its outcome, one whose thread this machine's teammate log has not answered for this task
+# (another lead's thread, say) unverified. A teammate hosted here logs a remote asker as "<task> via <sender>".
 mkdir -p "$COS_STATE/teammates/reviewer"
-printf '%s\n' '{"time": "t", "outcome": "answered", "session": "th-1"}' '{"time": "t", "outcome": "error", "session": "th-2"}' \
+printf '%s\n' '{"time": "t", "from": "a", "outcome": "answered", "session": "th-1"}' \
+  '{"time": "t", "from": "a", "outcome": "error", "session": "th-2"}' \
+  '{"time": "t", "from": "b", "outcome": "answered", "session": "th-3"}' \
+  '{"time": "t", "from": "ab via lp/teammate-reply-1", "outcome": "answered", "session": "th-3"}' \
+  '{"time": "t", "from": "a via lp/teammate-reply-2", "outcome": "answered", "session": "th-4"}' \
   >"$COS_STATE/teammates/reviewer/requests.jsonl"
 evidence '.consults = [
   {teammate: "reviewer", thread: "th-1", question: "is the retry safe?", outcome: "fixed the\nretry"},
   {teammate: "reviewer", thread: "th-2", question: "q", outcome: "declined"},
+  {teammate: "reviewer", thread: "th-3", question: "q", outcome: "copied"},
+  {teammate: "reviewer", thread: "th-4", question: "q", outcome: "hosted"},
   {teammate: "design-advisor", thread: "th-1", question: "q", outcome: "kept"},
   {teammate: "../teammates/reviewer", thread: "th-1", question: "q", outcome: "x"}]'
 got=$("$root/bin/cos-evidence" a) || fail "consults: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
 unverified: brief check: $sha is not a commit in $wt
 consult: reviewer th-1: fixed the retry
-unverified: consult: reviewer th-2 is not in this machine's teammate log
-unverified: consult: design-advisor th-1 is not in this machine's teammate log
-unverified: consult: ../teammates/reviewer th-1 is not in this machine's teammate log
+unverified: consult: reviewer th-2: declined (no answer to a on that thread in this machine's teammate log)
+unverified: consult: reviewer th-3: copied (no answer to a on that thread in this machine's teammate log)
+consult: reviewer th-4: hosted
+unverified: consult: design-advisor th-1: kept (no answer to a on that thread in this machine's teammate log)
+unverified: consult: ../teammates/reviewer th-1: x (no answer to a on that thread in this machine's teammate log)
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "consults: got '$got'"
 evidence '.consults = []'

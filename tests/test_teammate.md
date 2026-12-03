@@ -58,6 +58,8 @@ so that a `.env` only an older commit holds stays out of reach (the snapshot's g
 while a `.env` in HEAD is refused before codex starts,
 as is a path its fence denies with a control or glob character in it,
 which codex's sandbox ignores (a git dir or an object store with a newline in its name, a worktree with a `[`),
+each disk mounted under `/Volumes` denied but the way to what it reads (a link there, to `/`, left out),
+refused while codex's system or managed config defines `mcp_servers`,
 and of `~/.codex` reads codex's own install and `AGENTS.md` but no credential,
 transcript,
 config or file added later,
@@ -94,7 +96,9 @@ and one a killed run left removed at the next;
 `GIT_CONFIG_GLOBAL=/dev/null` in its environment (not on claude or codex);
 refused,
 with one message,
-before codex or agy starts when HEAD or the snapshot holds a file named as a credential (named by its repo path, one under `venv` too, and one deleted but not committed; an untracked `.env` and a tracked `.env.example` do not count),
+before codex or agy starts when HEAD or a tracked change holds a file named as a credential (named by its repo path, one under `venv` too, and one deleted but not committed;
+an untracked `.env` and a tracked `.env.example` do not count) or at a path a home-dir deny names (`.netrc` at the top or in a subdir, `.ssh/id_ed25519`, a staged `.aws/credentials`),
+when HEAD moved between that check and the clone,
 when the teammate's folder holds one,
 for a dir that is not the top of a git work tree,
 and for a repo with no commit yet,
@@ -108,6 +112,7 @@ the cursor at the count read before the run, so a lesson logged during it waits;
 a `tidy` entry with its cost;
 a tidy started during another waits and runs nothing;
 a teammate that never answered here refused;
+on codex or agy a lesson whose repo tracks `cert.pem` skipped with one stderr line while the other lesson is tidied and the cursor passes both;
 a scoped teammate's answer and tidy reading its repo alone, given an asker's dir or a lesson's `dir`),
 a global teammate run with no `--add-dir` and reading its own folder but no other config,
 a global teammate asked here reading the asker's worktree (its toplevel from a subdir, none outside a git repo) on claude (`--add-dir`),
@@ -135,7 +140,10 @@ and none for lessons logged without one,
 a missing description,
 an unknown harness kind (`antigravity` included),
 a codex or agy teammate with `.mcp.json` or `.claude/settings.json` beside it (a claude one keeps them),
-and a harness over the human's limits (astra at max refused under the packaged caps and allowed under the human's file, fable at xhigh refused, an agy model ID's trailing level checked and a spec that names an effort beside it refused, the refusal naming the limits file and no `ledger ask`),
+and a harness over the human's limits (astra at max allowed under the packaged caps and refused under a human's file of `*:xhigh`,
+astra at ultra and fable at xhigh refused,
+an agy model ID's trailing level checked and a spec that names an effort beside it refused,
+the refusal naming the limits file and no `ledger ask`),
 resolving codex and agy teammates,
 resolving a worktree to the main checkout's teammate,
 the nearest `teammates/<name>` at or above the repo or dir winning over a global one,
@@ -143,7 +151,7 @@ and a nested repo reaching its parent dir's teammate,
 `cos teammate new` (from a worktree, only `PROFILE.md` in the main checkout, its description read back as given and its harness;
 `--global` from outside a repo writing only the global `PROFILE.md`, and without it the cwd's `teammates/`;
 a codex harness accepted;
-with no `--description` each packaged role written as packaged, `reviewer` on `codex:gpt-6.2-astra:max` refused under the packaged limits with nothing written, `--harness` replacing the role's harness line, and `--description` writing the template as before;
+with no `--description` and no limits file each packaged role written as packaged, `reviewer` on `codex:gpt-6.2-astra:max` refused under a human's limits file of `*:xhigh` with nothing written, `--harness` replacing the role's harness line, and `--description` writing the template as before;
 each refusal one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind;
 bad usage),
 `cos teammates` (what `ask` reaches from each cwd: nested repos at any depth, an outside worktree, a sibling and a prefix sibling out, a dir above out;
