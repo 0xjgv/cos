@@ -1346,12 +1346,43 @@ The task's `evidence` field names the file, relative to the worktree or absolute
 it prints `ok` only when that file parses,
 matches the task's PR and its current head (a SHA of 7 or more characters matches as a prefix),
 every criterion passed,
-it names its review places and the lead's transcript shows a fresh-context `Agent` call after that SHA was committed,
+it names its review places,
+the lead's transcript shows a fresh-context `Agent` call after that SHA was committed and the head had an independent review or the chief's waiver (below),
 then a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when it cannot read the transcript or the commit here),
+an `independent review: <teammate> <thread> (<model>) at <sha7>` or `review waived by <actor>: <reason>` line,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
+
+**Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
+Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
+A reviewer's `consults` entry counts when that teammate's `requests.jsonl` here holds an `answered` record on its thread from the task,
+whose `model` is of another family than the task's,
+and whose `head`,
+the asker's worktree `HEAD` that `cos teammate ask` logs,
+is the PR head or an earlier commit followed only by clean merges of the PR's base commit (`baseRefOid`).
+A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
+An earlier commit counts when the head's first-parent line reaches it (a commit merged in as a second parent does not count) and each commit after it on that line is a merge of two parents whose second is the base commit or its ancestor,
+and whose tree is the one `git merge-tree --write-tree` gives for its parents without a conflict,
+so a clean merge of the base keeps the review,
+while a commit of the lead's own,
+an edit or a resolved conflict inside a merge,
+a merge of another branch and a rebase each need another,
+as does a base or reviewed commit missing from the worktree.
+A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
+The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
+A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
+Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
+a waiver covers the task, so every later head passes on it until the chief clears it;
+`cos queue` labels any `review_waived` field, a lead's or a blank one too, and only `cos evidence` checks who set it and its reason;
+a task named `driver` from before `cos start` refused the name could waive as the chief (no ledger on this machine holds one);
+any local process can write the teammate log, which is cos's record, not the lead's evidence;
+a reviewer that declines to review is still logged `answered`;
+the logged `head` is the asker's checkout, not the copy or diff the reviewer read;
+a PR retargeted to another base keeps a review of its exact head;
+the merge replay runs any merge driver the lead's repo configures, as any git command in that worktree runs its config;
+and a read-only object store refuses a clean base merge.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
 The lead commits, then runs `cos check` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.

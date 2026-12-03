@@ -1,5 +1,6 @@
 `tests/cos-start-refuse.sh` (it sources `tests/cos-start.bash`, the stubs and helpers each `tests/cos-start-*.sh` shares, which drops an inherited `*/cos/shims` from PATH so it runs from a lead's shell): `cos start`'s refusals before any change.
 A bad lead name,
+the name `driver` (the chief's ledger name, the one actor whose review waiver counts),
 a task filed by `ledger request`,
 a ledger that cannot be read,
 a missing brief,
