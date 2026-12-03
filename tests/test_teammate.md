@@ -65,6 +65,6 @@ Each refusal is one stderr line with nothing written: a bad or taken name, an em
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.
 It lists them nearest first, a name once, the global ones last, with `--json`, the scope line and `--all` from anywhere, and exits 1 on an unreadable profile and 2 on bad usage.
 `--report` gives the window's counts, cost with tidy runs, median turnaround, memory lines and counts per `role` version.
-A log line cut short in the middle or at the end, or one that holds no object (`null`, `[]`), is skipped by `--thread`, `tidy` and `--report` alike: the thread resumes, the tidy cursor counts whole lessons only, and the report prints the same rows with rc 0.
+A log line cut short in the middle or at the end, or one that holds no object (`null`, `[]`) or bytes that are not UTF-8, is skipped by `--thread`, `tidy` and `--report` alike: the thread resumes, the tidy cursor counts whole lessons only, and the report prints the same rows with rc 0.
 Each lesson takes the role of its thread's latest answer before it, even one before the window and not a later resumed answer's, and never shows its `dir`.
 It covers a teammate with no log, all entries without `--since`, and bad usage (exit 2).

@@ -839,6 +839,8 @@ class TidyTest(StateTest):
         self.lesson("table x -> table y")
         with self.log.open("a") as f:
             f.write('{"time": "2026-11-20T10:00:00Z", "outcome": "lesson", "less\n')
+        with self.log.open("ab") as f:
+            f.write(b'{"outcome": "lesson", "lesson": "\xff"}\n')
         self.lesson("table z -> table w")
         with self.log.open("a") as f:
             f.write('{"time": "2026-11-20T10:00:00Z", "outcome": "lesson", "less')
