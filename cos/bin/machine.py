@@ -7,8 +7,8 @@ else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "aut
 `cos serve` stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`,
 the canary or `cos merge-verified --auto`; else on>, "auto_chief_revive": <off: `cos revive --auto` reopens no dead
 chief; else on>, "merge_repos": <the repos, <owner>/<repo> comma-separated, whose PRs the human may approve to merge
-when verified and `cos merge-verified` merges (human.merge_repos), never a Corgea one; off or null: none; a write that
-adds one passes human.not_human, one that removes them does not>}, kept in
+when verified and `cos merge-verified` merges (human.merge_repos), never a Corgea one, which a write refuses; off or
+null: none; a write that adds one passes human.not_human, one that removes them does not>}, kept in
 <state root>/machine.json so the hooks and the host name their machine with no network call.
 
 usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
@@ -100,6 +100,12 @@ def main(args):
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
+    # Every reader drops a Corgea repo, so one written would read as listed here and merge nowhere.
+    corgea = [r.strip() for r in named.get(flag("merge_repos"), "").split(",") if human.corgea(r)]
+    if corgea:
+        print(f"cos machine: cos never merges a Corgea repo's PRs, so {', '.join(corgea)} goes on no merge list; "
+              "nothing written", file=sys.stderr)
+        return 1
     # Shrinking the merge list is safe; only the human widens it.
     added = human.repos(named.get(flag("merge_repos"))) - human.repos((read() or {}).get("merge_repos"))
     why = human.not_human() if added else None

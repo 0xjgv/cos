@@ -9,13 +9,13 @@ The independent review: it refuses a head with no consult,
 a consult answered by the lead's own model family,
 an answer logged before `model` and `head` were,
 another task's answer,
-an answer at a head not in the worktree,
+an answer at another head while the worktree is no repo yet (git fails, so `independent review: could not judge the answer at <sha7>: <--covers' stderr line>`),
 an answer by a model of no known family (`auto`) and a `design-advisor`'s answer,
 which is no review;
 it passes a `reviewer`'s answer by another family at the PR head with an `independent review: <teammate> <thread> (<model>) at <sha7>` line;
 a task whose `model` names no family takes its `harness`'s: an `opus` lead on `claude:opus:high` is refused a `claude-opus-5-5` answer, a codex lead a `gpt` one while a `reviewer-claude`'s passes, an `agy` lead on gemini a gemini one, and an `agy` lead on another model has no family and is refused.
 In a git worktree whose PR base commit (`baseRefOid`) moved,
-an answer at an older head passes when the head keeps its change through merges of that base alone (`cos merge-verified --covers`): one merge,
+an answer at an older head passes when each commit since is a merge of that base and git's merge of its parents (`cos merge-verified --covers`): one merge,
 two (the second of a base edit two lines below the change),
 one of a base commit older than the PR's,
 and one that resolves a conflict beside the change keeping both sides;
@@ -23,8 +23,8 @@ it is refused when a merge holds an edit of its own (a line added, or a space dr
 when a merge is of a branch the base lacks (which the local `origin/main` holds),
 when the head adds a commit of the lead's own,
 at the head or under a base merge,
-when the base commit is not in the worktree,
-or when the head dropped the reviewed commit.
+or when the head dropped the reviewed commit or the worktree lacks it;
+a base commit the worktree lacks fails git, so it is refused as `could not judge`, which `cos merge-verified` waits on.
 The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it);
 one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason (a space or one newline) are refused with the missing review.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.

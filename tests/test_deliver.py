@@ -879,6 +879,14 @@ class Deliver(unittest.TestCase):
         self.assertEqual(written()["merge_repos"], "off")
         self.assertEqual((self.machine(self.human(), "--write", "--merge-repos", "o/r").returncode,
                           written()["merge_repos"]), (0, "o/r"))
+        # cos never merges a Corgea repo's PR, so no one lists one, in any case, beside another or not.
+        before = written()
+        for listed, named in (("o/r,Corgea/x", "Corgea/x"), (" CORGEA/y,corgea/z", "CORGEA/y, corgea/z"),
+                              ("corgea/r", "corgea/r")):
+            got = self.machine(self.human(), "--write", "--notify", "tablet", "--merge-repos", listed)
+            self.assertEqual((got.returncode, got.stdout, got.stderr, written()),
+                             (1, "", f"cos machine: cos never merges a Corgea repo's PRs, so {named} goes on no merge "
+                                     "list; nothing written\n", before), listed)
 
 
 class TranscriptHome(unittest.TestCase):

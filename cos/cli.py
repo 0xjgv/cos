@@ -173,9 +173,9 @@ HELP = (
             "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
             "`--auto-revive off` stops that too",
             "`--merge-repos <owner>/<repo>,...` (merge_repos) lists the repos whose PRs you may approve to merge "
-            "when verified (`cos merge-verified`); `off`, as with none, lists none; a Corgea repo never counts, "
-            "listed or not; a later `--write` keeps it, and each read takes it, with no restart. Only the human "
-            "adds a repo: a write that adds one passes the human check of `ledger decide` and, inside an agent, "
+            "when verified (`cos merge-verified`); `off`, as with none, lists none; a write naming a Corgea repo, "
+            "which never counts, is refused and writes nothing; a later `--write` keeps it, and each read takes it, "
+            "with no restart. Only the human adds a repo: a write that adds one passes the human check of `ledger decide` and, inside an agent, "
             "is refused and writes nothing; anyone may remove one or write `off`")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
@@ -800,8 +800,9 @@ HELP = (
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
             "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit followed only by "
-            "clean merges of the PR's base commit, printed as `independent review: <teammate> <thread> (<model>) at "
-            "<sha7>` (README's Independent review)",
+            "merges of the PR's base commit, each git's merge of its parents (`cos merge-verified --covers`), printed "
+            "as `independent review: <teammate> <thread> (<model>) at <sha7>` (README's Independent review); git "
+            "failing on that judgment fails as `independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence")),
@@ -907,14 +908,14 @@ HELP = (
             "and base into the task's worktree as refs/cos/verify/<n>/ (its FETCH_HEAD and origin/* untouched), it "
             "merges at H' (`--match-head-commit`) once the PR is ready and MERGEABLE, its after= PR merged, its check "
             "log and `cos evidence` pass at H', and H' keeps the approval at H: each commit on H''s first-parent "
-            "line back to H a merge whose second parent is in the base commit Restate read with H', and the PR's own "
-            "change as it was (`--covers`); it reads the task, the "
+            "line back to H a merge whose second parent is in the base commit Restate read with H', and git's merge of "
+            "its parents (`--covers`); it reads the task, the "
             "approval and the PR on GitHub again right before it merges (a PR with no checks ready there as Restate "
             "reads it), and waits on any change but another base, open review threads or changes requested, which "
             "lapse it",
             "it asks you why (key standing-lapsed:<seq>), then lapses, and returns the PR to `cos queue` when the task "
             "names another PR, the PR another base, on a commit of the lead's own, a merge of anything but the base "
-            "or one that changes the PR's own change or anything the base did not, no check field, the check or "
+            "or one that is not git's merge of its parents, no check field, the check or "
             "`cos evidence` failing at H', held= at H', open "
             "review threads or changes requested, or a closed PR; a failed ask lapses nothing, so the next run asks "
             "again; anything else waits, a git or gh failure with one stderr line",
@@ -924,11 +925,15 @@ HELP = (
             "a merge tells the lead and you, naming both heads and the merge method; it reads the evidence and the "
             "check log, never reruns them",
             "`--covers <H> <H'>` runs that rule alone in this directory's repo, from git alone (no restate-server, "
-            "ledger or human check), its base `--base` (a ref or oid), else origin/HEAD: H' keeps the approval at H "
-            "when, with M the base H' merged last and F the merge-base of H and M, F..H equals M..H' and F..M equals "
-            "H..H', each file's hunks compared with no context and no line numbers; it prints `keep: ...` and exits "
-            "0, or `void: <why>` and exits 1, or 2 on bad usage or a git failure, and writes nothing; `cos evidence` "
-            "takes a review at an earlier head by it",
+            "ledger or human check), its base `--base` (a ref or oid), else origin/HEAD: each merge C after H, of "
+            "parents P1 and P2, holds each path `git merge-tree --write-tree P1 P2` merges cleanly as merge-tree "
+            "writes it (blob and mode, no path more or fewer), and each it reports conflicted is a text file of "
+            "one regular mode in P1 and P2's one merge-base, P1, P2 and C, holding both parents' line edits from "
+            "that merge-base, which may not overlap (one base line changed by both, or an insertion by both at one "
+            "place; edits to adjacent lines, which git calls a conflict, are both applied); anything else voids, "
+            "naming the merge and the path; it prints `keep: ...` and exits 0, or `void: <why>` and exits 1, or 2 "
+            "on bad usage or a git failure, and writes nothing but merge-tree's objects; `cos evidence` takes a "
+            "review at an earlier head by it, failing as `could not judge` on its exit 2, which this waits on",
             "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
             "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
             "environment, prints only what it did; it refuses unless you run it, as `ledger decide` checks (no "

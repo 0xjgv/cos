@@ -115,6 +115,13 @@ none() {  # none <family> <head7>: the refusal with neither
     "one whose change it keeps through merges of the base alone; ask one here (cos teammate ask reviewer, or" \
     "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
 }
+unjudged() {  # unjudged <case> <commit7> <git command>: refused with git's failure on the answer at that commit, which
+  # cos merge-verified waits on rather than lapsing
+  local status=0 want="cos-evidence: a: independent review: could not judge the answer at $2: cos merge-verified"
+  "$root/bin/cos-evidence" a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(wc -l <"$tmp/err") -eq 1 &&
+    $(cat "$tmp/err") == "$want --covers: git $3 failed: "* ]] || fail "$1: exited $status, stderr '$(cat "$tmp/err")'"
+}
 reviewed() {  # reviewed <fields> [<teammate>]: its log (reviewer's) holds one answer to a on thread th-9 with those fields
   local log="$COS_STATE/teammates/${2:-reviewer}/requests.jsonl"
   mkdir -p "${log%/*}"
@@ -132,7 +139,7 @@ refuses "an answer logged before model and head were" "$(none claude 1111111)"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\", from: \"b\"}"
 refuses "another task's answer" "$(none claude 1111111)"
 reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
-refuses "an answer at another head, not in the worktree" "$(none claude 1111111)"
+unjudged "an answer at another head, the worktree no repo yet" 2222222 rev-parse
 reviewed "{model: \"auto\", head: \"$sha\"}"
 refuses "an answer by a model of no known family" "$(none claude 1111111)"
 # Only a reviewer's answer is a review: a design-advisor's, by another family at the head, is a consult and no more.
@@ -361,11 +368,11 @@ got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
 [[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
 
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
-# commit (baseRefOid), or an ancestor of it, and the PR's own change is as it was (cos merge-verified --covers): a
-# conflict beside the change, resolved keeping both, too; not a merge with an edit of its own (a space dropped too),
-# one that commits its conflict, a merge of another branch (whatever the local origin/main holds), a commit of the
-# lead's own under a base merge, a head that dropped the reviewed commit, an answer at the head's second parent, nor
-# a base commit the worktree lacks.
+# commit (baseRefOid), or an ancestor of it, and git's merge of its parents (cos merge-verified --covers): a conflict
+# beside the change, resolved keeping both, too; not a merge with an edit of its own (a space dropped too), one that
+# commits its conflict, a merge of another branch (whatever the local origin/main holds), a commit of the lead's own
+# under a base merge, a head that dropped the reviewed commit, an answer at the head's second parent, nor one at a
+# commit the worktree lacks. A base commit the worktree lacks fails git: no verdict, which cos merge-verified waits on.
 retask 'del(.fields.check, .fields.review_waived) | .history = []'
 g() { git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 tree() {  # tree <f> <g>: a tree of the files f and g, holding those texts
@@ -421,10 +428,12 @@ refuses "a commit of the lead's own since the answer" "$(none claude "${own:0:7}
 at "$buried" "$base"
 refuses "a commit of the lead's own under a base merge" "$(none claude "${buried:0:7}")"
 at "$merged" 2222222222222222222222222222222222222222
-refuses "a base commit the worktree lacks" "$(none claude "${merged:0:7}")"
+unjudged "a base commit the worktree lacks" "${change:0:7}" merge-base
 at "$second" "$onbase"
 refuses "an answer at the head's second parent, not on its first-parent line" "$(none claude "${second:0:7}")"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$dropped\"}"
 at "$merged" "$base"
 refuses "an answer at a commit the head dropped" "$(none claude "${merged:0:7}")"
+reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
+refuses "an answer at a commit the worktree lacks" "$(none claude "${merged:0:7}")"
 echo "cos-evidence: ok"

@@ -94,4 +94,9 @@ def repos(listed):
     """The repos a merge_repos value lists, each <owner>/<repo> in lowercase, never a Corgea one: none for off, null
     or anything but a string."""
     repos = {r.strip().lower() for r in listed.split(",")} if isinstance(listed, str) else set()
-    return {r for r in repos if re.fullmatch(r"[^/\s]+/[^/\s]+", r) and not r.startswith("corgea/")}
+    return {r for r in repos if re.fullmatch(r"[^/\s]+/[^/\s]+", r) and not corgea(r)}
+
+
+def corgea(repo):
+    """Whether repo, <owner>/<repo> in any case, is Corgea's, whose PRs cos never merges."""
+    return repo.strip().lower().startswith("corgea/")

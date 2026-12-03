@@ -83,11 +83,12 @@ family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
-covers() {  # covers <commit>: the PR head keeps the review at that commit, by the rule cos merge-verified keeps the
-  # human's approval by (its --covers: merges of the PR's base commit alone since, the PR's change as it was)
+covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit, by the rule cos merge-verified keeps
+  # the human's approval by (its --covers: merges of the PR's base commit alone since, each git's merge of its
+  # parents), 1 when it does not, 2 when git failed, printing --covers' stderr line
   [[ $1 == "$head" ]] && return
-  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && (cd "$wt" &&
-    python3 "$(dirname "$(realpath "$0")")/standing.py" --covers "$1" "$head" --base "$base") >/dev/null 2>&1
+  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  (cd "$wt" && python3 "$(dirname "$(realpath "$0")")/standing.py" --covers "$1" "$head" --base "$base" 2>&1 >/dev/null)
 }
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
 if jq -e '.fields | has("review_waived")' <<<"$t" >/dev/null 2>&1; then
@@ -104,7 +105,7 @@ fi
 # `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there,
 # so its answer is unverified here and is no independent review.
 teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
-consulted= independent=
+consulted= independent= unjudged=
 while IFS=$'\x1f' read -r name thread outcome; do
   log="$teammates/$name/requests.jsonl" answers=
   [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
@@ -119,12 +120,19 @@ while IFS=$'\x1f' read -r name thread outcome; do
   [[ $name == reviewer || $name == reviewer-* ]] || continue  # only a reviewer's answer is a review
   while IFS=$'\x1f' read -r model at; do
     other=$(fam "$model")
-    [[ -z $independent && -n $family && -n $other && $other != "$family" ]] && covers "$at" &&
-      independent="independent review: $name $thread ($model) at ${at:0:7}"
+    [[ -z $independent && -n $family && -n $other && $other != "$family" ]] || continue
+    failed=$(covers "$at")
+    case $? in
+      0) independent="independent review: $name $thread ($model) at ${at:0:7}" ;;
+      2) unjudged="${at:0:7}: $failed" ;;
+    esac
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
-if [[ -z $independent && -z $waiver && -z $family ]]; then
+# A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
+if [[ -z $independent && -z $waiver && -n $unjudged ]]; then
+  problem "independent review: could not judge the answer at $unjudged"
+elif [[ -z $independent && -z $waiver && -z $family ]]; then
   problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
     "the chief sets review_waived=<reason>"
 elif [[ -z $independent && -z $waiver ]]; then
