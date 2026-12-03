@@ -5,8 +5,9 @@ unset LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-claim-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-ingress=
-trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
+ingress= procs=
+trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true
+      [[ -z $procs ]] || kill $procs 2>/dev/null || true; rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # The stub exits when its stdin, a FIFO this shell holds open as fd 9, closes: when this test dies, by SIGKILL too.
@@ -397,6 +398,49 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
            "cos decide 3 approve"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
+# A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
+kill_reason="a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own command with your harness's stop for it, or kill -- -<pgid> of the group it started"
+killed=$(python3 -c 'import json, sys; print(json.dumps({"decision": "deny", "reason": sys.argv[1]}))' "$kill_reason")
+for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
+           "kill -9 \$(pgrep -f 'cos check')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
+           'kill "$(pgrep -f x)"' 'kill `pgrep -f x`' "for p in \$(pgrep -f x); do kill \$p; done" \
+           "sudo -u root pkill x" "env A=1 pkill x" "A=1 timeout -s KILL 5 pkill x" "nohup pkill x" "! pkill x" \
+           "exec pkill x" "command pkill x" "time pkill x" "if true; then pkill x; fi" "{ pkill x; }" \
+           "true && killall x" 'kill $(pidof python3)' "bash -c 'pkill -f x'" "sh -c \"pgrep -f x | xargs kill\"" \
+           "cd /w  # it's the check
+pkill -f x" "git commit -m 'a
+b' && pkill x"; do
+  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
+done
+for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos check'" \
+           "git commit -m 'never pkill -f x'" "echo pkill" "grep -n pkill file" "rg killall" "cat >/dev/null <<'EOF'
+pkill -f x
+EOF" "git commit -m \"fix: guard
+
+pkill -f 'cos check' killed every session (pkill or killall)\""; do
+  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
+done
+# End to end: a fake session whose command line carries the terms, and a fake cos check in its own process group,
+# both matched by `pgrep -f 'cos check'` (read only: this test never pattern-kills). The guard denies the pkill, and
+# the stop its reason names ends the check alone.
+python3 -c 'import time; time.sleep(60)' --append-system-prompt "Run cos check before you push." &
+fake=$!
+python3 -c 'import os, time; os.setpgid(0, 0); time.sleep(60)' cos check &
+check=$!
+procs="$fake $check"
+for _ in {1..50}; do [[ $(ps -o pgid= -p "$check" | tr -d ' ') == "$check" ]] && break; sleep 0.1; done
+pgid=$(ps -o pgid= -p "$check" | tr -d ' ')
+[[ $pgid == "$check" ]] || fail "the fake cos check never led its own process group: pgid '$pgid'"
+matched=$(pgrep -f 'cos check' || true)
+grep -qx "$fake" <<<"$matched" && grep -qx "$check" <<<"$matched" ||
+  fail "pgrep -f 'cos check' does not match both the fake session and the fake check: $(pgrep -fl 'cos check')"
+session "agy guard: pkill -f 'cos check' beside a session" \
+  "$(agy PreToolUse g-1 /w run_command "pkill -f 'cos check'")" "$killed"
+kill -- "-$pgid"
+wait "$check" 2>/dev/null || true
+! kill -0 "$check" 2>/dev/null || fail "kill -- -$pgid left the fake cos check running"
+kill -0 "$fake" 2>/dev/null || fail "kill -- -$pgid killed the fake session"
+kill "$fake"; wait "$fake" 2>/dev/null || true; procs=
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
 [[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
 session "agy Stop with a reason" \

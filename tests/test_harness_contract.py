@@ -20,6 +20,7 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 sys.path.insert(0, str(ROOT))
+import claim  # noqa: E402
 import doorbell  # noqa: E402
 import identities  # noqa: E402
 from cos import chief  # noqa: E402
@@ -273,17 +274,19 @@ class Contract(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout) if done.stdout.strip() else None
 
-    def denied(self, kind, reply):
+    def denied(self, kind, reply, reason="the human merges: cos queue"):
         if kind == "antigravity":
-            return reply == {"decision": "deny", "reason": "the human merges: cos queue"}
+            return reply == {"decision": "deny", "reason": reason}
         return reply == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                "permissionDecisionReason": "the human merges: cos queue"}}
+                                                "permissionDecisionReason": reason}}
 
-    def test_every_harness_denies_a_merge_in_its_own_reply_shape(self):
+    def test_every_harness_denies_a_merge_and_a_pattern_kill_in_its_own_reply_shape(self):
         for kind in self.kinds():
             with self.subTest(kind):
                 self.assertTrue(self.denied(kind, self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root,
                                                                                 GATED))))
+                kill = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "pkill -f 'cos check'"))
+                self.assertTrue(self.denied(kind, kill, claim.KILL_REASON), kill)
                 other = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "git status"))
                 self.assertFalse(self.denied(kind, other))
                 self.assertIn(other, ({"decision": "allow"} if kind == "antigravity" else None,))

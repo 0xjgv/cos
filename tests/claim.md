@@ -52,3 +52,7 @@ and lets `cat`,
 `git log --` and `echo` of the deploy names a `grep` of `mergePullRequest`,
 and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
+The guard denies a pattern kill with its own reason, which names `kill -- -<pgid>`: `pkill` and `killall` by any path and flags, and a `kill` in a command that runs `pgrep` or `pidof` (`kill $(pgrep -f x)`, `pgrep -f x | xargs kill`, `xargs -n 1`, a quoted or backticked substitution, a `for` loop over one).
+It reads the command's words, not its text: it denies them after an assignment, `sudo -u`, `env`, `timeout -s KILL 5`, `nohup`, `!`, `exec`, `command`, `time`, `then`, `{` or `&&`, inside `bash -c` or `sh -c`, on the line after a comment with an apostrophe, and after a quote that spans lines.
+It lets `kill 1234`, `kill -TERM 1234`, `kill -- -5678`, `kill $!`, `pgrep -fl 'cos check'` alone, `echo pkill`, `grep -n pkill`, `rg killall`, a heredoc body holding `pkill -f x` and a commit message naming `pkill`, on one line or several, run.
+End to end, a fake session whose command line carries `cos check` and a fake `cos check` in its own process group both match `pgrep -f 'cos check'`; the guard denies `pkill -f 'cos check'`, and `kill -- -<pgid>`, the stop its reason names, ends the check while the session lives.

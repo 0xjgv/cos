@@ -64,6 +64,19 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
 GATED_REASON = "the human merges: cos queue"
+# A pattern kill, which the guard denies too: pkill, killall, or a kill fed by pgrep or pidof.
+KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
+               "command with your harness's stop for it, or kill -- -<pgid> of the group it started")
+# Words that run the words after them, each with its options that take a value (timeout's duration follows them),
+# and the shell keywords a command can follow.
+RUNS_NEXT = {"env": ("-u", "-C", "-P"), "sudo": ("-u", "-g"), "exec": ("-a",), "nohup": (), "time": (),
+             "command": (), "timeout": ("-s", "-k"), "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s"),
+             **dict.fromkeys(("!", "{", "if", "then", "elif", "else", "do", "while", "until"), ())}
+SHELLS = ("sh", "bash", "zsh", "dash")
+# Programs that find pids by pattern, and one in a kill's quoted or backticked command substitution:
+# kill "$(pgrep -f x)".
+FINDERS = {"pgrep", "pidof"}
+FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:pgrep|pidof)\b")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
@@ -135,7 +148,8 @@ def tokens(text):
         return []
 
 
-def scan(lexed, here, found, cd=True):
+def simple(lexed):
+    """Each simple command in lexed (tokens()), as its words: they split at ; & | ( ) < > and newlines."""
     words = []
     for token in [*lexed, ";"]:
         if not re.fullmatch(r"[;&|()<>\n]+", token):
@@ -143,12 +157,17 @@ def scan(lexed, here, found, cd=True):
             continue
         if token[0] in "<>" and words and words[-1].isdigit():
             words.pop()  # the fd of 2>&1
+        yield words
+        words = []
+
+
+def scan(lexed, here, found, cd=True):
+    for words in simple(lexed):
         if cd and words[:1] == ["cd"] and len(words) > 1:
             here = os.path.join(here, os.path.expanduser(words[1]))
         push = git_push(words, here)
         if push and push not in found:
             found.append(push)
-        words = []
     return here
 
 
@@ -304,8 +323,54 @@ def antigravity(hook):
             "prompt": hook.get("lastUserInput"), "turn_id": hook.get("initialNumSteps")}
 
 
+def program(words):
+    """words from the program they run on: past variable assignments and each word that runs the next (RUNS_NEXT),
+    with its options."""
+    while words:
+        name = os.path.basename(words[0])
+        if re.match(r"[A-Za-z_]\w*=", words[0]):
+            words = words[1:]
+            continue
+        if name not in RUNS_NEXT:
+            return words
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            words = words[2 if words[0] in RUNS_NEXT[name] else 1:]
+        if name == "timeout":
+            words = words[1:]
+    return words
+
+
+def commands(text):
+    """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
+    body is text and left out, and a shell's -c script is read the same way."""
+    lines = CONTINUED.sub(r"\1", text).split("\n")
+    inside = bodies(lines)
+    # Two newlines between lines: shlex's comment skip takes one, and the other still ends the command.
+    kept = "\n\n".join(line for i, line in enumerate(lines) if i not in inside)
+    for words in map(program, simple(tokens(kept))):
+        if not words:
+            continue
+        yield words
+        if os.path.basename(words[0]) in SHELLS and any(re.fullmatch(r"-\w*c\w*", w) for w in words):
+            for w in words[1:]:
+                yield from commands(w)
+
+
 def gated(command):
-    return isinstance(command, str) and any(p.search(command) for p in HUMAN_GATED)
+    """The PreToolUse guard's reason to deny command, else None."""
+    if not isinstance(command, str):
+        return None
+    if any(p.search(command) for p in HUMAN_GATED):
+        return GATED_REASON
+    if "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
+        return None
+    found = list(commands(command))
+    names = {os.path.basename(words[0]) for words in found}
+    fed = any(FED.search(w) for words in found if os.path.basename(words[0]) == "kill" for w in words[1:])
+    if names & {"pkill", "killall"} or "kill" in names and (names & FINDERS or fed):
+        return KILL_REASON
+    return None
 
 
 def ancestors():
@@ -688,13 +753,13 @@ def main(kind=None):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, **out}}))
         return
     if event == "PreToolUse":
-        denied = gated(hook["tool_input"]["command"])
+        why = gated(hook["tool_input"]["command"])
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
-            print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
-        elif denied:
+            print(json.dumps({"decision": "deny", "reason": why} if why else {"decision": "allow"}))
+        elif why:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                     "permissionDecisionReason": GATED_REASON}}))
+                                                     "permissionDecisionReason": why}}))
         return
     if event == "SessionStart" and not harness["preset_id"] and conversation(conv):
         record_chief(kind, hook["session_id"])

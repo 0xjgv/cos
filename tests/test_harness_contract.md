@@ -10,7 +10,7 @@ the inherited conversation ids and Reason variables are gone, `LEDGER_DIR`, `LED
 `chief.json` records the harness, with the conversation only where the harness takes one at launch;
 a Codex chief's hook, run by `bash -c` with a `BASH_ENV` and by `zsh -c` (when installed) with a `ZDOTDIR` whose startup file puts a decoy `cos` first on `PATH`, runs the launch's `cos`;
 a Codex chief keeps a caller's `-m` and bypass flag as the only ones (codex refuses a repeated option) and turns `--resume <id>` into `codex resume <id>` and a bare `--resume` into `codex resume`, its picker.
-Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a stub restate ingress: `gh pr merge` is denied in that harness's reply shape and `git status` is not;
+Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a stub restate ingress: `gh pr merge` and a `pkill` are each denied with their reason in that harness's reply shape and `git status` is not;
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;
 `SessionStart` under the chief's process writes the conversation into `chief.json` for Codex and agy and leaves a Claude Code chief's record alone;
