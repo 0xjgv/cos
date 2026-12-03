@@ -56,6 +56,16 @@ cat >"$tmp/bin/wt-impl" <<'SH'
 echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ ! -e "$STUB/wt-down" ]
 SH
+cat >"$tmp/bin/ps" <<'SH'
+#!/bin/sh
+# The real ps; while $STUB/ps-reused names a pid, every full listing after the first shows that pid with another start.
+PATH=${PATH#"$STUB/bin:"}
+pid=$(cat "$STUB/ps-reused" 2>/dev/null) || exec ps "$@"
+case " $* " in *" -A "*lstart=*) ;; *) exec ps "$@" ;; esac
+[ -e "$STUB/ps-listed" ] || { touch "$STUB/ps-listed"; exec ps "$@"; }
+ps "$@" | awk -v p="$pid" '$1 != p'
+printf '%s 1 S Thu Jan  1 00:00:00 1970 sleep 300\n' "$pid"
+SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" XDG_STATE_HOME="$tmp/state" HOME="$tmp/home"
 unset CLAUDE_CONFIG_DIR COS_LEAD_CONFIG  # Claude Code's registries, <config>/sessions/<pid>.json, are the test's own
@@ -299,5 +309,14 @@ sys.exit(restart.close("stop", "", "", sys.argv[2]))' "$root/bin" "{\"$other\": 
   fail "reused pid: exited $?"
 [[ $got == 0 ]] || fail "reused pid: printed '$got'"
 alive "$other" || fail "reused pid: $other, not the process the snapshot read, was stopped"
+# Its pid reused between the read that finds it and the signal: ps, read again just before, shows another start.
+echo "$other" >"$tmp/ps-reused"
+got=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import identities, json, restart
+pid = int(sys.argv[2])
+sys.exit(restart.close("stop", "", "", json.dumps({pid: identities.lstart(pid)})))' "$root/bin" "$other") ||
+  fail "pid reused before the signal: exited $?"
+rm "$tmp/ps-reused" "$tmp/ps-listed"
+alive "$other" || fail "pid reused before the signal: $other, now another process, was stopped"
 kill "$other"
 echo "cos-close: ok"
