@@ -129,9 +129,9 @@ def row(ledger, cause, ideas, ask, tasks):
     fresh = []
     if status in ("later", "dropped"):
         before = [i for i in ideas if i["seq"] < ask["answered"]]
-        sources, paths = {i["source"] for i in before}, {p for i in before for p in i["evidence"]}
+        seen, paths = {i["source"] for i in before}, {p for i in before for p in i["evidence"]}
         fresh = [i for i in waiting if i["seq"] > ask["answered"]
-                 and (i["source"] not in sources or set(i["evidence"]) - paths)]
+                 and (i["source"] not in seen or set(i["evidence"]) - paths)]
     sources = list(dict.fromkeys(i["source"] for i in ideas))
     return {"ledger": ledger, "cause": cause, "ideas": ideas, "ask": ask, "sources": sources, "tasks": tasks,
             "evidence": list(dict.fromkeys(p for i in ideas for p in i["evidence"])),
