@@ -1682,6 +1682,13 @@ class ScopeTest(RepoTest):
         self.assertEqual(teammate.locate("pm"), self.root / "teammates/pm/PROFILE.md")
 
 class ReportTest(StateTest):
+    def test_entries_keeps_each_utf8_json_object_line_and_counts_every_other_non_blank_line(self):
+        log = self.tmp / "requests.jsonl"
+        log.write_bytes(b'{"n": 1}\n\n  \n{"n": 2,\r "m": 3}\n{"n": \n' + b"[" * 100000 + b"\nnull\n"
+                        + '{"n": 4}'.encode("utf-16") + b"\n\xff\n{\"n\": 5}")
+        self.assertEqual(teammate.entries(log), ([{"n": 1}, {"n": 2, "m": 3}, {"n": 5}], 5))
+        self.assertEqual(teammate.entries(self.tmp / "none.jsonl"), ([], 0))
+
     def test_report_counts_the_window_per_teammate_and_ties_each_lesson_to_the_role_it_corrects(self):
         profile = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: d\n")
         (profile.parent / "memory").mkdir()

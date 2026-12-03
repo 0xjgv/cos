@@ -517,7 +517,7 @@ HELP = (
             "`--report` prints one JSON line per teammate that has answered on this machine, from its requests.jsonl "
             "at or after `--since` (all without it): requests, answered, errors, senders, cost_usd (tidy runs "
             "included), cost_per_answer, median_s, memory_lines, index_lines, versions (per role: requests, errors, "
-            "lessons), lessons (each with the role of the answer it corrects) and skipped (the log's lines, in any "
+            "lessons), lessons (each with the role of the answer it corrects) and skipped (the log's non-blank lines, in any "
             "window, that hold no JSON object, such as a record a killed ask cut short); `cos distill` reads it; exits "
             "1 when a profile, a log or a memory file cannot be read")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",

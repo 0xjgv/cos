@@ -294,16 +294,16 @@ def new(name, description, harness, globally=False):
 
 
 def entries(log):
-    """The log's records, each line that holds a JSON object, and how many other lines it skipped: a line cut short by a
-    killed ask, or any other (bytes that are not UTF-8 included). cos evidence skips them too, so one lost record never
+    """The log's records, each line that holds a JSON object in UTF-8, and how many other non-blank lines it skipped: a
+    line cut short by a killed ask, or any other. cos evidence skips them too, so one lost record never
     hides the rest from a thread, tidy or the report."""
     found, skipped = [], 0
-    for line in log.read_bytes().splitlines() if log.exists() else []:
+    for line in log.read_bytes().split(b"\n") if log.exists() else []:
         if not line.strip():
             continue
         try:
-            e = json.loads(line)
-        except ValueError:
+            e = json.loads(line.decode())
+        except (ValueError, RecursionError):
             e = None
         if isinstance(e, dict):
             found.append(e)
