@@ -518,7 +518,10 @@ EOF
 )\"" "git --no-pager log -1 --grep='gh pr merge 7'" "git -P log -1 --grep='gh pr merge 7'" \
            "grep -e '--pre' -e 'gh pr merge 7' README.md" \
            "if grep -q 'gh pr merge 7' README.md; then echo present; fi" \
-           "while grep -q 'gh pr merge 7' f; do echo waiting; done"; do
+           "while grep -q 'gh pr merge 7' f; do echo waiting; done" "rg -F -- 'gh pr merge 7' README.md" \
+           "git commit -m 'document gh pr merge 7' -- README.md" "(cat <<'DOC')
+Document gh pr merge 7 here
+DOC" 'echo "Document gh pr merge 7: `echo \`\"echo\" sample\``"'; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.

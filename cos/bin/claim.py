@@ -275,6 +275,7 @@ def bodies(lines):
     their close; read them when an agent merges that way."""
     text, inside, stack, ends, i = "\n".join(lines), {}, [""], [], 0
     starts = [*itertools.accumulate((len(line) + 1 for line in lines), initial=0)]  # each line's offset in text
+    owner = lambda: sum(s in ("$(", "`") for s in stack)  # the command substitution a << or newline is in
     while True:
         m = SYNTAX.search(text, i)
         if not m:
@@ -282,15 +283,15 @@ def bodies(lines):
         i, top = m.end(), stack[-1]
         if top == '"' and m[0] not in ('"', "`", "$(") and m[0][0] != "\\":
             i = m.start() + 1  # text in double quotes: read on past its first character
-        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top == "(":
+        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top in ("(", "$("):
             stack.pop()
         elif m[0] in ('"', "`", "$(", "("):
-            stack.append(m[0][-1])
+            stack.append(m[0])
         elif m[0].startswith("<<"):
-            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2]), len(stack)))
-        elif m[0] == "\n" and ends and any(e[3] != len(stack) for e in ends):
-            inside[None], ends = True, []  # a newline in another substitution than its <<: unread, so not inert
+            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2]), owner()))
         elif m[0] == "\n" and ends:
+            if any(e[3] != owner() for e in ends):
+                inside[None] = True  # a newline in another command substitution than its <<: commands() denies
             k = bisect.bisect(starts, m.start())  # the next line
             for tabs, end, expands, _ in ends:  # a line's heredocs take their bodies in turn
                 close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
@@ -506,8 +507,9 @@ def substitutions(text, quotes=True):
                 if not depth:
                     end = p.start()
                     break
-            # bash drops a backslash before $, ` or \ in backticks before it runs them: `echo \`date\``
-            runs.append(re.sub(r"\\([$`\\])", r"\1", text[i:end]) if m[0] == "`" else text[i:end])
+            # bash drops a backslash before $, ` or \ in backticks (" too in double quotes) before it runs them
+            runs.append(re.sub(r'\\([$`\\"])' if double else r"\\([$`\\])", r"\1", text[i:end]) if m[0] == "`"
+                        else text[i:end])
             outer += [text[start:m.start()], "$_"]
             start = i = end + 1
 
@@ -539,7 +541,7 @@ def commands(text):
 def option_in(word, options):
     """Whether word is one of options: a long one by any prefix of it (git takes --ed for --edit), a short one in a
     cluster (-em)."""
-    if word.startswith("--"):
+    if word.startswith("--") and word != "--":
         return any(o.startswith(word.split("=", 1)[0]) for o in options if o.startswith("--"))
     return word.startswith("-") and any(o[1] in word[1:] for o in options if len(o) == 2)
 

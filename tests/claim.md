@@ -93,7 +93,12 @@ and a quoted heredoc's body `cat` writes,
 a substitution there included.
 So too `git commit -F -` with an unquoted heredoc's body without a substitution and `git commit -m "$(cat <<'EOF' ...)"` as Claude Code writes a commit message.
 So too one command of each of `cd`, `git add`, `status`, `diff`, `log`, `show` and `blame`, `head`, `tail`, `wc`, `egrep`, `fgrep`, `ls`, `true` and `:`.
-So too `git --no-pager log` and `git -P log`, a `grep` whose pattern is `--pre`, and a `grep` in an `if` or `while` condition with an `echo` body.
+So too `git --no-pager log` and `git -P log`,
+a `grep` whose pattern is `--pre`,
+and a `grep` in an `if` or `while` condition with an `echo` body,
+a `--` before `rg`'s or `git commit`'s files,
+a heredoc `cat` reads in a `( )` group,
+and backticks nested in a double-quoted backtick body with an escaped `"`.
 It lets a test script `bash` runs beside a `gh` that does not merge (`bash tests/claim.sh && gh pr checks 7`) and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
 The guard denies a pattern kill with its own reason,
