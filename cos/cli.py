@@ -737,11 +737,11 @@ HELP = (
             "malformed list fails",
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at a commit making the same change to "
-            "the PR's base commit (a clean base merge since), printed as `independent review: <teammate> <thread> "
-            "(<model>) at <sha7>` (README's Independent review)",
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit followed only by "
+            "clean merges of the PR's base commit, printed as `independent review: <teammate> <thread> (<model>) at "
+            "<sha7>` (README's Independent review)",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
-            "<actor>: <reason>`; a waiver any lead (an actor with a task of its name) set last, or a blank one, fails",
+            "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (

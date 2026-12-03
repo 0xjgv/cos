@@ -14,13 +14,13 @@ an answer by a model of no known family (`auto`) and a `design-advisor`'s answer
 which is no review;
 it passes a `reviewer`'s answer by another family at the PR head with an `independent review: <teammate> <thread> (<model>) at <sha7>` line;
 a task whose `model` names no family takes its `harness`'s: an `opus` lead on `claude:opus:high` is refused a `claude-opus-5-5` answer, a codex lead a `gpt` one while a `reviewer-claude`'s passes, an `agy` lead on gemini a gemini one, and an `agy` lead on another model has no family and is refused.
-In a git worktree whose PR base commit (`baseRefOid`) moved,
-an answer at an older head passes when the head is a clean merge of that base since,
-and is refused when the merge holds an edit of its own,
-when the head adds a commit of the lead's own (also when the local `origin/main` holds it),
+In a git worktree whose PR base commit (`baseRefOid`) moved, an answer at an older head passes when only clean merges of that base follow it on the head's first-parent line: one merge, two (the second of a base edit two lines below the change) and one of a base commit older than the PR's;
+it is refused when a merge holds an edit of its own (a line added, or a space dropped from the reviewed line) or commits its conflict,
+when a merge is of a branch the base lacks (which the local `origin/main` holds),
+when the head adds a commit of the lead's own,
+at the head or under a base merge,
 when the base commit is not in the worktree,
 or when the head dropped the reviewed commit.
-The chief's `review_waived` passes with a `review waived by <actor>: <reason>` line (the fixture's task carries one, so the other cases pass on it);
-one the lead set last, after the chief's, one another lead set (an actor the ledger knows as a task), and the chief's with a blank reason are refused with the missing review.
-The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does, and the `ledger` stub shows a second task, `b`, when a case writes it.
+The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it); one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason are refused with the missing review.
+The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 With a `check` field it refuses a PR head with no `cos check` log, a red log and a log for another command, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line; a log `cos check` itself wrote passes, end to end.
