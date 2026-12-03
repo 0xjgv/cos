@@ -36,3 +36,8 @@ and a request moves todo to done directly but never to review.
 A request's status and owners are derived, never written.
 An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one with no done child task is the chief's (an answered ask alone hands it back), else it is done.
 `ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.
+`--when` stores a request's terms, its spaces collapsed, on a promise or a human's request, and refuses with `bad_when`, writing nothing, a term that is no term, an unknown local task, a request ID, no term and a bad time;
+`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term, and on a request that fired (an item keyed `fired:<req>`), which may still clear it.
+A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
+fired, it waits on the driver, then is the chief's once answered, its `when` kept;
+a done child closes it and a cleared `when` hands it to the chief.

@@ -26,5 +26,5 @@ a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument
 a lead (`LEDGER_DIR` without `COS_ROLE=chief`) and a chief without `LEDGER_DIR` file nothing, not even in the git repository of the hook's cwd;
 a `ledger` that hangs ends the hook within 4.5 s with a `timed out` line in the `hook.log` beside the ledger, and a reply the hook cannot read (not JSON, a list, no `task`, `null`) leaves a `bad reply` line there and prints nothing.
 Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface;
-`cos.md`'s Requests section has the chief file each promise with `ledger request --promise`, a held start's included, and every `ledger` command it names parses under ledger's own parser.
+`cos.md`'s Requests section has the chief file each promise with `ledger request --promise --when "<terms>"` and give one a trigger with `ledger set <req> when=`, a held start's firing on `queue<5`, and every `ledger` command it names parses under ledger's own parser.
 Each event run twice at once, as a Claude chief whose own settings carry cos's hooks beside its `--settings` runs them: a push subscribes once, both guards deny, a `SessionEnd` leaves one mark.

@@ -16,10 +16,16 @@ from .. import __version__
 from . import model
 from .store import Store, Corrupt
 
-# By its path: a human.py earlier on sys.path (PYTHONPATH) must not stand in for the check.
-_spec = importlib.util.spec_from_file_location("human", Path(__file__).resolve().parents[1] / "bin" / "human.py")
-human = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(human)
+
+def _sibling(name):
+    """cos/bin/<name>.py by its path: one earlier on sys.path (PYTHONPATH) must not stand in for it."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "bin" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+human, when = _sibling("human"), _sibling("when")
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
@@ -88,6 +94,20 @@ def value_of(t, key):
     return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
 
 
+def checked_when(s, text):
+    """text's terms written as the ledger keeps them, once each parses and each local task term names a task here."""
+    try:
+        terms = when.parse(text)
+    except ValueError as exc:
+        raise Refuse("bad_when", str(exc)) from None
+    for t in terms:
+        if t.kind == "task" and t.value[0] is None:
+            tid = t.value[1]
+            need(tid in s.tasks and not model.is_request(s.tasks[tid]), "bad_when",
+                 f"Unknown task: {tid}. A term names a task here, or <ledger>/<task> for another ledger's.")
+    return " ".join(t.text for t in terms)
+
+
 def mark_seen(store, actor, items):
     ns = [i["n"] for i in items if i["status"] == "answered" and i["from"] == actor and not i["seen"]]
     if ns:
@@ -123,7 +143,8 @@ def cmd_request(store, a):
         need(tid not in s.tasks, "task_exists", f"Task {tid} exists.")
         return {"kind": "new", "task": tid, "title": title, "lead": None,
                 "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
-                           **({"key": a.key} if a.key else {})}}
+                           **({"key": a.key} if a.key else {}),
+                           **({"when": checked_when(s, a.when)} if a.when is not None else {})}}
     e = write(store, a.actor, build)
     if found:
         e = {**found[0], "existing": True}
@@ -150,6 +171,13 @@ def cmd_set(store, a):
         if "kind" in fields:
             need((fields["kind"] == "request") == model.is_request(t), "bad_kind",
                  "Only ledger request sets kind=request, and a request keeps it.")
+        if "when" in fields:
+            need(model.is_request(t), "bad_when", "when is a request's field; a task waits with wait_for.")
+        if fields.get("when"):
+            if item := model.fired(a.task, [i for i in s.items.values() if i["task"] == a.task]):
+                raise Refuse("bad_when", f"{a.task} fired already (#{item['n']}) and never fires again; file the new "
+                                         "trigger with ledger request --promise --when.")
+            fields["when"] = checked_when(s, fields["when"])
         req = fields.get("request")
         if req:
             need(req in s.tasks, "bad_request", f"Unknown request: {req}.")
@@ -300,7 +328,9 @@ def cmd_board(store, a):
     counts = Counter(i["to"] for i in s.inbox())
     views = model.request_views(s)
     requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **views[t["id"]],
-                 "created": t["created"], "updated": t["updated"]} for t in s.tasks.values() if model.is_request(t)]
+                 "created": t["created"], "updated": t["updated"],
+                 **({"when": t["fields"]["when"]} if t["fields"].get("when") else {})}
+                for t in s.tasks.values() if model.is_request(t)]
     requests = [r for r in requests if a.all or r["status"] not in model.ENDED]
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
     lines += [f"{r['id']:<24} {r['state']:<8} {r['lead'] or '-':<16} {r['asks']:<4} {r['updated']:<20} {r['title']}"
@@ -309,8 +339,9 @@ def cmd_board(store, a):
     lines.append("requests:" + ("" if requests else " none"))
     for owner in sorted({", ".join(r["owner"]) or "-" for r in requests}):
         lines.append(f"  {owner}:")
-        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}" for r in requests
-                  if (", ".join(r["owner"]) or "-") == owner]
+        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}"
+                  + (f"  when {r['when']}" if r["status"] == "held" else "")
+                  for r in requests if (", ".join(r["owner"]) or "-") == owner]
     data = {"tasks": rows, "requests": requests, "inbox": counts, "head": s.head}
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
@@ -481,6 +512,8 @@ def parser():
     add("request", cmd_request, "file a human's request (or with --promise the chief's own) as task req-<seq>",
         A("text", help="its text, after --; - reads it from stdin"),
         A("--promise", action="store_true", help="a promise the chief made"),
+        A("--when", metavar="TERMS", help="held until every term holds, then fired to the chief once (cos promises): "
+                                          "<task>, <ledger>/<task>, <PR url>, <UTC time>, queue<N, leads<N, load<N"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
         A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",

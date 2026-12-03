@@ -652,6 +652,81 @@ class Ledger(unittest.TestCase):
         self.assertEqual(([t["id"] for t in self.json("board")["tasks"]], self.requests()["req-4"]["status"]),
                          (["x"], "pending"))
 
+    def test_request_when_holds_its_terms_and_refuses_a_bad_one(self):
+        self.run_l("new", "build", "Build it")
+        terms = "build https://github.com/o/r/pull/7 2026-12-03T15:00Z queue<5 leads<10 load<8 cos-y/qa"
+        rid = self.request("Write the docs", "--promise", "--when", terms.replace(" ", "  "))["task"]
+        self.assertEqual(self.json("show", rid)["fields"], {"kind": "request", "from": "chief", "text": "Write the docs",
+                                                             "when": terms})
+        # A human's request can wait on a trigger too.
+        mine = self.request("Release when it merges", "--when", "https://github.com/o/r/pull/7")["task"]
+        self.assertEqual(self.json("show", mine)["fields"]["from"], "human")
+        written = len(self.log())
+        for bad, why in (("soon", "soon"), ("nope", "Unknown task: nope"), (rid, f"{rid} is a request"),
+                         ("", "no term"), ("build 2026-13-03T15:00Z", "2026-13-03T15:00Z")):
+            r = self.run_l("request", "--promise", "--when", bad, "--json", "--", "x", ok=False)
+            got = json.loads(r.stderr)
+            self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), bad)
+            self.assertIn(why, got["message"])
+        self.assertEqual(len(self.log()), written)
+
+    def test_set_when_arms_changes_or_clears_a_requests_trigger(self):
+        self.run_l("new", "build", "Build it")
+        rid = self.request("Write the docs", "--promise")["task"]
+        self.run_l("set", rid, "when=build  queue<5")
+        self.assertEqual(self.json("show", rid)["fields"]["when"], "build queue<5")
+        self.run_l("set", rid, "when=load<4")
+        self.assertEqual(self.json("show", rid)["fields"]["when"], "load<4")
+        self.run_l("set", rid, "when=")
+        self.assertNotIn("when", self.json("show", rid)["fields"])
+        written = len(self.log())
+        for task, pair, why in (("build", "when=load<4", "when is a request's field"),
+                                (rid, "when=nope", "Unknown task: nope"), (rid, "when=load>4", "load>4")):
+            r = self.run_l("set", task, pair, "--json", ok=False)
+            got = json.loads(r.stderr)
+            self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), pair)
+            self.assertIn(why, got["message"])
+        self.assertEqual(len(self.log()), written)
+        # A fired trigger never fires again, so arming it again would hold the promise for nothing.
+        self.run_l("set", rid, "when=load<4")
+        self.run_l("ask", rid, f"FIRED {rid}: Write the docs (when load<4)", "--key", f"fired:{rid}", who="cos")
+        r = self.run_l("set", rid, "when=load<8", "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "bad_when")
+        self.assertIn(f"{rid} fired already", json.loads(r.stderr)["message"])
+        self.run_l("set", rid, "when=")
+
+    def test_a_request_with_when_is_held_by_cos_until_it_fires(self):
+        def view(rid):
+            r = self.requests()[rid]
+            return r["status"], r["owner"]
+        rid = self.request("Write the docs", "--promise", "--when", "2026-12-03T15:00Z")["task"]
+        self.assertEqual((view(rid), self.requests()[rid]["when"]), (("held", ["cos"]), "2026-12-03T15:00Z"))
+        self.assertIn(f"  cos:\n    {rid}      held     Write the docs  when 2026-12-03T15:00Z\n", self.run_l("board").stdout)
+        # An open ask, or a live child, comes first, as on any request; once they end it is held again.
+        self.run_l("ask", rid, "Which docs?", "--to", "human")
+        self.assertEqual(view(rid), ("waiting", ["human"]))
+        self.run_l("answer", str(self.log()[-1]["seq"]), "the API's", who="human")
+        self.assertEqual(view(rid), ("held", ["cos"]))
+        self.run_l("new", "docs", "Docs", "--lead", "ana")
+        self.run_l("set", "docs", f"request={rid}")
+        self.assertEqual(view(rid), ("working", ["ana"]))
+        self.run_l("set", "docs", "state=dropped")
+        self.assertEqual(view(rid), ("held", ["cos"]))
+        # Fired: its item waits on the driver, and answered, the request is the chief's, its when kept.
+        self.run_l("ask", rid, f"FIRED {rid}: Write the docs", "--key", f"fired:{rid}", who="cos")
+        self.assertEqual(view(rid), ("waiting", ["driver"]))
+        self.run_l("answer", str(self.log()[-1]["seq"]), "started docs-2")
+        self.assertEqual((view(rid), self.requests()[rid]["when"]), (("pending", ["chief"]), "2026-12-03T15:00Z"))
+        # A done child closes it, armed or not; a cleared when hands it to the chief.
+        done = self.request("Ship it", "--promise", "--when", "load<4")["task"]
+        self.run_l("new", "ship", "Ship", "--lead", "bo")
+        self.run_l("set", "ship", f"request={done}", "state=active")
+        self.run_l("set", "ship", "state=done")
+        self.assertEqual(view(done), ("done", []))
+        cleared = self.request("Rerun it", "--promise", "--when", "load<4")["task"]
+        self.run_l("set", cleared, "when=")
+        self.assertEqual(view(cleared), ("pending", ["chief"]))
+
     def test_update_points_at_cos(self):
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
         for argv in (("update",), ("update", "v0.6.0")):
