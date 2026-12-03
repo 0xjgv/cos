@@ -258,22 +258,26 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def where(cwd):
-    """This session's machine (its Reason person: machine.json's, else reason-network who's), its Rex pane (REX_BLOCK)
-    and its real cwd, for its PR entries: the orchestrator delivers each wake through that machine's cos-actions."""
+def person():
+    """This machine's Reason person: machine.json's, else reason-network who's, else ""."""
     try:
-        person = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
+        found = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
     except (OSError, ValueError, AttributeError):
-        person = None
-    if not (isinstance(person, str) and person):
+        found = None
+    if not (isinstance(found, str) and found):
         reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
         try:
-            person = json.loads(subprocess.run([reason, "who", "--json"], capture_output=True, text=True, timeout=10,
+            found = json.loads(subprocess.run([reason, "who", "--json"], capture_output=True, text=True, timeout=10,
                                                stdin=subprocess.DEVNULL).stdout).get("person")
         except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
-            person = None
-    return {"person": person if isinstance(person, str) else "", "pane": os.environ.get("REX_BLOCK") or "",
-            "cwd": os.path.realpath(cwd)}
+            found = None
+    return found if isinstance(found, str) else ""
+
+
+def where(cwd):
+    """This session's machine (its Reason person), its Rex pane (REX_BLOCK) and its real cwd, for its PR entries: the
+    orchestrator delivers each wake through that machine's cos-actions."""
+    return {"person": person(), "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd)}
 
 
 def subscribed(conv, statuses, timeout):

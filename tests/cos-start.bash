@@ -1,0 +1,327 @@
+# Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
+# temp dir, stub ingress and repo.
+set -euo pipefail
+unset LEDGER_DIR LEDGER_AS
+PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
+
+root=$(cd "$(dirname "$0")/../cos" && pwd)
+# A Claude lead's terms: its harness preface, lead.md under its parent's address, then the lead profile's terms (PROFILE.md,
+# its Claude overlay, LEAD.md) and the files it inlines; in its settings cos's merge guard and, on SessionStart, cos
+# terms, which compares the terms it would render now with COS_TERMS, the terms file's digest.
+lead_terms() {
+  cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
+  local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
+  for f in PROFILE.md on-claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
+  sed "${fill[@]}" "$root/agents/profiles/lead/LEAD.md"
+  awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
+}
+guarded() { jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
+  .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}]' <<<"$1"; }
+digest() { shasum -a 256 <"$1" | cut -c 1-16; }
+# cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
+# tasks/<task>.json): cos terms --hook on the digest of the terms file cos start wrote prints nothing, and on another it
+# names a file under the state root of the lead's ledger (LEDGER_DIR's parent, as for cos claim-hook) holding the same
+# bytes.
+hook() { COS_ROLE=lead LEDGER_AS=$1 COS_TERMS=$2 "$root/bin/terms.py" --hook </dev/null; }
+same_terms() {
+  local d dir
+  d=$(digest "$2") dir=$(cd "$(dirname "$LEDGER_DIR")" && pwd -P)/.sessions/terms
+  [[ -z $(hook "$1" "$d") ]] && grep -qF -- "read $dir/$d.md in full" <(hook "$1" 0123456789abcdef) && cmp -s "$dir/$d.md" "$2"
+}
+tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
+tmp=$(cd "$tmp_raw" && pwd -P)
+ingress=
+trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
+# else sent is logged, so a start that sends to Restate fails. It exits when its stdin, a FIFO this shell holds open
+# as fd 9, closes: when this test dies, by SIGKILL too.
+mkfifo "$tmp/hold"
+exec 9<>"$tmp/hold"
+python3 -c 'import http.server, json, os, sys, threading
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+class Ingress(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path == "/query":
+            rows = os.path.join(os.path.dirname(sys.argv[1]), "query.json")
+            data = open(rows, "rb").read() if os.path.exists(rows) else b"{\"rows\": []}"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        with open(sys.argv[1], "a") as log:
+            log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"), "body": json.loads(body)}) + "\n")
+        self.send_response(202)
+        self.end_headers()
+        self.wfile.write(b"{}")
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
+print(server.server_port, flush=True)
+server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" <"$tmp/hold" 9>&- &
+ingress=$!
+for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
+export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")
+
+mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
+cat >"$tmp/bin/ledger" <<'SH'
+#!/bin/sh
+case "$1" in
+  new) [ "$2 $4" = "--lead --" ] || exit 2
+       [ -e "$STUB/tasks/$5" ] && { echo "ledger: Task $5 exists." >&2; exit 1; }
+       echo todo >"$STUB/tasks/$5" ;;
+  show) [ -e "$STUB/ledger-down" ] && exit 1
+        [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
+        [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
+        printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
+  board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
+         [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
+         [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+  inbox) echo '[]'; exit 0 ;;
+esac
+echo "ledger $*" >>"$STUB/log"
+f="$STUB/tasks/$2.json"
+[ -e "$f" ] || exit 0
+case "$1" in
+  set) shift 2
+       for kv in "$@"; do
+         jq --arg k "${kv%%=*}" --arg v "${kv#*=}" '.fields[$k] = $v' "$f" >"$f.new" && mv "$f.new" "$f"
+       done ;;
+  say) jq --arg t "$3" '.history += [{kind: "say", seq: 99, at: "T", actor: "driver", text: $t}]' "$f" >"$f.new" &&
+         mv "$f.new" "$f" ;;
+esac
+SH
+cat >"$tmp/bin/wt-impl" <<'SH'
+#!/bin/sh
+echo "wt-impl $* in $PWD" >>"$STUB/log"
+[ -e "$STUB/wt-down" ] && { echo "wt: fetch origin/$1 failed" >&2; exit 1; }
+# STUB/wt-branch: the name resolves to that branch, as wt-impl does a Linear ID.
+b=$1; [ -e "$STUB/wt-branch" ] && b=$(cat "$STUB/wt-branch")
+wt="$PWD/.worktrees/$b"
+[ -d "$wt" ] || git worktree add -q -b "$b" "$wt" >&2 || exit 1
+# As wt-impl does: copy the root's untracked files .worktreeinclude matches when missing or older.
+[ -f .worktreeinclude ] && git ls-files --others --ignored --exclude-from=.worktreeinclude | while IFS= read -r f; do
+  [ -e "$wt/$f" ] && [ ! "$f" -nt "$wt/$f" ] && continue
+  cp "$f" "$wt/$f"
+done
+echo "$wt"
+SH
+cat >"$tmp/bin/rex-agents" <<'SH'
+#!/bin/sh
+# status --all lists $STUB/workers, "<name> [<owner hash>]" lines; launch and
+# resume add one owned by the calling conversation.
+me=$(printf '%s' "claude-code:${CLAUDE_CODE_SESSION_ID:-}" | shasum -a 256 | cut -c 1-16)
+if [ "$1" = status ]; then
+  jq -Rn '{workers: [inputs | split(" ") | {name: .[0], owner: (.[1] // "")}]}' "$STUB/workers"; exit
+fi
+[ "$1 $2" = "resume --help" ] && { echo "  --with WORKER"; echo "  --new-session [LABEL]"; exit; }
+if [ "$1 $2" = "launch --help" ]; then
+  echo "  --task-file PATH"
+  [ -e "$STUB/old-rex" ] || echo "  --append-system-prompt-file FILE"
+  [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-settings" ] || echo "  --settings JSON"
+  [ -e "$STUB/old-rex" ] || [ -e "$STUB/no-config" ] || echo "  --config KEY=VALUE"
+  exit
+fi
+# $STUB/argv gets each call whole; $STUB/log gets it without the pane cos aims it at.
+echo "rex-agents $*" >>"$STUB/argv"
+while [ "$1" = --session ] || [ "$1" = --block ]; do shift 2; done
+echo "rex-agents $*" >>"$STUB/log"
+# $STUB/config gets the CLAUDE_CONFIG_DIR each launch and resume runs with: rex-agents gives a Claude worker its
+# caller's when no --env names one.
+case $1 in launch|resume) echo "${CLAUDE_CONFIG_DIR:-none}" >>"$STUB/config" ;; esac
+# $STUB/launch.jsonl gets each launch's argv as JSON: echo in sh turns a backslash in an argument into an escape.
+[ "$1" = launch ] && jq -nc '$ARGS.positional' --args -- "$@" >>"$STUB/launch.jsonl"
+if [ "$1" = resume ]; then
+  echo "resume as ${CLAUDE_CODE_SESSION_ID:-}" >>"$STUB/resumed-as"
+  n=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
+  [ -e "$STUB/resumable" ] || { echo "rex-agents: No record for worker $n at /x/$n.json; yours: none" >&2; exit 1; }
+  echo "$n $me" >>"$STUB/workers"; exit 0
+fi
+[ -e "$STUB/launch-down" ] && { echo "rex-agents: error: Rex is down" >&2; exit 1; }
+while [ $# -gt 0 ]; do
+  [ "$1" = --name ] && echo "$2 $me" >>"$STUB/workers"
+  [ "$1" = --env ] && printf '%s\n' "$2" >>"$STUB/env"
+  shift
+done
+echo '{"name": "x"}'
+SH
+cat >"$tmp/bin/rex" <<'SH'
+#!/bin/sh
+# Sessions in $STUB/rex.json: [{session_id, label, windows: [{layers: [{layout, blocks: [{block_id, label}]}]}]}].
+# A pane's size is $STUB/size (columns and rows, as a client sized it), else Rex's 80x24 with no desired size.
+[ "$1 $2 $3" = "--autostart=false --timeout 8s" ] || exit 2
+shift 3
+echo "rex $*" >>"$STUB/rex-log"
+db=$STUB/rex.json
+[ -e "$db" ] || echo '[]' >"$db"
+case $1 in
+  ls) jq '{sessions: map({session_id, label})}' "$db" ;;
+  session) jq -e --arg t "$3" 'first(.[] | select(.session_id == $t or any(.windows[].layers[].blocks[]; .block_id == $t)))' "$db" && exit
+    echo "Error: session target \"$3\" not found" >&2; exit 3 ;;
+  block) [ "$2" = call ] || exit 2
+    [ "$7" = size ] || exit 2
+    [ -e "$STUB/size" ] && cat "$STUB/size" || echo '{"columns": 80, "rows": 24, "desired": []}' ;;
+  api) cat >>"$STUB/rex-api" ;;
+  *) exit 2 ;;
+esac
+SH
+cat >"$tmp/bin/gh" <<'SH'
+#!/bin/sh
+[ $# -eq 0 ] && { echo "gh help"; exit; }
+for a; do :; done
+[ "$a" = tok ] && { echo "tok=${GH_TOKEN:-}"; exit; }
+if [ "$1 $2" = "auth token" ]; then
+  [ "$3 $4" = "--user o" ] && [ -e "$STUB/owner-login" ] && echo owner-tok
+  exit
+fi
+if [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ]; then
+  echo "GraphQL: Could not resolve to a Repository" >&2; exit 1
+fi
+if [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-flip" ]; then  # OPEN at the first read, MERGED after
+  [ -e "$STUB/pr-flipped" ] && echo MERGED || { touch "$STUB/pr-flipped"; echo OPEN; }; exit
+fi
+[ "$1 $2" = "pr view" ] && { [ -e "$STUB/pr-merged" ] && echo MERGED || echo OPEN; }
+SH
+cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
+#!/bin/sh
+[ "$1 $2" = "who --json" ] || exit 0
+# r's own conversation: live elsewhere only while TMP/elsewhere exists (Reason runs with a stripped environment).
+if [ "${CLAUDE_CODE_SESSION_ID:-}" = conv-r ]; then
+  [ -e "TMP/elsewhere" ] && echo '{"sessions": [{"is_me": true, "status": "active", "address": "me/far", "since": 1}]}' ||
+    echo '{"sessions": []}'
+  exit 0
+fi
+[ -e "$STUB/no-reason" ] && exit 1
+# An Antigravity session is is_me only when Reason is told its agent and conversation.
+if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+  [ "${REASON_NETWORK_AGENT:-} ${REASON_NETWORK_SESSION:-}" = "antigravity $ANTIGRAVITY_CONVERSATION_ID" ] &&
+    echo '{"sessions": [{"address": "me/agy-chief", "is_me": true}]}' || echo '{"sessions": []}'
+  exit 0
+fi
+[ "${CLAUDE_CODE_SESSION_ID:-}" = sid-b ] && me=me/second || me=me/cos-chief-home
+echo "{\"sessions\": [{\"address\": \"me/other\"}, {\"address\": \"$me\", \"is_me\": true}]}"
+SH
+sed -i.bak "s#TMP/elsewhere#$tmp/elsewhere#" "$tmp/home/.reason/bin/reason-network" && rm "$tmp/home/.reason/bin/reason-network.bak"
+chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
+: >"$tmp/workers"
+export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
+export CLAUDE_CODE_SESSION_ID=chief-conv REX_BLOCK=block:chief
+# The lead profile, every start's default, needs the pstack plugin in the lead's Claude Code config.
+pstack="$tmp/plug ins/pstack/1.0"
+mkdir -p "$pstack/skills/poteto-mode" "$pstack/docs/harness" "$HOME/.claude/plugins"
+skill_line='SKILL BODY: follow the playbook.'
+adapter_line='ADAPTER BODY: Task is Agent.'
+printf -- '---\nname: poteto-mode\n---\n%s\n' "$skill_line" >"$pstack/skills/poteto-mode/SKILL.md"
+printf '%s\n' "$adapter_line" >"$pstack/docs/harness/claude-code.md"
+jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
+  {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+memory="$HOME/.local/state/cos/profiles/lead/memory"
+psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true},\"autoMemoryDirectory\":\"$memory\"}"
+psettings=$(guarded "$psettings")
+
+repo="$tmp/my repo"
+git init -q -b main "$repo"
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+printf 'Do the thing.\n' >"$tmp/brief a.md"
+printf 'Do the other thing.\n' >"$tmp/brief b.md"
+sha=cos-$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$root/__init__.py")
+[[ $sha =~ ^cos-[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no cos version: $sha"
+
+start() {
+  local lead=$1; shift
+  "$root/bin/cos-start" "$lead" --repo "$repo" --branch "feat-$lead" --title "Lead $lead" \
+    --brief "$tmp/brief $lead.md" --done "PR green, 0 threads" "$@"
+}
+refuses() {
+  local label=$1 want=$2 got status=0; shift 2
+  rm -f "$tmp/log"
+  got=$("$root/bin/cos-start" "$@" 2>&1 >/dev/null) || status=$?
+  [[ $status -eq 1 ]] || fail "$label: exited $status"
+  [[ $got == "$want" ]] || fail "$label: stderr '$got', want '$want'"
+  [[ ! -e $tmp/log ]] || fail "$label: ran $(cat "$tmp/log")"
+}
+worktrees() { git -C "$repo" worktree list | wc -l | tr -d ' '; }
+ok_args=(--repo "$repo" --branch feat-a --title T --brief "$tmp/brief a.md" --done D)
+
+# Other tasks' lessons, in this ledger, a sibling one and distill's outcomes, that no lead's brief or terms may hold.
+seed_ledgers() {
+  mkdir -p "$LEDGER_DIR" "$tmp/state/cos-sibling" "$tmp/state/distill"
+  for l in "$LEDGER_DIR" "$tmp/state/cos-sibling"; do
+    jq -nc --arg r "$repo" '{v: 3, seq: 1, at: "2026-11-01T00:00:00Z", kind: "set", task: "other", fields: {repo: $r}},
+      {v: 3, seq: 2, at: "2026-11-02T00:00:00Z", kind: "say", task: "other", actor: "other", text: "lesson: SENTINEL-OTHER-TASK was wrong -> right"}' >"$l/events.jsonl"
+  done
+  printf '%s\n' '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"lesson","ledger":"cos-chief","seq":2,"task":"other","created":"2026-11-01T00:00:00Z","said":"2026-11-02T00:00:00Z","cause":"sentinel-cause"}' \
+    '{"v":1,"at":"2026-11-03T00:00:00Z","kind":"pr","cause":"sentinel-cause","pr":"https://github.com/o/r/pull/9","state":"open","code":true}' >"$tmp/state/distill/outcomes.jsonl"
+}
+no_sentinel() { local label=$1; shift; ! grep -qF -e SENTINEL-OTHER-TASK -e sentinel-cause "$@" || fail "$label"; }
+
+chief_tab() { jq -n --argjson extra "${1:-[]}" '
+  def col: if length == 1 then {block_id: .[0].block_id}
+    else {split: {direction: "vertical", ratio: 0.5, before: {block_id: .[0].block_id}, after: (.[1:] | col)}} end;
+  [{session_id: "session:c", label: "core", windows: [{layers: [{blocks: ([{block_id: "block:chief", label: "shell"}] + $extra),
+    layout: (if ($extra | length) == 0 then {block_id: "block:chief"}
+      else {split: {direction: "horizontal", ratio: 0.67, before: {block_id: "block:chief"}, after: ($extra | col)}} end)}]}]}]' >"$tmp/rex.json"; }
+
+me=$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)
+playground() { # the caller's leads l0..l<n-1> side by side in one tab of cos-chief-leads, beside the chief's tab
+  chief_tab
+  jq --arg o "$me" --argjson n "$1" '. + [{session_id: "session:pg", label: "cos-chief-leads", windows: [{layers: [{
+    blocks: [range($n) as $i | {block_id: "block:l\($i)", label: "rex-agents:\($o):l\($i)"}],
+    layout: (if $n == 1 then {block_id: "block:l0", rect: [0, 0, 1, 1]} else {split: {direction: "horizontal",
+      ratio: 0.5, before: {block_id: "block:l0", rect: [0, 0, 0.5, 1]}, after: {block_id: "block:l1", rect: [0.5, 0, 0.5, 1]}}} end)}]}]}]' \
+    "$tmp/rex.json" >"$tmp/rex.new" && mv "$tmp/rex.new" "$tmp/rex.json"
+}
+
+addendum="$tmp/addendum.md"
+sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
+codemode_heading=$(head -n 1 "$addendum")
+ends_with_addendum() {
+  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
+}
+
+profile_heading='## Profile: lead'
+
+# The accounts --account picks from.
+accounts() {
+  mkdir -p "$HOME/.claude-work" "$HOME/.claude-spare" "$HOME/.claude-work.bak"
+  echo '{}' >"$HOME/.claude-work/.claude.json"
+  echo '{}' >"$HOME/.claude-work.bak/.claude.json" # a copy, which --account never takes, is no account either
+  # The lead profile needs pstack in each config a lead runs on.
+  for config in "$HOME/.claude-work" "$tmp/chief config"; do
+    mkdir -p "$config/plugins"
+    cp "$HOME/.claude/plugins/installed_plugins.json" "$config/plugins/"
+  done
+}
+# A user profile naming its harness, skills, plugins and memory.
+trial_profile() {
+  mkdir -p "$HOME/.config/cos/profiles/trial" "$HOME/.claude/skills/craft" "$HOME/.claude/skills/other" "$HOME/.claude/skills/agent-browser"
+  touch "$HOME/.claude/skills/craft/SKILL.md" "$HOME/.claude/skills/other/SKILL.md" "$HOME/.claude/skills/agent-browser/SKILL.md"
+  printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\nplugins:\nmemory: ./memory\n---\n## Profile: trial\n' \
+    >"$HOME/.config/cos/profiles/trial/PROFILE.md"
+}
+# Profiles that set the lead's permission mode, one unknown.
+mode_profiles() {
+  mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
+  printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
+  printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
+}
+# The Codex plugin the lead on a Codex harness needs, under CODEX_HOME=$tmp/codex settings, and a stub codex that
+# lists $STUB/codex-plugins.json from $STUB/plugin-cwd.
+codex_plugin() {
+  sol_skill="$tmp/codex settings/plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
+  mkdir -p "$sol_skill/references"
+  printf 'Pstack skill.\n' >"$sol_skill/SKILL.md"
+  printf 'Codex adapter.\n' >"$sol_skill/references/codex-tools.md"
+  cat >"$tmp/bin/codex" <<'SH'
+#!/bin/sh
+[ "$*" = "plugin list --marketplace pstack-claude --json" ] || exit 2
+[ "$(pwd -P)" = "$(cat "$STUB/plugin-cwd")" ] || exit 3
+cat "$STUB/codex-plugins.json"
+SH
+  chmod +x "$tmp/bin/codex"
+}

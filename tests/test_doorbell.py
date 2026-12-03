@@ -82,6 +82,7 @@ class Base(unittest.TestCase):
         self.pane = {"session": "block:c", "block": "block:c"}
         patches = [
             mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
+            mock.patch.object(restart, "now", lambda: self.t),
             mock.patch.object(restart, "screen", lambda pane: self.a.screen()),
             mock.patch.object(restart, "vt", lambda pane: self.a.vt()),
             mock.patch.object(restart, "rex_send", lambda pane, text: self.a.send(text)),
@@ -100,7 +101,8 @@ class Base(unittest.TestCase):
 
     def setUp_without_rejoin(self):
         """setUp's fakes but the real rejoin, for the test of it."""
-        for name, fake in (("sleep", lambda s: setattr(self, "t", self.t + s)), ("screen", lambda pane: self.a.screen()),
+        for name, fake in (("sleep", lambda s: setattr(self, "t", self.t + s)), ("now", lambda: self.t),
+                           ("screen", lambda pane: self.a.screen()),
                            ("vt", lambda pane: self.a.screen()), ("rex_send", lambda pane, text: self.a.send(text)),
                            ("rex_key", lambda pane, key: self.a.key(key))):
             p = mock.patch.object(restart, name, fake)

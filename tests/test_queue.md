@@ -31,8 +31,9 @@ a prompt and a note recorded only;
 a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing),
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
-a missing reason and each agent marker (`ANTIGRAVITY_CONVERSATION_ID` too) refused with nothing written;
-with `tests/fixtures/bin/ps` first on `PATH` (every case's), `claude` or `codex` among its parents with the markers unset or empty, or no terminal, refused by `cos decide` and `--next` with nothing written, and the human's decision recorded with `via: terminal`;
+a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
+with `tests/fixtures/bin/ps` first on `PATH` (every case's), `codex` among its parents with the markers empty refused by `cos decide` and `claude` with them unset refused by `--next`, with nothing written, and the human's decision recorded with `via: terminal`;
+`tests/test_human.py` runs every marker, parent and missing terminal through the check itself.
 `cos queue --next` showing one item in full with the recommended option,
 a reason typed on a skipped item left with it,
 Enter taking it,

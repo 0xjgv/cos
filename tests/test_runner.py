@@ -1,0 +1,117 @@
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+RUNNER = Path(__file__).resolve().parents[1] / "scripts" / "test.py"
+PAIR = """import unittest
+def ran(test):
+    with open("ran.txt", "a") as f:
+        f.write(test.id() + "\\n")
+class PassTests(unittest.TestCase):
+    def test_one(self):
+        ran(self)
+    def test_two(self):
+        ran(self)
+class FailTests(unittest.TestCase):
+    def test_fails(self):
+        self.fail("the failing class's message")
+"""
+# Its EXIT trap runs on SIGTERM, never on SIGKILL; a sleep a broken runner leaks ends in 30 s.
+SLEEPER = "trap 'kill $!; echo trapped >trapped.txt' EXIT\nsleep 30 &\necho $$ >sleeper.pid\nwait\n"
+
+
+def module(cls, tests):
+    """A test module whose one class holds tests passing tests."""
+    return f"import unittest\nclass {cls}(unittest.TestCase):\n" + "".join(
+        f"    def test_{i}(self):\n        pass\n" for i in range(tests))
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+class RunnerTests(unittest.TestCase):
+    def tree(self, files):
+        """A temp root holding the runner as scripts/test.py and files in tests/."""
+        root = Path(tempfile.mkdtemp(prefix="cos-runner-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "scripts").mkdir()
+        (root / "tests").mkdir()
+        shutil.copy(RUNNER, root / "scripts" / "test.py")
+        for name, text in files.items():
+            (root / "tests" / name).write_text(text)
+        return root
+
+    def start(self, root, **kw):
+        runner = subprocess.Popen([sys.executable, "scripts/test.py", "-j", "2"], cwd=root, stdout=subprocess.PIPE,
+                                  text=True, **kw)
+        self.addCleanup(runner.stdout.close)
+        self.addCleanup(lambda: runner.poll() is None and (runner.kill(), runner.wait()))
+        return runner
+
+    def sleeper(self, root):
+        """The pid of tests/sleeper.sh's unit, once it runs."""
+        path, deadline = root / "sleeper.pid", time.monotonic() + 10
+        while not (path.exists() and path.read_text().endswith("\n")):
+            self.assertLess(time.monotonic(), deadline, "the sleeper unit never started")
+            time.sleep(0.05)
+        return int(path.read_text())
+
+    def test_each_class_a_broken_module_and_each_sh_file_run_as_units_and_failures_print(self):
+        root = self.tree({"test_pair.py": PAIR, "test_broken.py": "import no_such_module_here\n",
+                          "ok.sh": "echo fine\n"})
+        run = subprocess.run([sys.executable, "scripts/test.py", "-j", "4"], cwd=root, capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(sorted(re.findall(r"^(ok|FAIL) +[\d.]+s (\S+)$", run.stdout, re.M)),
+                         [("FAIL", "test_broken"), ("FAIL", "test_pair.FailTests"), ("ok", "ok.sh"),
+                          ("ok", "test_pair.PassTests")])
+        self.assertEqual(sorted((root / "ran.txt").read_text().splitlines()),
+                         ["test_pair.PassTests.test_one", "test_pair.PassTests.test_two"])
+        self.assertIn("===== FAIL test_pair.FailTests (exit 1)\n", run.stdout)
+        self.assertIn("the failing class's message", run.stdout)
+        self.assertIn("===== FAIL test_broken (exit 1)\n", run.stdout)
+        self.assertIn("No module named 'no_such_module_here'", run.stdout)
+
+    def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
+        root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),
+                          "test_few.py": module("FewTests", 1), "test_many.py": module("ManyTests", 3)})
+        run = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M),
+                         ["test_durable_x.DurableTests", "z.sh", "test_many.ManyTests", "test_few.FewTests"])
+
+    def test_sigterm_ends_the_running_units_and_prints_the_failures_so_far(self):
+        root = self.tree({"a-fails.sh": "echo a-fails-output\nexit 1\n", "sleeper.sh": SLEEPER})
+        runner = self.start(root)
+        self.assertRegex(runner.stdout.readline(), r"^FAIL +[\d.]+s a-fails\.sh$")
+        sleeper = self.sleeper(root)
+        runner.send_signal(signal.SIGTERM)
+        out = runner.stdout.read()
+        self.assertEqual(runner.wait(10), 130)
+        self.assertIn("===== FAIL a-fails.sh (exit 1)\na-fails-output\n", out)
+        self.assertFalse(alive(sleeper))
+        self.assertTrue((root / "trapped.txt").exists(), "the unit got SIGKILL, not SIGTERM")
+
+    def test_a_kill_of_the_runners_process_group_ends_its_units(self):
+        # As the canary stops a `make test` past its limit: os.killpg on the group make leads.
+        root = self.tree({"sleeper.sh": SLEEPER})
+        runner = self.start(root, process_group=0)
+        sleeper = self.sleeper(root)
+        os.killpg(runner.pid, signal.SIGKILL)
+        runner.wait()
+        deadline = time.monotonic() + 5
+        while alive(sleeper):
+            self.assertLess(time.monotonic(), deadline, "the unit outlived its runner's group")
+            time.sleep(0.05)

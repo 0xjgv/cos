@@ -166,12 +166,6 @@ CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "codex owner" "closed a: $p
 wt-impl rm feat-a in $repo
 ledger set a state=done"
 [[ ! -s $tmp/panes ]] || fail "codex owner: pane left: $(cat "$tmp/panes")"
-task review '.fields.owner = "antigravity:agy-1"'
-echo "lead-a $(hash antigravity:agy-1)" >"$tmp/panes"
-CLAUDE_CODE_SESSION_ID=heartbeat CLAUDECODE=1 closes "antigravity owner" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
-wt-impl rm feat-a in $repo
-ledger set a state=done"
-[[ ! -s $tmp/panes ]] || fail "antigravity owner: pane left: $(cat "$tmp/panes")"
 task review 'del(.fields.owner)'
 refuses "no owner" "cos-close: a: no owner field; record the conversation that launched lead-a: ledger set a owner=claude-code:<id>"
 task review '.fields.owner = "chief-1"'

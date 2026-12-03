@@ -1,0 +1,13 @@
+`tests/cos-start-refuse.sh` (it sources `tests/cos-start.bash`, the stubs and helpers each `tests/cos-start-*.sh` shares, which drops an inherited `*/cos/shims` from PATH so it runs from a lead's shell): `cos start`'s refusals before any change.
+A bad lead name,
+a task filed by `ledger request`,
+a ledger that cannot be read,
+a missing brief,
+a branch named for a wt-impl subcommand,
+a terms file beside the brief without the lead terms,
+a folder outside a git repo,
+a missing `--done` (with the usage, which `--help`, `-h` and no arguments print) and no `LEDGER_DIR` each refuse.
+`COS_QUEUE_MAX` PRs waiting on the human in `cos queue`, read from a stub admin `/query`, refuse the start, named with the rerun line, under `--dry-run` too; a bad cap refuses, and a start under the cap runs.
+An open task in another ledger of the repo that holds the branch refuses the start, named with its ledger, as does the same holder when the start names the repo by a folder in it, and when wt-impl resolves the name to a branch an open task holds (refused before the task's fields are recorded).
+A ledger whose board cannot be read refuses, and a check that crashes names no holder.
+A done task, another repo's task, another branch and the task itself on rerun leave the start free.

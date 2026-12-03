@@ -3,6 +3,7 @@ stub `rex`,
 `rex-agents` and `reason-network`,
 a Claude Code registry and transcripts in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
+a local HTTP server standing in for restate-server's ingress alone (`PR.get` answers each PR's state, and the admin API is a closed port, as on every machine but the orchestrator),
 and the clock patched,
 so nothing real runs.
 Each class at its threshold and nothing below it: a Claude Code lead idle 4 minutes (counted from its last transcript write too) is nudged;
@@ -26,4 +27,12 @@ an unreadable pane keeps its incident and decides nothing, and so does another s
 a lead whose registry cannot be parsed is skipped with one line naming it, its record as it was, and the next lead in its ledger is still nudged.
 A Claude Code lead on a `~/.claude-<name>` account no variable names is read from that dir's registry and transcript.
 A Codex lead is read from its Rex pane: idle nudges it, blocked and a stale working pane go to its chief, and a child record's update is progress; a pane in error 150 s goes to its chief with the pane's message.
-`cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and writes and sends nothing; bad usage is refused.
+An open task with a PR: a PR object that does not list the task's lead (one never read, as when the lead's push went unseen) gets one `PR.subscribe` with `via: ledger`, the lead's address, worktree, this machine's person, its pane and its real cwd, and none once it is listed;
+a lead listed declined or offline, a PR last read merged or closed, and an ended task get none.
+A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
+the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
+A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
+A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
+With no admin API, a missed wake read through the ingress is filed and rung.
+A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task and the no-PR leads are still watched.
+`cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and for a PR task the subscribe or the item for the chief it would send, and writes and sends nothing; bad usage is refused.
