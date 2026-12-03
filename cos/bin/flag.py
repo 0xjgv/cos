@@ -5,8 +5,8 @@ its live Reason address.
 
 cos flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...: files an improvement
 idea for that repo in its suggestion box instead (ledger ask - --to ideas --as flag), keyed idea:<hash of the ledger,
-the sender's <ledger>/<task> and the idea>, and rings no one: the weekly cos distill folds and ranks the box and asks the
-human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is
+the sender's <ledger>/<task> and the idea>, and rings no one: the weekly cos distill folds and ranks the box and asks
+the human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is
 refused (exit 2): the box takes what an agent observed, not a wish.
 
 The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger

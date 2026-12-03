@@ -6,10 +6,10 @@ in cos queue.
 An idea's cause is the slug distill's session gave it (an `idea` row in outcomes.jsonl); one with none is a row of its
 own, idea-<seq>. A row ranks by its distinct sources (the <ledger>/<task> that filed each idea) plus the distinct tasks
 whose lessons carry its cause, then oldest first. Its status is never stored: it comes from the human's latest ask on
-the row, keyed idea-ask:<ledger>:<cause> in the row's ledger, or keyed for a row one of its ideas was in before its cause
-changed (idea-<seq>, or a cause it was given earlier). proposed: no ask; asked: the ask is open; building, later or
-dropped: the human answered it build, later or drop with cos decide (a reject drops it); closed: no ask, and every idea
-answered without one.
+the row, keyed idea-ask:<ledger>:<cause> in the row's ledger, or keyed for a row one of its ideas was in before its
+cause changed (idea-<seq>, or a cause it was given earlier). proposed: no ask; asked: the ask is open; building, later
+or dropped: the human answered it build, later or drop with cos decide (a reject drops it); closed: no ask, and every
+idea answered without one.
 
 A run asks about at most 3 rows, the highest ranked first: proposed ones, and later or dropped ones with new evidence
 (an idea filed after the answer from a new source or with a new evidence path); fewer as cos queue nears COS_QUEUE_MAX
