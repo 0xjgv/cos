@@ -207,6 +207,45 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(self.events(), before)
         self.assertEqual(self.sends(), [])
 
+    def owed(self, ledger):
+        """What claim.owed says waits on ledger's chief."""
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import claim; "
+                f"print(claim.owed({str(ledger)!r}, 'claude-code:conv-chief'))")
+        env = {k: v for k, v in self.env.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout.strip()
+
+    def test_an_idea_goes_in_the_box_and_rings_no_one(self):
+        self.chief(self.cos_x)
+        (self.src / "ev.log").write_text("boom\n")
+        got = self.flag("x", "cache the board", "--idea", "--problem", "board took 9s", "--evidence", "ev.log")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed idea #1 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        [item] = self.items(self.cos_x)
+        sha = git(self.src, "rev-parse", "--short=7", "HEAD")
+        self.assertEqual((item["to"], item["from"], item["status"]), ("ideas", "flag", "open"))
+        self.assertEqual(item["text"], f"IDEA from cos-me/me-probe (claude-code:conv-me) in {self.src} @ feat/probe "
+                                       f"{sha}: cache the board\nproblem: board took 9s\n"
+                                       f"evidence: {shlex.quote(str(self.src / 'ev.log'))}")
+        self.assertTrue(item["key"].startswith("idea:"), item)
+        again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow")
+        self.assertEqual(again.stdout, f"#1 already open in cos-x (key {item['key']}); not rung again\n")
+        self.assertEqual(self.sends(), [])
+        # Nothing nags the chief about it: claim.owed reads only its own items, which a flag is.
+        self.assertEqual(self.owed(self.cos_x), "None")
+        self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #2 in cos-x; rang its chief\n")
+        self.assertEqual(self.owed(self.cos_x), "1 open item in ledger inbox")
+
+    def test_an_idea_with_no_observation_or_a_problem_with_no_idea_is_refused(self):
+        before = self.events()
+        for args, why in ((("x", "cache it", "--idea"), "an idea needs --problem or --evidence"),
+                          (("x", "cache it", "--idea", "--problem", " "), "an idea needs --problem or --evidence"),
+                          (("x", "x breaks", "--problem", "slow"), "--problem goes with --idea")):
+            with self.subTest(args):
+                got = self.flag(*args)
+                self.assertEqual((got.returncode, got.stdout), (2, ""))
+                self.assertIn(why, got.stderr)
+        self.assertEqual(self.events(), before)
+
     def test_a_ledger_refusal_exits_1_with_its_reason(self):
         got = self.flag("x", "x breaks", "--key", "bad key")
         self.assertEqual((got.returncode, got.stdout), (1, ""))
