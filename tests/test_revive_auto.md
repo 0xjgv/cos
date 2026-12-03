@@ -19,3 +19,31 @@ a pending pop-up is not sent once the branch has a PR;
 `tracked()` on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex;
 `branch_has_pr` (stub `gh` and a real repo, through `lead_pr`) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
 `popup` notifies this machine's person and reports a failed send.
+The chief pass runs with `chief.json`, the transcript and the clean-exit mark on disk, and `restart.alive`, the ledger inbox and `rex new` patched.
+A Claude Code chief whose recorded process is dead,
+with no clean-exit mark,
+not live on Reason or in the process table,
+and with an open item to `driver` from a lead filed in or after the second of its transcript's last write when first seen dead,
+is reopened 3 minutes after it is first seen so,
+by `rex new <ledger> --interactive --keep-open -c <cwd> --json -- env COS_CHIEF_REVIVE=1 zsh -c '<line>'`,
+the line `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT=<text> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
+a config `deliver.transcript_home` does not search included,
+and its try is in `chief-revives.json`.
+Each of these reopens nothing: no record,
+a record with no `args` (a cos before 0.15.0),
+a Codex or agy chief,
+a search-term or null conversation,
+a recorded process that runs,
+a clean exit,
+a live Reason session,
+a process running its id,
+an unread Reason or process table,
+an unread inbox,
+no transcript under its recorded config,
+and mail that is answered,
+to someone else,
+from `driver` or from before the second of the transcript's last write.
+Mail filed in the second the chief died counts, and keeps counting after a reopen writes to the transcript and dies before it answers; once the chief is seen live, its next death counts from that death's last write.
+A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
+seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
+and `auto_chief_revive: off` in `machine.json` reopens nothing.
