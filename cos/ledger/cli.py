@@ -23,9 +23,11 @@ _spec.loader.exec_module(human)
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
-ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
+ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled", "repo")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
+REPO = re.compile(r"[a-z0-9._-]+/[a-z0-9._-]+")
+PR_REPO = re.compile(r"github\.com/([^/]+/[^/]+)/pull/")
 
 
 class Refuse(Exception):
@@ -211,9 +213,10 @@ def cmd_answer(store, a):
     return {"item": a.item}, f"#{a.item} answered"
 
 
-def cleared(store, tid, item):
-    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
-    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
+def cleared(store, tid):
+    """The queue ids a Claude Code chief's question tid asks, while its PreToolUse hook has let it through to the human
+    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json); else none."""
+    found = []
     for path in (store.root / "asks").glob("*.json"):
         try:
             state = json.loads(path.read_text())
@@ -222,10 +225,26 @@ def cleared(store, tid, item):
         if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
             continue
         asked = state["ids"].get(tid)
-        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list) \
-                and item in asked:
-            return True
-    return False
+        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list):
+            found += asked
+    return found
+
+
+def repo_of(url):
+    """<owner>/<repo>, lowercase, of a GitHub PR URL; "" for anything else."""
+    m = PR_REPO.search(url or "")
+    return m[1].lower() if m else ""
+
+
+def answers(store, tid, a):
+    """Whether the decision a answers a question the chief's cleared call tid asks: its item, or for a repo's grant
+    a ready PR of that repo (<ledger>:ready:<task>)."""
+    ids = cleared(store, tid) if tid else []
+    if not a.standing_repo:
+        return a.id in ids
+    tasks = load(store)[0].tasks
+    ready = [p[2] for p in (str(i).split(":") for i in ids) if len(p) == 3 and p[1] == "ready"]
+    return any(t in tasks and repo_of(tasks[t]["fields"].get("pr")) == a.standing_repo for t in ready)
 
 
 def under_chief(store):
@@ -243,9 +262,15 @@ def cmd_decide(store, a):
         why = human.not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
-        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
+        need(answers(store, a.dialog, a) and under_chief(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
+    # A repo's grant (approve) or withdrawal (reject) covers every PR of it the ledger tracks: no task, head or PR.
+    need((a.kind == "repo") == (a.standing_repo is not None) and (
+        a.standing_repo is None or REPO.fullmatch(a.standing_repo) and a.id.split(":")[1:] == ["repo", a.standing_repo]
+        and a.task == "-" and a.verdict != "note" and not (a.sha or a.standing)),
+        "bad_standing_repo", "--standing-repo <owner>/<repo> (lowercase) goes with --kind repo and --id "
+                             "<ledger>:repo:<owner>/<repo> on no task (-): approve grants it, reject withdraws it.")
     # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
     need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
          and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "
@@ -273,7 +298,8 @@ def cmd_decide(store, a):
                                         "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {}),
-                                        **({"standing": True, "pr": a.pr, "base": a.base} if a.standing else {})})
+                                        **({"standing": True, "pr": a.pr, "base": a.base} if a.standing else {}),
+                                        **({"standing_repo": a.standing_repo} if a.standing_repo else {})})
         written = [e]
         if a.answer is not None:
             written.append(store.append(events + written, 0, {
@@ -323,6 +349,9 @@ def cmd_board(store, a):
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
                                            if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
+        # Each repo's latest grant or withdrawal (ledger decide --standing-repo): the grants alone, the live ones.
+        latest = {e["standing_repo"]: e for e in events if e.get("kind") == "decision" and e.get("standing_repo")}
+        data["standing_repos"] = {r: e for r, e in latest.items() if e.get("verdict") == "approve"}
     return data, "\n".join(lines)
 
 
@@ -513,7 +542,10 @@ def parser():
           help="approve a ready PR to merge when verified, at a later head too (cos merge-verified): with its full "
                "--sha, --pr and --base"),
         A("--pr", help="the PR URL a --standing approval approves"),
-        A("--base", help="the base branch a --standing approval approves"))
+        A("--base", help="the base branch a --standing approval approves"),
+        A("--standing-repo", metavar="OWNER/REPO",
+          help="with --kind repo on no task (-): approve grants that cos merge-verified merges every PR of the repo "
+               "this ledger tracks once verified and clear of Codex review; reject withdraws it"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

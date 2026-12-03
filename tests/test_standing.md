@@ -1,7 +1,7 @@
 `tests/test_standing.py`: `cos merge-verified` (`cos/bin/standing.py`) on real git repos (a bare origin whose PR heads live at `refs/pull/<n>/head` as on GitHub, a clone that moves main, and each task's worktree),
 a real ledger,
 a stub admin `/query` holding each PR's `last`,
-stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`),
+stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, and of a PR's last 100 comments from `codex/<n>`, else none),
 `rex-agents` and `reason-network`,
 and `tests/fixtures/bin/ps` first on `PATH`.
 A standing approval at head H merging at a later head H' that only merges main (`--match-head-commit H'`, the say `standing-merged:<seq>:`, the lead's and the human's notices naming both heads and the method, nothing more on the next run);
@@ -29,3 +29,18 @@ an after= PR waiting until its first PR reads merged, then merging;
 a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, bare or `--dry-run`, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs.
+A repo's grant (`ledger decide --standing-repo`) covering a PR whose own standing approval lapsed: merging at H' when the newest Codex review state comment of Codex's names H' clean (an older one with findings ignored),
+its note `standing-merged:<seq>:`,
+the lead's item keyed `standing-merged:<seq>:<task>:lead` and the human's `standing-merged:<seq>:<task>` saying "on your standing approval for o/r",
+nothing more on the next run;
+merging when Codex reviewed an earlier head and H' only cleanly merges main into it, and waiting, telling the lead, once a merge of main resolves a conflict (in the conflicted path alone), while a standing approval at the head Codex reviewed merges that same head and names the conflict it resolved;
+waiting when the lead committed since the head Codex reviewed,
+telling the lead once per head (`codex-unreviewed:<task>:<sha7>`, `@codex review`) even after its item is answered,
+the dry run telling no one,
+and telling it again at the next head when no comment of Codex's holds a review state (one a person wrote holds none);
+waiting, never lapsing and asking no one, on open threads, changes requested, CONFLICTING, unresolved findings, a review in progress, a failed check log, failing evidence, held= at H', not ready, an after= PR not merged, and GitHub's last read showing open threads;
+a live standing approval of its own winning over the grant (a lead commit lapses it), the human's withdrawal written while `cos evidence` reads holding the merge back, `cos decide --standing-repo` granting and `--off` withdrawing, and a grant for another repo covering nothing;
+and `cos decide --standing-repo` refused inside an agent.
+`cos merge-verified --covers` from a lead's shell (agent markers, no terminal, restate-server unreachable, no ledger): exit 0 and no output for C itself and for a clean merge of main (C as 7 characters, H' as `HEAD`, the base as a ref or an oid);
+exit 1 and one stderr line for the evil merge (a path with no conflict changed), a resolution in the conflicted path alone, a commit of the lead's own and a C the repo does not hold;
+exit 2 for a base or head git cannot read, no worktree, or three arguments.

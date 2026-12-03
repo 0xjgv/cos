@@ -28,3 +28,9 @@ held=,
 open review threads,
 changes requested or a closed PR ends the approval: it asks you why and the PR is back in `cos queue`.
 A PR held by its after= field is now in `cos queue`, offering only Merge when verified and Hold, and an after= ends once that task's PR reads merged rather than once cos closes the task.
+You can also grant once,
+with `cos decide --standing-repo <owner>/<repo>` (`--off --reason <why>` withdraws it) or the chief's new `Merge every <owner>/<repo> PR when verified`,
+that `cos merge-verified` merges every PR of that repo in the ledger once it is verified and Codex's newest review state comment reads it clean at its head or at one it adds only clean merges of the base to,
+waiting with no lapse and no question otherwise,
+but for asking its lead once per head to comment `@codex review` when Codex has not reviewed it;
+`cos merge-verified --covers <worktree> <base> <C> <H'>` runs that coverage rule from git alone.

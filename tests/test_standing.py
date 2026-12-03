@@ -59,11 +59,14 @@ class MergeVerified(unittest.TestCase):
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
-        # gh api graphql: the merge method, else prstate's read of PR n (live/<n>). gh pr view: cos evidence's head
-        # (the PR's live head, heads/<n>), which first appends the event in pending to the ledger, if any (one written
-        # while cos evidence reads), else the PR's state.
+        # gh api graphql: the merge method, PR n's last 100 comments (codex/<n>, else none), else prstate's read of
+        # PR n (live/<n>). gh pr view: cos evidence's head (the PR's live head, heads/<n>), which first appends the
+        # event in pending to the ledger, if any (one written while cos evidence reads), else the PR's state.
+        no_comments = '{"data":{"repository":{"pullRequest":{"comments":{"nodes":[]}}}}}'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") case "$*" in *viewerDefaultMergeMethod*) echo \'{merge_method}\' ;; '
+                         f'*"comments(last:100)"*) args="$*"; n=${{args##* n=}}; '
+                         f'cat {t}/codex/${{n%% *}} 2>/dev/null || echo \'{no_comments}\' ;; '
                          f'*) args="$*"; n=${{args##*n0=}}; cat {t}/live/${{n%% *}} ;; esac ;; '
                          f'"pr view") n=${{3##*/}}; case "$*" in *headRefOid*) [ -e {t}/pending ] && '
                          f'{{ cat {t}/pending >>{t}/state/cos-x/events.jsonl; rm {t}/pending; }}; '
@@ -84,6 +87,7 @@ class MergeVerified(unittest.TestCase):
                                      "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
         (t / "heads").mkdir()
         (t / "live").mkdir()
+        (t / "codex").mkdir()
         self.ledger = t / "state/cos-x"
         self.ledger.mkdir(parents=True)
         (self.ledger / "events.jsonl").write_text("")
@@ -138,6 +142,32 @@ class MergeVerified(unittest.TestCase):
     def decision(self, name, sha, verdict, **e):
         return dict(actor="human", kind="decision", by="human", via="terminal", task=name, item=f"cos-x:ready:{name}",
                     item_kind="ready", verdict=verdict, reason="" if verdict == "approve" else "no", sha=sha, **e)
+
+    def grant(self, repo="o/r", verdict="approve"):
+        """The decision event `ledger decide - <verdict> --kind repo --id cos-x:repo:<repo> --standing-repo <repo>`
+        writes; its seq."""
+        return self.append(**dict(self.decision(None, "", verdict), item=f"cos-x:repo:{repo}", item_kind="repo",
+                                  standing_repo=repo))
+
+    def covered(self):
+        """Task a's PR covered by the ledger's grant for o/r alone: its own standing approval (#3) lapsed; the
+        grant's seq."""
+        self.append(kind="say", task="a", text="standing-lapsed:3: its lead committed 9999999")
+        return self.grant()
+
+    def codex(self, n, sha, status="completed", unresolved=False, author="chatgpt-codex-connector", before=()):
+        """PR n's comments: before, then Codex's review state comment (by author) on its code review of sha, then a
+        person's comment."""
+        state = {"code_review": {"commit_sha": sha, "has_any_findings": unresolved,
+                                 "has_unresolved_findings": unresolved, "status": status},
+                 "security_review": {"commit_sha": None, "has_any_findings": None, "has_unresolved_findings": None,
+                                     "status": None}}
+        nodes = [*before, {"author": {"login": author}, "body": f"Codex Review\n\n<!-- codex-review-state:v1 "
+                                                                 f"{json.dumps(state)} -->\n"},
+                 {"author": {"login": "rev"}, "body": "thanks"}]
+        (self.tmp / "codex" / str(n)).write_text(json.dumps(
+            {"data": {"repository": {"pullRequest": {"comments": {"nodes": nodes}}}}}))
+        return nodes
 
     def pending(self, **e):
         """e, as the ledger would number it next, appended by gh's stub while cos evidence reads (judge, before the
@@ -622,6 +652,232 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (1, ""))
         self.assertIn("restate unreachable, nothing merged", r.stderr)
         self.assertEqual(self.merges(), [])
+
+    def test_a_pr_its_repos_grant_covers_merges_at_the_head_codex_reviewed_clean(self):
+        seq, url, h = self.covered(), "https://github.com/o/r/pull/1", self.head[:7]
+        # The newest review state comment of Codex's decides: an older one, or one a person wrote, does not.
+        older = self.codex(1, "f" * 40, unresolved=True)[:1]
+        self.codex(1, self.head, before=older)
+        self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h}, Codex-clean at {h}"})
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: merged {url} at {h} (squash)\n", ""))
+        self.assertEqual(self.merges(), [f"pr merge {url} --squash --match-head-commit {self.head}"])
+        said = f"cos merge-verified merged {url} at {h} (squash) on"
+        self.assertEqual([(e["task"], e["text"]) for e in self.log() if e["kind"] == "say"][-1:],
+                         [("a", f"standing-merged:{seq}: {said} the human's standing approval for o/r")])
+        asks = {e["to"]: e for e in self.log() if e["kind"] == "ask"}
+        self.assertEqual((asks["a"]["text"], asks["a"]["key"]),
+                         (f"{said} the human's standing approval for o/r", f"standing-merged:{seq}:a:lead"))
+        self.assertEqual((asks["human"]["text"], asks["human"]["key"]),
+                         (f"{said} your standing approval for o/r", f"standing-merged:{seq}:a"))
+        again = self.cos("merge-verified")
+        self.assertEqual((again.returncode, again.stdout, again.stderr), (0, "", ""))
+        self.assertEqual(len(self.merges()), 1)
+
+    def test_a_covered_pr_merges_clean_merges_of_the_base_into_what_codex_reviewed_but_no_conflict_resolution(self):
+        self.covered()
+        self.codex(1, self.head)
+        wt, url, c = self.tmp / "a", "https://github.com/o/r/pull/1", self.head[:7]
+        self.base("b.txt", 8, "main's change")
+        h2 = self.merge_base(wt, 1)
+        self.evidence("a", 1, h2)
+        self.read(1, h2)
+        self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h2[:7]}, Codex-clean at {c}"})
+        # main then changes a.txt's first line too: the lead's merge resolves that conflict, in the conflicted path
+        # alone, and that resolution is code Codex never reviewed.
+        self.base("a.txt", 1, "main's change")
+        resolved = (self.tmp / "main/a.txt").read_text().replace("main's change", "both changes")
+        h3 = self.merge_base(wt, 1, resolve={"a.txt": resolved})
+        self.evidence("a", 1, h3)
+        self.read(1, h3)
+        self.assertEqual(self.verdicts(), {"a": f"wait: Codex has not reviewed {h3[:7]} (it reviewed {c}, and merge "
+                                                f"{h3[:7]} resolves a conflict in a.txt)"})
+        r = self.cos("merge-verified", "--auto")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, f"cos-x a {url}: asked its lead for a Codex review of {h3[:7]}\n", ""))
+        self.assertEqual(self.merges(), [])
+        # The human's standing approval at the head Codex reviewed merges that same head: its rule takes a
+        # resolution that stays in the conflicted paths.
+        self.standing("a", self.head, 1)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: merged {url} at {h3[:7]} (squash)\n",
+                                                              ""))
+        notice = [e["text"] for e in self.log() if e["kind"] == "ask" and e["to"] == "human"][-1]
+        self.assertRegex(notice, rf"on the human's approval at {c}; conflicts resolved: a\.txt \(\+1 -1\)$")
+
+    def test_a_covered_pr_codex_has_not_reviewed_waits_and_tells_its_lead_once_per_head(self):
+        self.covered()
+        self.codex(1, self.head)
+        wt, url = self.tmp / "a", "https://github.com/o/r/pull/1"
+        self.edit(wt, "a.txt", 5, "a later change")
+        h2 = self.push(wt, 1)
+        self.evidence("a", 1, h2)
+        self.read(1, h2)
+        why = f"Codex has not reviewed {h2[:7]} (it reviewed {self.head[:7]}, and its lead committed {h2[:7]})"
+        self.assertEqual(self.verdicts(), {"a": f"wait: {why}"})
+        self.assertEqual([e for e in self.log() if e["kind"] == "ask"], [], "a dry run tells no one")
+        for _ in range(2):
+            r = self.cos("merge-verified", "--auto")
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            asks = [e for e in self.log() if e["kind"] == "ask"]
+            self.assertEqual([(e["task"], e["to"], e["key"]) for e in asks], [("a", "a", f"codex-unreviewed:a:{h2[:7]}")])
+            # Answered or not, the lead is told once at this head.
+            subprocess.run(["ledger", "answer", str(asks[0]["seq"]), "done", "--as", "a"], env=dict(
+                self.env, LEDGER_DIR=str(self.ledger)), capture_output=True)
+        self.assertIn(f"but {why}: comment \"@codex review\" on your PR", asks[0]["text"])
+        self.assertEqual(self.merges(), [])
+        # No review state comment of Codex's at all, or one a person wrote: its lead is told too, at the next head.
+        self.edit(wt, "a.txt", 6, "another change")
+        h3 = self.push(wt, 1)
+        self.evidence("a", 1, h3)
+        self.read(1, h3)
+        self.codex(1, h3, author="rev")
+        self.assertEqual(self.verdicts(),
+                         {"a": f"wait: Codex has not reviewed {h3[:7]} (no code review of Codex's on its PR)"})
+        r = self.cos("merge-verified", "--auto")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, f"cos-x a {url}: asked its lead for a Codex review of {h3[:7]}\n", ""))
+        self.assertEqual(self.merges(), [])
+
+    def test_a_covered_pr_waits_where_a_standing_approval_would_lapse_and_tells_no_one(self):
+        self.covered()
+        self.codex(1, self.head)
+        h = self.head[:7]
+        for over, why in (({"flags": ["review-threads"], "ready": False}, "a review opened threads or requested changes"),
+                          ({"review": "CHANGES_REQUESTED", "ready": False},
+                           "a review opened threads or requested changes"),
+                          ({"mergeable": "CONFLICTING", "ready": False, "flags": ["conflict"]},
+                           "GitHub reads it CONFLICTING")):
+            with self.subTest(why):
+                self.read(1, self.head, **over)
+                self.assertEqual(self.verdicts(), {"a": f"wait: {why}"})
+        self.read(1, self.head)
+        for codex, why in (({"unresolved": True}, f"Codex has unresolved findings at {h}"),
+                           ({"status": "in_progress"}, "Codex's review is in_progress")):
+            with self.subTest(why):
+                self.codex(1, self.head, **codex)
+                self.assertEqual(self.verdicts(), {"a": f"wait: {why}"})
+        self.codex(1, self.head)
+        log = self.check_log("a", self.head)
+        log.write_text("# command: make test\n# exit: 2 wall_seconds: 3\n")
+        self.assertEqual(self.verdicts(), {"a": f"wait: its check failed at {h} ({log})"})
+        log.write_text(PASSED)
+        self.evidence("a", 1, self.head, passing=False)
+        self.assertEqual(self.verdicts(), {"a": f"wait: cos evidence fails at {h}: cos-evidence: a: fails: works "
+                                                f"(exit 1): true"})
+        self.evidence("a", 1, self.head)
+        self.append(kind="set", task="a", fields={"held": h})
+        self.assertEqual(self.verdicts(), {"a": f"wait: its chief sent it back at {h} (held)"})
+        self.append(kind="set", task="a", fields={"held": ""})
+        # b, after a, waits until a's PR merges.
+        second = self.task("b", 2, after="a", approve=False)
+        self.codex(2, second)
+        self.read(1, self.head, review="REVIEW_REQUIRED", ready=False)
+        self.assertEqual(self.verdicts(), {"a": "wait: not ready: checks SUCCESS, review REVIEW_REQUIRED",
+                                           "b": "wait: after a, whose PR has not merged"})
+        self.read(1, self.head, flags=["review-threads"], ready=False)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(r.stdout.splitlines(), [
+            "cos-x a https://github.com/o/r/pull/1: wait: a review opened threads or requested changes",
+            "cos-x b https://github.com/o/r/pull/2: wait: after a, whose PR has not merged"])
+        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5],
+                         "nothing lapses and no one is asked")
+        # GitHub, read again right before the merge, reads open threads: it waits too.
+        self.read(1, self.head)
+        thread = {"nodes": [{"id": "t1", "isResolved": False, "path": "a.txt", "line": 1,
+                             "comments": {"nodes": [{"author": {"login": "rev"}, "body": "why?", "url": "u"}]}}]}
+        self.live(1, self.head, reviewThreads=thread)
+        r = self.cos("merge-verified", "--auto")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("cos-x a https://github.com/o/r/pull/1: wait: not merged: a review opened threads or requested "
+                      "changes", r.stderr)
+        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5])
+        self.assertEqual(self.merges(), [])
+
+    def test_a_grant_withdrawn_changed_or_for_another_repo_covers_nothing_and_a_standing_approval_wins(self):
+        url = "https://github.com/o/r/pull/1"
+        self.grant()
+        self.codex(1, self.head)
+        wt = self.tmp / "a"
+        self.edit(wt, "a.txt", 5, "a later change")
+        h2 = self.push(wt, 1)
+        self.evidence("a", 1, h2)
+        self.read(1, h2)
+        # a's own standing approval is live: its rules decide, so the lead's commit lapses it.
+        self.assertEqual(self.verdicts(), {"a": f"lapse: its lead committed {h2[:7]}"})
+        self.append(kind="say", task="a", text="standing-lapsed:3: gone")
+        self.codex(1, h2)
+        self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h2[:7]}, Codex-clean at {h2[:7]}"})
+        # The human's withdrawal, written while cos evidence reads, holds the merge back.
+        self.pending(**dict(self.decision(None, "", "reject"), item="cos-x:repo:o/r", item_kind="repo",
+                            standing_repo="o/r"))
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", f"cos merge-verified: cos-x a {url}: wait: not "
+                                                                     "merged: its standing approval changed since it "
+                                                                     "was judged\n"))
+        self.assertEqual(self.verdicts(), {})
+        r = self.cos("decide", "--standing-repo", "o/r")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(list(self.verdicts()), ["a"])
+        r = self.cos("decide", "--standing-repo", "o/r", "--off", "--reason", "enough")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.verdicts(), {})
+        self.grant("o/other")
+        self.assertEqual(self.verdicts(), {})
+        self.assertEqual(self.merges(), [])
+
+    def test_covers_says_from_git_alone_whether_a_head_adds_only_clean_merges_of_the_base_to_a_commit(self):
+        # A lead's shell: agent markers, no terminal, no restate-server, no ledger.
+        lead = dict(self.env, CLAUDECODE="1", LEDGER_AS="a", COS_ROLE="lead", FAKE_PS_TTY="??",
+                    COS_RESTATE_ADMIN="http://127.0.0.1:9", LEDGER_DIR="/nonexistent/x")
+        wt, c = self.tmp / "a", self.head
+
+        def covers(*args):
+            r = self.cos("merge-verified", "--covers", *args, env=lead)
+            return r.returncode, r.stdout, r.stderr
+
+        def no(head, why):
+            self.assertEqual(covers(str(wt), "origin/main", c, head),
+                             (1, "", f"cos merge-verified --covers: {c[:7]} does not cover {head[:7]}: {why}\n"))
+        self.assertEqual(covers(str(wt), "origin/main", c, c), (0, "", ""))
+        self.base("b.txt", 8, "main's change")
+        clean = self.merge_base(wt, 1)
+        self.assertEqual(covers(str(wt), "origin/main", c[:7], clean), (0, "", ""))
+        self.assertEqual(covers(str(wt), self.git(self.main, "rev-parse", "HEAD"), c, "HEAD"), (0, "", ""))
+        # The evil merge: it also changes a path with no conflict.
+        self.base("b.txt", 7, "main's next change")
+        evil = self.merge_base(wt, 1, also={"b.txt": (2, "slipped in")})
+        no(evil, f"merge {evil[:7]} changes b.txt, which merging its parents does not")
+        # A resolution in the conflicted path alone, and a commit of the lead's own, cover nothing either.
+        self.git(wt, "checkout", "-q", "-B", "feat-a", clean)
+        self.base("a.txt", 1, "main's change")
+        resolved = (self.tmp / "main/a.txt").read_text().replace("main's change", "both changes")
+        resolution = self.merge_base(wt, 1, resolve={"a.txt": resolved})
+        no(resolution, f"merge {resolution[:7]} resolves a conflict in a.txt")
+        self.edit(wt, "a.txt", 5, "a later change")
+        own = self.git(wt, "rev-parse", "HEAD")
+        no(own, f"its lead committed {own[:7]}")
+        # A commit the repo does not hold, as Codex's review of a head force-pushed away.
+        r = self.cos("merge-verified", "--covers", str(wt), "origin/main", "f" * 40, clean, env=lead)
+        self.assertEqual((r.returncode, r.stderr), (1, f"cos merge-verified --covers: fffffff does not cover "
+                                                       f"{clean[:7]}: fffffff is not in {clean[:7]}: its branch was "
+                                                       "rewritten\n"))
+        # A base or head git cannot read, no worktree, or bad usage: 2.
+        for args in ((str(wt), "no-such-ref", c, clean), (str(wt), "origin/main", c, "no-such-ref"),
+                     (str(self.tmp / "gone"), "origin/main", c, clean), (str(wt), "origin/main", c)):
+            with self.subTest(args=args):
+                code, out, err = covers(*args)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err.strip(), args)
+        self.assertEqual(self.merges(), [])
+
+    def test_cos_decide_standing_repo_refuses_inside_an_agent(self):
+        before = len(self.log())
+        r = self.cos("decide", "--standing-repo", "o/r", env=dict(self.env, CLAUDECODE="1"))
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("only the human decides, and CLAUDECODE is set", r.stderr)
+        self.assertEqual(len(self.log()), before)
 
 
 if __name__ == "__main__":

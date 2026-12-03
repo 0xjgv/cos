@@ -2,6 +2,14 @@
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which only a standing approval approves (`cos decide` and `--next`'s `a` refused before any `y`), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
 a live standing approval (at an older head or the one shown) hiding its PR until a `standing-lapsed:<seq>:` note or the human's later reject of that ready item ends it, and a `standing` field set by `ledger set` hiding nothing;
+`cos decide --standing-repo` refused when no ledger,
+or several (another ledger's task on the repo, its URL in upper case),
+has open tasks with PRs in the repo,
+or `--ledger` names none,
+recording the grant as the human in the ledger `--ledger` names (the repo lowercased) and hiding every ready and stalled PR of the repo while its asks stay,
+a grant for another repo hiding nothing,
+`--off` refused without `--reason` and withdrawing it with one,
+and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
@@ -80,6 +88,10 @@ refused with nothing recorded and no `gh pr merge` once the head moved,
 Hold recording nothing,
 Merge when verified recording a standing approval at the head its label names,
 its PR and its base (`via: dialog`) with no merge,
+Merge every o/r PR when verified,
+the fourth option,
+recording that standing approval and then the ledger's grant for o/r (`via: dialog`) with no merge,
+after which no PR of o/r is in the queue or asked,
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
@@ -93,7 +105,11 @@ delivering that option,
 not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
-an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone.
+an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
+and a ledger's ready PR,
+which names its repo,
+offering Merge every <repo> PR when verified last (4 options, 3 after another's),
+a label the merge pattern does not match.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

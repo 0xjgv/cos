@@ -3,6 +3,7 @@
 with no further question; or end that approval and tell the human why.
 
 usage: cos merge-verified [--auto] [--dry-run]
+       cos merge-verified --covers <worktree> <base> <C> <H'>
 
 A standing approval is the human's `ledger decide <task> approve --kind ready --sha H --pr <url> --base <branch>
 --standing` (cos decide --standing, cos queue --serve's Merge when verified, the chief's question): the task's latest
@@ -29,7 +30,25 @@ FETCH_HEAD, origin/* untouched):
          conflicts a merge resolved, with their lines changed from the PR's side
 A lapse wins over a wait, but for a stale read, a head past it or a check log not yet written. A lapse writes its
 note, which ends the approval, then asks the human (key standing-lapsed:<seq>); the PR returns to cos queue. Evidence
-and the check log are read, never rerun. Bare, it acts and prints each verdict; --auto (cos serve on the
+and the check log are read, never rerun.
+
+A repo's grant is the human's `ledger decide - approve --kind repo --id <ledger>:repo:<owner>/<repo> --standing-repo
+<owner>/<repo>` (cos decide --standing-repo, the chief's question's Merge every <repo> PR when verified): the repo's
+latest such event being an approve, until a reject (--off) withdraws it. It covers each open task of its ledger whose
+PR is in the repo and that has no live standing approval, which wins; cos queue hides the PR. A covered PR has no
+approved head, base or PR: it is judged as above but for the rules about H, at the base Restate read, and nothing
+lapses: every lapse is a wait, no note and no ask. Last, once all else passes, one gh call reads the PR's last 100
+comments; the newest by the Codex bot (chatgpt-codex-connector) holding <!-- codex-review-state:v1 {json} --> must
+have a code_review completed at a commit C with no unresolved findings, C covering H': H' is C, or adds to it along
+its first-parent line only clean merges of the base (as from H above, but each merge's tree exactly what git
+merge-tree makes of its parents, with no conflict: a resolution is code Codex did not review). A review in progress
+or with findings waits; no review of H' or of such a C waits and asks the lead once per head to comment "@codex
+review" (key codex-unreviewed:<task>:<sha7>). A merge notes and tells as above, naming the standing approval for
+<repo> instead of H, its items keyed standing-merged:<seq>:<task>.
+
+--covers runs that rule alone, from git alone (no restate-server, ledger or human check), in the repo at <worktree>:
+exit 0, printing nothing, when commit C covers H' with <base> (a ref or oid) as the base; else exit 1, or 2 on bad
+usage or a git failure, with one line on stderr. Bare, it acts and prints each verdict; --auto (cos serve on the
 orchestrator, each minute, unless machine.json's auto_merge is off) prints only what it did; --dry-run prints each
 verdict and writes and merges nothing. It refuses unless the human runs it (human.py's check: no agent marker, no
 agent CLI above it, a terminal); --auto, which cos serve runs with no terminal, skips the terminal alone.
@@ -59,6 +78,11 @@ ACTOR = "merge-verified"
 PASSED = re.compile(r"# exit: 0 wall_seconds: [0-9]+")
 # cos evidence's lines for a read that failed, not for evidence that fails: the next run reads again.
 UNREAD = re.compile(r": gh pr view \S+ failed$|: stale: evidence at ", re.M)
+CODEX = "chatgpt-codex-connector"  # the Codex bot's login; GitHub's REST API adds [bot]
+CODEX_STATE = re.compile(r"<!-- codex-review-state:v1 (\{.*?\})\s*-->", re.S)
+COMMENTS = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){"
+            "comments(last:100){nodes{author{login} body}}}}}")
+UNREVIEWED = "codex-unreviewed:"  # the key of the ask that tells a lead to request Codex's review: <task>:<sha7>
 
 
 class Wait(Exception):
@@ -80,9 +104,10 @@ def git(wt, *args, codes=(0,), timeout=effects.GIT_S, raw=False):
     return done.returncode, done.stdout if raw else done.stdout.decode(errors="replace")
 
 
-def commits(wt, s, head):
+def commits(wt, s, head, clean=False):
     """(lapse, wait or None, why; [(path, added, deleted)] of each conflict a merge of the PR's base resolved) for the
-    commits since head at the PR's head s["sha"], fetched with its base into the worktree wt's refs/cos/verify/<n>/."""
+    commits since head at the PR's head s["sha"], fetched with its base into the worktree wt's refs/cos/verify/<n>/,
+    as walk judges them."""
     sha, base = s["sha"], s.get("base") or ""
     if not (wt and Path(wt).is_dir() and base):
         raise Wait(f"no worktree ({wt or 'none'}) or base ({base or 'none'}) to read its commits in")
@@ -93,9 +118,22 @@ def commits(wt, s, head):
     fetched = git(wt, "rev-parse", f"{ref}/head")[1].strip()
     if fetched != sha:
         return "wait", f"its PR's head is {fetched[:7]} now, past {sha[:7]}, its last read", []
-    if git(wt, "merge-base", "--is-ancestor", head, sha, codes=(0, 1))[0]:
-        return "lapse", f"{head[:7]}, the head approved, is not in {sha[:7]}: its branch was rewritten", []
-    since = (f"{head}..{sha}", f"^{ref}/base")
+    return walk(wt, f"{ref}/base", head, sha, clean, base)
+
+
+def walk(wt, base, head, sha, clean=False, name=None):
+    """(lapse or None, why; [(path, added, deleted)] of each conflict a merge resolved) for whether head covers sha in
+    the repo at wt: sha is head, or adds to it along its first-parent line only merges whose second parent is in base
+    (name, else base, in why) and whose tree is what git merge-tree makes of their parents, but, unless clean, in the
+    paths that conflict. Wait when git fails. A standing approval at head takes those resolutions; Codex's review of
+    head, and cos merge-verified --covers, take none (clean)."""
+    name = name or base
+    # A commit the repo does not hold is in no head: merge-base would fail on it (exit 128) rather than say so.
+    missing, found = git(wt, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}", codes=(0, 1))
+    if missing or git(wt, "merge-base", "--is-ancestor", found.strip(), sha, codes=(0, 1))[0]:
+        return "lapse", f"{head[:7]} is not in {sha[:7]}: its branch was rewritten", []
+    head = found.strip()
+    since = (f"{head}..{sha}", f"^{base}")
     own = git(wt, "rev-list", "--no-merges", *since)[1].split()
     if own:
         return "lapse", f"its lead committed {own[-1][:7]}" + (f" and {len(own) - 1} more" if len(own) > 1 else ""), []
@@ -107,19 +145,21 @@ def commits(wt, s, head):
     for merge, *parents in merges:
         if len(parents) != 2:
             return "lapse", f"merge {merge[:7]} has {len(parents)} parents", []
-        if parents[0] not in chain or git(wt, "merge-base", "--is-ancestor", parents[1], f"{ref}/base",
-                                          codes=(0, 1))[0]:
-            return "lapse", f"merge {merge[:7]} merges something other than {base}", []
+        if parents[0] not in chain or git(wt, "merge-base", "--is-ancestor", parents[1], base, codes=(0, 1))[0]:
+            return "lapse", f"merge {merge[:7]} merges something other than {name}", []
         # Paths as bytes: as text a CR reads as a newline, so two paths could compare equal, and a byte that is not
-        # UTF-8 could not be read at all.
+        # UTF-8 could not be read at all. Its output: the tree, then each conflicted path, each ending in a NUL.
         tree, *conflicted = git(wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *parents,
                                 codes=(0, 1), raw=True)[1].split(b"\0")
+        conflicted = sorted(set(conflicted) - {b""})
         changed = set(git(wt, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", tree.decode(),
                           merge, raw=True)[1].split(b"\0")) - {b""}
         evil = sorted(changed - set(conflicted))
         if evil:
             return "lapse", (f"merge {merge[:7]} changes {evil[0].decode(errors='replace')}, which merging its "
                              "parents does not"), []
+        if clean and conflicted:
+            return "lapse", f"merge {merge[:7]} resolves a conflict in {conflicted[0].decode(errors='replace')}", []
         if changed:
             stat = git(wt, "diff", "--numstat", "--no-renames", "--ignore-submodules=none", "-z", parents[0], merge,
                        "--", *sorted(changed))[1]
@@ -159,20 +199,70 @@ def verified(ledger, t, sha):
     return "lapse", f"cos evidence fails at {sha[:7]}: {(err.strip().splitlines() or ['no output'])[0]}"
 
 
+def codex(url):
+    """Codex's code review of PR url, as the newest of the PR's last 100 comments that the Codex bot wrote with a
+    codex-review-state:v1 comment in it records it (one gh call); {} for none; Wait when GitHub cannot be read."""
+    m = prstate.URL.search(url)
+    # shortcut: the last 100 comments; a Codex state comment older than all of them is not seen. Page if that bites.
+    ok, out, err = run(str(HERE / "cos-gh"), url, "api", "graphql", "-f", f"o={m[1]}", "-f", f"r={m[2]}", "-F",
+                       f"n={m[3]}", "-f", f"query={COMMENTS}", timeout=60)
+    try:
+        nodes = json.loads(out)["data"]["repository"]["pullRequest"]["comments"]["nodes"]
+        if not isinstance(nodes, list):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise Wait(f"Codex's review state could not be read: {(err or out).strip()[-300:] or 'no output'}") from None
+    for c in reversed([c for c in nodes if isinstance(c, dict)]):
+        mine = str((c.get("author") or {}).get("login")).removesuffix("[bot]") == CODEX
+        state = CODEX_STATE.search(str(c.get("body") or "")) if mine else None
+        if state:
+            try:
+                review = json.loads(state[1]).get("code_review")
+            except (ValueError, AttributeError):
+                review = None
+            return review if isinstance(review, dict) else {}
+    return {}
+
+
+def reviewed(wt, s, url):
+    """(merge, wait or unreviewed, why, the conflicts resolved) for the PR read s by Codex's code review (codex): merge
+    once it completed with no unresolved findings at s's head, or at a commit that head adds only merges of the base
+    to (commits); unreviewed when Codex reviewed neither; else wait. Wait when a read failed."""
+    sha, review = s["sha"], codex(url)
+    status, at = review.get("status"), review.get("commit_sha")
+    if status not in (None, "completed"):
+        return "wait", f"Codex's review is {status}", []
+    if status is None or not (isinstance(at, str) and re.fullmatch(r"[0-9a-f]{40}", at)):
+        return "unreviewed", f"Codex has not reviewed {sha[:7]} (no code review of Codex's on its PR)", []
+    resolved = []
+    if at != sha:
+        verdict, why, resolved = commits(wt, s, at, clean=True)
+        if verdict == "wait":
+            return verdict, why, []
+        if verdict:
+            return "unreviewed", f"Codex has not reviewed {sha[:7]} (it reviewed {at[:7]}, and {why})", []
+    unresolved = review.get("has_unresolved_findings")
+    if not (unresolved is False or unresolved is None and review.get("has_any_findings") is False):
+        return "wait", f"Codex has unresolved findings at {at[:7]}", []
+    return "merge", f"verified at {sha[:7]}, Codex-clean at {at[:7]}", resolved
+
+
 def objection(d, s):
     """Why the PR read s, Restate's or GitHub's right before the merge, ends standing approval d: its base not the one
-    approved, or a review's open threads or changes requested; else None."""
+    approved (for a repo's grant, the one Restate read), or a review's open threads or changes requested; else None."""
     if s.get("base") != d.get("base"):
-        return f"its PR's base is {s.get('base') or 'none'}, not {d.get('base') or 'none'}, which the human approved"
+        return f"its PR's base is {s.get('base') or 'none'}, not {d.get('base') or 'none'}, " + \
+            ("as Restate read it" if d.get("standing_repo") else "which the human approved")
     if {"review-threads", "changes-requested"} & set(s.get("flags") or []) or s.get("review") == "CHANGES_REQUESTED":
         return "a review opened threads or requested changes"
     return None
 
 
 def judge(ledger, t, after, d, s, objects):
-    """(lapse, wait or merge, why, the conflicts resolved) for task t's standing approval d at its PR's last read s;
-    Wait when a read failed."""
-    f, head, sha = t["fields"], d["sha"], s["sha"]
+    """(lapse, wait, merge or unreviewed, why, the conflicts resolved) for task t's standing approval d at its PR's
+    last read s; Wait when a read failed. A repo's grant (d's standing_repo, its pr and base the task's PR's) has no
+    head of its own: Codex's review stands in for it (reviewed), read last, once all else passes."""
+    f, sha, repo = t["fields"], s["sha"], d.get("standing_repo")
     flags = s.get("flags") or []
     if d.get("pr") != f["pr"]:
         return "lapse", f"the human approved {d.get('pr') or 'no PR'}, not this one", []
@@ -186,7 +276,7 @@ def judge(ledger, t, after, d, s, objects):
     objected = objection(d, s)
     if objected:
         return "lapse", objected, []
-    verdict, why, resolved = commits(f.get("worktree") or "", s, head)
+    verdict, why, resolved = (None, "", []) if repo else commits(f.get("worktree") or "", s, d["sha"])
     if verdict:
         return verdict, why, []
     got = verified(ledger, t, sha)
@@ -199,13 +289,13 @@ def judge(ledger, t, after, d, s, objects):
     if not s.get("ready"):
         return "wait", f"not ready: checks {s['checks']['rollup']}, review {s.get('review') or 'NONE'}" \
             + (f", {'+'.join(flags)}" if flags else ""), []
-    return "merge", f"verified at {sha[:7]}", resolved
+    return reviewed(f.get("worktree") or "", s, f["pr"]) if repo else ("merge", f"verified at {sha[:7]}", resolved)
 
 
 def recheck(env, t, after, d, s, objects):
-    """None when task t (its held and pr fields, its after), its live standing approval d and its PR on GitHub (open,
-    ready, at s["sha"]), read again right before the merge, are as judge read them; why it lapses when GitHub reads
-    an objection; else Wait."""
+    """None when task t (its held and pr fields, its after), the live approval d that covers it and its PR on GitHub
+    (open, ready, at s["sha"]), read again right before the merge, are as judge read them; why it lapses when GitHub
+    reads an objection to a standing approval; else Wait, an objection to a repo's grant included."""
     found = effects.read_board(env)
     if found is None:
         raise Wait("not merged: the ledger read failed")
@@ -214,7 +304,7 @@ def recheck(env, t, after, d, s, objects):
     kept = lambda x: [(x.get("fields") or {}).get(k) for k in ("held", "pr")]
     if now is None or kept(now[0]) != kept(t) or now[1] != after:
         raise Wait("not merged: its task changed since it was judged")
-    if (review_queue.live_standing(review_queue.history(t["id"], env)) or {}).get("seq") != d["seq"]:
+    if (review_queue.covering(found, t, review_queue.history(t["id"], env)) or {}).get("seq") != d["seq"]:
         raise Wait("not merged: its standing approval changed since it was judged")
     url = t["fields"]["pr"]
     live = prstate.state(url)
@@ -223,6 +313,8 @@ def recheck(env, t, after, d, s, objects):
     # A PR with no checks reads ready as the poller reads it: from when Restate first read this head with none.
     prstate.no_checks(live, board.last(objects, url) or {}, time.time())
     objected = objection(d, live)
+    if objected and d.get("standing_repo"):
+        raise Wait(f"not merged: {objected}")
     if objected:
         return objected
     if (live["sha"], live["state"], live["ready"]) != (s["sha"], "OPEN", True):
@@ -235,9 +327,18 @@ def lines_of(resolved):
     return ", ".join(f"{path} (+{added} -{deleted})" for path, added, deleted in resolved)
 
 
+def tell(ledger, env, t, text, key):
+    """Give text to task t's lead: an inbox item keyed key, sent to its session as cos decide sends one."""
+    n = effects.ask(t["id"], text, t.get("lead") or t["id"], key, env)
+    if n is not None:
+        with review_queue.in_ledger(ledger):
+            review_queue.deliver(ledger, n, t, text, effects.live_workers())
+
+
 def act(ledger, env, t, d, s, verdict, why, resolved):
-    """Lapse or merge task t's standing approval d at s; the line saying what it did."""
-    url, head, sha, seq = t["fields"]["pr"], d["sha"][:7], s["sha"][:7], d["seq"]
+    """Lapse or merge task t's standing approval d at s, or merge it on its ledger's grant d for its repo; the line
+    saying what it did."""
+    url, head, sha, seq, repo = t["fields"]["pr"], d["sha"][:7], s["sha"][:7], d["seq"], d.get("standing_repo")
     if verdict == "lapse":
         # The note ends the approval: written first, so a failed ask (effects.ask's stderr line) never leaves it live.
         ok, _, err = run("ledger", "say", t["id"], f"{review_queue.LAPSED}{seq}: {why}", "--as", ACTOR, env=env)
@@ -249,16 +350,32 @@ def act(ledger, env, t, d, s, verdict, why, resolved):
     merged, method = review_queue.merge({"pr": url, "sha": s["sha"]})
     if not merged:
         raise Wait(f"{url} was not merged at {sha}: {method}")
-    text = (f"cos merge-verified merged {url} at {sha} ({method}) on the human's approval at {head}"
-            + (f"; conflicts resolved: {lines_of(resolved)}" if resolved else ""))
+    key = f"{MERGED}{seq}" + (f":{t['id']}" if repo else "")  # a grant covers many tasks: its keys name the task
+    done = f"cos merge-verified merged {url} at {sha} ({method}) on"
+    basis = (f"standing approval for {repo}" if repo else f"approval at {head}") \
+        + (f"; conflicts resolved: {lines_of(resolved)}" if resolved else "")
+    text = f"{done} the human's {basis}"
     ok, _, err = run("ledger", "say", t["id"], f"{MERGED}{seq}: {text}", "--as", ACTOR, env=env)
-    lead = t.get("lead") or t["id"]
-    n = effects.ask(t["id"], text, lead, f"{MERGED}{seq}:lead", env)
-    if n is not None:
-        with review_queue.in_ledger(ledger):
-            review_queue.deliver(ledger, n, t, text, effects.live_workers())
-    effects.ask("-", text, "human", f"{MERGED}{seq}", env)
+    tell(ledger, env, t, text, f"{key}:lead")
+    effects.ask("-", f"{done} your {basis}" if repo else text, "human", key, env)
     return f"merged {url} at {sha} ({method})" + ("" if ok else f"; ledger say failed: {err.strip()}")
+
+
+def covers(wt, base, c, head):
+    """cos merge-verified --covers: 0 when c covers head (walk, clean), printing nothing; else 1, or 2 when git fails,
+    with one stderr line."""
+    try:
+        if not Path(wt).is_dir():
+            raise Wait(f"no worktree {wt}")
+        sha = git(wt, "rev-parse", "--verify", f"{head}^{{commit}}")[1].strip()
+        verdict, why, _ = walk(wt, base, c, sha, clean=True)
+    except Wait as exc:
+        print(f"cos merge-verified --covers: {exc}", file=sys.stderr)
+        return 2
+    if verdict:
+        print(f"cos merge-verified --covers: {c[:7]} does not cover {sha[:7]}: {why}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main(argv):
@@ -266,7 +383,14 @@ def main(argv):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--auto", action="store_true", help="print only what it did (cos serve)")
     p.add_argument("--dry-run", action="store_true", help="print each verdict; write and merge nothing")
+    p.add_argument("--covers", nargs=4, metavar=("WORKTREE", "BASE", "C", "HEAD"),
+                   help="exit 0 when commit C covers HEAD in WORKTREE's repo (HEAD is C, or adds to it along its "
+                        "first-parent line only clean merges of BASE), 1 when not, 2 when git fails; git alone")
     a = p.parse_args(argv)
+    if a.covers:
+        if a.auto or a.dry_run:
+            p.error("--covers takes neither --auto nor --dry-run")
+        return covers(*a.covers)
     # cos serve's --auto run has no terminal; every other check holds for it too.
     why = human.not_human(terminal=not a.auto)
     if why:
@@ -291,13 +415,28 @@ def main(argv):
             if s.get("state") not in ("OPEN", "CLOSED"):
                 continue
             events = review_queue.history(t["id"], env)
-            d = review_queue.live_standing(events)
+            d = review_queue.covering(found, t, events)
             if d is None or any(e.get("kind") == "say" and str(e.get("text")).startswith(f"{MERGED}{d['seq']}:")
                                 for e in events):
                 continue
-            where = f"{name} {t['id']} {t['fields']['pr']}"
+            url, repo = t["fields"]["pr"], d.get("standing_repo")
+            if repo:
+                # A grant ends on nothing: a closed PR has nothing to merge, and the base is the one Restate read.
+                if s["state"] != "OPEN":
+                    continue
+                d = dict(d, pr=url, base=s.get("base"))
+            where = f"{name} {t['id']} {url}"
             try:
                 verdict, why, resolved = judge(ledger, t, after, d, s, objects)
+                if repo and verdict == "lapse":
+                    verdict = "wait"  # nothing to end: the PR stays out of cos queue until what it reads changes
+                if verdict == "unreviewed":
+                    verdict, key = "wait", f"{UNREVIEWED}{t['id']}:{s['sha'][:7]}"
+                    if not a.dry_run and not any(e.get("kind") == "ask" and e.get("key") == key for e in events):
+                        tell(ledger, env, t, f"cos merge-verified merges {url} on the human's standing approval for "
+                                             f"{repo} once Codex's review of its head is clean, but {why}: comment "
+                                             '"@codex review" on your PR, then end your turn', key)
+                        print(f"{where}: asked its lead for a Codex review of {s['sha'][:7]}")
                 if a.dry_run or verdict == "wait":
                     if not a.auto or a.dry_run:
                         print(f"{where}: {verdict}: {why}" + (f"; conflicts resolved: {lines_of(resolved)}"

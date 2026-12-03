@@ -609,12 +609,20 @@ HELP = (
             "status alone")),
     )),
     ("STEER", (
-        ("decide", "<id> approve|reject|note | --standing <id>...", "record your decision on a queue item, then act",
-         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>..."), (
+        ("decide", "<id> approve|reject|note | --standing <id>... | --standing-repo <owner>/<repo>",
+         "record your decision on a queue item, then act",
+         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>...",
+               "decide --standing-repo <owner>/<repo> [--ledger <name>] [--off --reason <text>]"), (
             "`--standing` approves each ready PR named to merge when verified, at the head `cos queue` shows: it "
             "merges nothing now, hides the PR from `cos queue`, and `cos merge-verified` merges it at that head or a "
             "later one once it is verified, else lapses it and asks you again; an after= PR (its question names the "
             "task it waits for) takes no other approve",
+            "`--standing-repo <owner>/<repo>` approves, once, every PR of that repo in one ledger (`--ledger`, else "
+            "the one whose open tasks have PRs there; none or several is refused) to merge when verified and clear "
+            "of Codex review: it records `ledger decide - approve --kind repo --standing-repo <owner>/<repo>`, hides "
+            "each such PR from `cos queue`, and `cos merge-verified` merges each one, asking nothing (see "
+            "`cos merge-verified`); `--off --reason <why>` withdraws it; the chief's question on a ready PR offers it "
+            "as `Merge every <owner>/<repo> PR when verified`, which also approves that PR standing",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -844,7 +852,7 @@ HELP = (
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
         ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
-         "w", ("merge-verified [--auto] [--dry-run]",), (
+         "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <worktree> <base> <C> <H'>"), (
             "a standing approval is yours alone, given at the PR, its base and the head shown: `cos decide --standing "
             "<id>...`, `cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
             "`ledger decide --standing --sha <head> --pr <url> --base <branch>` and hides the PR from `cos queue`, "
@@ -866,6 +874,25 @@ HELP = (
             "stderr line",
             "a merge tells the lead and you, naming both heads, the merge method and each conflicted path resolved "
             "with its lines changed; it reads the evidence and the check log, never reruns them",
+            "a repo's grant is yours alone too, given once for every PR of the repo in one ledger: `cos decide "
+            "--standing-repo <owner>/<repo>` or the chief's `Merge every <owner>/<repo> PR when verified`; "
+            "`cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it; it covers each open task "
+            "there with a PR in the repo and no standing approval of its own, which wins",
+            "a covered PR merges at H' once it is open and ready and MERGEABLE, its base unchanged since Restate read "
+            "it, its after= PR merged, not held at H', with no open review threads or changes requested (Codex's "
+            "included), a check field and its check log and `cos evidence` passing at H', and Codex clean: the "
+            "newest review state comment of the Codex bot (chatgpt-codex-connector) on the PR reads its code review "
+            "completed with no unresolved findings at a commit C that covers H': H' is C, or adds to it along its "
+            "first-parent line only clean merges of the base (each one's tree exactly `git merge-tree`'s of its "
+            "parents, with no conflict: a resolution is code Codex did not review); anything else waits, telling no "
+            "one and lapsing nothing, but for Codex not having reviewed H' or such a commit, which asks its lead once "
+            "per head to comment \"@codex review\"",
+            "`--covers <worktree> <base> <C> <H'>` runs that rule alone, from git alone (no restate-server, ledger or "
+            "human check): exit 0 and nothing printed when C covers H' with <base> (a ref or oid) as the base, else "
+            "1, or 2 on bad usage or a git failure, with one stderr line",
+            "repo mode shows you no head: it trusts the task's check field, `cos evidence`, Codex's review state "
+            "comment and GitHub's mergeability, and it reads no review thread past the first 100 and no Codex "
+            "comment older than the PR's last 100",
             "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
             "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
             "environment, prints only what it did; it refuses unless you run it, as `ledger decide` checks (no "

@@ -29,7 +29,17 @@ refused with `bad_standing` but on an approve of a ready item with a 40-hex `--s
 and `--pr` or `--base` refused without `--standing`,
 recorded as `standing: true` with its `pr` and `base` and shown as `decision approve standing`,
 and holding no head: a plain approve at its head records,
-and a second standing one there is `decided`),
+and a second standing one there is `decided`;
+`--standing-repo` refused with `not_human` for a lead,
+no terminal or a `claude` parent,
+refused with `bad_standing_repo` but with `--kind repo`,
+on no task,
+a lowercase `<owner>/<repo>` its `--id` names (`<ledger>:repo:<owner>/<repo>`),
+and no note,
+`--sha` or `--standing`,
+a reject without `--reason` refused,
+recorded with `standing_repo` and `board --all --json`'s `standing_repos` holding each repo whose latest such decision is an approve (a reject withdraws it);
+with `--dialog`, granted only for the repo of a ready item the cleared call asked, its task's PR URL read in lowercase, another repo or an uncleared call refused with `not_human`),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
