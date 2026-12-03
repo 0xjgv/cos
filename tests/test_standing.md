@@ -27,7 +27,9 @@ CONFLICTING, UNKNOWN, checks pending and a stale read waiting, the stale one nam
 what a wait waits on noted once (`standing-waits:<seq>@<sha7>: <why>`) until it changes, by bare and `--auto` runs alike and never by `--dry-run`, a failed fetch noted as `git fetch failed` while each run prints git's own words, a stale read noted once over two runs, and no wait asking anyone;
 a head past the last read waiting, and a failed fetch waiting with one stderr line;
 the PR's head and base fetched into `refs/cos/verify/<n>/`, the lead's `FETCH_HEAD` and `origin/main` left as they were;
-a base fetched from origin that is not the one GitHub read (the lead's own commit on origin's main too) waiting, not merging;
+a base fetched from origin that is not the tip GitHub reads now of its branch (the lead's origin a copy whose main holds the lead's own commit too) waiting, not merging;
+a PR after another merging once that one merged, though its read names main from before that merge (GitHub's `baseRefOid` moves only when the PR is updated);
+that tip unread waiting, with one stderr line and nothing merged, when `gh` fails or GitHub reads the PR with no base branch, its wait noted without `gh`'s own words, then merging;
 a merge waiting, with one stderr line and nothing merged, when held= or a reject is written while `cos evidence` reads, or GitHub reads another head, then merging once GitHub reads it as judged;
 that GitHub read lapsing the approval on another base, an open thread or changes requested;
 that GitHub read waiting, with one stderr line and nothing merged, when its answer holds `errors` (the review threads unread, the rest ready) or `gh` fails, then merging once it reads whole;

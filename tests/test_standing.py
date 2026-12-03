@@ -65,13 +65,15 @@ class MergeVerified(unittest.TestCase):
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
+        tip = '{"data":{"repository":{"pullRequest":{"baseRef":{"target":{"oid":"%s"}}}}}}'
         # gh api graphql: the merge method, a page of PR n's comments (codex/<n>, the page after cursor c
         # codex/<n>.<c>, else none; that file's .next takes its place once read; failing, its output printed, while
-        # codex-fails exists), else the merge's read of PR n right before it (live/<n>; failing, its output printed,
-        # while live-fails exists). gh pr view: cos evidence's head (the PR's
-        # live head, heads/<n>), which first appends the event in pending to the ledger, if any (one written while
-        # cos evidence reads), and makes ledger show fail from then on if fail-show-next exists, else the PR's state.
-        # gh pr merge: fails, printing merge-fails, while it exists.
+        # codex-fails exists), the live tip of a PR's base branch (origin.git's main now, else the answer in base
+        # while it exists; failing, with HTTP 502 on stderr, while base-fails exists), else the merge's read of PR n
+        # right before it (live/<n>; failing, its output printed, while live-fails exists). gh pr view: cos
+        # evidence's head (the PR's live head, heads/<n>), which first appends the event in pending to the ledger, if
+        # any (one written while cos evidence reads), and makes ledger show fail from then on if fail-show-next
+        # exists, else the PR's state. gh pr merge: fails, printing merge-fails, while it exists.
         no_comments = ('{"data":{"repository":{"pullRequest":{"comments":{"pageInfo":{"hasNextPage":false},'
                        '"nodes":[]}}}}}')
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
@@ -80,6 +82,9 @@ class MergeVerified(unittest.TestCase):
                          f'case "$args" in *" c="*) c=${{args##* c=}}; f=$f.${{c%% *}} ;; esac; '
                          f'cat $f 2>/dev/null || echo \'{no_comments}\'; [ ! -e $f.next ] || mv $f.next $f; '
                          f'[ ! -e {t}/codex-fails ] ;; '
+                         f'*"baseRef{{"*) [ ! -e {t}/base-fails ] || {{ echo "HTTP 502" >&2; exit 1; }}; '
+                         f'cat {t}/base 2>/dev/null || '
+                         f'printf \'{tip}\\n\' "$(git -C {t}/origin.git rev-parse main)" ;; '
                          f'*) args="$*"; n=${{args##* n=}}; cat {t}/live/${{n%% *}}; [ ! -e {t}/live-fails ] ;; '
                          f'esac ;; '
                          f'"pr view") n=${{3##*/}}; case "$*" in *headRefOid*) [ -e {t}/pending ] && '
@@ -519,18 +524,50 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.git(wt, "rev-parse", "refs/cos/verify/1/head", "refs/cos/verify/1/base").split(),
                          [h2, self.git(self.main, "rev-parse", "HEAD")])
 
-    def test_a_base_fetched_from_origin_that_is_not_the_one_github_read_waits(self):
-        # The lead's own commit, also on its origin's main though not on GitHub's base: subtracted as the base, it
-        # would hide.
+    def test_a_base_fetched_from_origin_that_is_not_githubs_live_tip_waits(self):
+        # The lead points its origin at a copy of GitHub's repo whose main also holds its own commit, which GitHub's
+        # main does not: subtracted as the base, that commit would hide.
         wt, base = self.tmp / "a", self.git(self.main, "rev-parse", "HEAD")
         self.edit(wt, "a.txt", 5, "a later change")
         h2 = self.push(wt, 1)
         self.evidence("a", 1, h2)
         self.read(1, h2)
+        self.git(self.tmp, "clone", "-q", "--mirror", "origin.git", "liar.git")
+        self.git(wt, "remote", "set-url", "origin", str(self.tmp / "liar.git"))
         self.git(wt, "push", "-q", "origin", "HEAD:main")
-        self.assertEqual(self.verdicts(), {"a": f"wait: the base fetched from origin is not GitHub's ({h2[:7]}, not "
-                                                f"{base[:7]})"})
+        self.assertEqual(self.verdicts(), {"a": f"wait: the base fetched from origin is not GitHub's main "
+                                                f"({h2[:7]}, not {base[:7]})"})
         self.assertEqual(self.merges(), [])
+
+    def test_a_chained_pr_merges_after_the_first_though_its_base_oid_predates_that_merge(self):
+        # GitHub moves a PR's baseRefOid only when the PR itself is updated: once a's PR merges, b's read, Restate's
+        # as GitHub's, still names main from before.
+        second, url2 = self.task("b", 2, after="a"), "https://github.com/o/r/pull/2"
+        self.base("b.txt", 8, "a's PR, squashed")
+        self.read(1, self.head, state="MERGED")
+        self.assertNotEqual(self.reads[2]["base_sha"], self.git(self.main, "rev-parse", "HEAD"))
+        self.assertEqual(self.verdicts(), {"b": f"merge: verified at {second[:7]}"})
+        r = self.cos("merge-verified", "--auto")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x b {url2}: merged {url2} at {second[:7]} "
+                                                                 "(squash)\n", ""))
+
+    def test_a_base_tip_github_cannot_read_waits(self):
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        why, deleted = "GitHub's main could not be read", '{"data":{"repository":{"pullRequest":{"baseRef":null}}}}'
+        # gh fails; GitHub reads the PR with no base branch.
+        for fail, text, said in (("base-fails", "", f"{why}: HTTP 502"),
+                                 ("base", deleted, f"{why}: its answer holds no branch tip")):
+            with self.subTest(said):
+                (self.tmp / fail).write_text(text)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, "", f"cos merge-verified: cos-x a {url}: wait: {said}\n"))
+                (self.tmp / fail).unlink()
+        self.assertEqual(self.merges(), [])
+        # Noted without gh's own words.
+        self.assertEqual(self.waits(), [f"standing-waits:3@{h}: {why}",
+                                        f"standing-waits:3@{h}: {why}: its answer holds no branch tip"])
+        self.assertEqual(self.cos("merge-verified").stdout, f"cos-x a {url}: merged {url} at {h} (squash)\n")
 
     def test_no_check_lapses_and_a_check_log_that_is_not_utf8_ends_no_sweep(self):
         second = self.task("b", 2)

@@ -291,7 +291,8 @@ once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
 and every commit from the approved head H to H' a merge of its base whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
-It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched) and waits unless that base is the one GitHub read (its `baseRefOid`), since a base the lead's `origin` holds past GitHub's could hide a commit;
+It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched) and waits unless that base is the tip GitHub reads now of the PR's base branch (not its `baseRefOid`, which GitHub moves only when the PR is updated),
+since a base the lead's `origin` holds past GitHub's could hide a commit;
 `git rev-list --no-merges H..H' ^base` must be empty, and each merge there must have its first parent on the PR's first-parent chain from H' back to H and its second in the base.
 Right before it merges it reads the task (held=, its PR, after=), the approval and the PR on GitHub (open, ready, at H') again, and waits on any change but another base, open review threads or changes requested, which lapse it.
 That GitHub read is whole or it waits: a failed `gh` call, or an answer with errors, though it holds a ready PR.

@@ -18,7 +18,7 @@ task's worktree as refs/cos/verify/<n>/head and base (no FETCH_HEAD, origin/* un
          merge-tree's of its parents outside the paths that conflict (paths compared as bytes), no check field, the
          check log at H' failed, cos evidence failing at H', held= at H', open review threads or changes requested,
          the PR closed
-  wait   the PR read stale or behind the fetched head, the base fetched not the one it read (its baseRefOid),
+  wait   the PR read stale or behind the fetched head, the base fetched not the tip GitHub reads now of its branch,
          after= on a task whose PR has not merged, GitHub CONFLICTING or UNKNOWN, checks pending or failed, the
          review not done, the check log or the evidence not written at H' yet, a git, gh or ledger call that failed
          (one stderr line; cos evidence's included)
@@ -99,6 +99,9 @@ COMMENTS = ("query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,
 # The PR as the poller reads it, read again right before the merge.
 PR = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){...pr}}}\n"
       + prstate.FRAGMENT)
+# The tip of the PR's base branch now.
+BASE = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){"
+        "baseRef{target{oid}}}}}")
 
 
 class Wait(Exception):
@@ -129,7 +132,8 @@ def git(wt, *args, codes=(0,), timeout=effects.GIT_S, raw=False):
 def commits(wt, s, head, clean=False):
     """(lapse, wait or None, why; [(path, added, deleted)] of each conflict a merge of the PR's base resolved) for the
     commits since head at the PR's head s["sha"], fetched with its base into the worktree wt's refs/cos/verify/<n>/,
-    as walk judges them; wait unless the base fetched is the one GitHub read (s["base_sha"])."""
+    as walk judges them; wait unless the base fetched is the tip GitHub reads now of the PR's base branch, Wait when
+    that read fails."""
     sha, base = s["sha"], s.get("base") or ""
     if not (wt and Path(wt).is_dir() and base):
         raise Wait(f"no worktree ({wt or 'none'}) or base ({base or 'none'}) to read its commits in")
@@ -140,11 +144,15 @@ def commits(wt, s, head, clean=False):
     fetched, at = git(wt, "rev-parse", f"{ref}/head", f"{ref}/base")[1].split()
     if fetched != sha:
         return "wait", f"its PR's head is {fetched[:7]} now, past {sha[:7]}, its last read", []
-    # The lead's origin, or a base that moved since the read, could hold a commit GitHub's base does not, which
-    # subtracting it would hide.
-    if at != s.get("base_sha"):
-        return "wait", (f"the base fetched from origin is not GitHub's ({at[:7]}, not "
-                        f"{(s.get('base_sha') or 'none')[:7]})"), []
+    # The lead's origin could hold a commit GitHub's base does not, which subtracting it would hide. The tip is read
+    # live, since GitHub moves a PR's baseRefOid only when the PR itself is updated, not when its base moves.
+    why = f"GitHub's {base} could not be read"
+    try:
+        tip = pull(s["url"], BASE, why)["baseRef"]["target"]["oid"]
+    except (KeyError, TypeError):
+        raise Wait(f"{why}: its answer holds no branch tip") from None
+    if at != tip:
+        return "wait", f"the base fetched from origin is not GitHub's {base} ({at[:7]}, not {str(tip)[:7]})", []
     return walk(wt, f"{ref}/base", head, sha, clean, base)
 
 

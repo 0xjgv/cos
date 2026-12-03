@@ -17,7 +17,7 @@ it reads the task,
 the approval and the PR on GitHub again right before it merges (a PR with no checks ready there as Restate reads it) and waits on any change but another base,
 open review threads or changes requested,
 which end the approval,
-fetches into `refs/cos/verify/<n>/` (never the lead's `FETCH_HEAD` or `origin/*`) and waits unless the base it fetched is the one GitHub read,
+fetches into `refs/cos/verify/<n>/` (never the lead's `FETCH_HEAD` or `origin/*`) and waits unless the base it fetched is the tip GitHub reads now of the PR's base branch,
 and refuses unless you run it (`--auto`, from `cos serve`, skips only the terminal check);
 it tells the lead and you, naming both heads, the method and each resolved conflict's paths.
 The task naming another PR,
