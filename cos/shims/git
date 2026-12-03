@@ -2,18 +2,24 @@
 # shortcut: only a direct `git stash` is refused; git found by absolute path or
 # without this directory on PATH, git aliases, hooks and --autostash reach the
 # stash unchecked. Move this into a git hook if git ever gains a pre-command one.
-skip=0
+skip=0 stash=
 for a in "$@"; do
+  if [ -n "$stash" ]; then stash=$a; break; fi
   if [ "$skip" = 1 ]; then skip=0; continue; fi
   case $a in
     -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--shallow-file) skip=1 ;;
     --help) break ;;
     -*) ;;
-    stash)
-      echo "git: cos leads may not run git stash: the stash is shared by every worktree of this repository. Commit your work on your branch instead." >&2
-      exit 1 ;;
+    stash) stash=push ;;
     *) break ;;
   esac
 done
+# `git stash list` only reads the shared stash.
+case $stash in
+  ''|list) ;;
+  *)
+    echo "git: cos leads may not run git stash: the stash is shared by every worktree of this repository. Commit your work on your branch instead. To see a test fail before your fix, commit, swap the old file in with git show <commit before the fix>:<path> >\"<path>\", run the test, and restore it with git checkout HEAD -- <path>." >&2
+    exit 1 ;;
+esac
 . "${0%/*}/next-path.sh"
-exec git "$@"
+exec "$bin" "$@"

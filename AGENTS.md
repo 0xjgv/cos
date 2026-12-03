@@ -72,8 +72,10 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,
-  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly,
-  and a Claude Code chief that died uncleanly once a lead wrote to it since (README's Revive on demand),
+  which `cos serve` runs each minute to resume a lead (active, review or blocked, with a PR or not) that died uncleanly,
+  and a Claude Code chief that died uncleanly once a lead wrote to it since,
+  or when it died with the machine,
+  a lead that died with the machine at once (README's Revive on demand and Reboot),
   `cos watchdog --auto`,
   which it runs each minute to nudge a no-PR lead gone quiet,
   then tell its chief,

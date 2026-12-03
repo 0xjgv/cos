@@ -215,7 +215,7 @@ def launches():
 
 
 def sent_by_cos(text, sent):
-    return text in sent or text == revive.TEXT
+    return text in sent or text in (revive.TEXT, revive.BOOT_TEXT)
 
 
 def read(since):

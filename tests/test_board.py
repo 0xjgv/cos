@@ -305,11 +305,12 @@ class Board(unittest.TestCase):
         self.assertEqual(lines[-6], f"  f [#6 PR 6]({URL.format(6)}) merged", "after the other groups")
         every = self.cos("board", "--all", env=env)
         self.assertEqual(every.stdout.splitlines()[-5:], section)
-        # Rex does not answer: the requests, the line and exit 1.
+        # Rex does not answer: the requests, why, the line and exit 1.
         (self.tmp / "workers.json").unlink()
         got = self.cos("board", env=env)
         self.assertEqual((got.returncode, got.stdout.splitlines(), got.stderr),
-                         (1, section, "cos board: Rex read failed\n"))
+                         (1, section, f"cos: rex-agents status --all exit status 1: cat: {self.tmp}/workers.json: No "
+                                      "such file or directory\ncos board: Rex read failed\n"))
         # Restate does not answer: the requests from the ledger alone, no Rex call, the line and exit 1.
         self.admin.shutdown()
         self.admin.server_close()

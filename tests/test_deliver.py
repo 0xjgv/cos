@@ -68,6 +68,11 @@ if cmd == "rex":
         out(pane[args[-1]])
     if args[:2] == ["ls", "--json"]:
         out({"sessions": world.get("sessions", [])})
+    if args[:2] == ["block", "close"]:  # its pane, and the worker rex-agents lists in it, go
+        world["panes"] = {b: p for b, p in world.get("panes", {}).items() if b != args[-1]}
+        world["workers"] = [w for w in world.get("workers", []) if w.get("block") != args[-1]]
+        (box / "world.json").write_text(json.dumps(world))
+        sys.exit(0)
     if args[0] == "new":
         out({"session_id": "session:new", "initial_windows": [{"window_id": "window:w", "block_ids": ["block:new"]}]})
     if args[0] in ("run", "window"):
@@ -80,6 +85,15 @@ if cmd == "ledger":
     sys.exit(1) if board is None else out(board)
 if cmd == "rex-agents" and args[:2] == ["status", "--all"]:
     sys.exit(1) if world.get("status_fails") else out({"workers": world.get("workers", [])})
+if cmd == "rex-agents" and args[:1] == ["resume"]:
+    name = args[args.index("--name") + 1]
+    if world.get("reopened"):  # another resume opened the worker in a pane of its own meanwhile
+        world["workers"] = world.get("workers", []) + [world["reopened"]]
+        world["panes"] = dict(world.get("panes", {}), **{world["reopened"]["block"]: world["reopened_pane"]})
+        (box / "world.json").write_text(json.dumps(world))
+    if any(w.get("name") == name for w in world.get("workers", [])):  # any pane labelled with it, a husk too
+        sys.exit(print(f"Error: Worker {name} already has a Rex pane; close it before relaunching", file=sys.stderr)
+                 or 1)
 if cmd == "rex-agents":
     sys.exit(world.get("rex_agents_rc", 0))
 if cmd == "gh":
@@ -169,9 +183,11 @@ class Deliver(unittest.TestCase):
                 "".join(c.args[0] for c in err.write.call_args_list))
 
     def acts(self, calls):
-        """The calls that change something: a send to the session, a Rex tab, a rex-agents run."""
-        return [c for c in calls if c["argv"][:1] == ["send"] or c["cmd"] == "rex-agents"
-                or c["cmd"] == "rex" and {"run", "new"} & set(c["argv"])]
+        """The calls that change something: a send to the session, a Rex tab or a pane closed, a rex-agents run (not
+        its status read)."""
+        return [c for c in calls if c["argv"][:1] == ["send"]
+                or c["cmd"] == "rex-agents" and c["argv"][:1] != ["status"]
+                or c["cmd"] == "rex" and {"run", "new", "close"} & set(c["argv"])]
 
     def test_a_live_session_gets_the_packet_over_reason(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
@@ -370,6 +386,36 @@ class Deliver(unittest.TestCase):
         self.world({})
         reply, calls, _ = self.deliver(id="d-3")
         self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []))
+
+    def test_a_lead_rex_restored_as_a_husk_has_it_closed_then_resumes_with_its_wake(self):
+        # After a reboot Rex restores the lead's pane as a bare shell still labelled with its worker, which rex-agents
+        # will not resume over: deliver closes it first, placed beside nothing, then resumes the lead.
+        self.record()
+        boards = self.ledgers(L1=[{"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER}}])
+        h = hashlib.sha256(OWNER.encode()).hexdigest()[:16]
+        husk = {"name": "lead-a", "owner": h, "session": "session:p", "block": PANE}
+        self.world({"boards": boards, "panes": {PANE: HUSK}, "workers": [husk]})
+        reply, calls, _ = self.deliver()
+        self.assertEqual(reply["result"], "resumed", reply["why"])
+        self.assertEqual([c["argv"][:5] for c in self.acts(calls)],
+                         [["block", "close", "-s", "session:p", PANE], ["resume", "--new-session", "L1-leads", "--name",
+                                                                         "lead-a"]], "closed, then resumed")
+        # Its worker runs in a pane again: another resume reopened it, so the wake is offered again, no resume run.
+        moved = dict(husk, block="block:moved")
+        self.world({"boards": boards, "panes": {"block:moved": AGENT}, "workers": [moved]})
+        reply, calls, _ = self.deliver(id="d-2")
+        self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []), reply["why"])
+        # Reopened between deliver's look and its resume: rex-agents refuses, the pane runs, so unknown too.
+        self.world({"boards": boards, "panes": {PANE: HUSK}, "workers": [husk], "reopened": moved,
+                    "reopened_pane": AGENT})
+        reply, calls, _ = self.deliver(id="d-3")
+        self.assertEqual(reply["result"], "unknown", reply["why"])
+        # Refused while no pane of it runs: failed, never unknown, so the wake goes on to the next.
+        self.world({"boards": boards, "panes": {}, "workers": [], "reopened": dict(husk, block="block:shell"),
+                    "reopened_pane": HUSK})
+        reply, calls, _ = self.deliver(id="d-4")
+        self.assertEqual(reply["result"], "failed", reply["why"])
+        self.assertIn("already has a Rex pane", reply["why"])
 
     def close(self, close=PR, id="c-1", conv=CONV, **more):
         """A close request for CONV on close, through the listener, with cos close a stub that logs its task and

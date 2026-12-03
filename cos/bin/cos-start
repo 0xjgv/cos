@@ -374,6 +374,11 @@ if (( recover )); then
   # caller), so a record on others than the task's, such as the human's pick after a model retired, is relaunched.
   other=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
 from identities import other_model; print(other_model(*sys.argv[2:]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead" "$model" "$effort")
+  # A Claude Code conversation with no transcript, its lead killed before its first turn, has nothing to resume:
+  # rex-agents resume reopens it and claude exits at once.
+  blank=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from identities import worker_conversation; from actions import unwritten
+c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c, sys.argv[4]) else "")' "$pkg/bin" "${prev:-$owner}" "$lead" "$account")
   # A resumable conversation keeps the flags rex-agents recorded, so only a fresh launch needs the profile:
   # an unknown permission mode refuses before the refresh unless the worker's record holds a conversation to resume.
   # A retired model stops both the resume, which reruns it, and a relaunch: the human picks the next.
@@ -399,6 +404,8 @@ from identities import worker_conversation; print(worker_conversation(sys.argv[2
   resume=(${as_owner[@]+"${as_owner[@]}"} python3 "$pkg/bin/leadpane.py" rex-agents resume --name "$lead" --task 'cos start --recover found this conversation and reopened it. Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
   if [[ -n $other ]]; then
     echo "cos-start: $lead's conversation runs $other, not the task's $model at effort $effort: relaunching it, not resuming it"
+  elif [[ -n $blank ]]; then
+    echo "cos-start: $lead's conversation $blank never wrote a transcript, so it has nothing to resume: relaunching it"
   else
     q "${resume[@]}"; echo
     if (( ! dry )); then
@@ -505,4 +512,7 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
+# Active once launched, not at the lead's first ledger set: cos revive --auto resumes only an active, review or blocked
+# task, so a lead killed before that call would stay down.
+step active "ledger set $(q "$lead" state=active)"
 (( dry )) || echo "cos-start: started $lead in $wt"

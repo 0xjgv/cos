@@ -184,11 +184,11 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
             mock.patch.object(restart, "foreground", lambda pane: self.c.pid if self.c.state == "claude" else None),
             mock.patch.object(restart, "alive", lambda pid, start: self.up(pid)),
-            mock.patch.object(revive, "husk", lambda pane: self.c.state == "shell"),
+            mock.patch.object(effects, "husk", lambda pane: self.c.state == "shell"),
             mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
             mock.patch.object(restart, "vim", lambda pid, config=None: self.c.mode != "plain"),
             mock.patch.object(restart, "transcript", lambda pid, config=None: self.c.log if pid == self.c.pid else None),
-            mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
+            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
             mock.patch.object(effects, "run", lambda *argv, **kw: (True, self.ps, "") if argv[:1] == ("ps",)
@@ -587,7 +587,7 @@ class Chief(Base):
         self.config = str(self.tmp / "account")
         self.record()
         for p in (mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(self.ledger)])),
-                  mock.patch.object(effects, "live_workers", lambda env=None: [])):
+                  mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [])):
             p.start()
             self.addCleanup(p.stop)
 

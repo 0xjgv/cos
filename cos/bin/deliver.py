@@ -28,8 +28,9 @@ written, so the orchestrator tries again, for that item only). A delivered or fa
 PR, conversation and end, and a later request for the same end gets it again without acting.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
-rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, unless
-the task's PR is merged or closed (failed) or cannot be read (unknown);
+rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, its husk
+pane (a bare shell still labelled with its worker, as Rex restores it after a reboot) closed first, unless the
+task's PR is merged or closed (failed) or cannot be read (unknown), or its worker's pane runs again (unknown);
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
 
 Only the person machine.json names as orchestrator is served. A repeated id acts once: its reply is kept for a
