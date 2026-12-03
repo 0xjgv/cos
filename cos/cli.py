@@ -284,10 +284,9 @@ HELP = (
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
-            "with no conversation named, a Claude Code or Codex chief that exited uncleanly (a crash, a killed or "
-            "closed pane: no clean SessionEnd) is resumed, on the Claude account it ran on, saying so when that is "
-            "not the caller's; `--fresh` starts a new conversation instead; an agy chief, or one recorded by a cos "
-            "before 0.15.0, starts anew",
+            "with no conversation named, the ledger's last Claude Code or Codex chief is resumed once it has exited, "
+            "cleanly or not, on the Claude account it ran on, saying so when that is not the caller's; `--fresh` "
+            "starts a new conversation instead; an agy chief starts anew",
             "the chief's SessionStart hook keeps chief.json's conversation current after a /clear or /resume; a "
             "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
             "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "

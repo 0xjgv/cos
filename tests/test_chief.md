@@ -19,7 +19,7 @@ A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-
 A chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memory/cos-<main checkout dir>`, the folder its leads read, not one named for its worktree.
 a Codex chief's `developer_instructions` and an agy chief's agent file name that folder and say `MEMORY.md is empty`, then, once it has a line, hold that line.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
-a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts anew once it exits cleanly;
+a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
 a program in an exited chief's old pane does not block;
 `ps` failing warns and starts, leaving the record and without naming the override;
@@ -27,17 +27,17 @@ a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
 with no conversation named,
-a chief that exited uncleanly (no clean-exit mark) is resumed with `--resume <conv>`,
+a chief that exited is resumed with `--resume <conv>`,
 saying so and not that a new chief starts,
-while one whose `SessionEnd` hook left the mark starts a new conversation,
-and so does a Claude chief that died before its first turn,
+whether it exited uncleanly or its `SessionEnd` hook left the clean-exit mark,
+while a Claude chief that died before its first turn,
 with no transcript to resume,
-the mark found where the hook writes it with `LEDGER_DIR` set or not;
-`--fresh` starts a new conversation after an unclean exit and reaches neither claude nor the record;
+starts a new conversation;
+`--fresh` starts a new conversation and reaches neither claude nor the record;
 `--resume`, `-r`, `--resume=`, `--session-id` or `--continue` keep the conversation they name;
-a Codex chief that exited uncleanly is resumed as `codex resume <conv>`, and one with a clean mark is not;
-an exited agy chief, which records no clean exit, starts anew, and so does a chief whose record has no `args` (a cos before 0.15.0);
-an unclean exit resumes on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
+a Codex chief that exited, even cleanly, is resumed as `codex resume <conv>`;
+an exited agy chief starts anew, and a chief whose record has no `args` (a cos before 0.15.0) is resumed;
+a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
 under `COS_CHIEF_REVIVE=1`, `cos revive --auto`'s reopen, a `--resume` that would join the live chief exits 1 with the record unchanged, and the variable never reaches claude;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;

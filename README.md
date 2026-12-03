@@ -1053,7 +1053,7 @@ under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
 It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
 `cos chief` checks `chief.json` under its lock, so the reopened chief never runs beside another: with `COS_CHIEF_REVIVE=1` it is refused even by a live process of its own conversation, which a `cos chief --resume` by hand would join.
 A chief with no lead mail since it died stays down, however long ago that was.
-A Codex chief is left to `cos chief`, which resumes one that exited uncleanly; `--auto` does not read its transcript.
+A Codex chief is left to `cos chief`, which resumes the last chief after any exit; `--auto` does not read its transcript.
 So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
 `cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
 A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.

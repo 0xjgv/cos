@@ -606,8 +606,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                      f"LEDGER_DIR={shlex.quote(os.path.realpath(self.root / 'ledger'))} cos chief --resume held"):
             self.assertIn(want, second.stderr)
         first.communicate("\n", timeout=5)
-        self.ended("held")  # the mark its /exit leaves: the stub runs no hooks
-        third = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:second"))
+        third = self.cli("chief", "--report", "--fresh", env=dict(self.env, REX_BLOCK="block:second"))
         self.launched(third)
         self.assertIn("cos chief --resume held", third.stderr)
         self.assertEqual((self.recorded()["pane"], self.recorded()["previous"]), ("block:second", "held"))
@@ -627,8 +626,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
         self.record(live=False)
-        self.ended("old-chief")
-        result = self.cli("chief", "--report")
+        result = self.cli("chief", "--report", "--fresh")
         self.launched(result)
         self.assertIn("cos chief --resume old-chief", result.stderr)
 
@@ -700,7 +698,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         args = self.launched(result)
         self.assertEqual(args[args.index("--resume"):args.index("--resume") + 2], ["--resume", "old-chief"])
         self.assertNotIn("--session-id", args)
-        self.assertIn("last chief (old-chief) exited uncleanly; resuming it. `cos chief --fresh` starts a new "
+        self.assertIn("last chief (old-chief) has exited; resuming it. `cos chief --fresh` starts a new "
                       "conversation.", result.stderr)
         self.assertNotIn("Starting a new chief", result.stderr)
         self.assertEqual((self.recorded()["conv"], self.recorded()["pane"]), ("old-chief", "block:first"))
@@ -711,27 +709,15 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertNotIn("--resume", args)
         self.assertEqual(self.recorded()["previous"], "old-chief")
 
-    def test_a_chief_that_exited_cleanly_starts_a_new_conversation(self):
+    def test_a_chief_that_exited_cleanly_is_resumed_too(self):
         self.record(live=False)
         self.ended("old-chief")
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        self.assertNotIn("--resume", args)
-        self.assertEqual((self.recorded()["conv"], self.recorded()["previous"]),
-                         (args[args.index("--session-id") + 1], "old-chief"))
-        self.assertIn("Starting a new chief", result.stderr)
-        # With no LEDGER_DIR, cos chief reads the mark where the chief's hook, which gets LEDGER_DIR, wrote it.
-        state = self.root / "state"
-        ledger = state / "cos-r"
-        ledger.mkdir(parents=True)
-        (ledger / "chief.json").write_text((self.root / "ledger" / "chief.json").read_text())
-        self.ended(self.recorded()["conv"], ledger=ledger.resolve())
-        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
-        done = subprocess.run([*CLI, "chief", "--report"], env=dict(env, COS_STATE=str(state)), cwd=self.repo("r"),
-                              capture_output=True, text=True, timeout=8)
-        self.assertNotIn("--resume", self.launched(done))
+        self.assertEqual(args[args.index("--resume"):args.index("--resume") + 2], ["--resume", "old-chief"])
+        self.assertNotIn("Starting a new chief", result.stderr)
 
-    def test_fresh_starts_a_new_conversation_after_an_unclean_exit_and_is_not_passed_on(self):
+    def test_fresh_starts_a_new_conversation_and_is_not_passed_on(self):
         self.record(live=False)
         args = self.launched(self.cli("chief", "--report", "--fresh"))
         self.assertNotIn("--resume", args)
@@ -749,14 +735,12 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                 self.assertNotIn("old-chief", args)
                 self.assertEqual(self.recorded()["conv"], conv)
 
-    def test_a_codex_chief_that_exited_uncleanly_is_resumed_with_codex_resume(self):
+    def test_a_codex_chief_that_exited_is_resumed_with_codex_resume(self):
         self.script("codex", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:]]))\n")
         self.record(live=False, conv="t-1", harness="codex", config=None)
+        self.ended("t-1", kind="codex")
         args = self.launched(self.cli("chief", "--harness", "codex", "--report"))
         self.assertEqual(args[:2], ["resume", "t-1"])
-        self.record(live=False, conv="t-1", harness="codex", config=None)
-        self.ended("t-1", kind="codex")
-        self.assertNotIn("resume", self.launched(self.cli("chief", "--harness", "codex", "--report")))
 
     def test_an_agy_chief_that_exited_is_never_resumed_by_cos_chief(self):
         self.stub_agy()
@@ -765,15 +749,12 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertNotIn("g-1", self.launched(result))
         self.assertIn("Starting a new chief", result.stderr)
 
-    def test_a_record_from_before_cos_kept_its_flags_starts_a_new_conversation(self):
-        # chief.json gained args after the chief's SessionEnd hook: without them its clean exits may be unmarked.
+    def test_a_record_from_before_cos_kept_its_flags_is_resumed(self):
         self.record(live=False)
         rec = self.recorded()
         del rec["args"]
         (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
-        result = self.cli("chief", "--report")
-        self.assertNotIn("--resume", self.launched(result))
-        self.assertIn("Starting a new chief", result.stderr)
+        self.assertIn("old-chief", self.launched(self.cli("chief", "--report")))
 
     def test_an_unclean_exit_resumes_on_the_claude_account_it_ran_on(self):
         work = self.root / "work"

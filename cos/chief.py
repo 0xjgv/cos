@@ -10,7 +10,6 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.claim import end_mark
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
@@ -218,18 +217,15 @@ def reopens(ledger, rec, convs):
 
 def resumed(ledger, harness, args):
     """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief on this harness
-    exited uncleanly: no process of it runs and its conversation left no clean-exit mark (cos claim-hook's
-    SessionEnd); the Claude config directory it resumes on when that is not the caller's, "" for the default, else
-    None). agy fires no SessionEnd, so its chief, like one that exited cleanly, starts anew, and so does one recorded
-    with no args, by a cos before 0.15.0, whose clean exits may be unmarked."""
+    has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for the
+    default, else None). An agy chief starts anew."""
     rec = recorded(ledger)
     opts = args[:args.index("--")] if "--" in args else args
     named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session") if harness == "claude" else \
         ("--resume",)
-    if harness == "agy" or not rec or "args" not in rec or (rec.get("harness") or "claude") != harness \
-            or not rec.get("conv") \
+    if harness == "agy" or not rec or (rec.get("harness") or "claude") != harness or not rec.get("conv") \
             or any(a.split("=", 1)[0] in named or harness == "claude" and a.startswith("-r") for a in opts) \
-            or end_mark(f"{KINDS[harness]}:{rec['conv']}").exists() or alive(rec) != []:
+            or alive(rec) != []:
         return args, None
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
     config = Path(rec.get("config") or Path.home() / ".claude")
@@ -241,7 +237,7 @@ def resumed(ledger, harness, args):
         # It resumes on the account that holds its transcript; the default runs with no CLAUDE_CONFIG_DIR, as a
         # chief started there did.
         account = "" if os.path.realpath(config) == os.path.realpath(Path.home() / ".claude") else str(config)
-    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) exited uncleanly; resuming it"
+    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it"
           f"{'' if account is None else f' on its Claude account {config}'}. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
     return ["--resume", rec["conv"], *args], account
