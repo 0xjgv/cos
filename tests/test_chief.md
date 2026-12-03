@@ -51,14 +51,18 @@ a malformed record does not block;
 `--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
 and the human's override starts a second chief that joins the live one's record.
 In Rex (a stub `rex` that logs each call),
-`cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and the asker below it (`--split below`,
+`cos chief` opens the side pane on its own pane's right,
+a third of the tab (`rex split -b <REX_BLOCK> --split=right --ratio 33 ... -- ... cos side <ledger>`),
+and the asker below the side pane,
+half its column (`-b <the side pane> --split=below --ratio 50`,
+on `tests/test_side.py`'s stateful fake Rex,
 `--cwd` the chief's directory,
 labelled `cos-asker:<ledger>`,
 running `env LEDGER_DIR=<ledger> CLAUDE_CONFIG_DIR=<the chief's> cos asker`,
 with no `CLAUDE_CONFIG_DIR=` when the chief has none set),
 and records its own pane,
 not theirs;
-`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is;
+`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, and the asker then opens on the chief's right, a third of the tab;
 no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open them costs a warning each, the asker's naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;

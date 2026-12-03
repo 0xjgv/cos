@@ -14,14 +14,16 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import asker  # noqa: E402
 import claim  # noqa: E402
 import deliver  # noqa: E402
 import effects  # noqa: E402
 import leadpane  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
+from test_side import FAKE_REX, stub  # noqa: E402  (the stateful fake Rex: a split adds its labelled pane)
 
-CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
+CHIEF ="claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
 MIN = 60
@@ -51,7 +53,11 @@ class World(unittest.TestCase):
         self.untracked, self.branch_pr, self.popup_ok = set(), False, True
         self.running = set()
         self.reopened, self.popups = [], []
+        # The ledger's asker runs: ps reads the start time its record holds. Asker sets it down.
+        self.asker_ps = "Mon Nov 30 09:00:00 2026"
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 777, "start": self.asker_ps}]}))
         patches = [
+            mock.patch.object(asker, "lstart", lambda pid, timeout=None: self.asker_ps),
             mock.patch.object(effects, "live_workers", lambda env=None: []),
             mock.patch.object(effects, "read_board", lambda env=None: self.board),
             mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
@@ -461,6 +467,114 @@ class Chief(World):
     def test_the_switch_off_reopens_nothing(self):
         (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
         self.never()
+
+
+class Asker(World):
+    """The asker pass: while a ledger's chief runs in a Rex pane, its asker, when down, is opened beside it, through
+    Rex itself (tests/test_side.py's stateful fake, which logs each call)."""
+
+    def setUp(self):
+        super().setUp()
+        self.board, self.ledger, self.chief_live = {"tasks": []}, f"{self.tmp}/cos-x", True
+        self.asker_ps = "Mon Nov 30 11:00:00 2026"  # its recorded pid runs another process now: the asker is down
+        self.chief({})
+        bin_dir, self.rex_state = self.tmp / "bin", self.tmp / "rex.json"
+        bin_dir.mkdir()
+        stub(bin_dir, "rex", FAKE_REX.format(python=sys.executable, state=str(self.rex_state)))
+        self.tab({"block:side": {"label": "cos-side:cos-x", "fg": "python3.9"}})
+        for p in (mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}),
+                  mock.patch.object(restart, "alive", lambda pid, start: self.chief_live)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def chief(self, more):
+        rec = {"procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": "block:chief"}], "conv": NATIVE,
+               "pane": "block:chief", "cwd": "/repo", "config": "/cfg", "args": [], **more}
+        (Path(self.ledger) / "chief.json").write_text(json.dumps(rec))
+
+    def tab(self, blocks):
+        """The chief's tab: its pane, block:chief, and blocks ({block: {"label": ..., "fg": its program}})."""
+        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"}, **blocks},
+                                              "log": []}))
+
+    def rex(self, *verb):
+        return [a for a in json.loads(self.rex_state.read_text())["log"] if a[:len(verb)] == list(verb)]
+
+    def close_asker(self):
+        """The human closes the asker's pane: its process goes with it."""
+        st = json.loads(self.rex_state.read_text())
+        st["blocks"] = {b: v for b, v in st["blocks"].items() if v["label"] != "cos-asker:cos-x"}
+        self.rex_state.write_text(json.dumps(st))
+
+    def never(self):
+        for minutes in (0, 1, 3, 10, 30):
+            self.tick(minutes)
+        self.assertEqual((self.rex("split"), self.popups), ([], []))
+
+    def test_a_live_chiefs_asker_that_is_down_opens_below_its_side_pane_on_the_next_pass_and_once(self):
+        self.tick()
+        self.assertEqual(self.rex("split"), [], "first seen down: a pane cos chief just opened records its asker")
+        out = self.tick(1)
+        split, = self.rex("split")
+        self.assertEqual(split, ["split", "-s", "session:s", "-b", "block:side", "--split=below", "--ratio", "50",
+                                 "--cwd", "/repo", "--label", "cos-asker:cos-x", "--focus=false", "--json", "--",
+                                 "env", f"LEDGER_DIR={self.ledger}", "CLAUDE_CONFIG_DIR=/cfg", "cos", "asker"])
+        block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
+                  if v["label"] == "cos-asker:cos-x"]
+        self.assertIn(f"cos-x asker: opened {block} beside its chief (block:chief)", out)
+        tries = json.loads((self.tmp / ".sessions" / "asker-revives.json").read_text())[self.ledger]["tries"]
+        self.assertEqual(tries, [self.t])
+        # Its pane runs but its asker has not recorded itself yet: that pane is reused, never a second one.
+        self.assertIn(f"cos-x asker: reused {block}", self.tick(1))
+        self.asker_ps = "Mon Nov 30 09:00:00 2026"
+        for _ in range(60):
+            self.tick(1)
+        self.assertEqual((len(self.rex("split")), self.popups), (1, []))
+
+    def test_a_chief_on_any_harness_with_no_side_pane_gets_its_asker_on_its_right(self):
+        self.chief({"harness": "codex", "config": None})
+        self.tab({})
+        self.tick()
+        self.tick(1)
+        split, = self.rex("split")
+        self.assertEqual(split[split.index("-b"):split.index("--cwd")],
+                         ["-b", "block:chief", "--split=right", "--ratio", "33"])
+        self.assertEqual(split[split.index("--"):], ["--", "env", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
+
+    def test_nothing_opens_for_a_running_asker_a_dead_chief_one_outside_rex_or_gone_from_it_or_an_unread_ps(self):
+        self.asker_ps = "Mon Nov 30 09:00:00 2026"
+        self.never()
+        self.assertEqual(self.rex(), [], "a running asker costs no Rex call")
+        self.asker_ps, self.chief_live = "Mon Nov 30 11:00:00 2026", False
+        self.never()
+        self.chief_live = True
+        for pane in (None, "block:gone"):
+            self.chief({"pane": pane, "procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": pane}]})
+            self.never()
+        self.chief({})
+        self.asker_ps = None
+        self.never()
+
+    def test_an_asker_that_keeps_closing_gets_3_reopens_in_an_hour_then_one_pop_up_then_starts_over_once_it_runs(self):
+        self.tick()
+        for _ in range(60):
+            self.close_asker()
+            self.tick(1)
+        self.assertEqual((len(self.rex("split")), len(self.popups)), (3, 1))
+        self.assertIn("cos-x's asker", self.popups[0])
+        self.assertIn(f"cd /repo && env LEDGER_DIR={self.ledger} CLAUDE_CONFIG_DIR=/cfg cos asker", self.popups[0])
+        for _ in range(120):
+            self.tick(1)
+        self.assertEqual((len(self.rex("split")), len(self.popups)), (3, 1))
+        # Started by hand, it runs; closed again, it is reopened on the next pass as before.
+        self.asker_ps = "Mon Nov 30 09:00:00 2026"
+        self.tick(1)
+        self.asker_ps = "Mon Nov 30 11:00:00 2026"
+        self.close_asker()
+        self.tick(1)
+        self.assertEqual(len(self.rex("split")), 3)
+        self.tick(1)
+        self.assertEqual(len(self.rex("split")), 4)
 
 
 class Tracked(unittest.TestCase):

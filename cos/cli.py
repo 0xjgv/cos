@@ -298,8 +298,8 @@ HELP = (
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
             "in Rex it opens `cos side` beside the chief, a third of its tab (`--no-side` skips it), and `cos asker` "
-            "below the chief, a third of its column, unless the ledger's asker runs; a pane Rex cannot open costs a "
-            "warning, never the chief",
+            "below the side pane, half its rows (with no side pane, on the chief's right), unless the ledger's asker "
+            "runs; a pane Rex cannot open costs a warning, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
@@ -722,7 +722,8 @@ HELP = (
             "to fix it")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
          ("asker [--wait]",), (
-            "opened by `cos chief` in Rex below the chief; run it yourself with LEDGER_DIR set: a Claude Code session "
+            "opened by `cos chief` in Rex beside the chief, below its side pane, and reopened there by "
+            "`cos revive --auto` while the chief runs; run it yourself with LEDGER_DIR set: a Claude Code session "
             "on Sonnet with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too",
             "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
             "a second is refused while that process runs, saying where it runs",
@@ -803,7 +804,10 @@ HELP = (
             "is its record",
             "`--auto` also reopens a ledger's Claude Code chief that died uncleanly once a lead wrote to it since, in "
             "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`; "
-            "<state root>/.sessions/chief-revives.json is its record")),
+            "<state root>/.sessions/chief-revives.json is its record",
+            "`--auto` also reopens a ledger's asker beside its chief, on any harness, while the chief runs in a Rex "
+            "pane and the asker's process is gone (a pane closed by hand included), with the same backoff and pop-up; "
+            "<state root>/.sessions/asker-revives.json is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "

@@ -47,3 +47,12 @@ Mail filed in the second the chief died counts, and keeps counting after a reope
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
 and `auto_chief_revive: off` in `machine.json` reopens nothing.
+The asker pass runs against `tests/test_side.py`'s stateful fake Rex, with `chief.json` and `asker.json` on disk and `restart.alive` and the asker's `ps` read patched; every other test sees the asker running.
+A chief whose recorded process runs in a Rex pane Rex has,
+with its asker down,
+gets one asker pane on the second pass that sees it so: `rex split -b <the side pane> --split=below --ratio 50 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env LEDGER_DIR=<ledger> CLAUDE_CONFIG_DIR=<chief.json's config> cos asker`,
+its try in `asker-revives.json`;
+while that pane runs and the asker has not recorded itself, the next pass reuses it and opens no second one;
+a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with no `CLAUDE_CONFIG_DIR`.
+Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.
+An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.

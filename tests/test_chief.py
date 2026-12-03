@@ -214,29 +214,40 @@ if sys.argv[1:] == ["setup", "--no-service"]:
 
     def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
         ledger = str((self.root / "ledger").resolve())
-        args = self.launched(self.cli("chief", "--report"))
-        side, asker = self.splits()
-        self.assertEqual([s[s.index("-b") + 1] for s in (side, asker)], ["block:first"] * 2)
+        env = dict(self.env, REX_BLOCK="block:chief")
+        self.side_tab()
+        args = self.launched(self.cli("chief", "--report", env=env))
+        side, asker = self.rex_calls("split")
+        side_block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
+                       if v["label"] == "cos-side:ledger"]
+        # The chief keeps two thirds of its tab; the right third holds the side pane and, below it, the asker.
+        self.assertEqual(side[side.index("-b") + 1:side.index("--label")],
+                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
+                         [side_block, "--split=below", "--ratio", "50"])
         self.assertEqual(side[-3:], ["cos", "side", ledger])
-        self.assertEqual(self.recorded()["pane"], "block:first")
+        self.assertEqual(self.recorded()["pane"], "block:chief")
         self.assertNotIn("--no-side", args)
-        # The asker below the chief, in the chief's directory, which Claude Code already trusts.
-        self.assertIn("--split=below", asker)
+        # The asker runs in the chief's directory, which Claude Code already trusts.
         self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
                          [str(self.root.resolve()), "cos-asker:ledger"])
         # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
         self.assertEqual(asker[asker.index("--"):], ["--", "env", f"LEDGER_DIR={ledger}",
                                                      f"CLAUDE_CONFIG_DIR={self.root / 'config'}", "cos", "asker"])
-        # --no-side skips the side pane alone: the asker is how decisions reach the human.
-        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
+        self.side_tab()
+        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
         args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side", env=bare))
-        self.assertEqual([s[-1] for s in self.splits()], [ledger, "asker", "asker"])
-        self.assertEqual(self.splits()[-1][-5:], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
+        asker, = self.rex_calls("split")
+        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
+                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.assertEqual(asker[-5:], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
         self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
         # Outside Rex, or --help first: no pane.
-        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
-        self.cli("chief", "--help", "--report")
-        self.assertEqual(len(self.splits()), 3)
+        self.side_tab()
+        self.launched(self.cli("chief", "--report", env=dict(env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report", env=env)
+        self.assertEqual(self.rex_calls("split"), [])
 
     def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs(self):
         (self.root / "ledger").mkdir()

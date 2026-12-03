@@ -248,13 +248,15 @@ and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`r
 ### The asker
 
 Your decisions come to you in Claude Code's own question dialog (`AskUserQuestion`), on your phone too, and the chief never waits on them.
-In Rex, `cos chief` opens `cos asker` below the chief, a third of its column, labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness; outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
+In Rex, `cos chief` opens `cos asker` beside the chief, below the side pane in the tab's right third and half its rows (with no side pane, on the chief's right, a third of the tab), labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness;
+outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Sonnet with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
 It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the chief's `CLAUDE_CONFIG_DIR` when the chief has one set, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane and directory: a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
-Nothing supervises the asker: once it exits, the next `cos chief` opens it again, or `cos asker` does.
+While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
+After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -1051,6 +1053,15 @@ A Codex chief is left to `cos chief`, which resumes the last chief after any exi
 So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
 `cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
 A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
+`--auto` also keeps each ledger's asker ([The asker](#the-asker)) beside its chief,
+on any harness: while a process `chief.json` records runs,
+in a Rex pane Rex still has,
+and none `asker.json` records does,
+the pass after the one that first saw it so opens the asker as `cos chief` does (`asker.open_pane`),
+in the chief's directory on the Claude config `chief.json` records.
+The pass between is for a pane `cos chief` just opened, which records its asker within seconds.
+It keeps a lead's backoff, cap and pop-up, which names the line that starts the asker by hand, and `.sessions/asker-revives.json` is its record.
+A `ps` it cannot read decides nothing, and a chief outside Rex gets no asker from it; `--auto-chief-revive off` leaves it on, `--auto-revive off` stops it.
 
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.

@@ -2,7 +2,7 @@
 """cos asker [--wait]: the ledger's asker, the Claude Code session that puts the human's decisions to them as
 question dialogs (AskUserQuestion), one at a time, so the chief never waits on the human.
 
-  cos asker           start it on the ledger LEDGER_DIR names (`cos chief` opens it in a Rex pane below the chief)
+  cos asker           start it on the ledger LEDGER_DIR names (`cos chief` opens it in a Rex pane beside the chief)
   cos asker --wait    inside the asker: wait for a decision it has not asked, and print its question
 
 `cos asker` records itself in <ledger>/asker.json (its pid and start time, its conversation, Rex pane and cwd), then
@@ -29,11 +29,12 @@ from pathlib import Path
 import claim
 import leadpane
 import review_queue
+import side
 from identities import REASON_ENV, SESSION_ENV, lstart
 
 USAGE = "usage: cos asker [--wait]"
 PREFIX = "cos-asker:"
-RATIO = "33"
+RATIO = "50"  # of the side pane's column: its dialog and the side pane each keep half the rows
 TICK_S = 2
 READ_S = 60  # as the side pane reads Restate: a PR turned ready waits at most this long for its question
 PROMPT = Path(__file__).resolve().parent.parent / "agents" / "asker.md"
@@ -69,16 +70,25 @@ def live(ledger):
     return [p for p, n in now if n and n == p["start"]]
 
 
+def command(ledger, config):
+    """`cos asker` on ledger and config, the chief's Claude Code config (None: the default account), which a Rex
+    pane's login shell would not set."""
+    return ["env", f"LEDGER_DIR={ledger}", *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "cos", "asker"]
+
+
 def open_pane(ledger, block, cwd, config):
-    """(the asker's block, opened | reused | replaced) below block, the chief's pane, running `cos asker` in cwd,
-    where Claude Code already trusts the folder (leadpane.beside), on config, the chief's Claude Code config (None:
-    the default account), which the pane's login shell would not set; (None, "running") while the recorded asker
-    runs. Raises leadpane.Error when Rex cannot do it."""
+    """(the asker's block, opened | reused | replaced) beside block, the chief's pane: below the ledger's side pane
+    in block's tab, half its column, else on block's right as the side pane opens; running command() in cwd, where
+    Claude Code already trusts the folder (leadpane.beside); (None, "running") while the recorded asker runs. Raises
+    leadpane.Error when Rex cannot do it."""
     if live(ledger):
         return None, "running"
-    command = ["env", f"LEDGER_DIR={ledger}", *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "cos", "asker"]
-    return leadpane.beside(block, label(ledger), command,
-                           "--split=below", "--ratio", RATIO, "--cwd", cwd)
+    found = leadpane.view(block)
+    window = leadpane.window_of(found, block) if found else None
+    under = leadpane.labelled(window, side.label(ledger)) if window else []
+    anchor, placement = (under[0], ("--split=below", "--ratio", RATIO)) if under else \
+        (block, ("--split=right", "--ratio", side.RATIO))
+    return leadpane.beside(anchor, label(ledger), command(ledger, config), *placement, "--cwd", cwd)
 
 
 def launch(ledger):

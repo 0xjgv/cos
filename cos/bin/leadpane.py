@@ -283,6 +283,12 @@ def even(anchor):
         walk(root)
 
 
+def labelled(window, label):
+    """The blocks of a tab (window) labelled label."""
+    return [b["block_id"] for layer in window.get("layers", []) for b in layer.get("blocks", [])
+            if b.get("label") == label]
+
+
 def beside(block, label, command, *placement):
     """(the block labelled label in block's tab that runs command, opened | reused | replaced): a pane there with that
     label that runs a program is reused; one that shows only a shell (a husk) is closed first; else command opens in a
@@ -292,8 +298,7 @@ def beside(block, label, command, *placement):
     if window is None:
         raise Error(f"Rex has no pane {block}")
     session, how = found["session_id"], "opened"
-    for b in [b["block_id"] for layer in window.get("layers", []) for b in layer.get("blocks", [])
-              if b.get("label") == label]:
+    for b in labelled(window, label):
         if runs(session, b):
             return b, "reused"
         rex("block", "close", "-s", session, b, parse=False)
