@@ -30,6 +30,8 @@ A row approved to build answers its ideas, a later one from another source inclu
 Only a flag's taskless idea is in the box: a question with an IDEA header on the task of a lead named `ideas`, one from the driver and one with no header are not, and start no session.
 A last line with no newline, which the ledger never committed, is no idea: no ask and no session.
 An open ask on the box's key with no `idea-ask` row is ignored and named in the report, and when a run stopped between an ask and its row, the next run asks on the same key, finds the open ask, and records it, with no second ask.
-A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1; a triage that fails too goes in the log before the run's own error, which stands.
+A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1;
+a triage that fails too goes in the log before the run's own error, which stands;
+a triage that fails after the run returned its failure adds no notice of its own.
 A run with an empty box writes its report, saying so, and links it from the day's report.
 A dry run over a state with no closed task prints the triage, the ask it would file, the row it would settle and the decided rows, and writes no ledger, no `outcomes.jsonl` row and no report.

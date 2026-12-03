@@ -553,6 +553,19 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual(log[-1], "distill: RuntimeError: the session exited 1")
         self.assertTrue(log[-2].startswith("distill: suggestion box: IsADirectoryError: "), log)
 
+    def test_a_triage_that_fails_after_a_run_returned_its_failure_adds_no_notice(self):
+        self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.distill()
+        [suggestions] = (self.state / "distill").glob("????-??-??.suggestions.md")
+        suggestions.unlink()
+        suggestions.mkdir()
+        # The window starts before the idea again: its session would start.
+        (self.state / "distill/last").write_text("2020-01-01T00:00:00Z\n")
+        gone = self.tmp / "gone"
+        self.assertEqual(self.distill(env={"COS_SRC": str(gone)}, code=1),
+                         f"distill: no cos source repo at {gone} (set COS_SRC)\n")
+        self.assertTrue(self.report("log").splitlines()[-1].startswith("distill: suggestion box: IsADirectoryError: "))
+
     def test_an_empty_box_writes_its_report(self):
         self.assertTrue(self.distill().startswith("distill: no closed tasks since "))
         report = self.report()

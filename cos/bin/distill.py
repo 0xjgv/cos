@@ -538,90 +538,99 @@ class Distill:
         # Nor do ideas: an open one with no cause filed in the window starts the session in an empty week too, to name
         # its cause; one the session skipped or whose line was refused waits in the ideas file of later sessions.
         box = ideas.items(self.state, self.outcome_rows("idea"))
+        code = 1  # what review returns; a run that raises fails too
         try:
-            if not nonempty(self.records) and \
-                    not any(i["status"] == "open" and not i["cause"] and i["at"] >= self.since for i in box):
-                if not self.dry:
-                    self.triage()
-                    self.write_cursor()
-                print(f"distill: no closed tasks since {self.since}")
-                for note in notes:
-                    print(f"distill: actions: {note[2:]}", file=sys.stderr)
-                for note in teammate_notes:
-                    print(f"distill: teammates: {note[2:]}", file=sys.stderr)
-                return 0
-
-            earlier = "".join(self.git(repo, "log", "main", "--grep=^distill:", f"--format={repo} %h %ad %s",
-                                       "--date=short") or "" for repo in (self.src, CLAUDE)).rstrip("\n")
-            prompt = "\n".join([
-                read(os.path.join(HERE, "..", "agents", "distill.md")).rstrip("\n"), "",
-                f"Records: {self.records}", f"Report: {self.report}",
-                f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
-                f"Causes: {self.causes}", f"Ideas: {self.ideas}",
-                f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
-                f"Repeated fixes: {self.actions}", f"Teammates: {self.teammates}",
-                "Earlier distill commits:", earlier or "none"])
-            if self.dry:
-                print(prompt)
-                print(f"\nRepeated fixes (dry run, not written):\n{repeated or 'none, the actions sync failed'}")
-                for note in teammate_notes:
-                    print(f"distill: teammates: {note[2:]}", file=sys.stderr)
-                return 0
-            try:
-                with open(self.actions, "w", encoding="utf-8") as f:
-                    f.write(repeated or "none, the actions sync failed\n")
-            except OSError as exc:
-                notes.append(f"- {self.actions}: not written, {type(exc).__name__}")
-
-            try:
-                os.chdir(self.src)
-            except OSError:
-                notify(f"distill: no cos source repo at {self.src} (set COS_SRC)")
-                return 1
-            for path in (self.manifest, self.causes):
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(path)
-            with open(self.ideas, "w", encoding="utf-8") as f:
-                f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in box)
-            with open(self.log, "wb") as log:
-                status = subprocess.run(["claude", "-p", prompt, "--model", "opus", "--effort", "high",
-                                         "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED,
-                                         *(f"Bash(git -C {repo} show:*)" for repo in (self.src, CLAUDE)),
-                                         "--add-dir", CLAUDE, "--add-dir", self.state],
-                                        stdout=log, stderr=subprocess.STDOUT).returncode
-            if status != 0:
-                raise RuntimeError(f"the session exited {status}")
-            if notes:
-                self.write_report(["", "## Actions sync", "", *notes])
-            if teammate_notes:
-                self.write_report(["", "## Teammate runs", "", *teammate_notes])
-            listed, urls, lines, failed = self.open_prs()
-            if failed:
-                # A failed commit, push, PR open or pr row keeps the cursor, so the next run tries again.
-                notify(f"distill failed: {tally(listed, urls, lines)}; see {self.report}")
-                return 1
-            self.record_causes()
-            self.triage()
-            suffix = self.failed_fixes()
-            if listed and not urls:
-                notice = f"distill {tally(listed, urls, lines)}; see {self.report}{suffix}"
-            else:
-                notice = f"{' '.join(urls) or 'no changes'}{suffix}"
-            self.write_cursor()
-            notify(notice)
-            return 0
+            code = self.review(box, repeated, notes, teammate_notes)
+            return code
         finally:
             # A run that fails or returns once its session would start still triages, on the causes recorded so far;
-            # a failed triage then goes in the log, and the run's own error stands.
-            failure = sys.exc_info()[1]
+            # a failed triage then goes in the log under the run's own failure, which stands, with its one notice.
             if not self.dry and not self.triaged:
                 try:
                     self.triage()
                 except Exception as exc:
-                    if failure is None:
+                    if code == 0:
                         raise
                     with contextlib.suppress(OSError), open(self.log, "a", encoding="utf-8") as f:
                         f.write(f"distill: suggestion box: {type(exc).__name__}: {exc}\n")
+
+    def review(self, box, repeated, notes, teammate_notes):
+        """The run once the window's records are read: the session, its PRs and causes, the suggestion box's triage and
+        the cursor, or the dry run's prompt; its exit code. box, every idea item as the session's ideas file holds it."""
+        # shortcut: times are to the second, so an idea filed in the second the last run started is in this window
+        # too, and one the session left with no cause starts one more session; keep the last seq read per ledger if
+        # that costs.
+        if not nonempty(self.records) and \
+                not any(i["status"] == "open" and not i["cause"] and i["at"] >= self.since for i in box):
+            if not self.dry:
+                self.triage()
+                self.write_cursor()
+            print(f"distill: no closed tasks since {self.since}")
+            for note in notes:
+                print(f"distill: actions: {note[2:]}", file=sys.stderr)
+            for note in teammate_notes:
+                print(f"distill: teammates: {note[2:]}", file=sys.stderr)
+            return 0
+
+        earlier = "".join(self.git(repo, "log", "main", "--grep=^distill:", f"--format={repo} %h %ad %s",
+                                   "--date=short") or "" for repo in (self.src, CLAUDE)).rstrip("\n")
+        prompt = "\n".join([
+            read(os.path.join(HERE, "..", "agents", "distill.md")).rstrip("\n"), "",
+            f"Records: {self.records}", f"Report: {self.report}",
+            f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
+            f"Causes: {self.causes}", f"Ideas: {self.ideas}",
+            f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
+            f"Repeated fixes: {self.actions}", f"Teammates: {self.teammates}",
+            "Earlier distill commits:", earlier or "none"])
+        if self.dry:
+            print(prompt)
+            print(f"\nRepeated fixes (dry run, not written):\n{repeated or 'none, the actions sync failed'}")
+            for note in teammate_notes:
+                print(f"distill: teammates: {note[2:]}", file=sys.stderr)
+            return 0
+        try:
+            with open(self.actions, "w", encoding="utf-8") as f:
+                f.write(repeated or "none, the actions sync failed\n")
+        except OSError as exc:
+            notes.append(f"- {self.actions}: not written, {type(exc).__name__}")
+
+        try:
+            os.chdir(self.src)
+        except OSError:
+            notify(f"distill: no cos source repo at {self.src} (set COS_SRC)")
+            return 1
+        for path in (self.manifest, self.causes):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        with open(self.ideas, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in box)
+        with open(self.log, "wb") as log:
+            status = subprocess.run(["claude", "-p", prompt, "--model", "opus", "--effort", "high",
+                                     "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED,
+                                     *(f"Bash(git -C {repo} show:*)" for repo in (self.src, CLAUDE)),
+                                     "--add-dir", CLAUDE, "--add-dir", self.state],
+                                    stdout=log, stderr=subprocess.STDOUT).returncode
+        if status != 0:
+            raise RuntimeError(f"the session exited {status}")
+        if notes:
+            self.write_report(["", "## Actions sync", "", *notes])
+        if teammate_notes:
+            self.write_report(["", "## Teammate runs", "", *teammate_notes])
+        listed, urls, lines, failed = self.open_prs()
+        if failed:
+            # A failed commit, push, PR open or pr row keeps the cursor, so the next run tries again.
+            notify(f"distill failed: {tally(listed, urls, lines)}; see {self.report}")
+            return 1
+        self.record_causes()
+        self.triage()
+        suffix = self.failed_fixes()
+        if listed and not urls:
+            notice = f"distill {tally(listed, urls, lines)}; see {self.report}{suffix}"
+        else:
+            notice = f"{' '.join(urls) or 'no changes'}{suffix}"
+        self.write_cursor()
+        notify(notice)
+        return 0
 
     def read_cursor(self):
         try:
