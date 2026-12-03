@@ -8,6 +8,7 @@ A repo directory on disk comes before a ledger whose name it shares, and one no 
 An idea (`--idea`) files one open item `--to ideas` from `flag`, its text the same header with `IDEA` and its problem and evidence lines, keyed `idea:`, and rings no one, a live chief included;
 the same idea filed again by its sender with the same evidence finds it, said to be already in the box, and from another source is an item of its own, and `claim.owed` counts it as nothing waiting on the chief, where a plain flag beside it counts one.
 The same idea from the same sender with an evidence path it did not have is an item of its own, and the same paths in another order, one given twice, are the same evidence.
-An evidence path holding a newline is refused with exit 2 for an idea and a plain flag alike, and writes nothing.
-An idea with neither a problem nor evidence, a blank problem included, a problem without `--idea`, a problem of two lines, and an idea with a line starting `problem: ` or `evidence: `, are refused with exit 2 and write nothing.
+An evidence path holding a newline, given whole or relative inside a folder whose name holds one, is refused with exit 2 for an idea and a plain flag alike, and writes nothing.
+An idea whose sender's folder, its repo in the header, holds a newline, which the triage would not read back, is refused with exit 2 and writes nothing; a plain flag from there is filed.
+An idea with neither a problem nor evidence, a blank problem included, a problem without `--idea`, a problem of two lines, an idea with a line starting `problem: ` or `evidence: `, and an idea with `--key`, are refused with exit 2 and write nothing.
 A repo with two ledgers is refused naming both, and its ledgers stay reachable by name; a target with no ledger here, an empty issue or a missing evidence path is refused with exit 2 and writes nothing; a key the ledger refuses exits 1 with its reason.

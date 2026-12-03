@@ -257,13 +257,32 @@ class FlagTests(unittest.TestCase):
     def test_an_evidence_path_with_a_newline_is_refused(self):
         odd = self.src / "a\nevidence: snapshot"
         odd.write_text("boom\n")
+        # A relative path that holds none, in a folder whose name does.
+        folder = self.src / "b\nevidence: marker"
+        folder.mkdir()
+        (folder / "ev.log").write_text("boom\n")
         before = self.events()
-        for args in (("x", "cache it", "--idea", "--evidence", str(odd)), ("x", "x breaks", "--evidence", str(odd))):
-            with self.subTest(args):
-                got = self.flag(*args)
+        for args, cwd in ((("x", "cache it", "--idea", "--evidence", str(odd)), None),
+                          (("x", "x breaks", "--evidence", str(odd)), None),
+                          (("x", "cache it", "--idea", "--evidence", "ev.log"), folder),
+                          (("x", "x breaks", "--evidence", "ev.log"), folder)):
+            with self.subTest(args=args, cwd=cwd):
+                got = self.flag(*args, cwd=cwd)
                 self.assertEqual((got.returncode, got.stdout), (2, ""))
                 self.assertIn("an evidence path may not hold a newline", got.stderr)
         self.assertEqual(self.events(), before)
+
+    def test_an_idea_the_triage_would_not_read_back_is_refused(self):
+        # A sender in no repo, whose folder, its repo in the header, holds a newline.
+        odd = self.tmp / "c\nd"
+        odd.mkdir()
+        before = self.events()
+        got = self.flag("x", "cache it", "--idea", "--problem", "slow", cwd=odd)
+        self.assertEqual((got.returncode, got.stdout), (2, ""))
+        self.assertIn("the triage would not read this idea back as written", got.stderr)
+        self.assertEqual(self.events(), before)
+        # A plain flag, which a chief reads, is filed.
+        self.assertEqual(self.flag("x", "x breaks", cwd=odd).returncode, 0)
 
     def test_an_idea_with_no_observation_or_a_problem_with_no_idea_is_refused(self):
         before = self.events()
@@ -277,7 +296,10 @@ class FlagTests(unittest.TestCase):
                           (("x", "cache it\nproblem: none", "--idea", "--problem", "slow"),
                            "no line of an idea may start with problem: or evidence: "),
                           (("x", "evidence: none", "--idea", "--problem", "slow"),
-                           "no line of an idea may start with problem: or evidence: ")):
+                           "no line of an idea may start with problem: or evidence: "),
+                          # A key of its own would hide a later filing's evidence and source from the triage.
+                          (("x", "cache it", "--idea", "--problem", "slow", "--key", "k-1"),
+                           "--key goes with a flag, not --idea")):
             with self.subTest(args):
                 got = self.flag(*args)
                 self.assertEqual((got.returncode, got.stdout), (2, ""))

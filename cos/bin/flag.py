@@ -6,14 +6,17 @@ its live Reason address.
 cos flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...: files an improvement
 idea for that repo in its suggestion box instead (ledger ask - --to ideas --as flag), keyed idea:<hash of the ledger,
 the sender's <ledger>/<task>, the idea and its evidence paths>, and rings no one: the weekly cos distill folds and ranks
-the box and asks the human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is
-refused (exit 2): the box takes what an agent observed, not a wish. So are a --problem of more than one line and an idea
-with a line starting problem: or evidence: , which parse would read as its problem or evidence.
+the box and asks the human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem
+without --idea, is refused (exit 2): the box takes what an agent observed, not a wish. So are an idea with --key, whose
+key would hide a later filing's source and evidence, a --problem of more than one line, an idea with a line starting
+problem: or evidence: , which parse would read as its problem or evidence, and an idea whose text parse would not read
+back as written (a newline in its sender's repo path, say), which the triage would skip.
 
 The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger
 under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the ledger whose chief's origin it is.
 Several ledgers for one repo, or none, is refused (exit 2): a ledger lives on its chief's machine. So is an empty
-issue, or an evidence path that does not exist or holds a newline, which parse would read as the end of the evidence.
+issue, or an evidence path that does not exist or, made absolute, holds a newline, which parse would read as the end of
+the evidence.
 
 The item (ledger ask - --to driver --as flag) names the sender: its ledger, LEDGER_AS, conversation, repo, branch and
 commit (sender; parse reads it back), then the problem and each evidence path, made absolute. Its key is --key, else
@@ -84,6 +87,11 @@ def sender(word):
     return who, f"{word} from {who} ({identities.current() or '-'}) in {top} @ {branch} {sha}"
 
 
+def normal(issue):
+    """An issue's words as its key and the triage compare them, whatever their case and spacing."""
+    return " ".join(issue.lower().split())
+
+
 def parse(text):
     """An item's text as main wrote it: {word, who, conversation, repo, branch, sha, issue, problem, evidence (the
     paths)}, else None."""
@@ -124,9 +132,12 @@ def main(argv):
     a = p.parse_args(argv)
     issue, problem = a.issue.strip(), (a.problem or "").strip()
     missing = [e for e in a.evidence if not os.path.exists(e)]
+    paths = [os.path.abspath(e) for e in a.evidence]
     refused = ("no issue given" if not issue else f"no such evidence: {', '.join(missing)}" if missing
-               else "an evidence path may not hold a newline" if any("\n" in e for e in a.evidence)
+               else "an evidence path may not hold a newline" if any("\n" in e for e in paths)
                else "--problem goes with --idea" if a.problem is not None and not a.idea
+               else "--key goes with a flag, not --idea: an idea's key holds its sender and evidence"
+               if a.idea and a.key is not None
                else "an idea needs --problem or --evidence: what you observed, not a wish"
                if a.idea and not problem and not a.evidence
                # parse would read a line of either as the problem or evidence line the text ends with.
@@ -143,12 +154,19 @@ def main(argv):
     name = Path(ledger).name
     word, to = ("IDEA", "ideas") if a.idea else ("FLAG", "driver")
     who, head = sender(word)
-    paths = [os.path.abspath(e) for e in a.evidence]
     text = f"{head}: {issue}" + (f"\nproblem: {problem}" if problem else "") + \
         (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
+    if a.idea:
+        back = parse(text) or {}
+        differ = [f for f, v in dict(word=word, who=who, issue=issue, problem=problem, evidence=paths).items()
+                  if back.get(f) != v]
+        if differ:
+            print(f"cos flag: the triage would not read this idea back as written ({', '.join(differ)} would "
+                  f"differ): does {head!r} hold a newline?", file=sys.stderr)
+            return 2
     # An idea's key holds its sender and evidence too: the same idea from another source, or with a path it did not
     # have, is an item of its own, which the triage counts as a source or reads as new evidence.
-    hashed = [name, *([who, *sorted(set(paths))] if a.idea else []), " ".join(issue.lower().split())]
+    hashed = [name, *([who, *sorted(set(paths))] if a.idea else []), normal(issue)]
     key = a.key or f"{word.lower()}:" + hashlib.sha256("\n".join(hashed).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", to, "--as", "flag", "--json", "--key", key,
                                env=dict(os.environ, LEDGER_DIR=ledger))
