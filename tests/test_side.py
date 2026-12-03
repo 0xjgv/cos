@@ -166,13 +166,13 @@ class Render(unittest.TestCase):
                size=(100, 40)):
         return side.render(mine, sel, others or {}, list(asked), keys, list(problems), note, size)
 
-    def test_a_claude_code_chiefs_pane_shows_the_to_do_and_one_line_counting_what_waits(self):
+    def test_the_pane_beside_a_running_asker_shows_the_to_do_and_one_line_counting_what_waits(self):
         mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
         asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
         lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
         self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
                                  "─" * 100,
-                                 "2 decisions wait: answered in the chief, or `cos queue --next` · 2 more in `cos queue`",
+                                 "2 decisions wait: answered in the asker, or `cos queue --next` · 2 more in `cos queue`",
                                  "restate unreachable", "q quit"])
         self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
         # Never more rows than the pane has: the to-do gives way.
@@ -726,13 +726,12 @@ class Pane(unittest.TestCase):
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
-    def test_on_a_claude_code_chiefs_ledger_it_shows_the_to_do_and_decides_nothing(self):
-        # A chief.json with asks is a Claude Code chief's whose hooks read its questions: it asks the decisions.
-        rec = json.loads((self.ledger / "chief.json").read_text())
-        rec["asks"] = True
-        (self.ledger / "chief.json").write_text(json.dumps(rec))
+    def test_while_the_ledgers_asker_runs_it_shows_the_to_do_and_decides_nothing(self):
+        # The ledger's asker.json names a live process (this one, with its start time): the asker asks the decisions.
+        (self.ledger / "asker.json").write_text(json.dumps(
+            {"procs": json.loads((self.ledger / "chief.json").read_text())["procs"], "conv": "conv-asker"}))
         press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}")
-        self.until(lambda: "1 decision waits: answered in the chief, or `cos queue --next`" in screen())
+        self.until(lambda: "1 decision waits: answered in the asker, or `cos queue --next`" in screen())
         self.assertNotIn("Which port?", screen())
         time.sleep(self.GRACE)
         for k in ("a", "\n", "1", "r", "j"):

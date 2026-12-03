@@ -190,9 +190,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
-        # The side pane opened beside the chief is never the doorbell's: it rings the pane the chief runs in.
-        split, = self.splits()
-        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        # The side and asker panes opened beside the chief are never the doorbell's: it rings the chief's own pane.
+        self.assertEqual([s[s.index("-b") + 1] for s in self.splits()], ["block:first"] * 2)
         self.assertNotIn("block:side", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
@@ -210,26 +209,43 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
 
-    def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
+    def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
+        ledger = str((self.root / "ledger").resolve())
         args = self.launched(self.cli("chief", "--report"))
-        split, = self.splits()
-        self.assertEqual(split[split.index("-b") + 1], "block:first")
-        self.assertEqual(split[-3:], ["cos", "side", str((self.root / "ledger").resolve())])
+        side, asker = self.splits()
+        self.assertEqual([s[s.index("-b") + 1] for s in (side, asker)], ["block:first"] * 2)
+        self.assertEqual(side[-3:], ["cos", "side", ledger])
         self.assertEqual(self.recorded()["pane"], "block:first")
         self.assertNotIn("--no-side", args)
+        # The asker below the chief, in the chief's directory, which Claude Code already trusts.
+        self.assertIn("--split=below", asker)
+        self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
+                         [str(self.root.resolve()), "cos-asker:ledger"])
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
+        # --no-side skips the side pane alone: the asker is how decisions reach the human.
         args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side"))
-        self.assertEqual(len(self.splits()), 1)
+        self.assertEqual([s[-1] for s in self.splits()], [ledger, "asker", "asker"])
         self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
         # Outside Rex, or --help first: no pane.
         self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
         self.cli("chief", "--help", "--report")
-        self.assertEqual(len(self.splits()), 1)
+        self.assertEqual(len(self.splits()), 3)
+
+    def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs(self):
+        (self.root / "ledger").mkdir()
+        (self.root / "ledger" / "asker.json").write_text(json.dumps(
+            {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c", "pane": "block:x"}))
+        self.launched(self.cli("chief", "--report"))
+        self.assertEqual([s[-1] for s in self.splits()], [str((self.root / "ledger").resolve())])
 
     def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
         result = self.cli("chief", "--report")
         self.launched(result)
         self.assertIn("cos chief: warning: no side pane: ", result.stderr)
+        self.assertIn("cos chief: warning: no asker pane: ", result.stderr)
+        ledger = shlex.quote(str((self.root / "ledger").resolve()))
+        self.assertIn(f"`LEDGER_DIR={ledger} cos asker` starts it", result.stderr)
 
     def side_tab(self, blocks=None):
         """tests/test_side.py's fake Rex: one tab holding the chief's pane, block:chief, and blocks
@@ -362,7 +378,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
         self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
         agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
-        self.assertEqual((agy["harness"], "asks" in agy), ("agy", False))
+        self.assertEqual(agy["harness"], "agy")
         done, _ = chief("myrepo")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cos-myrepo already has a live chief", done.stderr)
@@ -550,25 +566,21 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
-        # human) only.
+        # cos's hook on every event it reads, the tool events on Bash only: the asker, not the chief, asks the human.
         # And cos terms on SessionStart, which points it at changed terms after a restart or compaction.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
-            **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
+            **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd")},
-            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}],
-            # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN).
-            "PermissionRequest": [{"matcher": "AskUserQuestion", "hooks": [hook]}]})
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])
-        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side).
-        self.assertIs(rec["asks"], True)
+        self.assertNotIn("asks", rec)
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])

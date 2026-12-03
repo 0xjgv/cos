@@ -1,0 +1,15 @@
+Your decisions reach you through the asker,
+`cos asker`: a Claude Code session of its own per ledger,
+on Sonnet with Remote Control on (named `<ledger> decisions`),
+that asks each decision waiting on you,
+an ask or a ready PR,
+in Claude Code's question dialog,
+one at a time and with no timeout,
+so it shows on your phone too.
+In Rex, `cos chief` opens it below the chief for a chief on any harness, unless the ledger's asker runs (`<ledger>/asker.json`); `cos asker` with `LEDGER_DIR` set starts it anywhere, and a second one is refused while the first runs.
+It loops on `cos asker --wait`, which blocks with no model turn until a decision waits that it has not asked and prints its question; its hooks let a question through only exactly as given, with no answers the model filled in, and record your answers as `cos decide` would.
+The chief no longer asks you anything: it never calls `AskUserQuestion`, so its turn, and every lead waiting on it, never waits on you, and your answer to its own task-less ask reaches it over Reason.
+`ledger decide --dialog` now records only from under the process `asker.json` records, not `chief.json`'s; a tagged question in any other session is denied.
+Gone with the chief's dialog: the decisions its prompt hook handed it, the hold while its leads waited on it, the `PermissionRequest` hook 0.16.0 added to close a dialog left unanswered after `COS_ASK_MIN` minutes, and `asks` in `chief.json`.
+While the asker runs, the side pane shows the to-do and the merge order and takes `q` alone, as it did beside a chief that asked.
+A chief started before this build keeps its old hooks until its next `cos chief`: cos denies the questions it would ask, so its decisions wait for the asker; start one with `cos asker` meanwhile.

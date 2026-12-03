@@ -4,8 +4,8 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-On a Claude Code chief's ledger (`chief.json` with `asks`): `side.todo_layout` draws the to-do, a rule, the line counting its decisions (a held PR not among them) and the rest in `cos queue`, the problems and `q quit`, never more rows than the pane has, and `No decision waits` with none;
-the pane on such a ledger shows that line, not the ask, and `a`, Enter, `1`, `r` and `j` record nothing.
+While the ledger's asker runs: `side.todo_layout` draws the to-do, a rule, the line counting its decisions (a held PR not among them) and the rest in `cos queue`, the problems and `q quit`, never more rows than the pane has, and `No decision waits` with none;
+the pane on a ledger whose `asker.json` names a live process (the test's own pid with its start time) shows that line, not the ask, and `a`, Enter, `1`, `r` and `j` record nothing.
 The other cases run on a Codex chief's ledger (`harness: codex`), whose pane decides.
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
 with four asks of four options each,
@@ -44,7 +44,7 @@ each status word from a fixture `PR.last` (`checks running`, `conflict` over `fa
 drawn between the to-do and needs you at 80 columns as position, number, title and status to the right edge, with `… 2 more` past five rows, and no escape unless `links` is set, then each PR number an OSC 8 link and the rows otherwise the same;
 below 60 columns the number and status only;
 at 80x24, 80x16, 80x12, 40x20 and 40x10 with a three-option ask, every option drawn, the section at most five rows and its `… N more` row when cut, never taller than the pane;
-on a Claude Code chief's pane, under the to-do and its rule.
+on the pane beside a running asker, under the to-do and its rule.
 The open requests come from `board.requests_lines` given the ledger's board, uncut, `no open requests` when it returns none and a read failure named.
 After a refresh the selection follows its item where it moved, then its id to a new head, else stays at its place.
 Reading a key through a pipe: an escape sequence (an arrow, an SS3 arrow, Shift+Up, F5) is one key whole, two arrows in one read are two keys, and a lone ESC and an Alt key are one each.

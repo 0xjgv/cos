@@ -46,32 +46,20 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead.
-The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
+The asker's questions to the human through `cos claim-hook --harness claude-code` in the asker's environment (`COS_ROLE=asker`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): its loop of `cos asker --wait`,
+then the dialog's `PreToolUse` and `PostToolUse`,
+handing the ledger's asks then its ready PRs one at a time and each once,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
-a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
-a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
-no question handed while open inbox items from others (a lead's `DONE:`, heartbeat alerts; not the chief's own note) or a fresh rex-agents permission request under the chief's owner hash wait on the chief,
-the note naming them,
-a question asked on that turn denied,
-and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
-a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, uncleared and recording nothing, refused if asked again on that turn and handed again on the next prompt;
-an answer whose PostToolUse comes after the close recorded once, as the human's;
-the hook's wait ending, with no output, once the human's answer is recorded;
-a call whose answers are still being recorded left cleared;
-the chief's own untagged question closed with its own message, the turn's cos questions still offered;
-the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
-and no wait outside a chief;
-a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
-a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
-a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
-a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
-a merge label merging at the head it names (7 characters),
-refused with nothing recorded and no `gh pr merge` once the head moved,
-Hold recording nothing,
-each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
-a merge of a PR the chief held after the question was asked refused with nothing merged;
-and a session with no `COS_ROLE` recording nothing.
-The hooks run there as a chief's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `chief.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
+a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, Other text approving an ask with the text and an option's label approving with its option, the chief's own (task-less) ask told to the chief over Reason, an unanswered question and Hold recording nothing;
+a question not exactly as cos gave it (another ledger's id, a relabelled option, swapped descriptions, multiSelect, one decided meanwhile) denied;
+a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
+a dialog answered after its item was decided in a terminal recording nothing;
+a dialog closed with no `PostToolUse` (dismissed) not handed again in that conversation, recording nothing;
+a tagged call in the chief (`COS_ROLE=chief`) or in a session with no `COS_ROLE` denied, naming `cos asker`, and recording nothing, an untagged one let through, and the chief's prompt filed as a request with no decision handed to it;
+a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head;
+a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded;
+and a merge of a PR the chief held after the question was asked refused with nothing merged.
+The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
 a lone option recommended beside Reject,
 the first 4 options with the first recommended and the rest listed in the text,

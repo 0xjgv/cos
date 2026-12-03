@@ -1,0 +1,8 @@
+`tests/test_asker.py`: `cos asker` (`cos/bin/asker.py`) against a stub `claude` that reports its argv, environment, pid and cwd, and the source tree's `ledger`.
+The asker is `claude --session-id <new> --model sonnet --remote-control "<ledger> decisions"` with `cos/agents/asker.md` appended, `--dangerously-skip-permissions` and the first prompt `Start the loop.`;
+its `--settings` run `cos claim-hook --harness claude-code || true` (900-second timeout) on `PreToolUse` for `Bash|AskUserQuestion` and on `PostToolUse` for `AskUserQuestion`;
+its environment has `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`, and none of the inherited `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, Reason variables, `COS_PROFILE` or `COS_TERMS`;
+`<ledger>/asker.json` records claude's own pid (exec keeps it) with its start time, the conversation, `REX_BLOCK` and the cwd.
+A second `cos asker` while the first (a held stub) runs exits 1, naming its pid, conversation and Rex pane, and leaves the record; once the first exits, a new one starts with a new conversation.
+`cos asker --wait`, with Restate down, prints the first ask to the human as one question, skips the questions its conversation's `<ledger>/asks/<session>.json` lists as asked while another conversation still gets them, and with all asked waits until a new ask lands in `events.jsonl`, then prints it.
+A stray argument, a `LEDGER_DIR` that is no directory and `--wait` without `CLAUDE_CODE_SESSION_ID` exit 2 with nothing launched or recorded.

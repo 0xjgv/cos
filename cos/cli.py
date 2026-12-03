@@ -33,7 +33,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py",
+           "side": "side.py", "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -289,7 +289,9 @@ HELP = (
             "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
-            "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it",
+            "in Rex it opens `cos side` beside the chief, a third of its tab (`--no-side` skips it), and `cos asker` "
+            "below the chief, a third of its column, unless the ledger's asker runs; a pane Rex cannot open costs a "
+            "warning, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<repo dir>), shared by every chief of the repo on any Claude Code account or harness: a Claude "
             "chief gets it as its autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and "
@@ -665,23 +667,33 @@ HELP = (
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once (Owner.stop; "
             "README's Stop gate)",
             "as a chief's UserPromptSubmit hook (agy's PreInvocation, invocation 0) it files the human's prompt as a "
-            "ledger request (README's Requests); a Claude Code chief's also hands it the ledger's waiting decisions "
-            "to ask, and its AskUserQuestion hooks record your answers and close a question left unanswered "
-            "(README's Decisions in the chief)",
+            "ledger request (README's Requests)",
+            "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
+            "and records your answers; in any other session it denies a cos question (README's The asker)",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
         ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
          ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
             "side pane has its layout",
             "its keys decide the selected item (j/k or the arrows move it) as `cos queue --next`'s do, through the "
-            "same code; beside a Claude Code chief that asks you its decisions itself it takes q alone (README's "
-            "Decisions in the chief)",
+            "same code; while the ledger's asker runs, which asks you its decisions, it takes q alone (README's "
+            "The asker)",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
             "it refuses inside an agent, as `cos decide` does",
             "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
             "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
             "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
             "to fix it")),
+        ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
+         ("asker [--wait]",), (
+            "opened by `cos chief` in Rex below the chief; run it yourself with LEDGER_DIR set: a Claude Code session "
+            "on Sonnet with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too",
+            "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
+            "a second is refused while that process runs, saying where it runs",
+            "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "
+            "no timeout; the chief never asks and never waits on you (README's The asker)",
+            "`--wait`, run by the asker itself, blocks until a decision waits that it has not asked, then prints its "
+            "question; it stats events.jsonl every 2 s and reads Restate at most once a minute, with no model turn")),
         ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
          "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
             "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",

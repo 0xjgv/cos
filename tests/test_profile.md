@@ -35,6 +35,6 @@ a rejected one,
 a decision on another item,
 an approved ask to the chief,
 an unknown or lower effort,
-an approve with a reason (the chief's AskUserQuestion records typed text as one) and an approved ask with options (`cos queue` records picking one as an approve) allow nothing;
+an approve with a reason (the asker's AskUserQuestion records typed text as one) and an approved ask with options (`cos queue` records picking one as an approve) allow nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
 A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4, and a given harness's is checked before the profile is read, so a profile that is gone still raises it.

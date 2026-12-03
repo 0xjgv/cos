@@ -283,6 +283,26 @@ def even(anchor):
         walk(root)
 
 
+def beside(block, label, command, *placement):
+    """(the block labelled label in block's tab that runs command, opened | reused | replaced): a pane there with that
+    label that runs a program is reused; one that shows only a shell (a husk) is closed first; else command opens in a
+    new block split from block by placement (rex split's flags), unfocused. Raises Error when Rex cannot do it."""
+    found = view(block)
+    window = window_of(found, block) if found else None
+    if window is None:
+        raise Error(f"Rex has no pane {block}")
+    session, how = found["session_id"], "opened"
+    for b in [b["block_id"] for layer in window.get("layers", []) for b in layer.get("blocks", [])
+              if b.get("label") == label]:
+        if runs(session, b):
+            return b, "reused"
+        rex("block", "close", "-s", session, b, parse=False)
+        how = "replaced"
+    got = rex("split", "-s", session, "-b", block, *placement, "--label", label, "--focus=false", "--json", "--",
+              *command)
+    return got["block_ids"][0], how
+
+
 def runs(session, block):
     """Whether Rex runs a program other than a bare shell with no agent status records in block of session."""
     got = [rex("block", "call", "-s", session, "-b", block, method) for method in ("process", "program_status")]

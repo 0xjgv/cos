@@ -437,32 +437,35 @@ class Ledger(unittest.TestCase):
         e = self.json(*argv[:-1], "--as", "human")
         self.assertEqual((e["by"], e["via"]), ("human", "terminal"))
 
-    def test_decide_dialog_records_only_an_item_its_cleared_call_asked_from_under_the_chief(self):
-        # The chief's dialog hook: under claude, with no terminal and the chief's markers set.
-        self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="chief", LEDGER_AS="driver")
+    def test_decide_dialog_records_only_an_item_its_cleared_call_asked_from_under_the_asker(self):
+        # The asker's dialog hook: under claude, with no terminal and the asker's markers set.
+        self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="asker", LEDGER_AS="driver")
         self.run_l("new", "x", "X")
         ledger = self.repo / ".git/ledger"
         (ledger / "asks").mkdir()
-        (ledger / "asks/chief-s.json").write_text(json.dumps(
-            {"typed": None, "cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
+        (ledger / "asks/asker-s.json").write_text(json.dumps(
+            {"cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
         (ledger / "asks/torn.json").write_text("{")
         argv = ("decide", "x", "approve", "--kind", "ready", "--as", "human", "--json")
-        good, chief = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
+        good, asker = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
 
-        def refused(*extra, env=chief):
+        def refused(*extra, env=asker):
             self.env = env
             r = self.run_l(*argv, *extra, ok=False)
-            self.env = chief
+            self.env = asker
             self.assertEqual(json.loads(r.stderr)["error"], "not_human", extra)
             self.assertNotIn("dialog", r.stderr)  # the refusal names no way around it
 
-        refused(*good)  # no chief.json: no chief to run under
-        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))  # the fixture ps's claude
+        refused(*good)  # no asker.json: no asker to run under
+        # The chief's claude is not the asker's: a chief.json naming the fixture ps's claude records nothing.
+        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))
+        refused(*good)
+        (ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))  # the fixture ps's claude
         refused("--id", "l:ready:x", "--dialog", "toolu_2")
         refused("--id", "l:ready:x", "--dialog=")
         refused("--id", "l:ready:x")
         refused("--id", "l:ready:y", "--dialog", "toolu_1")  # an item the cleared call did not ask
-        refused(*good, env=dict(chief, FAKE_PS_AGENT_PID="4194306"))  # a lead's claude, with a tid read from asks/
+        refused(*good, env=dict(asker, FAKE_PS_AGENT_PID="4194306"))  # a lead's claude, with a tid read from asks/
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         e = self.json(*argv[:-1], *good)
         self.assertEqual((e["actor"], e["by"], e["via"]), ("human", "human", "dialog"))

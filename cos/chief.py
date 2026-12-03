@@ -364,6 +364,14 @@ def open_side(ledger, block):
     return side.open_pane(str(ledger), block)
 
 
+def open_asker(ledger, block):
+    """`cos asker` below the chief's Rex pane block, unless the ledger's asker runs (README's The asker):
+    asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import asker
+    return asker.open_pane(str(ledger), block, os.getcwd())
+
+
 def side_open(args):
     """cos side --open [<ledger>]: the side pane beside the ledger's live chief, from any terminal. The ledger: a
     directory (an argument with a /), a name under the state root, else this repo's (repo_ledger)."""
@@ -523,13 +531,18 @@ def launch(args):
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args,
-                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself.
-                    **({"harness": harness} if harness != "claude" else {"asks": True})})
+                    **({"harness": harness} if harness != "claude" else {})})
             if with_side and os.environ.get("REX_BLOCK"):
                 try:
                     open_side(ledger, os.environ["REX_BLOCK"])
                 except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
                     print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
+            if os.environ.get("REX_BLOCK"):
+                try:
+                    open_asker(ledger, os.environ["REX_BLOCK"])
+                except Exception as exc:  # nothing about it may stop a chief either: `cos asker` starts it by hand
+                    print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
+                          "cos asker` starts it", file=sys.stderr)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
@@ -550,17 +563,11 @@ def launch(args):
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
-        # AskUserQuestion: the hook records the human's answers to the chief's questions (cos queue's decisions).
-        # timeout: a merge's gh calls take up to 3 minutes and one AskUserQuestion holds up to 4; a hook killed
-        # between a merge and its record loses the record.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
                     **({"autoMemoryDirectory": str(memory_dir)} if memory_dir else {}),
-                    "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
-                                  else {"hooks": [hook]}]
+                    "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
-        # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN), within its timeout.
-        settings["hooks"]["PermissionRequest"] = [{"matcher": "AskUserQuestion", "hooks": [hook]}]
         # /restart and /compact replay the terms passed here: cos terms --hook points the chief at the installed
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(

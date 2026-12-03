@@ -32,8 +32,7 @@ IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAV
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
 # The events whose hooks cos itself passes to a chief, per harness: all it reads, but agy has no SessionEnd and no
 # UserPromptSubmit, whose part its PreInvocation plays.
-CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd",
-                                "PermissionRequest"},
+CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "codex": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "antigravity": {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}}
 # The event each harness sends per human prompt, and its turn key there (tests/fixtures/hooks/<kind>/<event>.json).

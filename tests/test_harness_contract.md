@@ -5,7 +5,7 @@ the chief runs at xhigh effort with low verbosity, set per session (`--effort xh
 the permission-skip flag is passed;
 every hook cos passes runs `cos claim-hook --harness <kind> || true` (Codex's after `PATH=<the launch's PATH>`),
 and a Claude Code chief's `SessionStart` runs `cos terms --hook || true` after it,
-on exactly the events cos owns for that harness (Claude Code and Codex all six, `UserPromptSubmit` included, Claude Code also `PermissionRequest`, Codex with `--dangerously-bypass-hook-trust`, agy all but `SessionEnd`, with `PreInvocation` for `UserPromptSubmit`);
+on exactly the events cos owns for that harness (Claude Code and Codex all six, `UserPromptSubmit` included, Codex with `--dangerously-bypass-hook-trust`, agy all but `SessionEnd`, with `PreInvocation` for `UserPromptSubmit`);
 the inherited conversation ids and Reason variables are gone, `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=chief` are set, and a Codex chief's tool shells get them through `shell_environment_policy.set`;
 `chief.json` records the harness, with the conversation only where the harness takes one at launch;
 a Codex chief's hook, run by `bash -c` with a `BASH_ENV` and by `zsh -c` (when installed) with a `ZDOTDIR` whose startup file puts a decoy `cos` first on `PATH`, runs the launch's `cos`;

@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""cos asker [--wait]: the ledger's asker, the Claude Code session that puts the human's decisions to them as
+question dialogs (AskUserQuestion), one at a time, so the chief never waits on the human.
+
+  cos asker           start it on the ledger LEDGER_DIR names (`cos chief` opens it in a Rex pane below the chief)
+  cos asker --wait    inside the asker: wait for a decision it has not asked, and print its question
+
+`cos asker` records itself in <ledger>/asker.json (its pid and start time, its conversation, Rex pane and cwd), then
+becomes `claude --remote-control "<ledger> decisions"` on Sonnet, so each dialog also reaches the human's phone. It
+refuses while the asker it records runs. Its prompt (agents/asker.md) loops: run `cos asker --wait` in the background,
+ask exactly the question it prints, then wait again. cos claim-hook, its PreToolUse and PostToolUse hook on
+AskUserQuestion, lets a question through only as cos asker --wait gave it and records the human's answers.
+
+`cos asker --wait` blocks until the ledger holds a decision for the human (review_queue.waiting) whose question this
+conversation has not asked (claim.asks), prints it as a JSON list of one question and exits 0. It stats the ledger's
+events.jsonl every TICK_S and reads the queue again when it changed, and every READ_S for the ready PRs Restate
+holds. No model turn while it waits.
+
+Runs under the system python3 (3.9); stdlib only.
+"""
+import fcntl
+import json
+import os
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import claim
+import leadpane
+import review_queue
+from identities import REASON_ENV, SESSION_ENV, lstart
+
+USAGE = "usage: cos asker [--wait]"
+PREFIX = "cos-asker:"
+RATIO = "33"
+TICK_S = 2
+READ_S = 60  # as the side pane reads Restate: a PR turned ready waits at most this long for its question
+PROMPT = Path(__file__).resolve().parent.parent / "agents" / "asker.md"
+# cos claim-hook on AskUserQuestion clears and records the human's answers (a merge's gh calls take minutes, and a
+# hook killed between a merge and its record loses the record), and on Bash refuses a merge, as in every cos session.
+HOOK = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+SETTINGS = {"hooks": {"PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [HOOK]}],
+                      "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [HOOK]}]}}
+
+
+def label(ledger):
+    return PREFIX + Path(ledger).name
+
+
+def recorded(ledger):
+    """<ledger>/asker.json, or None when there is none or it is malformed."""
+    try:
+        rec = json.loads((Path(ledger) / "asker.json").read_text())
+    except (OSError, ValueError):
+        return None
+    procs = rec.get("procs") if isinstance(rec, dict) else None
+    ok = isinstance(procs, list) and all(
+        isinstance(p, dict) and isinstance(p.get("pid"), int) and isinstance(p.get("start"), str) for p in procs)
+    return rec if ok else None
+
+
+def live(ledger):
+    """The recorded asker's processes that still run, or None when ps cannot be read: a pid counts only with the start
+    time it had when recorded, so a reused pid does not."""
+    now = [(p, lstart(p["pid"], timeout=10)) for p in (recorded(ledger) or {}).get("procs", [])]
+    if any(n is None for _, n in now):
+        return None
+    return [p for p, n in now if n and n == p["start"]]
+
+
+def open_pane(ledger, block, cwd):
+    """(the asker's block, opened | reused | replaced) below block, the chief's pane, running `cos asker` in cwd,
+    where Claude Code already trusts the folder (leadpane.beside); (None, "running") while the recorded asker runs.
+    Raises leadpane.Error when Rex cannot do it."""
+    if live(ledger):
+        return None, "running"
+    return leadpane.beside(block, label(ledger), ["env", f"LEDGER_DIR={ledger}", "cos", "asker"],
+                           "--split=below", "--ratio", RATIO, "--cwd", cwd)
+
+
+def launch(ledger):
+    def refuse(why):
+        print(f"cos asker: {why}", file=sys.stderr)
+        return 1
+    # Held from the check to the exec, which closes it: a second `cos asker` reads this one's record.
+    lock = open(ledger / "asker.json.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    procs = live(ledger)
+    if procs is None:
+        return refuse(f"cannot read whether {ledger.name}'s asker runs (ps failed): run it again once `ps` works")
+    if procs:
+        rec = recorded(ledger)
+        return refuse(f"{ledger.name} already has a live asker: pid {', '.join(str(p['pid']) for p in procs)}, "
+                      f"conversation {rec.get('conv') or '(unknown)'}, "
+                      + (f"Rex pane {rec['pane']}" if rec.get("pane") else f"outside Rex, in {rec.get('cwd') or '?'}"))
+    conv, record = str(uuid.uuid4()), ledger / "asker.json"
+    tmp = record.with_name("asker.json.tmp")
+    tmp.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or ""}],
+                               "conv": conv, "pane": os.environ.get("REX_BLOCK") or None, "cwd": os.getcwd()}))
+    tmp.replace(record)
+    # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
+    env = {k: v for k, v in os.environ.items() if k not in (*SESSION_ENV, *REASON_ENV, "COS_PROFILE", "COS_TERMS")}
+    env.update(LEDGER_DIR=str(ledger), LEDGER_AS="driver", COS_ROLE="asker")
+    command = ["claude", "--session-id", conv, "--model", "sonnet", "--remote-control", f"{ledger.name} decisions",
+               "--settings", json.dumps(SETTINGS), "--append-system-prompt", PROMPT.read_text(),
+               "--dangerously-skip-permissions", "Start the loop."]
+    try:
+        os.execvpe(command[0], command, env)
+    except OSError as exc:
+        record.unlink(missing_ok=True)
+        return refuse(str(exc))
+
+
+def unasked(ledger, conv):
+    """The questions of the ledger's waiting decisions that conv has not asked, in queue order."""
+    try:
+        asked = json.loads(claim.asks_path(ledger, conv).read_text()).get("asked") or []
+    except (OSError, ValueError, AttributeError):
+        asked = []
+    return [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i]) if q not in asked]
+
+
+def wait(ledger, conv):
+    events, seen, read_at = Path(ledger) / "events.jsonl", None, float("-inf")
+    while True:
+        try:
+            stat = events.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            stamp = None
+        if stamp != seen or time.monotonic() - read_at >= READ_S:
+            seen, read_at = stamp, time.monotonic()
+            fresh = unasked(ledger, conv)
+            if fresh:
+                print(json.dumps(fresh[:1]))
+                return 0
+        time.sleep(TICK_S)
+
+
+def main(argv):
+    if argv not in ([], ["--wait"]):
+        print(USAGE, file=sys.stderr)
+        return 2
+    ledger = Path(os.environ.get("LEDGER_DIR") or "/nonexistent")
+    if not ledger.is_dir():
+        print("cos asker: LEDGER_DIR names no ledger; `cos chief` opens the asker beside its chief", file=sys.stderr)
+        return 2
+    if not argv:
+        return launch(ledger.resolve())
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        print("cos asker: --wait runs in the asker's own session (no CLAUDE_CODE_SESSION_ID)", file=sys.stderr)
+        return 2
+    return wait(str(ledger), f"claude-code:{session}")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

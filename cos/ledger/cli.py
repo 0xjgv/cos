@@ -212,8 +212,8 @@ def cmd_answer(store, a):
 
 
 def cleared(store, tid, item):
-    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
-    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
+    """Whether item is one the asker's question tid asks, which its PreToolUse hook let through to the human and its
+    PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
     for path in (store.root / "asks").glob("*.json"):
         try:
             state = json.loads(path.read_text())
@@ -228,11 +228,11 @@ def cleared(store, tid, item):
     return False
 
 
-def under_chief(store):
-    """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
-    another session or a pane does not."""
+def under_asker(store):
+    """Whether a process <ledger>/asker.json records runs this one: the asker's own hooks run under it, and the chief,
+    a lead, another session or a pane does not."""
     try:
-        pids = {p.get("pid") for p in json.loads((store.root / "chief.json").read_text())["procs"]}
+        pids = {p.get("pid") for p in json.loads((store.root / "asker.json").read_text())["procs"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
     return bool(pids & human.ancestors())
@@ -243,7 +243,7 @@ def cmd_decide(store, a):
         why = human.not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
-        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
+        need(a.dialog and cleared(store, a.dialog, a.id) and under_asker(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
@@ -498,7 +498,7 @@ def parser():
         A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
         A("--text", help="the message --tell's item holds"),
-        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
+        A("--dialog", metavar="TOOL_USE_ID", help="the asker's dialog hook only"),
         A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))

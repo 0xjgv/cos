@@ -1,0 +1,148 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = [sys.executable, "-m", "cos.cli"]
+# What the launching shell may carry from another session: the asker gets none of it.
+INHERITED = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "outer", "REASON_NETWORK_AGENT": "claude-code",
+             "REASON_NETWORK_SESSION": "outer", "COS_PROFILE": "p", "COS_TERMS": "0123456789abcdef"}
+
+
+class AskerTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos asker ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.ledger = self.root / "state" / "cos-x"
+        self.ledger.mkdir(parents=True)
+        (self.ledger / "events.jsonl").write_text("")
+        self.script("ledger", f'#!/bin/sh\nexec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"\n')
+        # claude reports its argv, its environment's identity and role variables, its pid and cwd; with STUB_HOLD it
+        # stays until a line comes on its stdin.
+        self.report = self.root / "claude.json"
+        self.script("claude", f"""#!{sys.executable}
+import json, os, sys
+keys = {sorted([*INHERITED, "LEDGER_DIR", "LEDGER_AS", "COS_ROLE"])!r}
+out = {{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}}, "pid": os.getpid(), "cwd": os.getcwd()}}
+open({str(self.report)!r}, "w").write(json.dumps(out))
+if os.environ.get("STUB_HOLD"):
+    print("ready", flush=True)
+    sys.stdin.readline()
+""")
+        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", "COS_ROLE", "STUB_HOLD")}
+        self.env.update(INHERITED, PATH=f"{self.bin}:{os.environ['PATH']}", PYTHONPATH=str(ROOT),
+                        LEDGER_DIR=str(self.ledger), REX_BLOCK="block:a",
+                        COS_RESTATE_ADMIN="http://127.0.0.1:9", COS_RESTATE_INGRESS="http://127.0.0.1:9")
+
+    def script(self, name, source):
+        path = self.bin / name
+        path.write_text(source)
+        path.chmod(0o755)
+
+    def cos(self, *args, env=None, timeout=30):
+        return subprocess.run([*CLI, *args], env=env or self.env, cwd=self.root, capture_output=True, text=True,
+                              timeout=timeout)
+
+    def recorded(self):
+        return json.loads((self.ledger / "asker.json").read_text())
+
+    def ask(self, text):
+        """An ask to the human with no task, as the chief files one: its queue id."""
+        path = self.ledger / "events.jsonl"
+        seq = len(path.read_text().splitlines()) + 1
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": seq, "v": 3, "at": "2026-12-01T00:00:00Z", "actor": "driver", "kind": "ask",
+                                "task": None, "to": "human", "text": text, "options": []}) + "\n")
+        return f"cos-x:ask:#{seq}"
+
+    def waited(self, session, timeout=30):
+        """The queue ids of what `cos asker --wait` printed in conversation session."""
+        got = self.cos("asker", "--wait", env=dict(self.env, CLAUDE_CODE_SESSION_ID=session), timeout=timeout)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        return [q["question"].rsplit("[cos ", 1)[1].rstrip("]") for q in json.loads(got.stdout)]
+
+    def test_the_asker_is_claude_on_sonnet_with_remote_control_its_hooks_and_loop_recorded_by_pid(self):
+        result = self.cos("asker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        got = json.loads(self.report.read_text())
+        argv, env = got["argv"], got["env"]
+        conv = argv[argv.index("--session-id") + 1]
+        self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+        self.assertEqual(argv[argv.index("--remote-control") + 1], "cos-x decisions")
+        self.assertEqual(argv[argv.index("--append-system-prompt") + 1], (ROOT / "cos/agents/asker.md").read_text())
+        self.assertEqual(argv[-2:], ["--dangerously-skip-permissions", "Start the loop."])
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"hooks": {
+            "PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}],
+            "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})
+        self.assertEqual(env, {**{k: None for k in INHERITED}, "LEDGER_DIR": str(self.ledger), "LEDGER_AS": "driver",
+                               "COS_ROLE": "asker"})
+        # exec keeps the pid: the record names claude's own process, which ledger decide --dialog looks for.
+        rec = self.recorded()
+        self.assertEqual([p["pid"] for p in rec["procs"]], [got["pid"]])
+        self.assertTrue(rec["procs"][0]["start"])
+        self.assertEqual((rec["conv"], rec["pane"], rec["cwd"]), (conv, "block:a", str(self.root)))
+
+    def test_a_second_asker_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
+        first = subprocess.Popen([*CLI, "asker"], env=dict(self.env, STUB_HOLD="1"), cwd=self.root,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: first.poll() is None and first.kill())
+        self.assertEqual(first.stdout.readline(), "ready\n")
+        held = self.recorded()
+        second = self.cos("asker", env=dict(self.env, REX_BLOCK="block:b"))
+        self.assertEqual((second.returncode, second.stdout), (1, ""))
+        self.assertIn(f"cos asker: cos-x already has a live asker: pid {first.pid}, conversation {held['conv']}, "
+                      "Rex pane block:a", second.stderr)
+        self.assertEqual(self.recorded(), held)
+        first.communicate("\n", timeout=10)
+        third = self.cos("asker")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertNotEqual(self.recorded()["conv"], held["conv"])
+
+    def test_wait_prints_the_first_decision_its_conversation_has_not_asked_and_blocks_until_one_waits(self):
+        port, deploy = self.ask("Which port?"), self.ask("Deploy now?")
+        self.assertEqual(self.waited("s1"), [port])
+        # The questions its hook recorded as asked (claim.asks) are skipped; another conversation's are not.
+        (self.ledger / "asks").mkdir()
+        question = json.loads(self.cos("asker", "--wait", env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1")).stdout)
+        (self.ledger / "asks/s1.json").write_text(json.dumps({"cleared": [], "ids": {}, "asked": question}))
+        self.assertEqual(self.waited("s1"), [deploy])
+        self.assertEqual(self.waited("s2"), [port])
+        question += json.loads(self.cos("asker", "--wait", env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1")).stdout)
+        (self.ledger / "asks/s1.json").write_text(json.dumps({"cleared": [], "ids": {}, "asked": question}))
+        # Nothing it has not asked waits: it waits, reading the ledger again once its events change.
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker; asker.TICK_S = 0.05; "
+                "sys.exit(asker.main(['--wait']))")
+        waiting = subprocess.Popen([sys.executable, "-c", code], env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1"),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: waiting.poll() is None and waiting.kill())
+        time.sleep(1)
+        self.assertIsNone(waiting.poll())
+        rotate = self.ask("Rotate keys?")
+        out, err = waiting.communicate(timeout=30)
+        self.assertEqual((waiting.returncode, err), (0, ""))
+        self.assertEqual([q["question"] for q in json.loads(out)], [f"Rotate keys? [cos {rotate}]"])
+
+    def test_it_needs_a_ledger_and_wait_needs_the_askers_own_session(self):
+        for args, env, want in ((["x"], self.env, "usage: cos asker [--wait]"),
+                                ([], dict(self.env, LEDGER_DIR=str(self.root / "nowhere")), "LEDGER_DIR names no ledger"),
+                                (["--wait"], {k: v for k, v in self.env.items() if k != "CLAUDE_CODE_SESSION_ID"},
+                                 "no CLAUDE_CODE_SESSION_ID")):
+            got = self.cos("asker", *args, env=env)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), args)
+            self.assertIn(want, got.stderr)
+        self.assertFalse(self.report.exists())
+        self.assertFalse((self.ledger / "asker.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

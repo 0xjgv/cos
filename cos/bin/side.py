@@ -8,8 +8,8 @@ them all). It decides the selected item with --next's keys, through the same cod
 own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
 status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
 Only the human decides: it refuses inside an agent.
-On the ledger of a Claude Code chief, which asks the human its decisions itself (AskUserQuestion; cos claim-hook
-records the answers), it shows the to-do, the merge order and one line counting what waits, and takes q alone.
+While the ledger's asker runs (cos asker, which asks the human its decisions; checked at each read of the ledgers),
+it shows the to-do, the merge order and one line counting what waits, and takes q alone.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -21,8 +21,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import asker
 import board
-import claim
 import effects
 import leadpane
 import prstate
@@ -59,24 +59,11 @@ def label(ledger):
 
 
 def open_pane(ledger, block):
-    """(the side pane's block, opened | reused | replaced) beside block, the chief's pane, in its tab: a pane there
-    labelled for the ledger that runs is reused; one that shows only a shell (a husk) is closed first. Raises
-    leadpane.Error when Rex cannot do it."""
-    found = leadpane.view(block)
-    window = leadpane.window_of(found, block) if found else None
-    if window is None:
-        raise leadpane.Error(f"Rex has no pane {block}")
-    session, how = found["session_id"], "opened"
-    for b in [b["block_id"] for layer in window.get("layers", []) for b in layer.get("blocks", [])
-              if b.get("label") == label(ledger)]:
-        if leadpane.runs(session, b):
-            return b, "reused"
-        leadpane.rex("block", "close", "-s", session, b, parse=False)
-        how = "replaced"
-    got = leadpane.rex("split", "-s", session, "-b", block, "--split=right", "--ratio", RATIO, "--label", label(ledger),
-                       "--focus=false", "--json", "--", "env", *(a for k in AGENT_ENV for a in ("-u", k)),
-                       "cos", "side", ledger)
-    return got["block_ids"][0], how
+    """(the side pane's block, opened | reused | replaced) on the right of block, the chief's pane, in its tab
+    (leadpane.beside). Raises leadpane.Error when Rex cannot do it."""
+    return leadpane.beside(block, label(ledger),
+                           ["env", *(a for k in AGENT_ENV for a in ("-u", k)), "cos", "side", ledger],
+                           "--split=right", "--ratio", RATIO)
 
 
 def requests(found):
@@ -352,18 +339,18 @@ def to_do(asked, rows):
 
 
 def waits(mine):
-    """The line counting this ledger's items for a Claude Code chief's pane: its decisions (asks, ready PRs) answered
-    in the chief, and the rest (a lead's prompt, a stalled PR) in cos queue."""
+    """The line counting this ledger's items while its asker runs: its decisions (asks, ready PRs) answered in the
+    asker, and the rest (a lead's prompt, a stalled PR) in cos queue."""
     asked = sum(i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held") for i in mine)
     rest = len(mine) - asked
-    line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the chief, or `cos queue --next`"
+    line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the asker, or `cos queue --next`"
             if asked else "No decision waits")
     return line + (f" · {rest} more in `cos queue`" if rest else "")
 
 
 def todo_layout(mine, asked, problems, note, size, prs=(), links=False):
-    """A Claude Code chief's pane: the to-do and the merge order (prs, half the rows at most) in every row the
-    waiting line, the problems, the last note (a redelivery's lines) and the q key leave."""
+    """The pane while the ledger's asker runs: the to-do and the merge order (prs, half the rows at most) in every row
+    the waiting line, the problems, the last note (a redelivery's lines) and the q key leave."""
     width, rows = max(size[0], 20), max(size[1], 4)
     tail = wrap(waits(mine), width) + list(problems) + wrap(note, width) + ["q quit"]
     room = rows - 1 - len(tail)
@@ -495,7 +482,7 @@ def run(ledger):
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     state, read, read_at, seen, drawn, reads = {"passed": set(), "typed": ""}, None, float("-inf"), None, None, {}
-    chosen, sel, keys, since, note, owed = None, 0, False, 0.0, "", True
+    chosen, sel, keys, since, note, owed, todo = None, 0, False, 0.0, "", True, False
     try:
         tty.setcbreak(fd)
         while True:
@@ -507,12 +494,13 @@ def run(ledger):
                 if stale:
                     read, read_at, reads = None, now, {}
                 mine, others, found, problems, read, prs = refresh(ledger, state["passed"], read, reads)
+                todo = bool(asker.live(ledger))
                 seen, sel = stamp, place(mine, chosen, sel)
             item = mine[sel] if mine else None
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
                 chosen, state["typed"] = item and review_queue.instance(item), ""
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
-            size, todo = tuple(os.get_terminal_size(fd)), claim.asks_in_chief(ledger)
+            size = tuple(os.get_terminal_size(fd))
             links = sys.stdout.isatty()  # the merge order's links only to a terminal
             lines, hidden = ([todo_layout(mine, requests(found), problems, note, size, prs, links), False] if todo
                              else layout(mine, sel, others, requests(found), keys, problems, note, size, prs, links))
@@ -534,7 +522,7 @@ def run(ledger):
                 continue
             if k == "q":
                 return 0
-            if todo:  # its chief asks the decisions: nothing here decides
+            if todo:  # its asker asks the decisions: nothing here decides
                 continue
             if k in MOVES:
                 sel = max(0, min(sel + MOVES[k], len(mine) - 1))

@@ -62,11 +62,12 @@ unless the human runs them (human.py: no agent marker set, no agent CLI among it
 and write nothing;
 cos queue reads for anyone.
 
-A Claude Code chief puts its ledger's asks and ready PRs (not held) to the human with AskUserQuestion, up to 4 at
-a time, each question's text ending [cos <id>] (waiting, questions). cos claim-hook reads the human's answers from
-Claude Code's own record of the dialog, never from the model, and decides each through the same code as cos decide
-(dialog): an option approves with it; the human's own text approves an ask with it as the reason, or sends a ready
-PR back with it; Merge merges at the head the question showed; Hold records nothing.
+The ledger's asker (cos asker, a Claude Code session beside the chief) puts its asks and ready PRs (not held) to
+the human with AskUserQuestion, one at a time, each question's text ending [cos <id>] (waiting, questions). cos
+claim-hook reads the human's answers from Claude Code's own record of the dialog, never from the model, and decides
+each through the same code as cos decide (dialog): an option approves with it; the human's own text approves an ask
+with it as the reason, or sends a ready PR back with it; Merge merges at the head the question showed; Hold records
+nothing.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -114,9 +115,9 @@ VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
-# The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
+# The asker's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
-REJECTED_HERE = "rejected in the chief's question"
+REJECTED_HERE = "rejected in the dialog"
 MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 
 
@@ -186,12 +187,11 @@ def moot(t):
     return f"its PR {url} is {state.lower()}" if state in ("MERGED", "CLOSED") else None
 
 
-def deliver(ledger, n, t, text, live, in_chief=False):
+def deliver(ledger, n, t, text, live):
     """(sent | moot | waiting, how) of giving text, held by open inbox item #n, to its asker: t's lead, or the chief
     when t is empty (a task-less ask). Under the ledger's deliver.lock, and only while the item is open, so two runs
     never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
-    not reached keeps it (waiting). in_chief: the chief's own hook decides, so a task-less ask's answer reaches the
-    chief in that hook's note (Reason refuses a session's send to itself)."""
+    not reached keeps it (waiting)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     with open(Path(ledger) / "deliver.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -199,8 +199,7 @@ def deliver(ledger, n, t, text, live, in_chief=False):
         if item is None or item.get("status") != "open":
             return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \
                 ("waiting", f"inbox item #{n} cannot be read")
-        reached, how = send(ledger, t, text, live) if t else (True, "in this note") if in_chief else \
-            send_chief(ledger, text)
+        reached, how = send(ledger, t, text, live) if t else send_chief(ledger, text)
         why = None if reached or not t else moot(t)
         if not reached and why is None:
             return "waiting", f"left as inbox item #{n}, " + ("which it reads only when told" if t else
@@ -503,8 +502,8 @@ def find(qid):
 
 def as_human(qid, verdict, reason, shown=None, found=None, tid=None):
     """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
-    chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
-    else None. found, a find(qid) the caller made already. tid, the chief's AskUserQuestion call the human answered,
+    asker's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
+    else None. found, a find(qid) the caller made already. tid, the asker's AskUserQuestion call the human answered,
     when its hook decides (act)."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
@@ -535,7 +534,7 @@ def waiting(ledger):
 
 
 def choices(item):
-    """[(label, description, verdict, reason)] the chief's question offers on ask item, the recommended first: its
+    """[(label, description, verdict, reason)] the asker's question offers on ask item, the recommended first: its
     first 4 options, each approving with its id as the page's buttons do, and Reject beside a lone one; Approve and
     Reject when it has none. A repeated id shows its whole option, and a repeated option is left out, so each label
     is the question's only one."""
@@ -556,7 +555,7 @@ def choices(item):
 
 def questions(items):
     """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
-    at the end of its text ([cos <id>]): the chief's hook reads it there to record the answer (dialog)."""
+    at the end of its text ([cos <id>]): the asker's hook reads it there to record the answer (dialog)."""
     got = []
     for i in items[:4]:
         if i["kind"] == "ready":
@@ -576,12 +575,12 @@ def questions(items):
 
 
 def dialog(qid, answer, shown=None, tid=None):
-    """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
+    """The human's answer to the asker's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, refused when the head moved; Hold records nothing; anything else
     sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
-    records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the chief, ledger decide
+    records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the asker, ledger decide
     records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
@@ -603,7 +602,7 @@ def dialog(qid, answer, shown=None, tid=None):
             next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
         verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
     else:
-        return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
+        return 1, f"cos: {qid} is a {item['kind']} item, which the asker does not ask; nothing recorded"
     return as_human(qid, verdict, reason, shown, found, tid)
 
 
@@ -642,7 +641,7 @@ def merge(item):
 def picked(item, verdict, reason):
     """(the option an approve picks, the rest of its reason): the page and --next send "<option id>[: <reason>]"."""
     options = (item.get("options") or []) if verdict == "approve" and reason else []
-    if reason in options:  # a whole option: the chief's question sends one whose id repeats
+    if reason in options:  # a whole option: the asker's question sends one whose id repeats
         return reason, ""
     head, _, rest = reason.partition(":")
     for o in options:
@@ -705,7 +704,7 @@ def act(item, qid, verdict, reason, live, tid=None):
         lines.append(f"{item['lead']} waits on a prompt; {focus(item)}")
     if text:
         who = item["lead"] if t else "the chief"
-        state, how = deliver(item["dir"], told, t, text, live, tid is not None)
+        state, how = deliver(item["dir"], told, t, text, live)
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
         lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")
