@@ -82,6 +82,7 @@ family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
+export GIT_NO_REPLACE_OBJECTS=1  # covers reads the objects GitHub holds, not a local refs/replace view
 covers() {  # covers <commit>: the PR head is that commit, or the head's first-parent line reaches it through only merges
   # of the PR's base commit (or an ancestor) whose tree is git's clean merge of their two parents: no edit, no conflict
   local c p1 p2 more clean line to=$head
@@ -97,7 +98,7 @@ covers() {  # covers <commit>: the PR head is that commit, or the head's first-p
   [[ $to == "$1" ]]  # the reviewed commit is on the head's first-parent line, not a merged-in parent
 }
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
-if [[ -n $(field .fields.review_waived) ]]; then
+if jq -e '.fields | has("review_waived")' <<<"$t" >/dev/null 2>&1; then
   by=$(jq -r '[.history[]? | select(.fields | type == "object" and has("review_waived"))] | last | .actor // ""' <<<"$t")
   if [[ -z $waived ]]; then
     problem "review_waived is blank; the chief waives with a reason"
@@ -115,7 +116,7 @@ consulted= independent=
 while IFS=$'\x1f' read -r name thread outcome; do
   log="$teammates/$name/requests.jsonl" answers=
   [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
-    answers=$(jq -nr --arg s "$thread" --arg t "$id" 'inputs | select(.session == $s and .outcome == "answered"
+    answers=$(jq -nRr --arg s "$thread" --arg t "$id" 'inputs | fromjson? | objects | select(.session == $s and .outcome == "answered"
       and (.from == $t or (.from | tostring | startswith($t + " via "))))
       | "\(.model // "")\u001f\(.head // "")"' "$log" 2>/dev/null) || answers=
   if [[ -z $answers ]]; then

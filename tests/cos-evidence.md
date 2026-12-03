@@ -21,6 +21,7 @@ when the head adds a commit of the lead's own,
 at the head or under a base merge,
 when the base commit is not in the worktree,
 or when the head dropped the reviewed commit.
-The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it); one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason are refused with the missing review.
+The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it); one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason (a space or one newline) are refused with the missing review.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 With a `check` field it refuses a PR head with no `cos check` log, a red log and a log for another command, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line; a log `cos check` itself wrote passes, end to end.
+A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.

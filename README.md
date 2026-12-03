@@ -1306,6 +1306,7 @@ A teammate on another machine logs its answers there, so its consult stays unver
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
+a waiver covers the task, so every later head passes on it until the chief clears it;
 `cos queue` labels any `review_waived` field, a lead's or a blank one too, and only `cos evidence` checks who set it and its reason;
 a task named `driver` from before `cos start` refused the name could waive as the chief (no ledger on this machine holds one);
 any local process can write the teammate log, which is cos's record, not the lead's evidence;

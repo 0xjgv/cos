@@ -148,6 +148,10 @@ independent review: reviewer th-9 (gpt-6.2-astra) at 1111111
 consult: reviewer th-9: fixed one
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "independent review at the head: got '$got'"
+# A record another ask is still writing (no newline, cut short) leaves the reviewer's earlier answers readable.
+printf '{"time": "t", "from": "b", "outco' >>"$COS_STATE/teammates/reviewer/requests.jsonl"
+got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "a torn last log record: exited $?"
+[[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111" ]] || fail "a torn last log record: got '$got'"
 # A model that names no family (an alias) takes its harness's: claude:opus is claude, so claude-opus-5-5 is no review.
 retask '.fields.model = "opus" | .fields.harness = "claude:opus:high"'
 reviewed "{model: \"claude-opus-5-5\", head: \"$sha\"}"
@@ -182,6 +186,9 @@ refuses "waived by an actor that names no task" "cos-evidence: a: review_waived 
 $(none claude 1111111)"
 waive driver " "
 refuses "a blank waiver" "cos-evidence: a: review_waived is blank; the chief waives with a reason
+$(none claude 1111111)"
+waive driver $'\n'
+refuses "a waiver of one newline" "cos-evidence: a: review_waived is blank; the chief waives with a reason
 $(none claude 1111111)"
 task
 evidence
