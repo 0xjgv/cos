@@ -357,6 +357,16 @@ class Auto(World):
         self.assertEqual(self.reopened, ["a", "a"])
         self.assertNotIn("restarted", self.texts[1])
 
+    def test_a_hand_run_cos_revive_tells_a_lead_that_last_ran_before_the_boot_the_machine_restarted(self):
+        self.boot = self.t - 30
+        for last in (self.boot - 600, self.t):
+            with mock.patch.object(revive, "written", lambda conv, last=last: (None, last)), \
+                    mock.patch.dict(os.environ, {"LEDGER_DIR": str(self.ledger)}), redirect_stdout(io.StringIO()):
+                self.assertEqual(revive.main([]), 0)
+        self.assertEqual(self.reopened, ["a", "a"])
+        self.assertIn("machine restarted", self.texts[0])
+        self.assertEqual(self.texts[1], revive.TEXT, "one that ran since the boot gets the usual text")
+
     def test_a_record_from_before_the_boot_neither_skips_the_grace_period_nor_holds_back_a_resume(self):
         path = self.tmp / ".sessions" / "revives.json"
         path.parent.mkdir(parents=True, exist_ok=True)

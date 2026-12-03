@@ -19,6 +19,7 @@ a pending pop-up is not sent once the lead's PR merged;
 a stub `rex-agents status --all` slower than `effects.SUPERVISOR_S` leaves every pass blind (exit 1, nothing resumed) with `cos: rex-agents status --all timed out after <n> s` above the pass's own failure line, and one within it lets the pass resume the lead;
 a lead that last wrote its transcript before the machine booted is resumed at the first pass, with no grace period, told the machine restarted, that what it had running died, and to check its worktree, `cos pr` and `ledger show`;
 back since the boot, its next death waits the grace period with the usual text;
+a hand-run `cos revive` gives a lead that last wrote before the boot that text, and one that wrote since the usual one;
 a `revives.json` record from before the boot, stopped and popped after three tries, holds back nothing, and the boot's resume is its only try;
 a record seen dead before the boot does not skip the grace period of a death after it;
 `running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;

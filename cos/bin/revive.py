@@ -155,7 +155,8 @@ def revive_ledger(ledger, live, dry):
             continue
         if conv:
             forget(conv)
-        if not reopen(ledger, t, pane, TEXT, say):
+        text = BOOT_TEXT if conv and restarted(written(conv)[1], booted()) else TEXT
+        if not reopen(ledger, t, pane, text, say):
             failed += 1
     return failed
 
@@ -217,17 +218,26 @@ def hooked(home):
         return False
 
 
+def written(conv):
+    """(the Claude config home holding conv's newest transcript, when conv last wrote it); (None, None) for a session
+    of another harness, and a None time for one with no transcript here."""
+    kind, native = OWNER.fullmatch(conv).groups()
+    home = deliver.transcript_home(native) if kind == "claude-code" else None
+    path = home and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
+    try:
+        return home, path.stat().st_mtime if path else None
+    except OSError:
+        return home, None
+
+
 def tracked(conv):
     """When conv last wrote its transcript, if cos tracks its exits, else None: tracked is a Claude Code session whose
     config runs the SessionEnd hook and whose transcript was written since this --auto first ran (since()). One that
-    ended before then may have exited cleanly with no record of it. A Codex session records its clean exits (any SessionEnd) but is
-    not tracked here: its transcript is not read, so --auto leaves it to cos revive."""
-    kind, native = OWNER.fullmatch(conv).groups()
-    home = deliver.transcript_home(native) if kind == "claude-code" else None
-    path = home and hooked(home) and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
+    ended before then may have exited cleanly with no record of it. A Codex session records its clean exits (any
+    SessionEnd) but is not tracked here: its transcript is not read, so --auto leaves it to cos revive."""
+    home, last = written(conv)
     try:
-        last = path.stat().st_mtime if path else None
-        return last if last is not None and last >= since().stat().st_mtime else None
+        return last if last is not None and hooked(home) and last >= since().stat().st_mtime else None
     except OSError:
         return None
 
@@ -250,6 +260,12 @@ def booted():
             return next(float(line.split()[1]) for line in f if line.startswith("btime "))
     except (OSError, AttributeError, StopIteration, ValueError, IndexError):
         return None
+
+
+def restarted(last, boot):
+    """Whether a session that last wrote its transcript at last died with this machine, which booted at boot: it gets
+    BOOT_TEXT, not TEXT."""
+    return bool(boot and last and last < boot)
 
 
 def since_boot(recs, boot):
@@ -344,7 +360,7 @@ def auto_ledger(ledger, live, recs, save, boot):
         if running:  # live elsewhere
             alive(recs, conv)
             continue
-        rebooted = bool(boot and last and last < boot)  # it died with the machine: at once, and told so
+        rebooted = restarted(last, boot)  # it died with the machine: at once, and told so
         text = BOOT_TEXT if rebooted else TEXT
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         stuck = (f"cos: {label}/{t.get('id')}, a lead, is still down after {CAP} resume attempts in an hour, so cos "

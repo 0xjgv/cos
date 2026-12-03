@@ -1069,7 +1069,8 @@ A tracked lead (above) that last wrote its transcript before the machine booted 
 Reason,
 the process table and its ledger,
 with no 3-minute wait,
-and tells it that the machine restarted and that any command it had running died with it.
+and tells it that the machine restarted and that any command it had running died with it;
+`cos revive` by hand tells a lead that last wrote before the boot the same.
 A chief died with the machine when it last wrote its transcript before the boot, an `--auto` pass before the boot saw it live, and none before the boot saw it dead (`chief-revives.json` keeps when a pass last saw it live and when one first saw it dead since).
 Such a chief comes back without lead mail, told so too, while its ledger has a task active, in review or blocked, after the 3-minute wait, in which Rex may resume it in its restored pane: then it runs, and stays.
 A chief seen dead before the boot, or never seen live, waits for lead mail as before, and so does one that ran after the boot and died since.
