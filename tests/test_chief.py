@@ -484,6 +484,18 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                 self.assertEqual(json.loads(args[args.index("--settings") + 1])["autoMemoryDirectory"], str(folder))
                 self.assertTrue(folder.is_dir())
 
+    def test_a_chief_in_a_worktree_of_a_repo_with_no_origin_shares_the_main_checkouts_memory(self):
+        # Its leads read memory/cos-<main checkout dir> (terms.py), so the chief writes there too.
+        state, repo = self.root / "state", self.repo("main")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", repo]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", "-b", "side", self.root / "side"], check=True)
+        done = subprocess.run([*CLI, "chief", "--report"], env=dict(self.env, COS_STATE=str(state)),
+                              cwd=self.root / "side", capture_output=True, text=True, timeout=8)
+        args = self.launched(done)
+        folder = state.resolve() / "memory" / "cos-main"
+        self.assertEqual(json.loads(args[args.index("--settings") + 1])["autoMemoryDirectory"], str(folder))
+
     def test_a_chief_whose_memory_folder_cannot_be_made_starts_without_it(self):
         state = self.root / "state-file"
         state.write_text("not a folder")

@@ -6,16 +6,26 @@ PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 # A Claude lead's terms: its harness preface, lead.md under its parent's address, then the lead profile's terms (PROFILE.md,
-# its Claude overlay, LEAD.md) and the files it inlines; in its settings cos's merge guard and, on SessionStart, cos
-# terms, which compares the terms it would render now with COS_TERMS, the terms file's digest.
+# its Claude overlay, LEAD.md), the files it inlines and, last, its repo's memory, read-only: the test repo has no
+# origin until the recover tests add one (mem_key), so its chief's folder is cos-<main checkout dir>, which no chief
+# has made. In its settings Claude Code's own memory off and every edit under the state root's memory folders denied,
+# cos's merge guard and, on SessionStart, cos terms, which compares the terms it would render now with COS_TERMS, the
+# terms file's digest.
+memory_terms() {
+  printf '\n## Repo memory\n\nThis repo'"'"'s memory is in `%s`, read-only to you.\n\nMEMORY.md is empty.\n' \
+    "$HOME/.local/state/cos/memory/${mem_key:-cos-myrepo}"
+}
 lead_terms() {
   cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
   local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
   for f in PROFILE.md on-claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
   sed "${fill[@]}" "$root/agents/profiles/lead/LEAD.md"
   awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
+  memory_terms
 }
-guarded() { jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
+guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: false,
+  permissions: {deny: ["Edit(/\($s)/memory/**)", "Edit(/\($s)/profiles/*/memory/**)"]}} |
+  .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
   .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}]' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
@@ -220,9 +230,11 @@ printf -- '---\nname: poteto-mode\n---\n%s\n' "$skill_line" >"$pstack/skills/pot
 printf '%s\n' "$adapter_line" >"$pstack/docs/harness/claude-code.md"
 jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+# The lead profile's memory folder from before, which no start makes now.
 memory="$HOME/.local/state/cos/profiles/lead/memory"
-psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true},\"autoMemoryDirectory\":\"$memory\"}"
+psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true}}"
 psettings=$(guarded "$psettings")
+memory_terms >"$tmp/memory.md"
 
 repo="$tmp/my repo"
 git init -q -b main "$repo"
@@ -280,8 +292,11 @@ playground() { # the caller's leads l0..l<n-1> side by side in one tab of cos-ch
 addendum="$tmp/addendum.md"
 sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead-codemode.md" >"$addendum"
 codemode_heading=$(head -n 1 "$addendum")
+# The Code Mode terms come last but for the repo's memory, which only a terms file holds ($2 names a brief).
 ends_with_addendum() {
-  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(grep -c '^' "$addendum")" "$1") "$addendum"
+  local want=("$addendum")
+  [[ -n ${2-} ]] || want+=("$tmp/memory.md")
+  [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(cat "${want[@]}" | grep -c '^')" "$1") <(cat "${want[@]}")
 }
 
 profile_heading='## Profile: lead'

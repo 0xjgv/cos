@@ -7,6 +7,7 @@ the terms go in a new terms file, and a foreign one there refuses;
 a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it and makes no worktree;
 a second recovery nests none of the first.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
+Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
 `--recover` keeps the task's code mode,
 profile (a task with none, or `poteto`, recovers as `lead` and records `profile=lead`, the code-mode terms after the profile's),
 harness,

@@ -17,11 +17,12 @@ for bad in "" "  " $'one\ntwo'; do
 done
 rm -f "$tmp/log"
 start t --profile trial >/dev/null || fail "user profile: exited $?"
-tmemory="$HOME/.config/cos/profiles/trial/memory"
 grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
   fail "user profile: not its harness: $(cat "$tmp/log")"
-grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"cos terms --hook || true\",\"timeout\":30}]}]}} --disallowed-tools" "$tmp/log" ||
+# Its memory key is ignored: a lead writes no memory of its own.
+grep -qF -- "--settings $(guarded '{"skillOverrides":{"other":"off"},"enabledPlugins":{"pstack@cursor-plugins":false}}') --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
+[[ ! -e $HOME/.config/cos/profiles/trial/memory ]] || fail "user profile: made its memory folder"
 grep -qF -- "profile=trial harness=claude:sonnet:high model=claude-sonnet-5-5 effort=high owner=" "$tmp/log" ||
   fail "user profile: no harness, model or effort field: $(cat "$tmp/log")"
 # A skill only the launch worktree holds is turned off too, not just those in --repo's checkout.
@@ -63,9 +64,11 @@ rm -f "$tmp/log"
 start v --profile bare --harness codex:gpt-6.1-sol --why "a codex trial" >/dev/null || fail "codex harness: exited $?"
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
+# Codex's own memories, shared by every Codex session of the user, are not written by a lead.
+grep -qF -- " --config memories.generate_memories=false" "$tmp/log" || fail "codex harness: writes Codex's memories: $(cat "$tmp/log")"
 grep -qF -- "sha=$sha profile=bare harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
   fail "codex harness: field $(cat "$tmp/log")"
-cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: bare') ||
+cmp -s "$tmp/brief v.terms.md" <(cat "$root/agents/harness/codex.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: bare'; memory_terms) ||
   fail "codex harness: terms not the Codex preface, lead.md and the profile's: $(head -c 300 "$tmp/brief v.terms.md")"
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
 # Codex runs a hook with zsh -c, which reads ~/.zshenv first: the hook names the lead's PATH, so a startup file (here
@@ -100,7 +103,7 @@ printf 'Keys only.\n' >"$tmp/brief ko.md"
 rm -f "$tmp/log"
 start ko --profile keysonly >/dev/null || fail "keys-only overlay: exited $?"
 grep -qF -- "--permission-mode auto --task-file $tmp/brief ko.md" "$tmp/log" || fail "keys-only overlay: launch $(cat "$tmp/log")"
-cmp -s "$tmp/brief ko.terms.md" <(cat "$root/agents/harness/claude-code.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: keysonly') ||
+cmp -s "$tmp/brief ko.terms.md" <(cat "$root/agents/harness/claude-code.md"; echo; sed 's#CHIEF#me/cos-chief-home#g' "$root/agents/lead.md"; echo '## Profile: keysonly'; memory_terms) ||
   fail "keys-only overlay: terms $(cat "$tmp/brief ko.terms.md")"
 # Terms at the end of a brief (an old rex-agents): a sed that fails on any of the profile's files fails the terms step,
 # not only one on its last file.
@@ -184,7 +187,8 @@ grep -q '^Work in poteto-mode' "$tmp/brief sol.terms.md" || fail "Sol: missing t
 grep -q -e '^You work in poteto-mode' -e '^codex_plugin:' -e '^inline:' -e PLUGIN "$tmp/brief sol.terms.md" &&
   fail "Sol: the Claude terms, a frontmatter line or a placeholder in the terms"
 grep -qF -- "$sol_skill" "$tmp/brief sol.terms.md" || fail "Sol: missing Codex plugin path"
-cmp -s <(tail -n 3 "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n") || fail "Sol: inlined files out of order"
+cmp -s <(tail -n "$((3 + $(grep -c '^' "$tmp/memory.md")))" "$tmp/brief sol.terms.md") <(printf "Pstack skill.\n\nCodex adapter.\n"; memory_terms) ||
+  fail "Sol: inlined files out of order"
 cmp -s "$tmp/brief sol.md" "$tmp/legacy-sol.md" || fail "Sol: changed the legacy brief"
 # cos terms renders, from the fields cos start records, the terms cos start wrote: the lead on Codex, then on Claude
 # Code. The stub ledger keeps a task's fields once its tasks/<task>.json exists.
@@ -204,6 +208,11 @@ start tc >/dev/null || fail "terms on Claude Code: exited $?"
   fail "terms on Claude Code: fields $(jq -c .fields "$tmp/tasks/tc.json")"
 grep -qF -- "--env COS_TERMS=$(digest "$tmp/brief tc.terms.md") " "$tmp/log" || fail "terms on Claude Code: launched without its digest"
 same_terms tc "$tmp/brief tc.terms.md" || fail "terms on Claude Code: cos terms renders other terms: $(hook tc 0123456789abcdef)"
+printf 'State root.\n' >"$tmp/brief ts.md"
+COS_STATE="$tmp/state root" start ts >/dev/null || fail "state root: exited $?"
+grep -qF -- "--env COS_STATE=$tmp/state root " "$tmp/log" || fail "state root: the lead lost the caller's COS_STATE: $(cat "$tmp/log")"
+grep -qF -- "Edit(/$tmp/state root/memory/**)" "$tmp/log" ||
+  fail "state root: deny rule not under it: $(cat "$tmp/log")"
 
 touch "$tmp/old-rex" "$tmp/launch-down"
 printf 'Old rex.\n' >"$tmp/brief d.md"
@@ -217,7 +226,7 @@ grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex: passed the f
 [[ ! -e "$tmp/brief d.terms.md" ]] || fail "old rex: wrote a terms file"
 head -1 "$tmp/brief d.md" | grep -qxF 'Old rex.' || fail "old rex: brief lost its text"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief d.md") == 1 ]] || fail "old rex: lead terms not once"
-ends_with_addendum "$tmp/brief d.md" || fail "old rex: brief $(cat "$tmp/brief d.md")"
+ends_with_addendum "$tmp/brief d.md" brief || fail "old rex: brief $(cat "$tmp/brief d.md")"
 rm "$tmp/old-rex"
 : >"$tmp/workers"
 echo todo >"$tmp/tasks/d"
