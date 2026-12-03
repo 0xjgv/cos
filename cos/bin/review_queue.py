@@ -181,10 +181,10 @@ def chief_conversations(ledger):
 
 
 def send_chief(ledger, text):
-    """(reached, how) of giving text to the ledger's live chief over Reason."""
+    """(reached, how) of giving text to the ledger's live chief over Reason; a send Reason only queued, for a chief
+    gone offline, reaches no one."""
     for conv in dict.fromkeys(chief_conversations(ledger)):
-        to = effects.conversation_address(conv)
-        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+        if effects.send(conv, text) == "delivered":
             return True, "sent to its session"
     return False, ""
 

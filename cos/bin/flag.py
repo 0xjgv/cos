@@ -72,13 +72,12 @@ def sender():
     return who, f"FLAG from {who} ({identities.current() or '-'}) in {top} @ {branch} {sha}"
 
 
-def ring(ledger, n, who, issue):
-    """The line to print for new item #n: whether the ledger's live chief was told."""
+def ring(ledger, n, text):
+    """The line to print for new item #n once text is given to the ledger's live chief: whether it was reached.
+    `cos tell` rings with it too."""
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
-    name, line = Path(ledger).name, issue.splitlines()[0]
-    line = line if len(line) <= 200 else line[:197] + "..."
-    reached, _ = review_queue.send_chief(ledger, f"FLAG #{n} in {name} from {who}: {line}. Read it with "
-                                                 f"`ledger show #{n}`; triage, then `ledger answer {n} \"<what you did>\"`.")
+    name = Path(ledger).name
+    reached, _ = review_queue.send_chief(ledger, text)
     return f"filed #{n} in {name}; " + ("rang its chief" if reached else f"no live chief reached, so it waits in "
                                         f"{name}'s inbox, which its chief reads at its next start")
 
@@ -113,7 +112,10 @@ def main(argv):
     if item.get("existing"):
         print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
         return 0
-    print(ring(ledger, item["seq"], who, issue))
+    n, line = item["seq"], issue.splitlines()[0]
+    line = line if len(line) <= 200 else line[:197] + "..."
+    print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, then "
+                          f"`ledger answer {n} \"<what you did>\"`."))
     return 0
 
 

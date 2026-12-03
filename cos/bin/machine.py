@@ -5,10 +5,10 @@ runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor
 machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
 else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "auto_canary" and "auto_merge": <off:
 `cos serve` stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`,
-the canary or `cos merge-verified --auto`; else on>}, kept in <state root>/machine.json so the hooks and the host name
-their machine with no network call.
+the canary or `cos merge-verified --auto`; else on>, "auto_chief_revive": <off: `cos revive --auto` reopens no dead
+chief; else on>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off]]
 """
 import json
 import os
@@ -21,12 +21,12 @@ from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
          "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] "
-         "[--auto-canary on|off] [--auto-merge on|off]]")
+         "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off]]")
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_failover",
-         "auto_canary", "auto_merge")
+         "auto_canary", "auto_merge", "auto_chief_revive")
 CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
            "auto_watchdog": ("on", "off"), "auto_failover": ("on", "off"), "auto_canary": ("on", "off"),
-           "auto_merge": ("on", "off")}
+           "auto_merge": ("on", "off"), "auto_chief_revive": ("on", "off")}
 
 
 def flag(key):
@@ -44,7 +44,7 @@ def valid(m):
 
 def read():
     """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
-    auto_watchdog, auto_failover, auto_canary, auto_merge}, or None when it is missing or malformed."""
+    auto_watchdog, auto_failover, auto_canary, auto_merge, auto_chief_revive}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):

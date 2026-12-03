@@ -730,7 +730,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_failover": None, "auto_canary": None, "auto_merge": None}
+                "auto_failover": None, "auto_canary": None, "auto_merge": None, "auto_chief_revive": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -771,6 +771,11 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_merge="off")), "a later write keeps it")
         want["auto_merge"] = "off"
+        self.assertEqual((run("--write", "--auto-chief-revive", "off").returncode, written()),
+                         (0, dict(want, auto_chief_revive="off")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, auto_chief_revive="off")), "a later write keeps it")
+        want["auto_chief_revive"] = "off"
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
@@ -780,7 +785,8 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
                      ["--write", "--auto-failover", "no"],
                      ["--write", "--auto-canary"], ["--write", "--auto-canary", "1"],
-                     ["--write", "--auto-merge", "yes"]):
+                     ["--write", "--auto-merge", "yes"],
+                     ["--write", "--auto-chief-revive"], ["--write", "--auto-chief-revive", "yes"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), want, "a refused write changes nothing")
         self.world({})
