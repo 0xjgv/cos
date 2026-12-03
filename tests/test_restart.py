@@ -3,6 +3,7 @@ the keys it types. Rex, the Claude session registry, Reason, the ledgers and the
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import effects  # noqa: E402
 import identities  # noqa: E402
 import restart  # noqa: E402
 import review_queue  # noqa: E402
+import revive  # noqa: E402
 
 REAL_REGISTRY = restart.registry
 REAL_TRANSCRIPT = restart.transcript
@@ -54,6 +56,9 @@ class Claude:
         self.restarts = 0
         self.started = 1_796_198_911_447  # the registry's startedAt (ms), which /restart rewrites larger
         self.entered = []  # each line other than a command that Enter sent: a turn's prompt
+        self.state = "claude"  # or shell, after /exit: the pane's shell, where a line typed runs
+        self.on_exit = "shell"  # what /exit leaves in the pane: its shell, or gone (no shell shows)
+        self.shell, self.typed = "", []  # the shell's line, and each line Enter ran there
 
     def registry(self):
         reg = {"pid": self.pid, "sessionId": self.sid, "name": "lead-a", "startedAt": self.started,
@@ -88,6 +93,9 @@ class Claude:
 
     def send(self, text):
         self.keys.append(("send", text))
+        if self.state != "claude":
+            self.shell += text
+            return
         if self.dialog is None and self.status in ("idle", "busy", "shell"):
             if self.mode == "normal":  # each key a vim command: o opens a line below in insert mode, the rest is lost
                 text = "\n" + text.split("o", 1)[1] if "o" in text else ""
@@ -102,6 +110,11 @@ class Claude:
         self.keys.append(("key", name))
         if self.dialog == "permission":
             self.dialog, self.status = None, "idle"  # Enter approves, Esc cancels: either answers it
+            return
+        if self.state != "claude":
+            if name == "enter" and self.state == "shell":  # cos chief --resume: a new process, the same conversation
+                self.typed.append(self.shell)
+                self.shell, self.state, self.pid, self.version = "", "claude", self.pid + 1000, NEW
             return
         if name == "backspace" and self.mode != "normal":
             self.composer = self.composer[:-1]
@@ -122,6 +135,8 @@ class Claude:
                 self.history += ["❯ /restart", "  ⎿  " + self.refusal]
                 self.record({"type": "system", "subtype": "local_command",
                              "content": f"<local-command-stdout>{self.refusal}</local-command-stdout>"})
+            elif line == "/exit" and self.status == "idle":
+                self.state = self.on_exit
             elif line == "/restart" and self.status == "idle":
                 self.version, self.restarts = NEW, self.restarts + 1
                 self.started += 15_772
@@ -161,12 +176,14 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "now", lambda: self.t),
             mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
             mock.patch.object(restart, "installed", lambda: NEW),
-            mock.patch.object(restart, "registry", lambda pid, config=None: self.c.registry() if pid == self.c.pid else None),
+            mock.patch.object(restart, "registry", lambda pid, config=None: self.c.registry() if self.up(pid) else None),
             mock.patch.object(restart, "screen", lambda pane: self.c.screen()),
             mock.patch.object(restart, "vt", lambda pane: self.c.vt()),
             mock.patch.object(restart, "rex_send", lambda pane, text: self.c.send(text)),
             mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
-            mock.patch.object(restart, "foreground", lambda pane: self.c.pid),
+            mock.patch.object(restart, "foreground", lambda pane: self.c.pid if self.c.state == "claude" else None),
+            mock.patch.object(restart, "alive", lambda pid, start: self.up(pid)),
+            mock.patch.object(revive, "husk", lambda pane: self.c.state == "shell"),
             mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
             mock.patch.object(restart, "vim", lambda pid, config=None: self.c.mode != "plain"),
             mock.patch.object(restart, "transcript", lambda pid, config=None: self.c.log if pid == self.c.pid else None),
@@ -179,6 +196,10 @@ class Base(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+
+    def up(self, pid):
+        """Whether pid is the pane's live Claude Code process."""
+        return pid == self.c.pid and self.c.state == "claude"
 
     def restart(self, s=None):
         """The stale pass's restart of s, the pane's session by default, onto NEW."""
@@ -211,9 +232,10 @@ class Verdict(Base):
     def test_an_unknown_status_waits(self):
         self.assertTrue(restart.verdict(self.s(status="dreaming"), NEW, self.t).startswith("wait"))
 
-    def test_a_chief_is_told_never_restarted(self):
-        c = Claude()
-        self.assertEqual(restart.verdict(restart.session(c.registry(), None, "chief"), NEW, self.t), "tell")
+    def test_a_chief_restarts_once_idle_as_a_worker_does(self):
+        for idle_s, want in ((restart.IDLE_S - 1, "wait: idle"), (restart.IDLE_S, "restart")):
+            chief = restart.session(Claude(idle_s=idle_s).registry(), self.pane, "chief")
+            self.assertTrue(restart.verdict(chief, NEW, self.t).startswith(want), idle_s)
 
     def test_only_a_newer_installed_version_restarts(self):
         # ~/.local/bin/claude flipped 2.1.334 <-> 2.1.335 sixteen times in one night (2026-12-03).
@@ -553,24 +575,83 @@ class Pass(Base):
             _, out = self.run_main("--auto")
         self.assertEqual(self.c.keys, [])
 
-    def test_a_chief_running_a_stale_version_is_told_once_per_version(self):
-        ledger = self.tmp / "state" / "cos-x"
-        ledger.mkdir(parents=True)
-        (ledger / "events.jsonl").write_text("")
-        chief = Claude(pid=202, sid="c41ef000-0000-4000-8000-000000000002")
-        (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 202, "start": "s"}], "conv": "ch1",
-                                                       "pane": None, "session": None, "cwd": "/", "config": None}))
-        regs = {101: self.c, 202: chief}
-        with mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])), \
-                mock.patch.object(effects, "live_workers", lambda env=None: []), \
-                mock.patch.object(restart, "alive", lambda pid, start: pid in regs), \
-                mock.patch.object(restart, "registry", lambda pid, config=None: regs[pid].registry() if pid in regs else None):
-            self.run_main("--auto")
-            self.run_main("--auto")
-        self.assertEqual(len(self.told), 1)
-        self.assertEqual(self.told[0][0], "claude-code:c41ef000-0000-4000-8000-000000000002")  # its registry's, not chief.json's
-        self.assertIn("2.1.332", self.told[0][1])
-        self.assertEqual(chief.keys, [])
+
+class Chief(Base):
+    """A ledger's chief (the pane's session, by chief.json) on a stale version: exit, then cos chief --resume."""
+
+    def setUp(self):
+        super().setUp()
+        self.ledger = self.tmp / "state" / "cos-x"
+        self.ledger.mkdir(parents=True)
+        (self.ledger / "events.jsonl").write_text("")
+        self.config = str(self.tmp / "account")
+        self.record()
+        for p in (mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(self.ledger)])),
+                  mock.patch.object(effects, "live_workers", lambda env=None: [])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def record(self, pane="block:b", config=None):
+        """chief.json as cos chief writes it, with the flags it launched with."""
+        config = config or self.config
+        (self.ledger / "chief.json").write_text(json.dumps({
+            "procs": [{"pid": self.c.pid, "start": "s", "pane": pane, "session": None, "config": config}],
+            "conv": self.c.sid, "pane": pane, "session": None, "cwd": str(self.tmp / "my repo"), "config": config,
+            "args": ["--session-id", self.c.sid, "--model", "opus"], "asks": True}))
+
+    def line(self, text, env=None):
+        return f"cd {shlex.quote(str(self.tmp / 'my repo'))} && " + shlex.join(
+            ["env", *(env or [f"CLAUDE_CONFIG_DIR={self.config}"]), f"LEDGER_DIR={self.ledger}", "cos", "chief",
+             "--model", "opus", "--resume", self.c.sid, text])
+
+    def test_a_stale_chief_exits_and_resumes_its_conversation_on_the_installed_version(self):
+        old = self.c.pid
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
+        self.assertEqual(self.c.keys, [("send", "/exit"), ("key", "enter"), ("send", self.c.typed[0]), ("key", "enter")])
+        self.assertEqual((self.c.state, self.c.version, self.c.sid), ("claude", NEW, "5e551011-0000-4000-8000-000000000001"))
+        self.assertNotEqual(self.c.pid, old)
+        self.assertEqual((self.told, self.popped, self.chief), ([], [], []))
+        self.assertIn(f"lead-a: restarted {OLD} -> {NEW}", out)
+        self.record()  # cos chief records its new process
+        self.run_main("--auto")
+        self.assertEqual(len(self.c.keys), 4)
+
+    def test_a_chief_on_the_default_account_resumes_without_claude_config_dir(self):
+        self.record(config=os.path.expanduser("~/.claude"))
+        self.run_main("--auto")
+        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.", ["-u", "CLAUDE_CONFIG_DIR"])])
+
+    def test_a_chief_with_remote_control_keeps_it(self):
+        self.c.rc = True  # its link is the human's: it comes back by itself, the same one, after --resume
+        self.run_main("--auto")
+        self.assertEqual((len(self.c.typed), self.c.rc, self.c.version), (1, True, NEW))
+        self.assertNotIn(("send", "/remote-control"), self.c.keys)
+
+    def test_a_chief_asking_the_human_or_with_a_draft_gets_no_key(self):
+        self.c.status, self.c.waiting_for = "waiting", "AskUserQuestion"
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: waits: waits on a human (AskUserQuestion)", out)
+        self.c.status, self.c.waiting_for, self.c.composer = "idle", None, "a reply half written"
+        _, out = self.run_main("--auto")
+        self.assertIn("its prompt holds other text", out)
+        self.assertEqual((self.c.keys, self.c.state, self.popped), ([], "claude", []))
+
+    def test_a_chief_whose_pane_shows_no_shell_after_exit_pops_up_the_line_to_resume_it(self):
+        self.c.on_exit = "gone"
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        (text,) = self.popped
+        self.assertIn(f"cos restart-stale: lead-a (claude-code:{self.c.sid}) runs Claude Code {OLD}; cos typed /exit "
+                      f"to restart it onto {NEW}, but its pane shows no shell to reopen it in. By hand: "
+                      + self.line(f"cos: restarted onto {NEW}."), text)
+        self.assertEqual(self.c.typed, [])
+
+    def test_a_chief_in_no_rex_pane_is_left_alone(self):
+        self.record(pane=None)
+        _, out = self.run_main("--auto")
+        self.assertEqual((self.c.keys, self.popped, out), ([], [], ""))
 
 
 class Alert(Base):
@@ -664,7 +745,7 @@ class Alert(Base):
             f"  {self.c.pid} 01-02:10:00 /Users/x/.reason/bin/reason-network mcp",
             f"  {self.c.pid}    01:05:09 " + wrap.format(hung),
             f"  {self.c.pid}       00:30 " + wrap.format("sleep 5"),
-            f"  999      2-05:00:00 " + wrap.format("another session's"),
+            "  999      2-05:00:00 " + wrap.format("another session's"),
         ])
         self.run_main("--auto")
         (_, text), = self.chief
