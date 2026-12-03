@@ -31,7 +31,7 @@ a refusal the transcript gains once the restart landed is no reply and gives not
 a human's prompt from after the request drops it with no key and no alert, while a tool result, an assistant line, a Reason message (`isMeta`), a local command and its output, a background task's notice and a prompt stamped before the request leave it;
 its own `/restart`, refused and recorded in the transcript, does not drop it, and the next pass restarts it;
 a lead with Remote Control connected, or whose folder is gone, gets no key, and its request is given up at once, its task's chief told why;
-a chief with Remote Control connected is exited and resumed the same way and keeps it;
+a chief with Remote Control connected is exited and resumed the same way and never gets `/remote-control`;
 a chief that asked with `COS_ROLE=chief` and that no `chief.json` names waits with no key, and is given up at 30 minutes with one pop-up;
 a chief whose `chief.json` records no pane waits with no key;
 a session launched with flags `/restart` cannot carry over gets one `/restart`, and its request is given up at once with one pop-up;

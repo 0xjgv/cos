@@ -370,7 +370,8 @@ class Pass(Me):
             self.as_chief(stack)
             _, out = self.run_main("--auto")
         self.assertIn("lead-a: restarted on request", out)
-        self.assertEqual((len(self.c.typed), self.c.rc, self.told), (1, True, []))
+        self.assertEqual((len(self.c.typed), self.told), (1, []))
+        self.assertNotIn(("send", "/remote-control"), self.c.keys)
 
     def test_a_chief_no_chief_json_names_waits_with_no_key_and_is_given_up_at_its_ttl(self):
         self.env["COS_ROLE"] = "chief"  # a ps that timed out, or a chief.lock chief

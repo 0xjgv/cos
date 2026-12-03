@@ -9,8 +9,7 @@ capped, by Claude Code's error fields, never its text. A capped session moves to
 (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its transcript
 copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's shell
 (restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move rebuilds
-its prompt cache. With every account capped nothing moves, and the
-human gets one pop-up per earliest reset.
+its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
 the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null}: the uuid, since a

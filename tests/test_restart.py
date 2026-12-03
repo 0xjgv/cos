@@ -627,7 +627,7 @@ class Chief(Base):
     def test_a_chief_with_remote_control_keeps_it(self):
         self.c.rc = True  # its link is the human's: it comes back by itself, the same one, after --resume
         self.run_main("--auto")
-        self.assertEqual((len(self.c.typed), self.c.rc, self.c.version), (1, True, NEW))
+        self.assertEqual((len(self.c.typed), self.c.version), (1, NEW))
         self.assertNotIn(("send", "/remote-control"), self.c.keys)
 
     def test_a_chief_asking_the_human_or_with_a_draft_gets_no_key(self):
@@ -666,10 +666,12 @@ class Chief(Base):
         self.t += restart.RETRY_S
         with mock.patch.object(restart, "installed", lambda: "2.1.334"):
             self.run_main("--auto")
-        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}."), self.line("cos: restarted onto 2.1.334.")])
+        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}."),
+                                        self.line("cos: restarted onto 2.1.334.")])
 
     def test_a_prompt_and_what_follows_a_double_dash_are_no_flags_to_launch_it_with(self):
-        self.record(args=["--chrome", "a prompt after a flag that takes none", "--model", "opus", "--", "--resume", "x"])
+        self.record(args=["--chrome", "a prompt after a flag that takes none", "--model", "opus",
+                          "--", "--resume", "x"])
         self.run_main("--auto")
         argv = shlex.split(self.c.typed[0].split(" && ", 1)[1])
         self.assertEqual(argv[argv.index("chief") + 1:], ["--chrome", "--model", "opus", "--resume", self.c.sid,

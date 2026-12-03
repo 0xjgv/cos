@@ -3,9 +3,9 @@
 
 A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief in a
 Rex pane. Claude Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A session is
-stale only when the installed version is newer than its own, never older: ~/.local/bin/claude has flipped between two
-versions all night. A stale worker that has been idle IDLE_S gets Claude Code's /restart typed into its prompt: the
-same process, pane and conversation, on the installed binary, with no SessionEnd. cos starts leads without Remote
+stale only when the installed version is newer than its own; an older one, a flip back, leaves it as it is. A stale
+worker that has been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same process, pane and
+conversation, on the installed binary, with no SessionEnd. cos starts leads without Remote
 Control, which /restart refuses, so a worker a human attached it to gets no key, nor does one whose folder is gone. A
 stale chief idle IDLE_S exits and comes back by `cos chief --resume` typed into its pane's shell (reopen_chief, which
 cos failover shares), so its Remote Control, the human's, comes back by itself on the same link; each failure that
@@ -22,7 +22,8 @@ requester on any version once idle REQUEST_IDLE_S. A worker's /restart counts on
 (/restart rewrites it on the same pid, on the same version too), and the pass after sends `cos: restarted onto
 <version>; continue: <note>` over Reason, never into the prompt. A chief (by its COS_ROLE or a ledger's chief.json) is
 reopened as the stale pass reopens it, with that line as its first prompt, and its request is then done; one no
-chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the request. A worker with Remote
+chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the
+request. A worker with Remote
 Control or no folder has its request given up at once; any request gets CAP tries within REQUEST_TTL_S, and none
 after a FINAL refusal; then the chief of the task it leads or the human is told. The stale pass leaves a session with
 a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and hook code; /restart
@@ -382,7 +383,7 @@ def session(reg, pane, kind, config=None):
 
 def newer(to, version):
     """Whether the installed version to is newer than a session's version, by dotted numbers; one that is not numbers
-    is newer when it differs. Never older: ~/.local/bin/claude has flipped between two versions all night."""
+    is newer when it differs. An older one never is."""
     if not to or not version:
         return False
     try:
@@ -1128,7 +1129,8 @@ def main(argv):
                                               f"restart it onto {to}", to)
             else:
                 ok, why, keyed = restart(s, onto(s["pid"], to), f"on {to}")
-            print(label + (f"restarted {s['version']} -> {to}" if ok else "not restarted") + (f": {why}" if why else ""))
+            print(label + (f"restarted {s['version']} -> {to}" if ok else "not restarted")
+                  + (f": {why}" if why else ""))
             failed += not ok
             if ok:
                 v["done"] = now()
