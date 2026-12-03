@@ -6,4 +6,10 @@ keeps an empty PATH component,
 exits 127 when it is all of PATH,
 runs the git after its own directory when a fake git ahead of it execs the shim,
 and runs the rest.
-The `gh` shim runs gh as the account that owns the `-R`/`--repo` or `GH_REPO` repo, or else the worktree's origin, and as before for a bare `gh`, `gh auth`, a caller's `GH_TOKEN` or `GITHUB_TOKEN`, and `cos-gh`'s own gh when the URL's owner has no login.
+The `gh` shim runs gh as the account that owns the `-R`/`--repo` or `GH_REPO` repo,
+or else the worktree's origin,
+and as before for a bare `gh`,
+`gh auth`,
+a caller's `GH_TOKEN` or `GITHUB_TOKEN`,
+and `cos-gh`'s own gh when the URL's owner has no login,
+and reaches the gh after its own directory through `cos-gh` when a fake gh ahead of it execs the shim.

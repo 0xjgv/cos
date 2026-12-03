@@ -15,4 +15,4 @@ done
 [ -n "$repo" ] || repo=${GH_REPO:-}
 if [ -n "$repo" ]; then url=https://github.com/$repo
 else url=$(git remote get-url origin 2>/dev/null) || exec "$bin" "$@"; fi
-exec "${0%/*}/../bin/cos-gh" "$url" "$@"
+COS_GH_BIN=$bin exec "${0%/*}/../bin/cos-gh" "$url" "$@"
