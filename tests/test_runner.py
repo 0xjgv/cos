@@ -24,11 +24,13 @@ class FailTests(unittest.TestCase):
     def test_fails(self):
         self.fail("the failing class's message")
 """
+# Each import, discovery's and the unit's, adds the environment it saw as a line of env.jsonl.
 ENV_PROBE = """import json, os, unittest
+with open("env.jsonl", "a") as f:
+    f.write(json.dumps(dict(os.environ)) + "\\n")
 class EnvTests(unittest.TestCase):
     def test_env(self):
-        with open("env.json", "w") as f:
-            json.dump(dict(os.environ), f)
+        pass
 """
 # Its EXIT trap runs on SIGTERM, never on SIGKILL; a sleep a broken runner leaks ends in 30 s.
 SLEEPER = "trap 'kill $!; echo trapped >trapped.txt' EXIT\nsleep 30 &\necho $$ >sleeper.pid\nwait\n"
@@ -100,14 +102,26 @@ class RunnerTests(unittest.TestCase):
         run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
                              timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        seen = json.loads((root / "env.json").read_text())
-        self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
-                         ["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME", "LEDGER_AS",
-                          "LEDGER_DIR", "PATH", "REASON_NETWORK"])
-        self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),
-                         ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir", "/nonexistent/leaked-reason-network"))
-        self.assertNotIn(str(Path.home()), seen["HOME"])
-        self.assertFalse(Path(seen["HOME"]).exists(), "the unit's HOME outlived it")
+        imports = [json.loads(line) for line in (root / "env.jsonl").read_text().splitlines()]
+        self.assertEqual(len(imports), 2, "discovery's import and the unit's")
+        uv = shutil.which("uv")
+        for seen in imports:
+            self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
+                             sorted(["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME",
+                                     "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
+                                     *(["UV_CACHE_DIR"] if uv else [])]))
+            self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),
+                             ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir",
+                              "/nonexistent/leaked-reason-network"))
+            self.assertNotIn(str(Path.home()), seen["HOME"])
+            self.assertFalse(Path(seen["HOME"]).exists(), "a temp HOME outlived its process")
+            # The packages and cache the runner's HOME holds stay in reach, so no unit downloads restate-sdk again.
+            self.assertEqual(seen["PYTHONUSERBASE"], subprocess.run(
+                [sys.executable, "-c", "import site; print(site.getuserbase())"], env=env, text=True,
+                capture_output=True).stdout.strip())
+            if uv:
+                self.assertEqual(seen["UV_CACHE_DIR"], subprocess.run([uv, "cache", "dir"], env=env, text=True,
+                                                                      capture_output=True).stdout.strip())
 
     def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
         root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),

@@ -34,8 +34,8 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
 - `make test`: every test.
   It is cos's `check` (`cos start --check "make test"`).
   It runs `scripts/test.py`, which runs each `tests/*.sh` and each `TestCase` class in `tests/test_*.py` as its own process, one per core (`-j N` sets how many), and prints each failed unit's output at the end.
-  A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (its `PASSED`), so nothing a chief or lead exports reaches a test;
-  `HOME` is a temp dir of the unit's own;
+  A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (its `PASSED`), so nothing a chief or lead exports reaches a test, while test discovery and each unit get it alike;
+  `HOME` is a temp dir of the unit's own, with `PYTHONUSERBASE` and `UV_CACHE_DIR` still at the runner's, so `restate-sdk` stays in reach;
   and its `JUNK` sets `LEDGER_AS` and `LEDGER_DIR` to junk,
   so a test that forgets its ledger stub fails,
   `COS_ROLE` and `BUMP` to junk,

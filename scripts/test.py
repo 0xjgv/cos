@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import signal
+import site
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# A unit's whole environment: these few from the runner's, then junk where a forgotten stub would reach real state
-# (a chief's ledger, this machine's restate-server, Reason's pop-ups), and HOME, a temp dir of its own.
+# A unit's whole environment (see base): these few from the runner's, where the runner's HOME keeps Python's user
+# site and uv's cache, then junk where a forgotten stub would reach real state (a chief's ledger, this machine's
+# restate-server, Reason's pop-ups), and HOME, a temp dir of its own.
 PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
@@ -34,11 +36,22 @@ print(json.dumps(found))
 """
 
 
-def units():
+def base():
+    """Every unit's environment but HOME: a durable unit finds restate-sdk where the runner would, never downloads it."""
+    env = {k: os.environ[k] for k in PASSED if k in os.environ}
+    env["PYTHONUSERBASE"] = site.getuserbase()
+    if uv := shutil.which("uv"):
+        env["UV_CACHE_DIR"] = subprocess.run([uv, "cache", "dir"], check=True, stdout=subprocess.PIPE,
+                                             text=True).stdout.strip()
+    return {**env, **JUNK}
+
+
+def units(env):
     found = [(p.name, ["bash", f"tests/{p.name}"]) for p in sorted(ROOT.glob("tests/*.sh"))]
     files = sorted(p.name for p in ROOT.glob("tests/test_*.py"))
-    classes = json.loads(subprocess.run([sys.executable, "-c", COLLECT, *files], cwd=ROOT, check=True,
-                                        stdout=subprocess.PIPE, text=True).stdout)
+    with tempfile.TemporaryDirectory(prefix="cos-test-home-") as home:  # discovery imports every test module
+        classes = json.loads(subprocess.run([sys.executable, "-c", COLLECT, *files], cwd=ROOT, check=True,
+                                            env={**env, "HOME": home}, stdout=subprocess.PIPE, text=True).stdout)
     for f, names in classes.items():
         discover = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f]
         if any(n.startswith("unittest.") for n in names):
@@ -50,7 +63,7 @@ def units():
     return sorted(found, key=lambda u: (not first(u[0]), -tests.get(u[0], 0), u[0]))
 
 
-def run(todo, jobs, done):
+def run(todo, jobs, done, env):
     """Units stay in this process's group, so the canary's group kill ends them; an interrupt ends them here."""
     running = []
     try:
@@ -58,9 +71,8 @@ def run(todo, jobs, done):
             while todo and len(running) < jobs:
                 name, argv = todo.pop(0)
                 out, home = tempfile.TemporaryFile(), tempfile.mkdtemp(prefix="cos-test-home-")
-                env = {**{k: os.environ[k] for k in PASSED if k in os.environ}, **JUNK, "HOME": home}
                 running.append((name, out, home, time.monotonic(), subprocess.Popen(
-                    argv, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)))
+                    argv, cwd=ROOT, env={**env, "HOME": home}, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)))
             time.sleep(0.1)
             for unit in [u for u in running if u[4].poll() is not None]:
                 running.remove(unit)
@@ -89,14 +101,15 @@ def main():
     args = parser.parse_args()
     if args.j < 1:
         parser.error("-j must be at least 1")
-    todo = [u for u in units() if not args.filters or any(f in u[0] for f in args.filters)]
+    env = base()
+    todo = [u for u in units(env) if not args.filters or any(f in u[0] for f in args.filters)]
     if not todo:
         sys.exit(f"no unit matches {' '.join(args.filters)}")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
     start, done, interrupted = time.monotonic(), [], False
     try:
-        run(todo, args.j, done)
+        run(todo, args.j, done, env)
     except KeyboardInterrupt:
         interrupted = True
     failed = [d for d in done if d[1] != 0]
