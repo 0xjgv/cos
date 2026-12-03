@@ -304,10 +304,16 @@ def booted():
 
 def since_boot(recs, boot):
     """Drops each --auto record from before this machine booted: after a restart, a session's death is timed, its
-    tries counted and any stop lifted from then on."""
-    for key in [k for k, r in recs.items()
-                if boot and max(r.get("dead") or 0, r.get("stopped") or 0, *(r.get("tries") or [])) < boot]:
-        del recs[key]
+    tries counted and any stop lifted from then on. A chief's sightings (live, down) stay: they tell whether it died
+    with the machine."""
+    for key, r in list(recs.items()):
+        if boot and max(r.get("dead") or 0, r.get("stopped") or 0, r.get("live") or 0, r.get("down") or 0,
+                        *(r.get("tries") or [])) < boot:
+            seen = {k: r[k] for k in ("live", "down") if k in r}
+            if seen:
+                recs[key] = {"ledger": r.get("ledger"), "dead": None, "tries": [], **seen}
+            else:
+                del recs[key]
 
 
 def gate(recs, save, conv, ledger, first_s, act, stuck, say, ready=lambda: True):
@@ -343,6 +349,14 @@ def alive(recs, conv):
     elif r:
         r["dead"] = None
         r.pop("since", None)  # a chief's: its next death counts from that death's last write
+        r.pop("down", None)  # a chief's: the pass that first saw it dead since
+
+
+def chief_live(recs, ledger):
+    """The ledger's chief seen live (alive()), and when: the first pass after a restart reopens a chief without lead
+    mail only when the last pass before it saw the chief live."""
+    alive(recs, ledger)
+    recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []})["live"] = now()
 
 
 def auto_ledger(ledger, live, recs, save, boot):
@@ -398,9 +412,10 @@ def auto_ledger(ledger, live, recs, save, boot):
 
 def auto_chief(ledger, recs, save, boot):
     """One --auto pass over a ledger's chief, keyed by the ledger in recs: a Claude Code chief that died uncleanly
-    is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or at
-    once when it last ran before boot and its ledger has a task in LEADING. A Codex or agy chief is left to
-    `cos chief`, which resumes a Codex chief after any exit."""
+    is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or
+    when it died with the machine and its ledger has a task in LEADING: it last ran before boot, a pass before boot
+    saw it live and none before boot saw it dead. Either waits GRACE_S, in which Rex may resume a chief it restored
+    itself. A Codex or agy chief is left to `cos chief`, which resumes a Codex chief after any exit."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:
@@ -413,7 +428,7 @@ def auto_chief(ledger, recs, save, boot):
         return
     native, conv = rec["conv"], f"claude-code:{rec['conv']}"
     if any(restart.alive(p.get("pid"), str(p.get("start"))) for p in rec.get("procs") or [] if isinstance(p, dict)):
-        alive(recs, ledger)
+        chief_live(recs, ledger)
         return
     if end_mark(conv).exists():
         return
@@ -426,16 +441,18 @@ def auto_chief(ledger, recs, save, boot):
         return
     # It died at its transcript's last write when first seen dead, kept until it is seen live (alive()): a reopen
     # that writes to it and dies before it answers leaves that mail counting. Ledger times are whole seconds.
-    died = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []}).setdefault("since", int(last))
+    r = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []})
+    died, down = r.setdefault("since", int(last)), r.setdefault("down", now())
     env = dict(os.environ, LEDGER_DIR=ledger)
-    if boot and last < boot:  # it died with the machine: its leads come back, so it does too, at once
+    # It died with the machine, not on purpose before it: its leads come back, so it does too.
+    if boot and last < boot and (r.get("live") or boot) < boot <= down:
         board = effects.read_board(env)
         if board is None:
             print(f"{label} chief: ledger read failed")
             return
         if not any(t.get("state") in LEADING for t in board["tasks"]):
             return
-        text, first_s = BOOT_CHIEF_TEXT, 0
+        text = BOOT_CHIEF_TEXT
     else:
         inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
         if inbox is None:
@@ -446,13 +463,13 @@ def auto_chief(ledger, recs, save, boot):
                 and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) >= died]
         if not mail:
             return
-        text, first_s = CHIEF_TEXT.format(n=len(mail)), GRACE_S
+        text = CHIEF_TEXT.format(n=len(mail))
     address = effects.conversation_address(conv)
     elsewhere = None if address is effects.READ_FAILED else bool(address) or effects.running(native)
     if elsewhere is None:  # Reason or ps unread: no decision, and the record stays
         return
     if elsewhere:
-        alive(recs, ledger)
+        chief_live(recs, ledger)
         return
     line = chief_line(ledger, rec, native, text, "" if home == default else home)
     say = lambda msg: print(f"{label} chief: {msg}")
@@ -466,7 +483,7 @@ def auto_chief(ledger, recs, save, boot):
         except leadpane.Error as exc:
             return say(f"failed: Rex did not open a session for it: {exc}")
         say(f"reopened in Rex session {(made or {}).get('session_id')}")
-    gate(recs, save, ledger, ledger, first_s, act,
+    gate(recs, save, ledger, ledger, GRACE_S, act,
          f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour, so cos stopped reopening it; "
          f"reopen it by hand: {line}", say)
 

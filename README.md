@@ -1064,13 +1064,15 @@ A pop-up sent overnight goes unseen until morning: the chief reopened this way i
 **Reboot.** A restart is one more unclean death: it kills every session with no clean-exit mark.
 On a machine where `cos serve`, restate-server, Rex and Reason run as LaunchDaemons (`cos install-launchd` installs the first two), they come back with the machine before anyone logs in.
 Rex restores each pane as an empty shell, a husk, and reruns no command; only a pane with its own Rex resume record, such as a chief launched from a shell, gets `claude --resume` from Rex.
-A tracked session (above) that last wrote its transcript before the machine booted (`kern.boottime` on macOS, `btime` in `/proc/stat` on Linux) died with it: `cos revive --auto` resumes it at its first pass that reads Rex,
+A tracked lead (above) that last wrote its transcript before the machine booted (`kern.boottime` on macOS, `btime` in `/proc/stat` on Linux) died with it: `cos revive --auto` resumes it at its first pass that reads Rex,
 Reason,
 the process table and its ledger,
 with no 3-minute wait,
 and tells it that the machine restarted and that any command it had running died with it.
-A chief that died with the machine comes back without lead mail while its ledger has a task active, in review or blocked, unless it already runs (Rex resumed it).
-An `--auto` record from before the boot is dropped, so its tries and any stop count from the boot.
+A chief died with the machine when it last wrote its transcript before the boot, an `--auto` pass before the boot saw it live, and none before the boot saw it dead (`chief-revives.json` keeps when a pass last saw it live and when one first saw it dead since).
+Such a chief comes back without lead mail, told so too, while its ledger has a task active, in review or blocked, after the 3-minute wait, in which Rex may resume it in its restored pane: then it runs, and stays.
+A chief seen dead before the boot, or never seen live, waits for lead mail as before, and so does one that ran after the boot and died since.
+An `--auto` record from before the boot is dropped, so its tries and any stop count from the boot; a chief's sightings stay.
 A pass that cannot read Rex, Reason, the process table or a ledger, as just after a boot, decides nothing and spends no try.
 A WAKE delivered to a session that died before it answered comes back when the session resumes: its `SessionStart` hook prints the packet again and the ack timer starts over, unless the session started with that WAKE (`deliver`'s resume, or the hook already printed it).
 With FileVault on, the machine waits at its unlock screen until someone types the password, unless it restarted with `sudo fdesetup authrestart`.

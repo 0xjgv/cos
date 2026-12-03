@@ -554,15 +554,28 @@ class Boot(ChiefWorld):
 
     def setUp(self):
         super().setUp()
-        self.boot, self.inbox = self.t - 20, []
+        self.inbox = []
         b, c = "claude-code:b", "claude-code:c"
-        self.board = {"tasks": [lead_task(), lead_task(id="b", lead="b", state="review",
+        self.tasks = {"tasks": [lead_task(), lead_task(id="b", lead="b", state="review",
                                                        fields={"lead_conversation": b, "pr": PR}),
                                 lead_task(id="c", lead="c", state="blocked", fields={"lead_conversation": c})]}
         self.prs = {"b": (PR, "OPEN")}
-        self.written = {LEAD: self.boot - 60, b: self.boot - 60, c: self.boot - 60}
+        self.leads = {LEAD, b, c}
 
-    def test_passes_that_cannot_read_rex_reason_or_ps_spend_nothing_then_every_session_comes_back_at_once(self):
+    def restart(self, *seen):
+        """Passes a minute apart that each saw the chief live or dead, with no lead at work, then a restart."""
+        self.boot, self.board, self.written = 100.0, {"tasks": []}, {}
+        (self.tmp / ".sessions" / "chief-revives.json").unlink(missing_ok=True)
+        for what in seen:
+            self.procs_live = what == "live"
+            self.tick(1)
+        self.procs_live, self.board = False, self.tasks
+        self.t += 10 * MIN
+        self.boot = self.t - 20
+        self.written = {c: self.boot - 60 for c in self.leads}
+
+    def test_passes_that_cannot_read_rex_reason_or_ps_spend_nothing_then_every_session_comes_back(self):
+        self.restart("live")
         for unread in (mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None),
                        mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED),
                        mock.patch.object(effects, "running", lambda native: None)):
@@ -574,22 +587,50 @@ class Boot(ChiefWorld):
         for name in ("revives.json", "chief-revives.json"):
             self.assertEqual([r for r in revive.peek(name).values() if r.get("tries")], [], name)
         self.tick()
-        self.assertEqual(sorted(self.reopened), ["a", "b", "c"])
+        self.assertEqual(sorted(self.reopened), ["a", "b", "c"], "the leads at once: Rex never reruns their commands")
         self.assertTrue(all("machine restarted" in text for text in self.texts), self.texts)
+        self.assertEqual([r["tries"] for r in revive.peek("revives.json").values()], [[self.t]] * 3)
+        self.tick(2)
+        self.assertEqual(self.opened, [], "the chief waits the grace period: Rex may resume it in its own pane")
+        self.tick(1)
         self.assertEqual(len(self.opened), 1)
         self.assertIn("COS_CHIEF_PROMPT=cos: this machine restarted", self.opened[0][-1])
         self.assertIn("Run ledger board and ledger inbox", self.opened[0][-1])
-        tries = [r["tries"] for name in ("revives.json", "chief-revives.json") for r in revive.peek(name).values()]
-        self.assertEqual(tries, [[self.t]] * 4, "each counts its first try from now")
+        self.assertEqual(revive.peek("chief-revives.json")[self.ledger]["tries"], [self.t])
 
-    def test_a_chief_that_died_with_the_machine_stays_down_with_no_lead_at_work_its_ledger_unread_or_it_running(self):
+    def test_a_chief_that_died_with_the_machine_stays_down_once_rex_resumed_it_and_after_that_dies(self):
+        self.restart("live")
+        self.untracked = self.leads
+        self.tick()
+        self.tick(2)
+        self.running = {CHIEF}  # Rex reran claude --resume in the chief's restored pane
+        for _ in range(10):
+            self.tick(1)
+        # Live since the boot, it died since: no longer the machine's death, so only lead mail reopens it.
+        self.running = set()
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((self.opened, self.popups), ([], []))
+
+    def test_a_chief_seen_dead_or_never_seen_live_before_the_restart_comes_back_only_for_lead_mail(self):
+        self.untracked = self.leads
+        for seen in ((), ("dead",), ("live", "dead")):
+            self.restart(*seen)
+            self.never()
+        self.inbox = [self.mail]
+        self.tick()
+        self.tick(3)
+        self.assertEqual(len(self.opened), 1)
+        self.assertIn("leads wrote to you since: 1 open in ledger inbox", self.opened[0][-1])
+
+    def test_a_chief_that_died_with_the_machine_stays_down_while_no_lead_is_at_work_or_its_ledger_is_unread(self):
+        self.restart("live")
         for board in ({"tasks": [lead_task(state="done"), lead_task(id="b", lead="b", state="todo")]}, None):
             self.board = board
             self.never()
-        self.board, self.running = {"tasks": [lead_task()]}, {CHIEF, LEAD}
-        self.never()
-        self.running = set()
+        self.board = {"tasks": [lead_task(state="blocked")]}
         self.tick(1)
+        self.tick(3)
         self.assertEqual(len(self.opened), 1)
 
 

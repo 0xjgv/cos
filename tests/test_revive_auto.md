@@ -54,7 +54,9 @@ Mail filed in the second the chief died counts, and keeps counting after a reope
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
 and `auto_chief_revive: off` in `machine.json` reopens nothing.
-`Boot`: the chief and three leads (active, in review with an open PR, and blocked) last wrote before the machine booted, with no lead mail.
-Passes that cannot read Rex, then Reason, then the process table resume nothing, reopen nothing, pop up nobody and record no try;
-the first pass that reads them all resumes the three leads and reopens the chief at once, each told the machine restarted (the chief to run `ledger board` and `ledger inbox`), each with one try, made then.
-A chief that died with the machine stays down while its ledger has no task active, in review or blocked, while its ledger cannot be read, and while it runs, then comes back once it does not.
+`Boot`: the chief and three leads (active, in review with an open PR, and blocked) last wrote before the machine booted, with no lead mail, after passes that saw the chief live or dead (`restart`).
+Seen live before the boot: passes that cannot read Rex, then Reason, then the process table resume nothing, reopen nothing, pop up nobody and record no try;
+the first pass that reads them all resumes the three leads at once, each told the machine restarted, with one try made then, and the chief 3 minutes later, told so and to run `ledger board` and `ledger inbox`, with one try made then.
+A chief Rex resumed in that wait (its id runs) is not reopened, nor once it dies after that without lead mail.
+Seen dead before the boot, live then dead, or never seen, a chief stays down without lead mail, and comes back for it with the usual text.
+A chief that died with the machine stays down while its ledger has no task active, in review or blocked, or cannot be read, then comes back once one is blocked.
