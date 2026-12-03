@@ -1115,6 +1115,10 @@ class Questions(unittest.TestCase):
                 self.assertEqual(review_queue.press(item, key, {"passed": set(), "typed": ""})[0], "next")
             verdict, reason = decide.call_args.args[1:3]
             self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+        for key, want in (("1", ("a: first", "use 8081")), ("2", ("a: second", "use 8081"))):
+            with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
+                review_queue.press(item, key, {"passed": set(), "typed": "use 8081"})
+            self.assertEqual(review_queue.picked(item, *decide.call_args.args[1:3]), want)
 
 
 class Keystroke(unittest.TestCase):
