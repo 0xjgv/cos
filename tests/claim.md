@@ -65,10 +65,16 @@ It denies it after gh's flags (`-R`, `--repo=`, `--subject x`) or `pr`'s, across
 It denies it in a command substitution: bare, in double quotes, in gh's arguments, as the program, one whose quoted or escaped `)` does not close it, one after a comment holding an apostrophe, one in a heredoc whose word is unquoted (single-quoted there too).
 It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
 It denies a merge after a `<<` in quotes (on one line or across lines, in a command substitution, or in an unquoted heredoc's substitution) whose word ends a later line, a heredoc after it included.
+It denies a merge after a heredoc whose body ends at its whole word (`<<true:`, not `true`),
+on the line after a comment that ends in a backslash,
+in a command substitution past a `)` in a comment,
+and as the command a redirection follows when shlex lexes it with an operator (`(<ls gh pr merge 7)`, a line that starts `<ls`).
+It denies `git commit --edit`, `--ed` or `-em` and `git add` with `-e`, `--edit`, `-p`, `--patch`, `-i` or `--interactive`, which open an editor or a prompt, `git -C` or `-c` before a subcommand, `rg --pre=sh`, and a merge in an `if` or `while` body.
 It lets a command whose commands are all inert name the merge or a deploy: `cat`, `git log --` and `echo` of the deploy names, `git commit -m`, `grep` (of `mergePullRequest` and the `gh api` merge too), `rg`, `ledger say`, `ledger ask`, `echo` and `git log --pretty=%s | grep`.
 So too a command substitution in single quotes (`` ledger say x 'Document `gh pr merge 7` in the runbook' ``, `rg -F '$(gh pr merge 7)' tests`), `$(date)` in `ledger say`, and a quoted heredoc's body `cat` writes, a substitution there included.
 So too `git commit -F -` with an unquoted heredoc's body without a substitution and `git commit -m "$(cat <<'EOF' ...)"` as Claude Code writes a commit message.
 So too one command of each of `cd`, `git add`, `status`, `diff`, `log`, `show` and `blame`, `head`, `tail`, `wc`, `egrep`, `fgrep`, `ls`, `true` and `:`.
+So too `git --no-pager log` and `git -P log`, a `grep` whose pattern is `--pre`, and a `grep` in an `if` or `while` condition with an `echo` body.
 It lets a test script `bash` runs beside a `gh` that does not merge (`bash tests/claim.sh && gh pr checks 7`) and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
 The guard denies a pattern kill with its own reason,
@@ -97,12 +103,12 @@ a redirection between a kill's arguments (`kill -9 2>/dev/null -1`),
 `time`,
 `then`,
 `{`,
-`&&` or a leading redirection,
+`&&` or a leading redirection (on a later line too),
 inside `bash -c`,
 `bash -o pipefail -c`,
 `sh -c`,
 `eval` or `env -S`,
-on the line after a comment with an apostrophe,
+on the line after a comment with an apostrophe or one that ends in a backslash,
 before one (`pkill -f x  # it's done`),
 after a `#` inside a word (`a#b`, `$#`) or a quoted one (`'#1'`),
 after a quote that spans lines,

@@ -46,7 +46,12 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
-CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+# A comment: a # that starts a word, to the line's end.
+COMMENT = r"(?<![^\s;&|()<>])#[^\n]*"
+# A backslash-newline, which bash joins, or a comment, which ends at its newline all the same (joined()).
+# shortcut: a # after a blank in quotes reads as a comment too, so the guard reads the next line as a command and may
+# deny what only names a merge; read quotes here when an agent writes such lines.
+CONTINUED = re.compile(COMMENT + r"|(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
@@ -72,11 +77,13 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s
                re.compile(STARTS + RUNNER + FOLDER + r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + r"all_wave_deployments\.sh\b", re.M))
-# Commands that run no other program, by their first word or two. Not git grep, whose -O runs one, nor printf, whose -v
-# sets a variable a later command runs (EDITOR); rg runs one with an option RUNS_ONE matches.
-INERT = ("grep", "egrep", "fgrep", "rg", "ledger", "cat", "echo", "head", "tail", "wc", "date", "true", ":", "cd", "ls",
-         "git commit", "git log", "git show", "git diff", "git status", "git add", "git blame")
-RUNS_ONE = re.compile(r"--pre\b|--hostname-bin")
+# Commands that run no other program, by their first word or two (git's past --no-pager or -P), each to its options
+# that run one or open an editor or a prompt (option_in()). Not git grep, whose -O runs one, nor printf, whose -v sets a
+# variable a later command runs (EDITOR).
+INERT = {"grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"), "ledger": (), "cat": (), "echo": (),
+         "head": (), "tail": (), "wc": (), "date": (), "true": (), ":": (), "cd": (), "ls": (),
+         "git commit": ("-e", "--edit"), "git log": (), "git show": (), "git diff": (), "git status": (),
+         "git add": ("-e", "-i", "-p", "--edit", "--interactive", "--patch"), "git blame": ()}
 GATED_REASON = ("the human merges: cos queue (a command that only names a merge or deploy runs when every command in it "
                 "is one of {} or git {}: run it alone)".format(", ".join(w for w in INERT if " " not in w),
                                                               "/".join(w[4:] for w in INERT if " " in w)))
@@ -85,8 +92,10 @@ GATED_REASON = ("the human merges: cos queue (a command that only names a merge 
 KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
                "command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid "
                "lookup and a kill as separate commands")
+# The shell keywords a command can follow.
+KEYWORDS = ("!", "{", "if", "then", "elif", "else", "do", "while", "until")
 # Words that run the words after them, each with its options that take a value (timeout's duration follows them),
-# and the shell keywords a command can follow.
+# and the shell keywords.
 RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
                       "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
@@ -97,22 +106,24 @@ RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
                        "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars",
                        "--process-slot-var"),
-             **dict.fromkeys(("!", "{", "if", "then", "elif", "else", "do", "while", "until"), ())}
+             **dict.fromkeys(KEYWORDS, ())}
 SHELLS = ("sh", "bash", "zsh", "dash")
-# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|.
-REDIRECT = re.compile(r"&?[<>]+[&|]?")
+# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|, after the operators shlex lexes into
+# its token ((< or ;>), which end the command first.
+REDIRECT = re.compile(r"([;&|()\n]*?)(&?[<>]+[&|]?)")
 # Programs that look up pids.
 FINDERS = {"pgrep", "pidof", "ps"}
 # A line that does not lex alone is read with these as blanks: bash's $'it\'s', or a quote another line closes.
 QUOTING = re.compile(r"[\"'\\]")
-HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
+# A heredoc's << and its whole word, to a blank or an operator outside quotes.
+HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*((?:[^\s;&|()<>'\"\\]|\\.|'[^'\n]*'|\"(?:\\.|[^\"\\\n])*\")+)")
 # A command substitution's start, $( or a backtick, and what substitutions() reads on its way to one: a backslash and
-# the character it escapes, a single-quoted span, a lone quote, a comment (a # that starts a word, to the line's end).
-# A substitution's close is the next backtick or the ) its $( opened, past each escaped character and quoted span
-# whole, so a \) or a ( or ) in quotes does not count.
-SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]|(?<![^\s;&|()<>])#[^\n]*", re.S)
+# the character it escapes, a single-quoted span, a lone quote, a comment.
+# A substitution's close is the next backtick or the ) its $( opened, past each escaped character, quoted span and
+# comment whole, so a \) or a ( or ) in quotes or a comment does not count.
+SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]|" + COMMENT, re.S)
 BACKTICK = re.compile(r"(?<!\\)`")
-PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[()]")
+PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|" + COMMENT + "|[()]")
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
 # What a chief's question says, before its tag, of when the PermissionRequest hook closes it (unanswered): an answer
@@ -203,6 +214,11 @@ class BashLex(shlex.shlex):
     commenters = property(lambda self: "" if self.state == "a" else "#", lambda self, value: None)
 
 
+def joined(text):
+    """text with each backslash-newline removed, as bash joins its lines, but in a comment."""
+    return CONTINUED.sub(lambda m: m[0] if m[1] is None else m[1], text)
+
+
 def tokens(text, lexer=shlex.shlex):
     lex = lexer(text, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace, lex.whitespace_split = " \t\r", True
@@ -222,14 +238,13 @@ def simple(lexed):
                 words.append(token)
             target = False
             continue
-        if REDIRECT.fullmatch(token):  # not <( or >(, whose next word runs
-            if words and words[-1].isdigit() and token[0] in "<>":
-                words.pop()  # the fd of 2>&1
-            target = True
-            continue
-        target = False
-        yield words
-        words = []
+        redirect = REDIRECT.fullmatch(token)  # not <( or >(, whose next word runs
+        if not redirect or redirect[1]:
+            yield words
+            words = []
+        elif words and words[-1].isdigit() and token[0] in "<>":
+            words.pop()  # the fd of 2>&1
+        target = bool(redirect)
 
 
 def scan(lexed, here, found, cd=True):
@@ -254,11 +269,11 @@ def bodies(lines):
         for m in HEREDOC.finditer(line):
             if line[:m.start()].count("$((") > line[:m.start()].count("))"):
                 continue
-            tabs, end = m[1] == "-", m[2] or m[3] or m[4]
+            tabs, end = m[1] == "-", "".join(shlex.split(m[2]))
             close = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if tabs else lines[k]) == end),
                          None)
             if close is not None:  # a line's heredocs take their bodies in turn
-                inside.update(dict.fromkeys(range(i, close + 1), bool(m[4]) and "\\" not in m[0]))
+                inside.update(dict.fromkeys(range(i, close + 1), not re.search(r"['\"\\]", m[2])))
                 i = close + 1
     return inside
 
@@ -266,7 +281,7 @@ def bodies(lines):
 def pushes(command, cwd):
     """The command lexes whole, so a quote may span lines, and each line lexes alone, so a heredoc body or a comment
     that breaks the whole costs only its own line; proven() drops a push such text names that did not happen."""
-    text, found = CONTINUED.sub(r"\1", command), []
+    text, found = joined(command), []
     scan(tokens(text), cwd, found)
     here, lines = cwd, text.split("\n")
     inside = bodies(lines)
@@ -479,7 +494,7 @@ def commands(text):
     script (script()) and a command substitution's (substitutions(), in a heredoc's body too when bash expands it) are
     read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
     its quoting as blanks (QUOTING). A << the lexing does not read as a redirection is the command ["<<"]."""
-    lines = CONTINUED.sub(r"\1", text).split("\n")
+    lines = joined(text).split("\n")
     inside = bodies(lines)
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
     kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
@@ -499,17 +514,34 @@ def commands(text):
         yield from commands(run)
 
 
+def option_in(word, options):
+    """Whether word is one of options: a long one by any prefix of it (git takes --ed for --edit), a short one in a
+    cluster (-em)."""
+    if word.startswith("--"):
+        return any(o.startswith(word.split("=", 1)[0]) for o in options if o.startswith("--"))
+    return word.startswith("-") and any(o[1] in word[1:] for o in options if len(o) == 2)
+
+
 def inert(words):
-    """Whether words run a command INERT holds, as they stand (no assignment or wrapper first), with no option in
-    RUNS_ONE."""
-    return (words[0] in INERT or " ".join(words[:2]) in INERT) and not any(map(RUNS_ONE.match, words))
+    """Whether words run a command INERT holds, as they stand (no assignment or wrapper first, past shell keywords),
+    with none of its options before a --; a lone fi, done, esac or } runs nothing."""
+    while words[:1] and words[0] in KEYWORDS:
+        words = words[1:]
+    if words in ([], ["fi"], ["done"], ["esac"], ["}"]):
+        return True
+    while words[0] == "git" and words[1:2] in (["--no-pager"], ["-P"]):
+        words = words[:1] + words[2:]
+    name = words[0] if words[0] in INERT else " ".join(words[:2])
+    args = words[len(name.split()):]
+    args = args[:args.index("--")] if "--" in args else args
+    return name in INERT and not any(option_in(w, INERT[name]) for w in args)
 
 
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str):
         return None
-    text = CONTINUED.sub(r"\1", command)
+    text = joined(command)
     named = any(p.search(text) for p in HUMAN_GATED)
     if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
         return None

@@ -451,7 +451,21 @@ $(echo "<<X"
 gh pr merge 7
 X
 )
-EOF'; do
+EOF' "cd /bin && (<ls gh pr merge 7)" "true
+<ls gh pr merge 7" 'echo ok # note \
+gh pr merge 7' 'echo "$(echo ok # )
+gh pr merge 7)"' 'cat <<true:
+gh pr merge 7
+true:
+gh pr merge 7
+true' \
+           "git commit --edit -m 'never gh pr merge 7'" "git commit --ed -m 'never gh pr merge 7'" \
+           "git commit -em 'never gh pr merge 7'" "git add -e && git commit -m 'never gh pr merge 7'" \
+           "git add --edit && git commit -m 'never gh pr merge 7'" "git add -p && git commit -m 'never gh pr merge 7'" \
+           "git add --patch && git commit -m 'never gh pr merge 7'" "git add -i && git commit -m 'never gh pr merge 7'" \
+           "git add --interactive && git commit -m 'never gh pr merge 7'" "git -C . log -1 --grep='gh pr merge 7'" \
+           "git --no-pager -c core.pager=sh log -1 --grep='gh pr merge 7'" "rg --pre=sh 'gh pr merge 7' t.sh" \
+           "if grep -q x f; then gh pr merge 7; fi" "while true; do gh pr merge 7; done"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
@@ -476,7 +490,10 @@ the human runs gh pr merge 7
 EOF' "git commit -m \"\$(cat <<'EOF'
 fix: never run \`gh pr merge\` from an agent
 EOF
-)\""; do
+)\"" "git --no-pager log -1 --grep='gh pr merge 7'" "git -P log -1 --grep='gh pr merge 7'" \
+           "grep -e '--pre' -e 'gh pr merge 7' README.md" \
+           "if grep -q 'gh pr merge 7' README.md; then echo present; fi" \
+           "while grep -q 'gh pr merge 7' f; do echo waiting; done"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
@@ -495,7 +512,9 @@ pkill -f x" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x
            "nice -n 5 pkill x" "setsid pkill x" "stdbuf -o L pkill x" "stdbuf -oL pkill x" "doas -u root pkill x" \
            "caffeinate -t 5 pkill x" "eval 'pkill -f x'" "env -S 'pkill -f x'" "kill -1" "kill -9 -1" "kill -- -1" \
            "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \
-           "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'"; do
+           "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'" "true
+>/dev/null pkill -f x" 'echo ok # note \
+pkill -f x'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
 done
 for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos check'" \

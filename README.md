@@ -239,7 +239,8 @@ its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
 The guard refuses a command whose text names `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too), a `gh api` merge (a PUT to `pulls/<n>/merge`, a `mergePullRequest` mutation) or a deploy script in run position, unless each command it runs is inert.
 The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
-Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, and a command substitution's commands count too.
+A `git` one may follow `--no-pager` or `-P`, and `git commit` counts without `--edit`, `git add` without `--edit`, `--patch` or `--interactive`, which open an editor or a prompt.
+Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, though a shell keyword (`if`, `then`, `do`) may come first and a lone `fi`, `done`, `esac` or `}` counts as inert, and a command substitution's commands count too.
 So a `git commit -m`, a `grep`, a `ledger say` or a quoted heredoc written by `cat` that only names a merge runs, while `gh pr comment --body '...'` that names one is refused, as is `bash test.sh && git commit -m '...'`: run the two apart.
 It refuses a command that names a merge and that it cannot read, one nested too deep say.
 It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run, and it reads quoting as Python's `shlex` does, so bash's `$'...'` or a `<<` inside quotes can hide a command from it.
