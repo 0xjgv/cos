@@ -90,7 +90,6 @@ COMMENTS = ("query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,
 # The PR as the poller reads it, read again right before the merge.
 PR = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){...pr}}}\n"
       + prstate.FRAGMENT)
-UNREVIEWED = "codex-unreviewed:"  # the key of the ask that tells a lead to request Codex's review: <task>:#<n>:<sha7>
 
 
 class Wait(Exception):
@@ -205,7 +204,7 @@ def verified(ledger, t, sha):
         at = ""
     if not (isinstance(at, str) and len(at) >= 7 and sha.startswith(at)):
         return "wait", f"no evidence at {sha[:7]} yet"
-    ok, out, err = run(str(HERE / "cos-evidence"), t["id"], env=dict(os.environ, LEDGER_DIR=ledger), timeout=300)
+    ok, _, err = run(str(HERE / "cos-evidence"), t["id"], env=dict(os.environ, LEDGER_DIR=ledger), timeout=300)
     if ok:
         return None
     if UNREAD.search(err):
@@ -261,26 +260,25 @@ def codex(url):
 
 
 def reviewed(wt, s, url):
-    """(merge, wait or unreviewed, why, no conflicts resolved) for the PR read s by Codex's code review (codex):
-    unreviewed when its commit is neither s's head nor one that head adds only clean merges of the base to (commits),
-    whatever its state; else merge once it completed with no unresolved findings; else wait. Wait when a read
-    failed."""
+    """(merge, wait or unreviewed, why) for the PR read s by Codex's code review (codex): unreviewed when its commit is
+    neither s's head nor one that head adds only clean merges of the base to (commits), whatever its state; else merge
+    once it completed with no unresolved findings; else wait. Wait when a read failed."""
     sha, review = s["sha"], codex(url)
     status, at = review.get("status"), review.get("commit_sha")
     if status is None or not (isinstance(at, str) and re.fullmatch(r"[0-9a-f]{40}", at)):
-        return "unreviewed", f"Codex has not reviewed {sha[:7]} (no code review of Codex's on its PR)", []
+        return "unreviewed", f"Codex has not reviewed {sha[:7]} (no code review of Codex's on its PR)"
     if at != sha:
         verdict, why, _ = commits(wt, s, at, clean=True)
         if verdict == "wait":
-            return verdict, why, []
+            return verdict, why
         if verdict:
-            return "unreviewed", f"Codex has not reviewed {sha[:7]} (it reviewed {at[:7]}, and {why})", []
+            return "unreviewed", f"Codex has not reviewed {sha[:7]} (it reviewed {at[:7]}, and {why})"
     if status != "completed":
-        return "wait", f"Codex's review is {status}", []
+        return "wait", f"Codex's review is {status}"
     unresolved = review.get("has_unresolved_findings")
     if not (unresolved is False or unresolved is None and review.get("has_any_findings") is False):
-        return "wait", f"Codex has unresolved findings at {at[:7]}", []
-    return "merge", f"verified at {sha[:7]}, Codex-clean at {at[:7]}", []
+        return "wait", f"Codex has unresolved findings at {at[:7]}"
+    return "merge", f"verified at {sha[:7]}, Codex-clean at {at[:7]}"
 
 
 def objection(d, s):
@@ -328,7 +326,9 @@ def judge(ledger, t, after, d, s, objects, events):
     if not s.get("ready"):
         return "wait", f"not ready: checks {s['checks']['rollup']}, review {s.get('review') or 'NONE'}" \
             + (f", {'+'.join(flags)}" if flags else ""), []
-    return reviewed(f.get("worktree") or "", s, f["pr"]) if repo else ("merge", f"verified at {sha[:7]}", resolved)
+    if repo:
+        return (*reviewed(f.get("worktree") or "", s, f["pr"]), [])
+    return "merge", f"verified at {sha[:7]}", resolved
 
 
 def recheck(env, t, after, d, s, objects):
@@ -370,7 +370,7 @@ def recheck(env, t, after, d, s, objects):
                    f"{'ready' if live['ready'] else 'not ready'}"
                    + (f" ({'+'.join(live['flags'])})" if live["flags"] else ""))
     if d.get("standing_repo"):
-        verdict, why, _ = reviewed(t["fields"].get("worktree") or "", s, url)
+        verdict, why = reviewed(t["fields"].get("worktree") or "", s, url)
         if verdict != "merge":
             raise Wait(f"not merged: {why}")
 
@@ -496,7 +496,7 @@ def main(argv):
                 if repo and verdict == "lapse":
                     verdict = "wait"  # nothing to end: the PR stays out of cos queue until what it reads changes
                 if verdict == "unreviewed":
-                    verdict, key = "wait", f"{UNREVIEWED}{t['id']}:#{s['number']}:{s['sha'][:7]}"
+                    verdict, key = "wait", f"codex-unreviewed:{t['id']}:#{s['number']}:{s['sha'][:7]}"
                     if not a.dry_run and not any(e.get("kind") == "ask" and e.get("key") == key for e in events):
                         tell(ledger, env, t, f"cos merge-verified merges {url} on the human's standing approval for "
                                              f"{repo} once Codex's review of its head is clean, but {why}: comment "
