@@ -12,5 +12,8 @@ An `--auto` record from before the boot is dropped, so its tries count from the 
 A WAKE delivered to a session that died before it answered is printed again by its resume's `SessionStart` hook, with a new ack timer, unless the session started with that WAKE.
 `rex-agents status --all` gets 60 s instead of 10 in the per-minute supervisors `cos serve` runs (`cos revive`, `cos watchdog`, `cos failover` and `cos restart-stale`, each with `--auto`), and still 10 s for a reader someone waits on, such as `cos board`;
 its failure says why (timed out, its exit status and stderr, or no worker list) above each caller's own line.
-`deliver`'s resume of a lead closes its husk pane first, as `cos revive` does: rex-agents refuses to resume a worker any pane is labelled with (`already has a Rex pane`), and Rex restores a lead's pane after a reboot as a bare shell that keeps that label, so a PR lead's WAKE never landed.
+`deliver`'s resume of a lead closes its husk pane first,
+as `cos revive` does: rex-agents refuses to resume a worker any pane is labelled with (`already has a Rex pane`),
+and Rex restores a lead's pane after a reboot as a bare shell that keeps that label,
+so that resume failed and the WAKE went on to the next session.
 A resume that fails while the lead's pane runs lost to another resume: `cos revive` reports the lead live and `deliver` answers `unknown`, so its WAKE is offered again rather than handed on.
