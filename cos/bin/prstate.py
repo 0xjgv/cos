@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FRAGMENT = """fragment pr on PullRequest{
   state number title url author{login} headRefName headRefOid baseRefName baseRefOid updatedAt mergeable mergeStateStatus
-  headRepository{nameWithOwner} mergedAt mergedBy{login}
+  baseRef{target{oid}} headRepository{nameWithOwner} mergedAt mergedBy{login}
   additions deletions changedFiles files(first:100){nodes{path additions deletions}}
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
@@ -117,8 +117,10 @@ def derive(pr):
                 and (opinion.get(login) or {}).get("state") != "APPROVED"
                 and login not in requested and login not in opened_by):
             rerequest.append(login)
+    # GitHub keeps a conflicting PR's baseRefOid at its last test merge; baseRef (null once deleted) is the base's head.
+    base_sha = ((pr.get("baseRef") or {}).get("target") or {}).get("oid") or pr.get("baseRefOid") or ""
     s = {**head(pr), "title": pr.get("title") or "",
-         "base": pr.get("baseRefName") or "", "base_sha": pr.get("baseRefOid") or "",
+         "base": pr.get("baseRefName") or "", "base_sha": base_sha,
          "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
          "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
          "rerequest": rerequest if pr.get("state") == "OPEN" else [],

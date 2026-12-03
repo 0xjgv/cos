@@ -3,7 +3,12 @@
 `lead_panes`,
 `open_rows` (each wait state: none, waiting, ready, and invalid for a dropped, missing, self, cyclic or chained-invalid dependency or a task not blocked;
 `after` only while its task is open) and `ci_round` (a shared failed check on a new head counts, the same head once, another check, a new owner or only `checks failed` starts over, a wake with no `ci-failed` none);
-and `prstate.derive`'s flags (a ready PR none, an approval's body none, an unanswered comment and a conflict not ready) `wake_key` (the base sha in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone, the PR fragment sent only with a PR);
+and `prstate.derive`'s flags (a ready PR none,
+an approval's body none,
+an unanswered comment and a conflict not ready) `wake_key` (the base's head,
+else `baseRefOid`,
+in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone,
+the PR fragment sent only with a PR and asking for the base branch's head);
 `prstate.flags_since` (kept while one head stays flagged, more flags included; now at a new head, at flags new on a head, or for an earlier build's read with none; none with no flags) and `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,
