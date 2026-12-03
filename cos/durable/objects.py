@@ -553,8 +553,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
     last = await ctx.get("last", type_hint=dict) or {}
-    # A read GitHub has yet to answer changes nothing: the next is weighed against the last.
+    # A read GitHub has yet to answer changes nothing but when the PR was last read: the next is weighed against the
+    # last.
     if unsure(s, last):
+        ctx.set("last", dict(last, read_at=iso(await ctx.time())))
         return
     if s["state"] == "OPEN":
         s = await grace(ctx, s)

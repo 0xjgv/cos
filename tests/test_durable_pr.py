@@ -368,8 +368,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
                 self.observe(n, "c1", flags=flags, mergeable="CONFLICTING", **ci)
                 wait_until(lambda: (self.state(n).get("pending") or {}).get("phase") == "delivered")
                 before = self.state(n)
+                time.sleep(1.1)  # read_at has whole seconds
                 self.observe(n, "c2", flags=flags[1:], mergeable="UNKNOWN", **ci)
-                self.assertEqual(self.state(n), before)
+                after = self.state(n)
+                self.assertGreater(after["last"].pop("read_at"), before["last"].pop("read_at"))
+                self.assertEqual(after, before)
                 self.observe(n, "c3", flags=flags, mergeable="CONFLICTING", **ci)
                 self.assertEqual([e.split(" · ")[0] for e in self.sends(n)], [f"send a{n}/s1 WAKE {'+'.join(flags)}"])
 
@@ -1580,9 +1583,12 @@ class SettleTests(Wakes, unittest.TestCase):
             self.observe(219, cycle, flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
         self.assertTrue(self.ack(219, 1)["acked"])
         last = self.state(219)["last"]
+        time.sleep(1.1)  # read_at has whole seconds
         for cycle in ("c3", "c4"):
             self.observe(219, cycle, flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        self.assertEqual((self.state(219)["last"], len(self.sends(219))), (last, 1))
+        now = self.state(219)["last"]
+        self.assertGreater(now.pop("read_at"), last.pop("read_at"))
+        self.assertEqual((now, len(self.sends(219))), (last, 1))
 
     def test_reads_mergeable_unknown_count_for_no_ci_failure(self):
         self.subscribe(223, 1)

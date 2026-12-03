@@ -10,7 +10,7 @@ A delivered wake's ack timer waits while the PR's last read has another wake key
 its holder can still ack it, and once the reads come back to its key the timer hands it on as before.
 A read of a conflicting PR's `mergeable` as `UNKNOWN` on the same head and base branch,
 as GitHub answers while it recomputes after the base moves,
-now changes nothing,
+now changes nothing but when the PR was last read,
 so the PR keeps its conflict,
 a session woken for `conflict+ci-failed` is not woken again for `ci-failed` alone,
 and the next read is weighed against the one before it.

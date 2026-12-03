@@ -839,8 +839,7 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING: a read of mergeable UNKNOWN on a head and base branch the last read found conflicting,
 as GitHub answers while it recomputes after the base moves,
-changes nothing,
-`last` included,
+changes nothing but `last`'s `read_at`,
 so the next read is weighed against the one before it),
 `ci-failed`,
 `changes-requested` (a review requested changes on the current head),
