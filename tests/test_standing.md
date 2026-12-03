@@ -1,7 +1,10 @@
 `tests/test_standing.py`: `cos merge-verified` (`cos/bin/standing.py`) on real git repos (a bare origin whose PR heads live at `refs/pull/<n>/head` as on GitHub, a clone that moves main, and each task's worktree),
 a real ledger,
 a stub admin `/query` holding each PR's `last`,
-stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, and of a PR's last 100 comments from `codex/<n>`, else none),
+stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, and of a page of a PR's comments from `codex/<n>`, the page after cursor c from `codex/<n>.<c>`, else none),
+a stub `ledger` that fails `ask`,
+or the history read `show <task> --json` (not `cos evidence`'s),
+on a marker file,
 `rex-agents` and `reason-network`,
 and `tests/fixtures/bin/ps` first on `PATH`.
 A standing approval at head H merging at a later head H' that only merges main (`--match-head-commit H'`, the say `standing-merged:<seq>:`, the lead's and the human's notices naming both heads and the method, nothing more on the next run);
@@ -30,11 +33,19 @@ a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, bare or `--dry-run`, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs.
 A repo's grant (`ledger decide --standing-repo`) covering a PR whose own standing approval lapsed: merging at H' when the newest Codex review state comment of Codex's names H' clean (an older one with findings ignored),
-its note `standing-merged:<seq>:`,
-the lead's item keyed `standing-merged:<seq>:<task>:lead` and the human's `standing-merged:<seq>:<task>` saying "on your standing approval for o/r",
-nothing more on the next run;
+its note `standing-merged:<seq>:<PR url>:`,
+the lead's item keyed `standing-merged:<seq>:<PR url>:lead` and the human's `standing-merged:<seq>:<PR url>` saying "on your standing approval for o/r",
+nothing more on the next run,
+and the task's next PR under the same grant judged afresh and merged,
+its notices keyed by that PR;
+the Codex comment GitHub updated last deciding over one made later but updated earlier, and a page of 100 comments with none of Codex's read on to the next;
+waiting, with one stderr line, when `gh` fails or GitHub's answer holds `errors`, though it holds a clean review state;
+waiting, nothing merged, when Codex's review state read again right before the merge holds findings, and when the human's reject at H' is written while `cos evidence` reads, the next run waiting on it too;
+waiting, with one stderr line, when the task's history cannot be read (`ledger show` failing) though its own standing approval and the grant are both live, and when it cannot be read again right before the merge;
 merging when Codex reviewed an earlier head and H' only cleanly merges main into it, and waiting, telling the lead, once a merge of main resolves a conflict (in the conflicted path alone), while a standing approval at the head Codex reviewed merges that same head and names the conflict it resolved;
 waiting when the lead committed since the head Codex reviewed,
+whether that review completed,
+failed or is in progress,
 telling the lead once per head (`codex-unreviewed:<task>:<sha7>`, `@codex review`) even after its item is answered,
 the dry run telling no one,
 and telling it again at the next head when no comment of Codex's holds a review state (one a person wrote holds none);

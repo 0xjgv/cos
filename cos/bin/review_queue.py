@@ -81,8 +81,9 @@ PR of that repo in the item's ledger (grant, as --standing-repo does); Hold reco
 
 cos decide --standing-repo records, as the human, the ledger's grant for every PR of a repo (ledger decide -
 approve --kind repo --standing-repo <owner>/<repo>), or with --off its withdrawal (a reject, so --reason), in the
-ledger --ledger names, else the one ledger whose open tasks have PRs in the repo (none or several: refused). While it
-lives, cos merge-verified merges each such PR once verified and clear of Codex review, and none is listed.
+ledger --ledger names, else the one ledger whose open tasks have PRs in the repo (none or several, or any ledger
+unread: refused). While it lives, cos merge-verified merges each such PR once verified and clear of Codex review,
+and none is listed.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -310,6 +311,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 continue
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             events = history(t["id"], env)
+            if events is None:
+                print(f"cos queue: {name} {t['id']}: skipped, its history could not be read", file=sys.stderr)
+                continue
             if covering(found, t, events) or verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
@@ -451,15 +455,18 @@ def kanban(items, live, reads, objects):
 
 
 def history(task, env):
-    """The task's ledger events (ledger show), [] when they cannot be read."""
-    shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
-    return shown.get("history") or []
+    """The task's ledger events (ledger show); None when they cannot be read, which is not no events: its caller
+    waits or skips the task."""
+    shown = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list), "ledger", "show", task,
+                      "--json", env=env)
+    return None if shown is None else shown["history"]
 
 
 def verdicts(task, sha, env, events=None):
-    """The human's verdicts on task's PR at head sha, from the task's ledger history (events, when read already); a
-    standing approval decides no head."""
-    return {e.get("verdict") for e in (history(task, env) if events is None else events)
+    """The human's verdicts on task's PR at head sha, from the task's ledger history (events, when read already, else
+    read here, a failed read giving none, as cos side's merge order alone takes it); a standing approval decides no
+    head."""
+    return {e.get("verdict") for e in (history(task, env) if events is None else events) or []
             if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")}
 
 
@@ -839,9 +846,14 @@ def decide_repo(repo, name, off, reason):
         if not found:
             return 1, f"cos decide: no ledger named {name} here; nothing recorded"
     else:
-        found = [d for d in dirs if any(
+        # Only every ledger read says which one alone has the repo: one unread may have it too.
+        boards = {d: effects.read_board(dict(os.environ, LEDGER_DIR=d)) for d in dirs}
+        unread = [Path(d).name for d, b in boards.items() if b is None]
+        if unread:
+            return 1, f"cos decide: {', '.join(unread)}: ledger read failed; name one with --ledger; nothing recorded"
+        found = [d for d, b in boards.items() if any(
             t.get("state") not in ("done", "dropped") and repo_of((t.get("fields") or {}).get("pr")) == repo
-            for t in (effects.read_board(dict(os.environ, LEDGER_DIR=d)) or {}).get("tasks") or [])]
+            for t in b["tasks"])]
         if len(found) != 1:
             return 1, "cos decide: " + (f"{' and '.join(Path(d).name for d in found)} have open tasks with PRs in "
                                         f"{repo}" if found else f"no ledger here has an open task with a PR in {repo}") \

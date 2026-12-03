@@ -34,7 +34,7 @@ and a second standing one there is `decided`;
 no terminal or a `claude` parent,
 refused with `bad_standing_repo` but with `--kind repo`,
 on no task,
-a lowercase `<owner>/<repo>` its `--id` names (`<ledger>:repo:<owner>/<repo>`),
+a lowercase `<owner>/<repo>` its `--id` names whole (`<ledger>:repo:<owner>/<repo>`, `<ledger>` the ledger directory's name, so another ledger's id is refused),
 and no note,
 `--sha` or `--standing`,
 a reject without `--reason` refused,

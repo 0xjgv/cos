@@ -310,9 +310,10 @@ It refuses unless you run it, by the check `ledger decide` makes (no agent marke
 No agent records a standing approval.
 
 You can also grant once that cos merges every PR of one repo in one ledger as soon as it is verified and clear of Codex code review, with no further question.
-`cos decide --standing-repo <owner>/<repo>` grants it in the ledger `--ledger <name>` names, else in the one ledger whose open tasks have PRs in that repo (none or several is refused), and `cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it.
+`cos decide --standing-repo <owner>/<repo>` grants it in the ledger `--ledger <name>` names, else in the one ledger whose open tasks have PRs in that repo (none or several, or a ledger it cannot read, is refused), and `cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it.
 `Merge every <owner>/<repo> PR when verified`, on a ready PR's question, grants it for that PR's repo and also approves that PR as Merge when verified does.
 `ledger decide - approve --kind repo --id <ledger>:repo:<owner>/<repo> --standing-repo <owner>/<repo>` records it as yours alone, by the same human check as every decision, and a reject withdraws it: the repo's latest such decision decides.
+The id must be exactly that, `<ledger>` the name of the ledger's own directory, so a grant meant for another ledger is refused.
 It covers each open task of the ledger whose PR is in that repo and has no live standing approval of its own, whose rules win when both exist; `cos queue` lists no covered PR.
 `cos merge-verified` merges a covered PR at its head H' as Restate last read it,
 then reads the task,
@@ -322,22 +323,30 @@ ready and MERGEABLE,
 its base the one Restate read,
 the after= task's PR merged,
 the chief's held= not at H',
+no reject of yours at H',
 no open review threads and no changes requested (Codex's included),
 a check field on the task,
 with its check log and `cos evidence` passing at H',
 and Codex clean.
-Codex clean means the newest comment on the PR by the Codex bot (`chatgpt-codex-connector`) that holds `<!-- codex-review-state:v1 {json} -->` reads its code review `completed` with no unresolved findings at a commit C,
+Codex clean means the comment on the PR by the Codex bot (`chatgpt-codex-connector`) that holds `<!-- codex-review-state:v1 {json} -->` and that GitHub updated last reads its code review `completed` with no unresolved findings at a commit C,
 and C covers H': H' is C,
 or adds to C along its first-parent line only clean merges of the base,
 each a merge of the base whose tree is exactly what `git merge-tree` makes of its parents,
 with no conflict,
 since a conflict's resolution is code Codex did not review.
+Codex makes that comment early and edits it in place, so cos reads the PR's comments oldest first, 100 a page, until a page holds one.
+Right before the merge it reads your decisions on the task and Codex's comment again, and waits unless they still pass.
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that rule alone, reading git and nothing else: it exits 0, printing nothing, when C covers H', else 1, or 2 on bad usage or a git failure, with one line on stderr.
 Nothing lapses in repo mode and nothing asks you: anything else waits, and the PR stays out of `cos queue`.
-The one exception is Codex not having reviewed H' or any such C: it asks the PR's lead once per head (key `codex-unreviewed:<task>:<sha7>`) to comment `@codex review` on its PR, since Codex reviews a PR when it opens, when it is marked ready and on that comment, not on every push.
-A merge tells the lead and you, naming the PR, H', the merge method and "on your standing approval for <owner>/<repo>".
+A read that fails waits too: a failed `gh` call, a GitHub answer with errors, or a task history `ledger show` cannot read.
+The one exception is Codex not having reviewed H' or any such C,
+whatever the state of the review it did: it asks the PR's lead once per head (key `codex-unreviewed:<task>:<sha7>`) to comment `@codex review` on its PR,
+since Codex reviews a PR when it opens,
+when it is marked ready and on that comment,
+not on every push.
+A merge tells the lead and you, naming the PR, H', the merge method and "on your standing approval for <owner>/<repo>", keyed by the grant and the PR, so the task's next PR is judged afresh.
 Repo mode shows you no head before it merges.
-It trusts the task's check field, `cos evidence`, Codex's review state comment and GitHub's mergeability; it reads no review thread past the first 100 and no Codex comment older than the PR's last 100.
+It trusts the task's check field, `cos evidence`, Codex's review state comment and GitHub's mergeability; it reads no review thread past the first 100.
 
 The open dialog holds the chief's turn, and with it every lead waiting on the chief: a Reason message sent meanwhile waits inside Claude Code, and reaches the chief, in send order, only once the dialog closes (measured on 2.1.334).
 So the hook hands no question while something already waits on the chief: an open item in its ledger inbox from anyone else (a lead's `DONE:`, `FAILED:` or `QUESTION:`, a `FLAG`, a heartbeat alert; not the chief's own note to itself),

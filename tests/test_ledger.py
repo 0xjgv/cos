@@ -480,7 +480,7 @@ class Ledger(unittest.TestCase):
     def test_decide_standing_repo_grants_or_withdraws_a_repo_for_the_human_alone(self):
         self.human()
         self.run_l("new", "x", "X")
-        repo = ("--id", "l:repo:o/r", "--kind", "repo", "--standing-repo", "o/r")
+        repo = ("--id", "ledger:repo:o/r", "--kind", "repo", "--standing-repo", "o/r")
         clean = self.env
         for env in ({"LEDGER_AS": "x"}, {"FAKE_PS_TTY": "??"}, {"FAKE_PS_AGENT": "claude"}):
             self.env = dict(clean, **env)
@@ -488,13 +488,16 @@ class Ledger(unittest.TestCase):
             self.assertEqual(json.loads(r.stderr)["error"], "not_human", env)
         self.env = clean
         # Another kind, a repo kind with no repo, a task, a repo not lowercase or not owner/repo, an id naming another
-        # repo, a note, a head, or a per-PR approval beside it grants nothing.
+        # repo or another ledger (this one's directory is ledger), a note, a head, or a per-PR approval beside it
+        # grants nothing.
         for bad in (("-", "approve", "--id", "l:ready:x", "--kind", "ready", "--standing-repo", "o/r"),
-                    ("-", "approve", "--id", "l:repo:o/r", "--kind", "repo"),
+                    ("-", "approve", "--id", "staging:repo:o/r", "--kind", "repo", "--standing-repo", "o/r"),
+                    ("-", "approve", "--id", "x:ledger:repo:o/r", "--kind", "repo", "--standing-repo", "o/r"),
+                    ("-", "approve", "--id", "ledger:repo:o/r", "--kind", "repo"),
                     ("x", "approve", *repo),
-                    ("-", "approve", "--id", "l:repo:O/R", "--kind", "repo", "--standing-repo", "O/R"),
-                    ("-", "approve", "--id", "l:repo:o", "--kind", "repo", "--standing-repo", "o"),
-                    ("-", "approve", "--id", "l:repo:a/b", "--kind", "repo", "--standing-repo", "o/r"),
+                    ("-", "approve", "--id", "ledger:repo:O/R", "--kind", "repo", "--standing-repo", "O/R"),
+                    ("-", "approve", "--id", "ledger:repo:o", "--kind", "repo", "--standing-repo", "o"),
+                    ("-", "approve", "--id", "ledger:repo:a/b", "--kind", "repo", "--standing-repo", "o/r"),
                     ("-", "note", "--reason", "n", *repo),
                     ("-", "approve", *repo, "--sha", "a" * 40),
                     ("-", "approve", *repo, "--standing", "--sha", "a" * 40, "--pr", "https://github.com/o/r/pull/1",
@@ -507,11 +510,11 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("board", "--all")["standing_repos"], {})
         e = self.json("decide", "-", "approve", *repo, "--as", "human")
         self.assertEqual((e["standing_repo"], e["task"], e["item"], e["item_kind"], e["verdict"], e["by"]),
-                         ("o/r", None, "l:repo:o/r", "repo", "approve", "human"))
+                         ("o/r", None, "ledger:repo:o/r", "repo", "approve", "human"))
         self.assertEqual(self.json("board", "--all")["standing_repos"], {"o/r": e})
         # The latest grant or withdrawal of each repo decides it: a reject, with its reason, withdraws it.
         self.json("decide", "-", "reject", "--reason", "enough", *repo, "--as", "human")
-        self.json("decide", "-", "approve", "--id", "l:repo:a/b", "--kind", "repo", "--standing-repo", "a/b",
+        self.json("decide", "-", "approve", "--id", "ledger:repo:a/b", "--kind", "repo", "--standing-repo", "a/b",
                   "--as", "human")
         self.assertEqual(list(self.json("board", "--all")["standing_repos"]), ["a/b"])
 
@@ -527,8 +530,8 @@ class Ledger(unittest.TestCase):
         (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))  # the fixture ps's claude
 
         def grant(repo, tid):
-            return self.run_l("decide", "-", "approve", "--id", f"l:repo:{repo}", "--kind", "repo", "--standing-repo",
-                              repo, "--as", "human", "--dialog", tid, "--json", ok=False)
+            return self.run_l("decide", "-", "approve", "--id", f"ledger:repo:{repo}", "--kind", "repo",
+                              "--standing-repo", repo, "--as", "human", "--dialog", tid, "--json", ok=False)
         # Another repo than the asked PR's, or a call not cleared, grants nothing.
         for repo, tid in (("a/b", "toolu_1"), ("o/r", "toolu_2")):
             r = grant(repo, tid)

@@ -267,10 +267,12 @@ def cmd_decide(store, a):
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     # A repo's grant (approve) or withdrawal (reject) covers every PR of it the ledger tracks: no task, head or PR.
     need((a.kind == "repo") == (a.standing_repo is not None) and (
-        a.standing_repo is None or REPO.fullmatch(a.standing_repo) and a.id.split(":")[1:] == ["repo", a.standing_repo]
+        a.standing_repo is None or REPO.fullmatch(a.standing_repo)
+        and a.id == f"{store.root.name}:repo:{a.standing_repo}"
         and a.task == "-" and a.verdict != "note" and not (a.sha or a.standing)),
         "bad_standing_repo", "--standing-repo <owner>/<repo> (lowercase) goes with --kind repo and --id "
-                             "<ledger>:repo:<owner>/<repo> on no task (-): approve grants it, reject withdraws it.")
+                             f"{store.root.name}:repo:<owner>/<repo> on no task (-): approve grants it, reject "
+                             "withdraws it.")
     # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
     need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
          and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "

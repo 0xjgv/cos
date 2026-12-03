@@ -2,9 +2,11 @@
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which only a standing approval approves (`cos decide` and `--next`'s `a` refused before any `y`), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
 a live standing approval (at an older head or the one shown) hiding its PR until a `standing-lapsed:<seq>:` note or the human's later reject of that ready item ends it, and a `standing` field set by `ledger set` hiding nothing;
+a task whose history `ledger show` cannot read not listed, with one stderr line, until it can be read;
 `cos decide --standing-repo` refused when no ledger,
 or several (another ledger's task on the repo, its URL in upper case),
 has open tasks with PRs in the repo,
+or a ledger's board cannot be read (a corrupt log),
 or `--ledger` names none,
 recording the grant as the human in the ledger `--ledger` names (the repo lowercased) and hiding every ready and stalled PR of the repo while its asks stay,
 a grant for another repo hiding nothing,

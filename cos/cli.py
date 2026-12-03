@@ -879,20 +879,21 @@ HELP = (
             "`cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it; it covers each open task "
             "there with a PR in the repo and no standing approval of its own, which wins",
             "a covered PR merges at H' once it is open and ready and MERGEABLE, its base unchanged since Restate read "
-            "it, its after= PR merged, not held at H', with no open review threads or changes requested (Codex's "
-            "included), a check field and its check log and `cos evidence` passing at H', and Codex clean: the "
-            "newest review state comment of the Codex bot (chatgpt-codex-connector) on the PR reads its code review "
-            "completed with no unresolved findings at a commit C that covers H': H' is C, or adds to it along its "
-            "first-parent line only clean merges of the base (each one's tree exactly `git merge-tree`'s of its "
-            "parents, with no conflict: a resolution is code Codex did not review); anything else waits, telling no "
-            "one and lapsing nothing, but for Codex not having reviewed H' or such a commit, which asks its lead once "
-            "per head to comment \"@codex review\"",
+            "it, its after= PR merged, not held at H' or sent back by you there, with no open review threads or "
+            "changes requested (Codex's included), a check field and its check log and `cos evidence` passing at H', "
+            "and Codex clean: the review state comment of the Codex bot (chatgpt-codex-connector) on the PR that "
+            "GitHub updated last reads its code review completed with no unresolved findings at a commit C that "
+            "covers H': H' is C, or adds to it along its first-parent line only clean merges of the base (each one's "
+            "tree exactly `git merge-tree`'s of its parents, with no conflict: a resolution is code Codex did not "
+            "review); it reads your decisions and Codex's review again right before the merge; anything else, an "
+            "unreadable read included, waits, telling no one and lapsing nothing, but for Codex not having reviewed "
+            "H' or such a commit, whatever that review's state, which asks its lead once per head to comment "
+            "\"@codex review\"",
             "`--covers <worktree> <base> <C> <H'>` runs that rule alone, from git alone (no restate-server, ledger or "
             "human check): exit 0 and nothing printed when C covers H' with <base> (a ref or oid) as the base, else "
             "1, or 2 on bad usage or a git failure, with one stderr line",
             "repo mode shows you no head: it trusts the task's check field, `cos evidence`, Codex's review state "
-            "comment and GitHub's mergeability, and it reads no review thread past the first 100 and no Codex "
-            "comment older than the PR's last 100",
+            "comment and GitHub's mergeability, and it reads no review thread past the first 100",
             "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
             "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
             "environment, prints only what it did; it refuses unless you run it, as `ledger decide` checks (no "
