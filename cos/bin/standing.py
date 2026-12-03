@@ -47,7 +47,7 @@ its review's state, waits and asks the lead once per head to comment "@codex rev
 codex-unreviewed:<task>:<sha7>); C's review not completed, or with unresolved findings, waits; a failed gh call, or
 an answer with errors, waits whatever it holds. The read right before the merge reads the task's history and Codex's
 review again, and waits unless both still pass. A merge notes and tells as above, naming the standing approval for
-<repo> instead of H, its note and items keyed standing-merged:<seq>:<PR url>, so the task's next PR is judged afresh.
+<repo> instead of H, its note and items keyed standing-merged:<seq>:#<PR number>, so the task's next PR is judged afresh.
 
 --covers runs that rule alone, from git alone (no restate-server, ledger or human check), in the repo at <worktree>:
 exit 0, printing nothing, when commit C covers H' with <base> (a ref or oid) as the base; else exit 1, or 2 on bad
@@ -358,9 +358,10 @@ def lines_of(resolved):
 
 def merged_key(t, d):
     """The key of cos merge-verified's merge of task t's PR on approval d, its note's prefix and its items' keys:
-    standing-merged:<seq>, then for a repo's grant, which covers each PR of the repo, :<the PR's URL>, so the task's
-    next PR is judged afresh."""
-    return f"{MERGED}{d['seq']}" + (f":{t['fields']['pr']}" if d.get("standing_repo") else "")
+    standing-merged:<seq>, then for a repo's grant, which covers each PR of the repo, :#<the PR's number>, so the
+    task's next PR is judged afresh and the key stays short."""
+    pr = prstate.pr_key(t["fields"]["pr"]) or t["fields"]["pr"]
+    return f"{MERGED}{d['seq']}" + (f":#{pr.rsplit('/', 1)[-1]}" if d.get("standing_repo") else "")
 
 
 def tell(ledger, env, t, text, key):

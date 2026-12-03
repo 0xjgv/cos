@@ -679,12 +679,12 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.merges(), [f"pr merge {url} --squash --match-head-commit {self.head}"])
         said = f"cos merge-verified merged {url} at {h} (squash) on"
         self.assertEqual([(e["task"], e["text"]) for e in self.log() if e["kind"] == "say"][-1:],
-                         [("a", f"standing-merged:{seq}:{url}: {said} the human's standing approval for o/r")])
+                         [("a", f"standing-merged:{seq}:#1: {said} the human's standing approval for o/r")])
         asks = {e["to"]: e for e in self.log() if e["kind"] == "ask"}
         self.assertEqual((asks["a"]["text"], asks["a"]["key"]),
-                         (f"{said} the human's standing approval for o/r", f"standing-merged:{seq}:{url}:lead"))
+                         (f"{said} the human's standing approval for o/r", f"standing-merged:{seq}:#1:lead"))
         self.assertEqual((asks["human"]["text"], asks["human"]["key"]),
-                         (f"{said} your standing approval for o/r", f"standing-merged:{seq}:{url}"))
+                         (f"{said} your standing approval for o/r", f"standing-merged:{seq}:#1"))
         again = self.cos("merge-verified")
         self.assertEqual((again.returncode, again.stdout, again.stderr), (0, "", ""))
         self.assertEqual(len(self.merges()), 1)
@@ -698,7 +698,7 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url2}: merged {url2} at {h} (squash)\n",
                                                               ""))
         self.assertEqual([e["key"] for e in self.log() if e["kind"] == "ask"][-2:],
-                         [f"standing-merged:{seq}:{url2}:lead", f"standing-merged:{seq}:{url2}"])
+                         [f"standing-merged:{seq}:#2:lead", f"standing-merged:{seq}:#2"])
 
     def test_a_covered_pr_merges_on_the_codex_comment_github_updated_last_paging_until_one_holds_it(self):
         self.covered()

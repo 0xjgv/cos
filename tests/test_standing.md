@@ -33,8 +33,8 @@ a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, bare or `--dry-run`, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs.
 A repo's grant (`ledger decide --standing-repo`) covering a PR whose own standing approval lapsed: merging at H' when the newest Codex review state comment of Codex's names H' clean (an older one with findings ignored),
-its note `standing-merged:<seq>:<PR url>:`,
-the lead's item keyed `standing-merged:<seq>:<PR url>:lead` and the human's `standing-merged:<seq>:<PR url>` saying "on your standing approval for o/r",
+its note `standing-merged:<seq>:#<PR number>:`,
+the lead's item keyed `standing-merged:<seq>:#<PR number>:lead` and the human's `standing-merged:<seq>:#<PR number>` saying "on your standing approval for o/r",
 nothing more on the next run,
 and the task's next PR under the same grant judged afresh and merged,
 its notices keyed by that PR;
