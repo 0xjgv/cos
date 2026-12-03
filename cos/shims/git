@@ -22,4 +22,4 @@ case $stash in
     exit 1 ;;
 esac
 . "${0%/*}/next-path.sh"
-exec git "$@"
+exec "$bin" "$@"

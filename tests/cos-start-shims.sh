@@ -33,6 +33,13 @@ err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
 [[ $status -eq 127 && $err == "git: no git on PATH after $root/shims" ]] || fail "lead git: shim-only PATH exited $status: $err"
 printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
 [[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
+# A test's fake git ahead of the shim that execs the git it found first, the shim, reaches the git after the shim.
+mkdir "$tmp/fake-git"
+printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || { echo looped; exit 1; }\nexec "%s/shims/git" "$@"\n' \
+  "$root" >"$tmp/fake-git/git"
+chmod +x "$tmp/fake-git/git"
+out=$(PATH="$tmp/fake-git:$root/shims:$tmp/cwd-git" git version 2>&1) || true
+[[ $out == "next git version" ]] || fail "lead git: a fake git ahead of the shim: $out"
 
 touch "$tmp/owner-only" "$tmp/owner-login"
 lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
