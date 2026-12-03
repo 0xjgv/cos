@@ -294,7 +294,17 @@ def new(name, description, harness, globally=False):
 
 
 def entries(log):
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+    """The log's records: each line that holds a JSON object. A line cut short by a killed ask, or any other line, is
+    skipped, as cos evidence skips it, so one lost record never hides the rest from a thread, tidy or the report."""
+    found = []
+    for line in log.read_text().splitlines() if log.exists() else []:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            found.append(e)
+    return found
 
 
 def record(log, entry):
@@ -925,8 +935,9 @@ def listing(everyone=False):
 
 
 def report(since=""):
-    """Per teammate that has answered here, its requests.jsonl entries at or after since, counted; rc 1 when a record
-    is unreadable. A lesson takes the role of its thread's latest answer before it, which may predate the window."""
+    """Per teammate that has answered here, its requests.jsonl entries at or after since, counted; rc 1 when its
+    profile or a file is unreadable. A lesson takes the role of its thread's latest answer before it, which may predate
+    the window."""
     found, rc = [], 0
     for name in answered_here():
         try:

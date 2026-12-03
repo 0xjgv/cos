@@ -835,6 +835,21 @@ class TidyTest(StateTest):
         self.assertEqual((rc, run.call_count), (0, 1))
         self.assertIn("ANSWER: 7", out)
 
+    def test_a_torn_record_in_the_middle_or_at_the_end_is_skipped_and_the_cursor_counts_whole_lessons(self):
+        self.lesson("table x -> table y")
+        with self.log.open("a") as f:
+            f.write('{"time": "2026-11-20T10:00:00Z", "outcome": "lesson", "less\n')
+        self.lesson("table z -> table w")
+        with self.log.open("a") as f:
+            f.write('{"time": "2026-11-20T10:00:00Z", "outcome": "lesson", "less')
+        rc, _, err, run = self.tidy()
+        self.assertEqual((rc, err, run.call_count), (0, "", 1))
+        pending = run.call_args.args[0][run.call_args.args[0].index("-p") + 1]
+        self.assertEqual([json.loads(line)["text"] for line in pending.splitlines() if line.startswith("{")],
+                         ["table x -> table y", "table z -> table w"])
+        self.assertEqual(json.loads((self.folder / "tidy.json").read_text())["lessons"], 2)
+        self.assertEqual(self.tidy()[:2], (0, "nothing to tidy\n"))
+
     def test_a_tidy_that_starts_during_another_waits_then_finds_the_lessons_handled(self):
         self.lesson("table x -> table y")
         codes = []
@@ -1177,6 +1192,19 @@ class AskTest(RepoTest):
             self.assertEqual(err, f"cos teammate: thread {stale} is unknown or older than 1 day; answering fresh\n")
             self.assertNotIn("--resume", claude[0])
             self.assertIsNone(self.entries()[-1]["thread"])
+
+    def test_a_thread_resumes_past_a_torn_record_in_the_middle_or_at_the_end(self):
+        # A killed ask leaves a record cut short: on its own line once the next record starts a new one, or last.
+        self.answered("s-0", 2)
+        with self.log.open("a") as f:
+            f.write('{"time": "t", "outco\n')
+        self.answered("s-2", 1)
+        with self.log.open("a") as f:
+            f.write('{"time": "t", "from": "b", "outco')
+        for session in ("s-0", "s-2"):
+            rc, out, err, claude = self.ask("and last week?", session)
+            self.assertEqual((rc, err), (0, ""))
+            self.assertEqual(claude[0][claude[0].index("--resume") + 1], session)
 
     def test_a_lesson_is_logged_against_its_thread_and_never_run(self):
         rc, out, err, claude = self.ask("lesson: table x -> table y", "s-1")
@@ -1699,6 +1727,14 @@ class ReportTest(StateTest):
                               "requests": 0, "answered": 0, "errors": 0, "senders": 0, "cost_usd": 0,
                               "cost_per_answer": None, "median_s": None, "memory_lines": 0, "index_lines": 0,
                               "versions": [], "lessons": []})
+        # A torn record in the middle or at the end, or a line that holds no object, is skipped: every row still prints.
+        log = self.tmp / "state/teammates/ds/requests.jsonl"
+        lines = log.read_text().splitlines(keepends=True)
+        log.write_text("".join(lines[:3]) + '{"time": "2026-11-10T01:30:00Z", "outco\n' + "null\n[]\n"
+                       + "".join(lines[3:]) + '{"time": "2026-11-10T11:00:00Z", "outcome": "answ')
+        torn = cos("teammates", "--report", "--since", "2026-11-05T00:00:00Z")
+        self.assertEqual((torn.returncode, torn.stderr), (0, ""))
+        self.assertEqual([json.loads(line) for line in torn.stdout.splitlines()], [json.loads(line) for line in got.stdout.splitlines()])
         everything = [json.loads(line) for line in cos("teammates", "--report").stdout.splitlines()]
         self.assertEqual((everything[0]["requests"], len(everything[0]["lessons"])), (6, 4))
         for bad in (["--report", "--since"], ["--report", "--since", "last week"], ["--report", "--json"]):
