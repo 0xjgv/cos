@@ -150,7 +150,7 @@ class Auto(World):
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1), "stopped until someone acts")
         # Someone started it: seen live, then dead again, it starts over.
         with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [{"name": "a", "owner": "x"}]), \
-                mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+                mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(1)
         self.tick(1)
         self.tick(3)
@@ -171,7 +171,7 @@ class Auto(World):
         for _ in range(40):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
-        with mock.patch.object(revive, "look", lambda t, live: ("failed", "its pane cannot be read")):
+        with mock.patch.object(effects, "look", lambda t, live: ("failed", "its pane cannot be read")):
             self.tick(1)
         with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED):
             self.tick(1)
@@ -185,14 +185,14 @@ class Auto(World):
         (other / "events.jsonl").write_text("")
         boards = {"cos-x": self.board, "cos-y": {"tasks": [lead_task(id="b", lead="b",
                                                                      fields={"lead_conversation": "claude-code:b"})]}}
-        look = revive.look
+        look = effects.look
 
         def boom(t, live):
             if t["id"] == "b":
                 raise RuntimeError("boom")
             return look(t, live)
         with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
-                mock.patch.object(revive, "look", boom):
+                mock.patch.object(effects, "look", boom):
             self.tick()
             self.tick(3)
             self.assertEqual(self.reopened, ["a"])
@@ -204,7 +204,7 @@ class Auto(World):
         self.tick()
         self.tick(3)
         self.assertEqual(self.reopened, ["a"])
-        with mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+        with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(20)
         for _ in range(3):
             self.tick(1)
@@ -347,7 +347,7 @@ class Auto(World):
                       'ledger show "$LEDGER_AS"'):
             self.assertIn(words, self.texts[0])
         # Back since the boot, it died again: that death waits the grace period and says nothing of a restart.
-        with mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+        with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(1)
         self.written = {}
         self.tick(1)

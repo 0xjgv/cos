@@ -23,7 +23,9 @@ touching nothing for an ended PR,
 then reads the task again and asks again,
 Reason included (an unread PR `unknown`; a closed one, another conversation, one come back elsewhere or a task dropped meanwhile, or a PR merged during the refresh `failed`),
 and resumes otherwise through `rex-agents resume`,
-whose failure is `failed` and whose refusal of a lead with a Rex pane again (another resume reopened it meanwhile) `unknown`;
+whose failure (its last stderr line in the reason) is `failed`,
+`already has a Rex pane` too while no pane of the lead runs,
+and an unread `rex-agents status --all` `unknown`;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.
 `RexStatusWait`: against a stub `rex-agents` that answers in 2 s,
 with `effects.REX_STATUS_S` at 1 s and `effects.SUPERVISOR_S` at 15 s,

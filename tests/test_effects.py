@@ -350,12 +350,16 @@ class Guards(unittest.TestCase):
             self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", "claude-code:other")[0], "failed")
         rex_agents = self.tmp / "bin" / "rex-agents"
         here = lambda ledger, command, execute, owner=None, ignore=None: execute(command)
-        for body, want in (("exit 0", ("resumed", "rex-agents resume of a")),
-                           ("echo 'Error: boom' >&2; exit 1", ("failed", "rex-agents resume of a failed")),
-                           # cos revive reopened it meanwhile: unknown, so its wake is offered again, not handed on
-                           ("echo 'Error: Worker a already has a Rex pane; close it before relaunching' >&2; exit 1",
-                            ("unknown", "a has a Rex pane again: another resume reopened it meanwhile"))):
-            rex_agents.write_text(f"#!/bin/sh\n{body}\n")
+        listed = "echo '{\"workers\": []}'"
+        taken = "Error: Worker a already has a Rex pane; close it before relaunching"
+        for status, body, want in ((listed, "exit 0", ("resumed", "rex-agents resume of a")),
+                                   (listed, "echo 'Error: boom' >&2; exit 1",
+                                    ("failed", "rex-agents resume of a failed: Error: boom")),
+                                   # Refused while no pane of it runs (test_deliver has one that runs): failed.
+                                   (listed, f"echo '{taken}' >&2; exit 1",
+                                    ("failed", f"rex-agents resume of a failed: {taken}")),
+                                   ("exit 1", "exit 0", ("unknown", "a: rex-agents status could not be read"))):
+            rex_agents.write_text(f'#!/bin/sh\nif [ "$1" = status ]; then {status}; exit; fi\n{body}\n')
             rex_agents.chmod(0o755)
             with mock.patch.object(effects, "refresh_includes", lambda t: None), \
                     mock.patch.object(effects.leadpane, "run", here):

@@ -212,7 +212,7 @@ class World(unittest.TestCase):
             mock.patch.object(identities, "lstart", lambda pid: next((c.start for c in self.claudes
                                                                   if c.pid == pid and c.state == "claude"),
                                                                  self.reused.get(pid))),
-            mock.patch.object(revive, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
+            mock.patch.object(effects, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
             mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [c.pane for c in self.claudes
                                                                         if c.kind == "lead" and c.state != "gone"]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.state), [str(self.ledger)])),

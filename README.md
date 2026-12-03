@@ -1020,7 +1020,8 @@ it runs elsewhere on Reason,
 or the lead's PR is merged or closed.
 The PR is the task's `pr`, else the one GitHub has from the lead's repository's branch, open or at its pushed head (a lead opens it before recording it), read once per resume; a branch never pushed has none.
 A PR or Reason that cannot be read refuses too, as `unknown`, so a WAKE is offered again rather than handed on.
-`deliver`'s resume of a lead that rex-agents refuses because another resume reopened it meanwhile (`already has a Rex pane`) is `unknown` too, and `cos revive` reports that lead as live.
+rex-agents refuses to resume a worker while any pane carries its label (`already has a Rex pane`), the husk Rex restores after a reboot included, so `deliver`'s and a reject's resume close the lead's husk first, as `cos revive` does (`effects.resume_placed`).
+A lead whose pane runs again, before the resume or when it fails, was reopened by another resume meanwhile: `deliver` answers `unknown`, so its WAKE is offered again and reaches it live, and `cos revive` reports it live; the same refusal while no pane of it runs fails.
 `cos serve` runs `cos revive --auto` each minute on every machine;
 `cos machine --write --auto-revive off` stops it there from its next minute with no restart (it can close a pane someone just started using and reads GitHub beside the Poller), and `COS_AUTO_REVIVE` at `1` or `0` in `cos serve`'s environment overrides `machine.json`;
 it runs over the ledgers there: it resumes a lead whose task is `active`,

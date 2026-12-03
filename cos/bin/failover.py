@@ -142,7 +142,7 @@ def safe(s):
 def exited(s):
     """Whether the session's pane is ready for its next step after /exit: a shell, or for a lead closed by Rex,
     which closes a rex-agents worker's pane with its process."""
-    if revive.husk(s["pane"]):
+    if effects.husk(s["pane"]):
         return True
     live = effects.live_workers() if s["kind"] == "lead" else None
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
@@ -208,7 +208,7 @@ def move(s, at, uuid, to, moved, save, dry):
         return False
     if s["kind"] == "lead":
         # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
-        closed = restart.until(lambda: exited(s), EXIT_S) and not revive.husk(s["pane"])
+        closed = restart.until(lambda: exited(s), EXIT_S) and not effects.husk(s["pane"])
         notes = []
         if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
             popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
@@ -219,7 +219,7 @@ def move(s, at, uuid, to, moved, save, dry):
         effects.run("ledger", "say", t["id"], "--as", "failover",
                     f"failover: {src} hit its usage cap, resets {when(at)}; moved to {dst}", env=env, timeout=20)
     else:
-        if not restart.until(lambda: revive.husk(s["pane"]), EXIT_S):
+        if not restart.until(lambda: effects.husk(s["pane"]), EXIT_S):
             popup(f"{stuck}, but its pane shows no shell to reopen it in. By hand: {by_hand}")
             say("failed: no shell in its pane after /exit")
             return False
