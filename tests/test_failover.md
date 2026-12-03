@@ -42,10 +42,17 @@ a lead whose process exited but whose pane Rex left open with no shell gets that
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.
 Chiefs: each `chief.json` records `session` null, as `cos chief` does under Rex, which sets `REX_BLOCK` but not `REX_SESSION`, so the pane is reached by its block alone.
-A capped chief from `chief.json` gets `/exit`, then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT=<text> LEDGER_DIR=<ledger> cos chief --resume <id>` and Enter, with its transcript copied, no `rex-agents` and no pop-up;
+A capped chief from `chief.json` goes through `restart.reopen_chief`,
+as `cos restart-stale` restarts one: it gets `/exit`,
+then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT=<text> LEDGER_DIR=<ledger> cos chief --resume <id>` and Enter,
+with its transcript copied,
+no `rex-agents` and no pop-up;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief whose human has text in its prompt gets no key;
-a chief on Remote Control still moves, and the human gets one pop-up naming its new account and telling them to reconnect Remote Control;
+a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
+a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;
+a chief whose transcript copy fails after `/exit` gets nothing typed in its shell, and the human one pop-up with the error and the line to reopen it;
+a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets no key and no record of a move, and moves on the next pass;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.

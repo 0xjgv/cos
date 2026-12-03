@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import no_checks, pr_key, wake_due
+from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -538,7 +538,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
-    ctx.set("last", dict(s, read_at=iso(await ctx.time())))
+    now = await ctx.time()
+    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
+    ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id

@@ -66,11 +66,12 @@ def look(t, live):
 
 def flags(args):
     """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which a reopen gives as --resume; [] for a record from before cos kept them."""
+    conversation, which a reopen gives as --resume, and `--` with what follows it, since claude reads no option after
+    it; [] for a record from before cos kept them."""
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         return []
     out, skip = [], False
-    for a in args:
+    for a in args[:args.index("--")] if "--" in args else args:
         if skip and not a.startswith("-"):
             skip = False
         elif a in ("--resume", "-r", "--session-id"):

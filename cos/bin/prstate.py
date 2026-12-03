@@ -314,6 +314,15 @@ def no_checks(s, prev, now):
         settle(s, True)
 
 
+def flags_since(s, prev, now):
+    """When s's head was first read with flags, carried from prev (its PR object's last read) while that head kept
+    flags, else now (a new head, or flags new on it); None when s has none."""
+    if not s.get("flags"):
+        return None
+    return (prev.get("sha") == s["sha"] and prev.get("flags") and prev.get("flags_since")) or \
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
 def log_tail(url, check_url, budget):
     m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
     repo = URL.search(url)
@@ -328,14 +337,20 @@ def wake_header(s):
     return f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"
 
 
+def todo(s):
+    """What the lead does about each of s's flags, in FLAGS order."""
+    do = {"conflict": f"merge {s.get('base')} in and resolve the conflicts", "ci-failed": "fix the failed checks",
+          "changes-requested": "address the requested changes", "review-threads": "reply to and resolve each thread",
+          "pr-comments": "answer each PR comment on the PR"}
+    return [do[f] for f in s["flags"] if f in do]
+
+
 def packet(s, ci_round=0):
     lines = [wake_header(s)]
     if ci_round >= 2:
         lines.append(round_line(ci_round))
-    todo = []
     if "conflict" in s["flags"]:
         lines.append(f"conflict: {s['branch']} conflicts with {s['base']} @ {s['base_sha'][:7]}")
-        todo.append(f"merge {s['base']} in and resolve the conflicts")
     if "ci-failed" in s["flags"]:
         budget = LOG_LINES
         for c in s["checks"]["failed"]:
@@ -343,21 +358,17 @@ def packet(s, ci_round=0):
             tail = log_tail(s["url"], c["url"], budget)
             budget -= len(tail)
             lines += ["  " + line for line in tail]
-        todo.append("fix the failed checks")
     if "changes-requested" in s["flags"]:
         lines.append("review: CHANGES_REQUESTED")
-        todo.append("address the requested changes")
     if "review-threads" in s["flags"]:
         for t in s["threads"][:MAX_THREADS]:
             lines.append(f"thread: {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}"
                          + (f" · latest {t['reply']}" if t.get("reply") else ""))
         if len(s["threads"]) > MAX_THREADS:
             lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
-        todo.append("reply to and resolve each thread")
     if "pr-comments" in s["flags"]:
         lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
-        todo.append("answer each PR comment on the PR")
-    lines.append(f"do: {'; '.join(todo)}; push once, then end your turn.")
+    lines.append(f"do: {'; '.join(todo(s))}; push once, then end your turn.")
     return "\n".join(lines)
 
 

@@ -11,7 +11,7 @@ root=$(cd "$(dirname "$0")/../cos" && pwd)
 # origin until the recover tests add one (mem_key), so its chief's folder is cos-<main checkout dir>, which no chief
 # has made. In its settings Claude Code's own memory off and every edit under the state root's memory folders denied,
 # cos's merge guard and, on SessionStart, cos terms, which compares the terms it would render now with COS_TERMS, the
-# terms file's digest.
+# terms file's digest, and Remote Control off.
 memory_terms() {
   printf '\n## Repo memory\n\nThis repo'"'"'s memory is in `%s`, read-only to you.\n\nMEMORY.md is empty.\n' \
     "$HOME/.local/state/cos/memory/${mem_key:-cos-myrepo}"
@@ -29,7 +29,8 @@ lead_terms() {
 guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: false,
   permissions: {deny: ["Edit(/\($s)/memory/**)", "Edit(/\($s)/profiles/*/memory/**)"]}} |
   .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
-  .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}]' <<<"$1"; }
+  .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}] |
+  .remoteControlAtStartup = false' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
 # tasks/<task>.json): cos terms --hook on the digest of the terms file cos start wrote prints nothing, and on another it
