@@ -394,7 +394,7 @@ def auto_chief(ledger, recs, save, boot):
     """One --auto pass over a ledger's chief, keyed by the ledger in recs: a Claude Code chief that died uncleanly
     is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or at
     once when it last ran before boot and its ledger has a task in LEADING. A Codex or agy chief is left to
-    `cos chief`, which resumes one that exited uncleanly."""
+    `cos chief`, which resumes a Codex chief after any exit."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:
