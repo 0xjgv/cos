@@ -1,18 +1,20 @@
 """The canary: the installed `cos check` contract, `make test` as a lead's check runs it, on a clean checkout of the cos
 repo's main, once per installed cos version and main SHA. `cos serve` runs a pass every 15 minutes on the orchestrator;
-`cos doctor` reports a failed one, and `--alert` pops it up once.
+a failed check's units (its last `FAILED:` line, scripts/test.py's) are each rerun alone, so `cos doctor` can tell a
+defect from load, and `--alert` files it once for the cos ledger's chief.
 
 It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
-each pass with the one task `canary`; logs/<version>-<sha7>.log; result.json, the last pass's {version, sha, exit,
-log, at}; lock, held by the pass that runs; running, the process group of the command a pass runs and the pass's
-deadline, which a pass killed with `cos serve` leaves behind; and unfetched, the first failure to fetch main since the
-last fetch."""
+each pass with the one task `canary`; logs/<version>-<sha7>.log, and logs/<version>-<sha7>.<unit>.log per rerun;
+result.json, the last pass's {version, sha, exit, log, at, load, triage}; lock, held by the pass that runs; running,
+the process group of the command a pass runs and the pass's deadline, which a pass killed with `cos serve` leaves
+behind; and unfetched, the first failure to fetch main since the last fetch."""
 
 import contextlib
 import fcntl
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -24,8 +26,14 @@ import time
 from . import __version__
 from .bin import profiles
 
-# The longest a pass runs, its git and ledger steps and the check together.
+# The longest a pass runs, its git and ledger steps, the check and its reruns together.
 TIMEOUT_S = 3600
+# scripts/test.py's last line on a failed run, its summary of a run interrupted before every unit ran, its summary of
+# a run that ran one unit to the end, and a name it gives a unit: only such a name reaches make.
+FAILED = re.compile(r"^FAILED: (.+)$", re.M)
+INTERRUPTED = re.compile(r"^\d+ units \(interrupted\),", re.M)
+RAN = re.compile(r"^1 units, ", re.M)
+UNIT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 # How long main goes unfetched before `cos doctor` reports it: a pass that clones or fetches nothing records no result.
 UNFETCHED_S = 3600
 TASK = "canary"
@@ -119,8 +127,32 @@ def unfetched():
         return None
 
 
+def load():
+    """This machine's load average over the last minute."""
+    return round(os.getloadavg()[0], 2)
+
+
+def triage(text, repo, env, end, log):
+    """Each unit the last FAILED: line in text names, rerun alone in repo, one after another, through `make test
+    UNITS=<unit>` so make test's environment applies: {unit, load before it, exit, log}, its output in
+    <log's stem>.<unit>.log; a unit past end, or a name no unit has, is not rerun (load, exit and log None), and a
+    rerun that did not run its unit to the end (no RAN summary: interrupted or killed) is no verdict (exit None)."""
+    found = FAILED.findall(text)
+    out = []
+    for unit in found[-1].split() if found else []:
+        if not UNIT.fullmatch(unit) or time.monotonic() >= end:
+            out.append({"unit": unit, "load": None, "exit": None, "log": None})
+            continue
+        before = load()
+        code, rerun = command(["make", "test", f"UNITS={unit}"], repo, end, env)
+        path = log.with_name(f"{log.stem}.{unit}.log")
+        path.write_text(rerun)
+        out.append({"unit": unit, "load": before, "exit": code if RAN.search(rerun) else None, "log": str(path)})
+    return out
+
+
 def result():
-    """The last pass's record, {version, sha, exit, log, at}, or None."""
+    """The last pass's record, {version, sha, exit, log, at, load, triage}, or None."""
     try:
         record = json.loads((home() / "result.json").read_text())
     except (OSError, ValueError):
@@ -165,6 +197,8 @@ def run():
         if (last.get("version"), last.get("sha")) == (__version__, sha):
             return
         env = dict(os.environ, LEDGER_DIR=str(root / "ledger"), LEDGER_AS=TASK)
+        (root / "logs").mkdir(exist_ok=True)
+        path, started = root / "logs" / f"{__version__}-{sha[:7]}.log", None
         try:
             git("checkout", "-q", "--detach", "-f", sha, cwd=repo, end=end)
             git("clean", "-q", "-ffdx", cwd=repo, end=end)
@@ -174,14 +208,14 @@ def run():
         except Failed as e:
             code, text = 1, f"canary: a setup step failed: {e}"
         else:
+            started = load()
             code, text = check(env, end)
             log = repo / ".cos/check" / f"{sha}.log"
             text += log.read_text(errors="replace") if log.is_file() else ""
-        (root / "logs").mkdir(exist_ok=True)
-        path = root / "logs" / f"{__version__}-{sha[:7]}.log"
         path.write_text(text)
+        reruns = triage(text, repo, env, end, path) if code else []
         record = {"version": __version__, "sha": sha, "exit": code, "log": str(path),
-                  "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                  "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "load": started, "triage": reruns}
         (root / "result.json.tmp").write_text(json.dumps(record) + "\n")
         os.replace(root / "result.json.tmp", root / "result.json")
         print(f"canary: cos check {__version__} on main @ {sha[:7]}: exit {code}; log {path}", file=sys.stderr,
