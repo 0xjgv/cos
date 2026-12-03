@@ -397,6 +397,10 @@ It comes from the ledger's board and the Restate read the pane makes already, so
 The section is read-only: no key acts on its rows.
 On a terminal each PR number is an OSC 8 hyperlink to the PR, which Rex keeps as a link (`rex capture --format=html` shows it as `<a href>`).
 It takes five rows at most, cut with a `… N more` row, and only the rows the to-do, the next row, the list and the selected item's options or first rows leave; below 60 columns each row is the PR number and status only.
+**Waiting on you** comes next, read-only: every ledger's decisions, cos watch's included (each ask and each ready PR not held), one row each with its age, ledger, kind's icon and short title, oldest first.
+A row is marked `!`, and bold red on a terminal, once its decision has waited 15 minutes, and the header counts those.
+It is a second view of what each ledger's asker asks, so a decision no asker asks still shows; it comes from the queue the pane reads already, so its ages move on each ledger event and at least once a minute.
+It takes six rows at most, cut with a `… N more` row, and only the rows the merge order leaves.
 The next row names the selected item's recommended action and the key that does it: `Next: Enter → approve "<option>" (#<n>)` for an ask, `Next: a then y → merge #<PR>` for a ready PR, where to answer a prompt, and `Nothing needs you` when nothing waits.
 **Needs you** lists this ledger's `cos queue` items one row each: an icon for its kind (`?` an ask, `⇡` a ready PR, `!` a prompt, `…` a stalled PR), a short title (the ask's first clause), its age and task, and `▶` on the selected one.
 The list takes a quarter of the rows, three at least, but on a short pane never so many that the selected row goes unseen, and a long task is cut to leave the title 10 columns.

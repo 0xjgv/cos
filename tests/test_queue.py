@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -998,6 +999,26 @@ class Questions(unittest.TestCase):
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
             self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+
+    def test_next_records_the_option_picked_when_two_options_share_an_id(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        item = {"id": "cos-x:ask:#6", "kind": "ask", "sha": "", "ask": "Which?", "options": ["a: first", "a: second"]}
+        for key, want in (("1", 'option "a: first"'), ("2", 'option "a: second"')):
+            with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
+                self.assertEqual(review_queue.press(item, key, {"passed": set(), "typed": ""})[0], "next")
+            verdict, reason = decide.call_args.args[1:3]
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+        for key, want in (("1", ("a: first", "use 8081")), ("2", ("a: second", "use 8081"))):
+            with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
+                review_queue.press(item, key, {"passed": set(), "typed": "use 8081"})
+            self.assertEqual(review_queue.picked(item, *decide.call_args.args[1:3]), want)
+        item = dict(item, options=["a", "a: second"])
+        for key, typed, want in (("1", "", ("a", "")), ("2", "", ("a: second", "")), ("1", "x", ("a", "x")),
+                                 ("2", "x", ("a: second", "x"))):
+            with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
+                review_queue.press(item, key, {"passed": set(), "typed": typed})
+            self.assertEqual(review_queue.picked(item, *decide.call_args.args[1:3]), want)
 
 
 class Keystroke(unittest.TestCase):

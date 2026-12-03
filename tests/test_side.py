@@ -158,7 +158,7 @@ LONG_OPTION = "A: CI on demand plus a nightly run on main, about ten to twenty m
 class Render(unittest.TestCase):
     def item(self, n, kind="ask", ledger="cos-x", **more):
         return dict({"id": f"{ledger}:{kind}:#{n}", "ledger": ledger, "kind": kind, "task": None, "age": "5m",
-                     "pr": "", "ask": f"question {n}", "text": f"question {n}\nin full", "sha": "", "diff": None,
+                     "age_s": 300, "pr": "", "ask": f"question {n}", "text": f"question {n}\nin full", "sha": "", "diff": None,
                      "status": None, "options": ["yes: do it", "no"] if kind == "ask" else [], "rank": n, "n": n},
                     **more)
 
@@ -238,6 +238,65 @@ class Render(unittest.TestCase):
         tall = side.render([ask], 0, {}, ["no open requests"], False, [], "", (80, 24), prs)
         self.assertIn("MERGE ORDER (6)", tall)
         self.assertIn("  … 2 more", tall)
+
+    def queued(self):
+        """Every ledger's queue items: this ledger's ask (5m), prompt and ask of unknown age, another ledger's ask
+        (5h), ready PR (2d) and held one, and a cos watch PR (4h)."""
+        return [self.item(1, age="5m", age_s=300), self.item(2, kind="prompt", age="3d", age_s=3 * 86400),
+                self.item(85, ledger="cos-dx-go", age="5h", age_s=5 * 3600, ask="Deploy tonight? It is late"),
+                self.item(718, kind="ready", ledger="cos-corgea", age="2d", age_s=2 * 86400,
+                          ask="merge #718 Harness fixes (review APPROVED, checks SUCCESS)"),
+                self.item(9, kind="ready", ledger="cos-corgea", held=True, age="9d", age_s=9 * 86400),
+                self.item(214, kind="ready", ledger="watch", age="4h", age_s=4 * 3600,
+                          ask="merge #214 add the cli (review NONE, checks SUCCESS)"),
+                self.item(3, age="-", age_s=None)]
+
+    def test_the_waiting_decisions_list_every_ledgers_oldest_first_and_mark_the_late(self):
+        waiting = side.decisions(self.queued())
+        # Decisions only (asks, ready PRs not held), every ledger's and cos watch's, oldest first, unknown age last.
+        self.assertEqual([i["id"] for i in waiting], ["cos-corgea:ready:#718", "cos-dx-go:ask:#85", "watch:ready:#214",
+                                                      "cos-x:ask:#1", "cos-x:ask:#3"])
+        lines, late = side.waiting_rows(waiting, 80, 20)
+        self.assertEqual(lines, [side.spread("WAITING ON YOU (5)", "! past 15m: 3", 80),
+                                 "! 2d  cos-corgea  ⇡ merge #718 Harness fixes",
+                                 "! 5h  cos-dx-go   ? Deploy tonight?",
+                                 "! 4h  watch       ⇡ merge #214 add the cli",
+                                 "  5m  cos-x       ? question 1",
+                                 "   -  cos-x       ? question 3"])
+        # On a terminal a late row is bold red, the rest as drawn.
+        styled = side.styled(lines, [], late)
+        self.assertEqual(styled[1], "\x1b[1;31m! 2d  cos-corgea  ⇡ merge #718 Harness fixes\x1b[0m")
+        self.assertEqual([re.sub(r"\x1b\[[0-9;]*m", "", line) for line in styled], lines)
+        self.assertEqual(styled[4], "  5m  cos-x       ? question 1")
+        # Late from 15 minutes on.
+        mark = lambda age_s: side.waiting_rows([self.item(1, age="15m", age_s=age_s)], 80, 20)[0][1][0]
+        self.assertEqual((mark(15 * 60), mark(15 * 60 - 1)), ("!", " "))
+        # Cut to its rows: the oldest, then a row counting the rest; nothing when not one fits.
+        self.assertEqual(side.waiting_rows(waiting, 80, 4)[0], lines[:3] + ["  … 3 more"])
+        self.assertEqual(side.waiting_rows(waiting, 80, 2), ([], set()))
+
+    def test_a_pane_that_decides_lists_every_ledgers_decisions_too_in_the_rows_left(self):
+        waiting, prs = side.decisions(self.queued()), side.merge_order(*merge_fixture())
+        lines = side.render([self.item(1)], 0, {"cos-dx-go": 1}, ["no open requests"], False, [], "", (80, 40), prs,
+                            waiting)
+        at = lines.index(side.spread("WAITING ON YOU (5)", "! past 15m: 3", 80))
+        # Read-only, between the merge order and the next row; what the keys act on keeps its rows.
+        self.assertLess(lines.index("MERGE ORDER (6)"), at)
+        self.assertLess(at, next(n for n, line in enumerate(lines) if line.startswith("Next:")))
+        self.assertEqual(lines[at + 1:at + 3], ["! 2d  cos-corgea  ⇡ merge #718 Harness fixes",
+                                                "! 5h  cos-dx-go   ? Deploy tonight?"])
+        self.assertTrue(any(line.startswith("NEEDS YOU (1)") for line in lines))
+        self.assertIn(" 1 ★ yes: do it (recommended)", lines)
+        # Below 60 columns too, and on short panes the options still show and it never draws more rows than it has.
+        self.assertIn(side.spread("WAITING ON YOU (5)", "! past 15m: 3", 40),
+                      side.render([self.item(1)], 0, {}, ["r1"], False, [], "", (40, 40), (), waiting))
+        ask = self.item(1, options=["yes: do it", "no", "later"])
+        for size in ((80, 24), (80, 12), (40, 20), (40, 10), (20, 12)):
+            lines = side.render([ask], 0, {}, ["no open requests"], False, [], "", size, prs, waiting)
+            self.assertLessEqual(len(lines), size[1] - 1, size)
+            self.assertTrue(all(len(line) <= max(size[0], 20) for line in lines), (size, lines))
+            for want in ("yes: do it", "no", "later"):
+                self.assertTrue(any(want in line for line in lines), (size, want))
 
     def test_the_first_row_names_the_key_that_does_the_recommended_thing(self):
         for i, want in ((self.item(853), 'Next: Enter → approve "yes: do it" (#853)'),
@@ -705,13 +764,21 @@ class Pane(unittest.TestCase):
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
-    def test_while_the_ledgers_asker_runs_it_still_shows_and_decides_the_decisions(self):
+    def test_while_the_ledgers_asker_runs_it_lists_every_ledgers_decisions_and_decides_its_own(self):
         # The ledger's asker.json names a live process (this one, with its start time): a dismissed or interrupted
         # asker asks nothing, so the pane stays the human's way to decide.
         (self.ledger / "asker.json").write_text(json.dumps(
             {"procs": json.loads((self.ledger / "chief.json").read_text())["procs"], "conv": "conv-asker"}))
-        press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}")
+        # Every ledger's decisions, read-only, each with its ledger and age; late (from 0 minutes here) marked with !
+        # and bold red on the terminal.
+        self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
+        out = []
+        press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}; side.LATE_MIN = 0", raw=out)
         self.until(lambda: "Which port?" in screen())
+        self.until(lambda: re.search(r"WAITING ON YOU \(2\) +! past 0m: 2", screen()))
+        self.until(lambda: re.search(r"! +\d+s  cos-x  \? Which port\?", screen()))
+        self.assertRegex(screen(), r"! +\d+s  cos-y  \? Rotate keys\?")
+        self.assertRegex(b"".join(out).decode(errors="replace"), r"\x1b\[1;31m! +\d+s  cos-\w  \? ")
         time.sleep(self.GRACE)
         press("a")
         self.until(lambda: "told the chief: sent to its session" in screen())

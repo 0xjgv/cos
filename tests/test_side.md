@@ -4,7 +4,12 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-The pane on a ledger whose `asker.json` names a live process (the test's own pid with its start time) still shows the ask, and `a` records a decision.
+`side.decisions` keeps every ledger's decisions (asks and ready PRs not held, cos watch's included, no prompt), oldest first and one of unknown age last.
+`side.waiting_rows` draws them under `WAITING ON YOU (N)`, read-only, each with its age, ledger, icon and short title;
+one that has waited 15 minutes (not 14:59) gets `!`, counted in the header, and bold red through `side.styled`;
+cut to its rows it keeps the oldest with a `… N more` row, and draws nothing when not one row fits.
+The pane draws the same list between the merge order and the next row, at 80 and 40 columns, and on short panes the selected ask's options still show and no line is wider than the pane.
+The pane on a ledger whose `asker.json` names a live process (the test's own pid with its start time) still shows the ask, lists it and another ledger's under `WAITING ON YOU (2)`, each with its ledger and age, `!` and bold red with `side.LATE_MIN` at 0, and `a` records a decision.
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
 with four asks of four options each,
 every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so) with no next row,
