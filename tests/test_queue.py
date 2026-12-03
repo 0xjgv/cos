@@ -596,8 +596,10 @@ class Queue(unittest.TestCase):
                       "head", out)
         self.assertIn("h was not reached", out)
         self.assertIn("told r: sent to its session", out)
-        self.assertEqual([(e["item"], e["sha"], e.get("standing")) for e in self.log() if e["kind"] == "decision"],
-                         [("cos-x:ready:h", "4" * 40, True), ("cos-x:ready:r", "1" * 40, True)])
+        self.assertEqual([(e["item"], e["sha"], e.get("standing"), e.get("pr")) for e in self.log()
+                          if e["kind"] == "decision"],
+                         [("cos-x:ready:h", "4" * 40, True, "https://github.com/o/r/pull/4"),
+                          ("cos-x:ready:r", "1" * 40, True, "https://github.com/o/r/pull/1")])
         self.assertEqual(self.merges(), [])
         self.assertEqual(self.sends(), [
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
@@ -622,6 +624,13 @@ class Queue(unittest.TestCase):
                 self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
                 self.append(kind="say", task="r", text=f"standing-lapsed:{seq}: its lead committed 9999999")
                 self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
+        # The human's later reject, at the older head, ends one too: the PR at its new head is back.
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                    item_kind="ready", verdict="approve", reason="", sha="0" * 40, standing=True)
+        self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                    item_kind="ready", verdict="reject", reason="not this", sha="0" * 40)
+        self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
         # Only a decision of the human's makes one: no `ledger set` field does.
         self.append(kind="set", task="g", fields={"standing": "true"})
         self.assertIn("cos-x:ready:g", self.cos("queue").stdout)
@@ -809,7 +818,8 @@ class Queue(unittest.TestCase):
         self.assertEqual(call("POST", "/decide", good, body(standing=1))[0], 400)
         self.assertEqual(call("POST", "/decide", good, body(standing=True))[0], 200)
         e = next(e for e in reversed(self.log()) if e["kind"] == "decision")
-        self.assertEqual((e["item"], e["sha"], e["standing"]), ("cos-x:ready:r", "1" * 40, True))
+        self.assertEqual((e["item"], e["sha"], e["standing"], e["pr"]),
+                         ("cos-x:ready:r", "1" * 40, True, "https://github.com/o/r/pull/1"))
         self.assertEqual(self.merges(), [])
 
     def chief_env(self):
@@ -969,8 +979,8 @@ class Queue(unittest.TestCase):
         self.assertIn("cos merge-verified merges https://github.com/o/r/pull/2 once verified",
                       said["hookSpecificOutput"]["additionalContext"])
         e = next(e for e in self.log() if e["kind"] == "decision")
-        self.assertEqual((e["item"], e["verdict"], e["sha"], e["standing"], e["via"]),
-                         ("cos-x:ready:g", "approve", "2" * 40, True, "dialog"))
+        self.assertEqual((e["item"], e["verdict"], e["sha"], e["standing"], e["pr"], e["via"]),
+                         ("cos-x:ready:g", "approve", "2" * 40, True, "https://github.com/o/r/pull/2", "dialog"))
         self.assertEqual(self.merges(), [])
 
     def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):

@@ -24,8 +24,9 @@ with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among i
 refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `chief.json`, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
 `--standing` refused with `not_human` for a lead (`LEDGER_AS`),
 no terminal or a `claude` parent,
-refused with `bad_standing` but on an approve of a ready item with `--sha`,
-recorded as `standing: true` and shown as `decision approve standing`,
+refused with `bad_standing` but on an approve of a ready item with a 40-hex `--sha` (not `HEAD`, 7 characters or upper case) and `--pr`,
+and `--pr` refused without `--standing`,
+recorded as `standing: true` with its `pr` and shown as `decision approve standing`,
 and holding no head: a plain approve at its head records,
 and a second standing one there is `decided`),
 and `ledger update` pointing at cos.

@@ -453,11 +453,13 @@ def verdicts(task, sha, env, events=None):
 
 def live_standing(events):
     """The live standing approval among a task's ledger events: its latest decision with standing true, unless cos
-    merge-verified's standing-lapsed:<its seq> note ended it; else None."""
+    merge-verified's standing-lapsed:<its seq> note or a later reject (the human sent it back) ended it; else None."""
     d = next((e for e in reversed(events) if e.get("kind") == "decision" and e.get("standing") is True), None)
-    lapsed = d and any(e.get("kind") == "say" and str(e.get("text")).startswith(f"{LAPSED}{d.get('seq')}:")
-                       for e in events)
-    return None if lapsed else d
+    if d is None:
+        return None
+    lapsed = any(e.get("kind") == "say" and str(e.get("text")).startswith(f"{LAPSED}{d.get('seq')}:") for e in events)
+    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" for e in events[events.index(d) + 1:])
+    return None if lapsed or rejected else d
 
 
 def queue(only=None, reads=None, read=None):
@@ -714,7 +716,7 @@ def act(item, qid, verdict, reason, live, tid=None, standing=False):
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
     args += [f"--dialog={tid}"] if tid is not None else []
-    args += ["--standing"] if standing else []
+    args += ["--standing", "--pr", item["pr"]] if standing else []
     merged = None
     if kind == "ready" and verdict == "approve" and not standing:
         # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.

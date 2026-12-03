@@ -246,8 +246,11 @@ def cmd_decide(store, a):
         need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
-    need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and a.sha, "bad_standing",
-         "--standing approves a ready PR at the head shown: approve --kind ready --sha <head>.")
+    # The PR and its whole head as the human saw them: a ref such as HEAD moves with the branch.
+    need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
+         and a.pr, "bad_standing", "--standing approves a ready PR at the head shown: "
+                                   "approve --kind ready --sha <its 40-hex head> --pr <its URL>.")
+    need(a.pr is None or a.standing, "bad_standing", "--pr names the PR a --standing approval approves.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -269,7 +272,7 @@ def cmd_decide(store, a):
                                         "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {}),
-                                        **({"standing": True} if a.standing else {})})
+                                        **({"standing": True, "pr": a.pr} if a.standing else {})})
         written = [e]
         if a.answer is not None:
             written.append(store.append(events + written, 0, {
@@ -506,7 +509,9 @@ def parser():
         A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
         A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"),
         A("--standing", action="store_true",
-          help="approve a ready PR to merge when verified, at a later head too (cos merge-verified): with --sha"))
+          help="approve a ready PR to merge when verified, at a later head too (cos merge-verified): with its full "
+               "--sha and --pr"),
+        A("--pr", help="the PR URL a --standing approval approves"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

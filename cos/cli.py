@@ -821,22 +821,27 @@ HELP = (
             "the window is narrowed, not closed")),
         ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
          "w", ("merge-verified [--auto] [--dry-run]",), (
-            "a standing approval is yours alone, given at the head shown: `cos decide --standing <id>...`, "
-            "`cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
-            "`ledger decide --standing` and hides the PR from `cos queue` while it lives",
-            "for each open task with one, at its PR's head H' as Restate last read it, after `git fetch origin "
-            "pull/<n>/head <base>` in the task's worktree, it merges at H' (`--match-head-commit`) once the PR is "
-            "ready and MERGEABLE, its after= PR merged, its check log and `cos evidence` pass at H', and H..H' holds "
-            "only merges of the base whose changes past `git merge-tree`'s stay in the paths that conflicted",
-            "it lapses, asks you why (key standing-lapsed:<seq>) and returns the PR to `cos queue` on a commit of "
-            "the lead's own, a merge that changes a path with no conflict, the check or `cos evidence` failing at "
-            "H', held= at H', open review threads or changes requested, or a closed PR; anything else waits, a git "
-            "or gh failure with one stderr line",
+            "a standing approval is yours alone, given at the PR and the head shown: `cos decide --standing "
+            "<id>...`, `cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
+            "`ledger decide --standing --sha <head> --pr <url>` and hides the PR from `cos queue` until it lapses or "
+            "you reject the PR",
+            "for each open task with one, at its PR's head H' as Restate last read it, after fetching the PR's head "
+            "and base into the task's worktree as refs/cos/verify/<n>/ (its FETCH_HEAD and origin/* untouched), it "
+            "merges at H' (`--match-head-commit`) once the PR is ready and MERGEABLE, its after= PR merged, its check "
+            "log and `cos evidence` pass at H', and H..H' holds only merges of the base, first parent the PR's, "
+            "whose changes past `git merge-tree`'s stay in the paths that conflicted; it reads the task, the "
+            "approval and the PR on GitHub again right before it merges, and waits on any change",
+            "it lapses, asks you why (key standing-lapsed:<seq>) and returns the PR to `cos queue` when the task "
+            "names another PR, on a commit of the lead's own, a merge of anything but the base or one that changes "
+            "a path with no conflict, no check field, the check or `cos evidence` failing at H', held= at H', open "
+            "review threads or changes requested, or a closed PR; anything else waits, a git or gh failure with one "
+            "stderr line",
             "a merge tells the lead and you, naming both heads, the merge method and each conflicted path resolved "
             "with its lines changed; it reads the evidence and the check log, never reruns them",
             "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
             "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
-            "environment, prints only what it did; it refuses when an agent marker is set")),
+            "environment, prints only what it did; it refuses unless you run it, as `ledger decide` checks (no "
+            "agent marker, no agent CLI above it, a terminal), and `--auto`, which has no terminal, skips that alone")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "

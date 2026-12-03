@@ -50,9 +50,10 @@ def ancestors():
     return set() if broken else set(pids[1:])
 
 
-def not_human():
+def not_human(terminal=True):
     """None when the human runs this process, else why not: an agent marker set, an agent CLI among its ancestors, no
-    controlling terminal (an agent's tool shell has none), or a process table that cannot be read."""
+    controlling terminal (an agent's tool shell has none; terminal False skips this, for cos serve's own runs), or a
+    process table that cannot be read."""
     marked = next((f"{key} is set ({who})" for key, who in MARKERS if os.environ.get(key)), None)
     if marked:
         return marked
@@ -63,7 +64,7 @@ def not_human():
     pid = os.getpid()
     if rows is None or pid not in rows:
         return "its process table cannot be read"
-    if rows[pid][1] in NO_TERMINAL:
+    if terminal and rows[pid][1] in NO_TERMINAL:
         return "it has no terminal"
     pids, broken = lineage(rows, pid)
     agent = next((p for p in pids if rows[p][2] in AGENTS), None)

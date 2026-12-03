@@ -261,9 +261,14 @@ Hold, or a question left unanswered, records nothing and the item stays in `cos 
 the hook offers each question once per chief conversation (`asked` in its state file), so it comes back only as another question, a ready PR at its next head.
 The hook tells the chief what it recorded; for a task-less ask, whose asker is the chief itself, that note is the delivery, since Reason refuses a session's send to itself.
 
-Merge when verified approves a PR once, at the head the question shows, and merges nothing then: a standing approval, which `ledger decide --standing` records as yours alone, as it records every decision ([Only the human decides](#only-the-human-decides)).
+Merge when verified approves a PR once,
+at the head the question shows,
+and merges nothing then: a standing approval,
+which `ledger decide --standing` records as yours alone,
+as it records every decision ([Only the human decides](#only-the-human-decides)),
+with that PR's URL (`--pr`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 `cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
-While it lives the PR is not in `cos queue`, so nothing asks you about it again.
+While it lives the PR is not in `cos queue`, so nothing asks you about it again; a reject of yours after it ends it.
 A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` and `Hold` alone, and `cos decide` takes no other approve of it.
 `cos merge-verified --auto`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
@@ -271,19 +276,26 @@ merges the PR later at its head H' as Restate last read it,
 once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
-and every commit from the approved head H to H' a merge of its base (`git fetch origin pull/<n>/head <base>` in the lead's worktree, then `git rev-list --no-merges H..H' ^origin/<base>` is empty) whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
+and every commit from the approved head H to H' a merge of its base whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
+It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched);
+`git rev-list --no-merges H..H' ^base` must be empty, and each merge there must have its first parent on the PR's first-parent chain from H' back to H and its second in the base.
+Right before it merges it reads the task (held=, its PR, after=), the approval and the PR on GitHub (open, ready, at H') again, and waits on any change.
 It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed from the PR's side.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git or gh call fails.
-The approval lapses on a commit of the lead's own,
-a merge that changes a path with no conflict,
+The approval lapses when the task names another PR,
+on a commit of the lead's own,
+a merge of anything but the base or one that changes a path with no conflict,
+a task with no check field (nothing verifies it),
 failing evidence or check at H',
 the chief's held= at H',
 open review threads or changes requested,
-or a closed PR: `cos merge-verified` asks you why (key `standing-lapsed:<seq>`),
-notes `standing-lapsed:<seq>` on the task,
+or a closed PR: `cos merge-verified` notes `standing-lapsed:<seq>` on the task,
+which ends the approval,
+then asks you why (key `standing-lapsed:<seq>`; a failed ask prints one line to stderr),
 and the PR is back in `cos queue` as a ready PR.
 `cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing.
-It refuses when an agent marker is set, and no agent records a standing approval.
+It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
+No agent records a standing approval.
 
 The open dialog holds the chief's turn, and with it every lead waiting on the chief: a Reason message sent meanwhile waits inside Claude Code, and reaches the chief, in send order, only once the dialog closes (measured on 2.1.334).
 So the hook hands no question while something already waits on the chief: an open item in its ledger inbox from anyone else (a lead's `DONE:`, `FAILED:` or `QUESTION:`, a `FLAG`, a heartbeat alert; not the chief's own note to itself),

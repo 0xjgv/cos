@@ -4,26 +4,31 @@ with no further question; or end that approval and tell the human why.
 
 usage: cos merge-verified [--auto] [--dry-run]
 
-A standing approval is the human's `ledger decide <task> approve --kind ready --sha H --standing` (cos decide
---standing, cos queue --serve's Merge when verified, the chief's question): the task's latest decision event with
-standing true, live while the task is open, its PR reads open, and no standing-lapsed:<seq> note on the task (ledger
-say) ends it. cos queue hides the task's PR while it is live. For each ledger and each open task with a live one, at
-the head H' Restate last read on its PR (PR.last), after `git fetch origin pull/<n>/head <base>` in the task's
-worktree:
-  lapse  H not in H', a commit of the lead's own in H..H' (git rev-list --no-merges H..H' ^origin/<base>), a merge
-         there whose tree differs from git merge-tree's of its parents outside the paths that conflict, the check log
-         at H' failed, cos evidence failing at H', held= at H', open review threads or changes requested, the PR
-         closed
+A standing approval is the human's `ledger decide <task> approve --kind ready --sha H --pr <url> --standing` (cos
+decide --standing, cos queue --serve's Merge when verified, the chief's question): the task's latest decision event
+with standing true, live while the task is open and its PR reads open, until a standing-lapsed:<seq> note on the task
+(ledger say) or a later reject of the human's ends it. cos queue hides the task's PR while it is live. For each ledger
+and each open task with a live one, at the head H' Restate last read on its PR (PR.last), after fetching its head and
+base into the task's worktree as refs/cos/verify/<n>/head and base (no FETCH_HEAD, origin/* untouched):
+  lapse  the task's pr not the PR approved, H not in H', a commit of the lead's own in H..H' (git rev-list
+         --no-merges H..H' ^base), a merge there whose second parent is not in the base or whose first parent is off
+         the first-parent chain from H' back to H, or whose tree differs from git merge-tree's of its parents outside
+         the paths that conflict, no check field, the check log at H' failed, cos evidence failing at H', held= at
+         H', open review threads or changes requested, the PR closed
   wait   the PR read stale or behind the fetched head, after= on a task whose PR has not merged, GitHub CONFLICTING
          or UNKNOWN, checks pending or failed, the review not done, the check log or the evidence not written at H'
          yet, a git, gh or ledger call that failed (one stderr line)
-  merge  none of these, the PR ready: cos decide's merge at H' (--match-head-commit H'), then a standing-merged:<seq>
-         note on the task, an item for its lead (sent to its session as cos decide sends one) and one for the human,
-         each naming H, H', the method and the paths whose conflicts a merge resolved, with their lines changed from the PR's side
-A lapse wins over a wait, but for a stale read, a head past it or a check log not yet written. A lapse asks the human (key standing-lapsed:<seq>), then writes its note; the PR returns to
-cos queue. Evidence and the check log are read, never rerun. Bare, it acts and prints each verdict; --auto (cos serve
-on the orchestrator, each minute, unless machine.json's auto_merge is off) prints only what it did; --dry-run prints
-each verdict and writes and merges nothing. It refuses inside an agent (an agent marker set, human.py).
+  merge  none of these, the PR ready, and, read again right before it, the task's held, pr and after, its live
+         approval and its PR on GitHub (open, ready, at H') as judged, else a wait: cos decide's merge at H'
+         (--match-head-commit H'), then a standing-merged:<seq> note on the task, an item for its lead (sent to its
+         session as cos decide sends one) and one for the human, each naming H, H', the method and the paths whose
+         conflicts a merge resolved, with their lines changed from the PR's side
+A lapse wins over a wait, but for a stale read, a head past it or a check log not yet written. A lapse writes its
+note, which ends the approval, then asks the human (key standing-lapsed:<seq>); the PR returns to cos queue. Evidence
+and the check log are read, never rerun. Bare, it acts and prints each verdict; --auto (cos serve on the
+orchestrator, each minute, unless machine.json's auto_merge is off) prints only what it did; --dry-run prints each
+verdict and writes and merges nothing. It refuses unless the human runs it (human.py's check: no agent marker, no
+agent CLI above it, a terminal); --auto, which cos serve runs with no terminal, skips the terminal alone.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -53,7 +58,8 @@ UNREAD = re.compile(r": gh pr view \S+ failed$|: stale: evidence at ", re.M)
 
 
 class Wait(Exception):
-    """A git, gh or ledger call that failed: the task waits for the next run."""
+    """A git, gh or ledger call that failed, or a read that changed right before the merge: the task waits for the
+    next run."""
 
 
 def git(wt, *args, codes=(0,), timeout=effects.GIT_S):
@@ -70,33 +76,44 @@ def git(wt, *args, codes=(0,), timeout=effects.GIT_S):
 
 def commits(wt, s, head):
     """(lapse, wait or None, why; [(path, added, deleted)] of each conflict a merge of the PR's base resolved) for the
-    commits since head at the PR's head s["sha"], fetched with its base into the worktree wt."""
+    commits since head at the PR's head s["sha"], fetched with its base into the worktree wt's refs/cos/verify/<n>/."""
     sha, base = s["sha"], s.get("base") or ""
     if not (wt and Path(wt).is_dir() and base):
         raise Wait(f"no worktree ({wt or 'none'}) or base ({base or 'none'}) to read its commits in")
-    git(wt, "fetch", "--quiet", "origin", f"pull/{s['number']}/head", base, timeout=120)
-    fetched = git(wt, "rev-parse", "FETCH_HEAD")[1].strip()
+    # Private refs alone: no FETCH_HEAD, and --refmap= keeps git from moving origin/<base> as well.
+    ref = f"refs/cos/verify/{s['number']}"
+    git(wt, "fetch", "--quiet", "--no-write-fetch-head", "--refmap=", "origin",
+        f"+pull/{s['number']}/head:{ref}/head", f"+{base}:{ref}/base", timeout=120)
+    fetched = git(wt, "rev-parse", f"{ref}/head")[1].strip()
     if fetched != sha:
         return "wait", f"its PR's head is {fetched[:7]} now, past {sha[:7]}, its last read", []
     if git(wt, "merge-base", "--is-ancestor", head, sha, codes=(0, 1))[0]:
         return "lapse", f"{head[:7]}, the head approved, is not in {sha[:7]}: its branch was rewritten", []
-    since = (f"{head}..{sha}", f"^refs/remotes/origin/{base}")
+    since = (f"{head}..{sha}", f"^{ref}/base")
     own = git(wt, "rev-list", "--no-merges", *since)[1].split()
     if own:
         return "lapse", f"its lead committed {own[-1][:7]}" + (f" and {len(own) - 1} more" if len(own) > 1 else ""), []
+    merges = [line.split() for line in git(wt, "rev-list", "--merges", "--parents", *since)[1].splitlines()]
+    # No commit since head is the lead's own, so each merge's first parent must be another of them or head: the
+    # first-parent chain from H' back to H.
+    chain = {head, *(m[0] for m in merges)}
     resolved = []
-    for line in git(wt, "rev-list", "--merges", "--parents", *since)[1].splitlines():
-        merge, *parents = line.split()
+    for merge, *parents in merges:
         if len(parents) != 2:
             return "lapse", f"merge {merge[:7]} has {len(parents)} parents", []
+        if parents[0] not in chain or git(wt, "merge-base", "--is-ancestor", parents[1], f"{ref}/base",
+                                          codes=(0, 1))[0]:
+            return "lapse", f"merge {merge[:7]} merges something other than {base}", []
         tree, *conflicted = git(wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *parents,
                                 codes=(0, 1))[1].split("\0")
-        changed = set(git(wt, "diff", "--name-only", "--no-renames", "-z", tree, merge)[1].split("\0")) - {""}
+        changed = set(git(wt, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", tree,
+                          merge)[1].split("\0")) - {""}
         evil = sorted(changed - set(conflicted))
         if evil:
             return "lapse", f"merge {merge[:7]} changes {evil[0]}, which merging its parents does not", []
         if changed:
-            stat = git(wt, "diff", "--numstat", "--no-renames", "-z", parents[0], merge, "--", *sorted(changed))[1]
+            stat = git(wt, "diff", "--numstat", "--no-renames", "--ignore-submodules=none", "-z", parents[0], merge,
+                       "--", *sorted(changed))[1]
             for row in filter(None, stat.split("\0")):
                 added, deleted, path = row.split("\t", 2)
                 resolved.append((path, added, deleted))
@@ -104,18 +121,20 @@ def commits(wt, s, head):
 
 
 def verified(ledger, t, sha):
-    """None when the task's check log (for its check field, if any) and its evidence pass at sha, else (lapse or
-    wait, why); Wait when cos evidence could not read the PR."""
+    """None when the task's check log for its check field and its evidence pass at sha, else (lapse or wait, why);
+    Wait when cos evidence could not read the PR."""
     f = t["fields"]
     wt = f.get("worktree") or ""
-    if f.get("check"):
-        log = Path(wt) / ".cos" / "check" / f"{sha}.log"
-        try:
-            last = log.read_text().splitlines()[-1]
-        except (OSError, IndexError):
-            return "wait", f"no check log at {sha[:7]} yet"
-        if not PASSED.fullmatch(last):
-            return "lapse", f"its check failed at {sha[:7]} ({log})"
+    if not f.get("check"):
+        return "lapse", "no check configured, so nothing verifies it"
+    log = Path(wt) / ".cos" / "check" / f"{sha}.log"
+    try:
+        # As bytes: a byte that is not UTF-8 in the command's output must not end the sweep.
+        last = log.read_bytes().splitlines()[-1].decode("ascii", "replace")
+    except (OSError, IndexError):
+        return "wait", f"no check log at {sha[:7]} yet"
+    if not PASSED.fullmatch(last):
+        return "lapse", f"its check failed at {sha[:7]} ({log})"
     ev = f.get("evidence") or ""
     try:
         at = json.loads((Path(wt) / ev).read_text()).get("sha") if ev else ""
@@ -136,6 +155,8 @@ def judge(ledger, t, after, d, s, objects):
     Wait when a read failed."""
     f, head, sha = t["fields"], d["sha"], s["sha"]
     flags = s.get("flags") or []
+    if d.get("pr") != f["pr"]:
+        return "lapse", f"the human approved {d.get('pr') or 'no PR'}, not this one", []
     stale = prstate.stale(board.raw_last(objects, f["pr"]), time.time())
     if stale:
         return "wait", f"its PR read is stale ({stale})", []
@@ -161,6 +182,28 @@ def judge(ledger, t, after, d, s, objects):
     return "merge", f"verified at {sha[:7]}", resolved
 
 
+def recheck(env, t, after, d, s, objects):
+    """Wait unless task t (its held and pr fields, its after), its live standing approval d and its PR on GitHub
+    (open, ready, at s["sha"]), read again right before the merge, are as judge read them."""
+    found = effects.read_board(env)
+    if found is None:
+        raise Wait("not merged: the ledger read failed")
+    rows = effects.open_rows(found, board.reads(objects, found["tasks"]))
+    now = next(((x, a) for x, a, _, _ in rows if x.get("id") == t["id"]), None)
+    kept = lambda x: [(x.get("fields") or {}).get(k) for k in ("held", "pr")]
+    if now is None or kept(now[0]) != kept(t) or now[1] != after:
+        raise Wait("not merged: its task changed since it was judged")
+    if (review_queue.live_standing(review_queue.history(t["id"], env)) or {}).get("seq") != d["seq"]:
+        raise Wait("not merged: its standing approval changed since it was judged")
+    live = prstate.state(t["fields"]["pr"])
+    if not live:
+        raise Wait("not merged: GitHub could not be read")
+    if (live["sha"], live["state"], live["ready"]) != (s["sha"], "OPEN", True):
+        raise Wait(f"not merged: GitHub reads it {live['state']} at {live['sha'][:7]}, "
+                   f"{'ready' if live['ready'] else 'not ready'}"
+                   + (f" ({'+'.join(live['flags'])})" if live["flags"] else ""))
+
+
 def lines_of(resolved):
     return ", ".join(f"{path} (+{added} -{deleted})" for path, added, deleted in resolved)
 
@@ -169,12 +212,12 @@ def act(ledger, env, t, d, s, verdict, why, resolved):
     """Lapse or merge task t's standing approval d at s; the line saying what it did."""
     url, head, sha, seq = t["fields"]["pr"], d["sha"][:7], s["sha"][:7], d["seq"]
     if verdict == "lapse":
-        if effects.ask("-", f"{url}: your merge-when-verified approval at {head} lapsed at {sha}: {why}; it is back "
-                            "in cos queue", "human", f"{review_queue.LAPSED}{seq}", env) is None:
-            raise Wait("ledger ask failed, so nothing lapsed: the next run tries again")
+        # The note ends the approval: written first, so a failed ask (effects.ask's stderr line) never leaves it live.
         ok, _, err = run("ledger", "say", t["id"], f"{review_queue.LAPSED}{seq}: {why}", "--as", ACTOR, env=env)
         if not ok:
-            raise Wait(f"ledger say failed, so the next run lapses it again: {err.strip()}")
+            raise Wait(f"ledger say failed, so nothing lapsed: the next run tries again: {err.strip()}")
+        effects.ask("-", f"{url}: your merge-when-verified approval at {head} lapsed at {sha}: {why}; it is back in "
+                         "cos queue", "human", f"{review_queue.LAPSED}{seq}", env)
         return f"lapsed {url} at {sha}: {why}"
     merged, method = review_queue.merge({"pr": url, "sha": s["sha"]})
     if not merged:
@@ -197,9 +240,10 @@ def main(argv):
     p.add_argument("--auto", action="store_true", help="print only what it did (cos serve)")
     p.add_argument("--dry-run", action="store_true", help="print each verdict; write and merge nothing")
     a = p.parse_args(argv)
-    marked = next((f"{key} is set ({who})" for key, who in human.MARKERS if os.environ.get(key)), None)
-    if marked:
-        print(f"cos merge-verified: only cos serve or the human runs it, and {marked}; nothing merged", file=sys.stderr)
+    # cos serve's --auto run has no terminal; every other check holds for it too.
+    why = human.not_human(terminal=not a.auto)
+    if why:
+        print(f"cos merge-verified: only cos serve or the human runs it, and {why}; nothing merged", file=sys.stderr)
         return 3
     try:
         objects = board.read()
@@ -232,6 +276,8 @@ def main(argv):
                         print(f"{where}: {verdict}: {why}" + (f"; conflicts resolved: {lines_of(resolved)}"
                                                               if resolved else ""))
                     continue
+                if verdict == "merge":
+                    recheck(env, t, after, d, s, objects)
                 print(f"{where}: {act(ledger, env, t, d, s, verdict, why, resolved)}")
             except Wait as exc:
                 print(f"cos merge-verified: {where}: wait: {exc}", file=sys.stderr)

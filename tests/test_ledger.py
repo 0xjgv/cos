@@ -440,22 +440,31 @@ class Ledger(unittest.TestCase):
     def test_decide_standing_is_the_humans_approve_of_a_ready_item_at_its_head(self):
         self.human()
         self.run_l("new", "x", "X")
-        argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40, "--standing")
+        url = "https://github.com/o/r/pull/1"
+        argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40, "--pr", url,
+                "--standing")
         clean = self.env
         for env in ({"LEDGER_AS": "x"}, {"FAKE_PS_TTY": "??"}, {"FAKE_PS_AGENT": "claude"}):
             self.env = dict(clean, **env)
             r = self.run_l(*argv, "--json", ok=False)
             self.assertEqual(json.loads(r.stderr)["error"], "not_human", env)
         self.env = clean
-        for bad in (("reject", "--reason", "no", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40),
-                    ("approve", "--id", "l:ask:#2", "--kind", "ask", "--sha", "a" * 40),
-                    ("approve", "--id", "l:ready:x", "--kind", "ready")):
-            r = self.run_l("decide", "x", *bad, "--standing", "--json", ok=False)
+        ready = ("--id", "l:ready:x", "--kind", "ready")
+        # A head that moves with the branch (HEAD, a short sha) or no PR approves nothing, and --pr goes with it alone.
+        for bad in (("reject", "--reason", "no", *ready, "--sha", "a" * 40, "--pr", url, "--standing"),
+                    ("approve", "--id", "l:ask:#2", "--kind", "ask", "--sha", "a" * 40, "--pr", url, "--standing"),
+                    ("approve", *ready, "--pr", url, "--standing"),
+                    ("approve", *ready, "--sha", "HEAD", "--pr", url, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 7, "--pr", url, "--standing"),
+                    ("approve", *ready, "--sha", "A" * 40, "--pr", url, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, "--pr", url)):
+            r = self.run_l("decide", "x", *bad, "--json", ok=False)
             self.assertEqual(json.loads(r.stderr)["error"], "bad_standing", bad)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         e = self.json(*argv, "--as", "human")
-        self.assertEqual((e["standing"], e["verdict"], e["item_kind"], e["sha"], e["by"]),
-                         (True, "approve", "ready", "a" * 40, "human"))
+        self.assertEqual((e["standing"], e["pr"], e["verdict"], e["item_kind"], e["sha"], e["by"]),
+                         (True, url, "approve", "ready", "a" * 40, "human"))
         self.assertIn("decision approve standing l:ready:x @ aaaaaaa", self.run_l("show", "x").stdout)
         # Once it lapses its head is the human's to decide again: a standing approval holds no head.
         e = self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40)
