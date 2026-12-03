@@ -7,13 +7,15 @@ the load when the check started and its triage,
 the log in `.canary/logs/<version>-<sha7>.log` holding what `cos check` printed and then the check's own log,
 the check run at main's SHA in the canary's own clone as `LEDGER_AS=canary`,
 the ledger task `canary` holding `check=make test` and the clone as its worktree;
-`cos doctor --alert`'s canary problem from that record, keyed `canary:<sha7>`, printed each run and filed once with `cos flag` as an open item in the inbox of the chief whose ledger's `chief.json` works in `COS_SRC`, the log as its evidence, with no pop-up (a stub `reason-network`);
-today's canary replayed (its check's `FAILED:` line names the 25 units that failed under load on 0.16.0 at 1351dbf): each unit rerun alone and in order through `make test UNITS=<unit>` in the clone (the test's own Makefile),
+`cos doctor --alert`'s canary problem from that record, keyed `canary:<sha7>:unknown` (no triage), printed each run and filed once with `cos flag cos` as an open item in the inbox of the cos ledger, `cos-cos`, the log as its evidence, with no pop-up (a stub `reason-network`);
+today's canary replayed (its check's `FAILED:` line names the 25 units that failed under load on 0.16.0 at 1351dbf): each unit rerun alone and in order through `make test UNITS=<unit>` in the clone (the test's own Makefile, which prints scripts/test.py's summary of one unit),
 with its load before it,
 its exit and its output in `.canary/logs/<version>-<sha7>.<unit>.log`;
-all of them passing alone makes `cos doctor`'s problem load or a flake and not a defect, naming the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
+all of them passing alone makes `cos doctor`'s problem load or a flake and not a defect (`canary:<sha7>:load`), naming the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
 today's interrupted canary at b6f9bf5 replayed, its failed units passing alone, saying it may still be a defect since the check was interrupted before it ran every unit;
 a unit that fails alone a defect, its problem naming it, the `make test UNITS=` line to reproduce it, both logs and the end of its rerun's output, filed once;
+a rerun interrupted (scripts/test.py's `0 units (interrupted)` summary) and one killed before any summary no verdict, their exit null and their output kept, so the problem is `canary:<sha7>:unknown` and says they were not rerun and it may still be a defect;
+a pass found load or a flake and filed, then, its `result.json` removed, a pass at the same SHA whose unit fails alone filed as a second item (`canary:<sha7>:load`, then `canary:<sha7>:defect`);
 a unit past the pass's deadline, or a name that is not a unit's (`-j9`, a `$(...)`, `a;b`), not rerun and never reaching make, and a problem with a unit not rerun saying it may still be a defect;
 a pass no problem and a plain line;
 a second pass at the same version and SHA running nothing, a new SHA or a new version running again, and a record from another version saying nothing;

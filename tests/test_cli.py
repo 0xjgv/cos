@@ -616,14 +616,18 @@ class DoctorTests(unittest.TestCase):
                                   'ledger "$@"')
 
     def cos_chief(self):
-        """The cos repo (COS_SRC) and its chief's ledger, cos-a, whose chief works in it."""
+        """The cos ledger, cos-cos, and cos-a, whose chiefs both work in the cos repo (COS_SRC): `cos flag <repo>`
+        refuses a repo two ledgers share, so only the ledger's name reaches the cos chief."""
         self.real_ledger()
         src = self.dir / "cos-src"
         subprocess.run(["git", "init", "-q", str(src)], check=True)
-        (self.state / "cos-a/chief.json").write_text(json.dumps({"cwd": str(src), "procs": []}))
+        (self.state / "cos-cos").mkdir()
+        (self.state / "cos-cos/events.jsonl").write_text("")
+        for ledger in ("cos-cos", "cos-a"):
+            (self.state / ledger / "chief.json").write_text(json.dumps({"cwd": str(src), "procs": []}))
         self.env["COS_SRC"] = str(src)
 
-    def inbox(self, ledger="cos-a"):
+    def inbox(self, ledger="cos-cos"):
         got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
         return json.loads(got.stdout)
 
@@ -661,7 +665,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         for line in lines + self.problems(self.doctor()):
             self.assertRegex(line, lag)
-        [item] = self.inbox("cos-a")
+        [item] = self.inbox()
         self.assertEqual((item["key"], item["status"]), ("poller-lag", "open"))
         self.assertTrue(item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
         self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]))
@@ -672,7 +676,6 @@ class DoctorTests(unittest.TestCase):
         self.real_ledger()
         self.task("cos-b", "t212", pr=PR212)
         self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
-        self.env["COS_SRC"] = str(self.dir / "cos-src")
         for load, why in ((84.0, "the machine is overloaded (load 84.0 on 12 cores): reads queue behind it; shed load "
                                  "(fewer leads or checks) first"),
                           (3.0, "the Poller is not reading: look for a paused or backing-off Poller invocation (`cos "
@@ -680,7 +683,7 @@ class DoctorTests(unittest.TestCase):
             with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
                     mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
                 [(key, (target, text, evidence))] = cli._pr_problems().items()
-            self.assertEqual((key, target, evidence), ("poller-lag", self.env["COS_SRC"], None))
+            self.assertEqual((key, target, evidence), ("poller-lag", "cos", None))
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
     def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):
@@ -696,14 +699,17 @@ class DoctorTests(unittest.TestCase):
                                      """echo '{"workers": []}';; *) echo "  --settings <json>  """
                                      '--append-system-prompt-file <file>";; esac')
 
-        def flagged(since_s, pushed_s=50 * 60):
-            self.prs({PR212: {"last": pr_read(PR212, 60, flags=["conflict"], flags_since=iso(since_s)),
+        def flagged(since_s, pushed_s=50 * 60, read_s=60):
+            self.prs({PR212: {"last": pr_read(PR212, read_s, flags=["conflict"], flags_since=iso(since_s)),
                               "subscribers": [{"conv": "claude-code:lead212",
                                                "push": {"sha": "c" * 40, "at": int(time.time()) - pushed_s}}]}})
         flagged(33 * 60)
         self.assertEqual(self.doctor("--alert").stdout, "", "33 minutes is within 2 × 330 s + 1587 s")
         flagged(40 * 60, pushed_s=10 * 60)
         self.assertEqual(self.doctor("--alert").stdout, "", "a push 10 minutes ago")
+        flagged(40 * 60, read_s=12 * 60)
+        self.assertEqual([line.split(":")[0] for line in self.doctor("--alert").stdout.splitlines()],
+                         ["PROBLEM the Poller is behind"], "a read 12 minutes old: the Poller's lag, not a stuck PR")
         flagged(40 * 60)
         want = (f"PROBLEM PR {PR212} (t212) is flagged conflict with no push for 40m, past its bound of 37m (2 Poller "
                 f"reads of 330 s plus 1587 s, the newest `cos check` in {wt}); lead t212's pane: gone (no Rex pane); "
@@ -717,6 +723,24 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(item["text"].endswith(": " + want.removeprefix("PROBLEM ")), item["text"])
         self.assertEqual((self.pops(), self.alerted()), ([], [cli._stuck_key(PR212, "c" * 40)]))
         self.assertIn(want, self.problems(self.doctor()))
+
+    def test_a_failed_admin_read_keeps_the_poller_and_stuck_keys_so_an_answered_item_is_not_filed_again(self):
+        """The chief answered the lag's item; Restate's admin is down for one run, then the lag still stands."""
+        self.cos_chief()
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
+        self.doctor("--alert")
+        [item] = self.inbox()
+        got = cos(["ledger", "answer", str(item["n"]), "shed load"],
+                  env=dict(self.env, LEDGER_DIR=str(self.state / "cos-cos")))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        up, self.env["COS_RESTATE_ADMIN"] = self.env["COS_RESTATE_ADMIN"], closed_port()
+        self.assertRegex(self.doctor("--alert").stdout, r"\APROBLEM restate admin: [^\n]+\n\Z")
+        self.assertIn("poller-lag", self.alerted(), "an unread lag is no cleared lag")
+        self.env["COS_RESTATE_ADMIN"] = up
+        got = self.doctor("--alert")
+        self.assertTrue(got.stdout.startswith("PROBLEM the Poller is behind: ") and not got.stderr, got)
+        self.assertEqual(self.inbox(), [], "no item open again: the inbox lists open items only")
 
     def test_healthy(self):
         pkg = cli.PKG / "bin"
@@ -1286,7 +1310,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_filed_once_for_the_cos_chief(self):
         self.cos_chief()
-        (self.state / "cos-a/chief.json").rename(self.state / "cos-a/chief.json.away")
+        (self.state / "cos-cos").rename(self.dir / "cos-cos")
         record = self.state / ".canary/result.json"
         record.parent.mkdir()
 
@@ -1300,18 +1324,19 @@ class DoctorTests(unittest.TestCase):
         write(exit=2)
         problem = f"the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
         got = self.doctor("--alert")
-        self.assertEqual((got.stdout, self.alerted()), (f"PROBLEM {problem}\n", None), "no chief for COS_SRC yet")
-        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for canary:aaaaaaa (cos flag: no "
-                                              f"ledger for {self.env['COS_SRC']} on this machine "), got.stderr)
-        (self.state / "cos-a/chief.json.away").rename(self.state / "cos-a/chief.json")
+        self.assertEqual((got.stdout, self.alerted()), (f"PROBLEM {problem}\n", None), "no cos ledger yet")
+        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for canary:aaaaaaa:unknown (cos flag: "
+                                              "no ledger for cos on this machine "), got.stderr)
+        (self.dir / "cos-cos").rename(self.state / "cos-cos")
         for _ in range(2):
             got = self.doctor("--alert")
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, f"PROBLEM {problem}\n", ""))
         [item] = self.inbox()
-        self.assertEqual((item["key"], item["status"], item["from"]), ("canary:aaaaaaa", "open", "flag"))
+        self.assertEqual((item["key"], item["status"], item["from"]), ("canary:aaaaaaa:unknown", "open", "flag"))
         self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ") and item["text"].endswith(f": {problem}"),
                         item["text"])
-        self.assertEqual((self.pops(), self.alerted()), ([], ["canary:aaaaaaa"]), "the chief's, not the human's")
+        self.assertEqual((self.pops(), self.alerted()), ([], ["canary:aaaaaaa:unknown"]),
+                         "the chief's, not the human's")
         self.assertIn(f"PROBLEM {problem}", self.problems(self.doctor()))
         write(exit=2, version="0.0.1-old")
         self.assertEqual(self.doctor("--alert").stdout, "", "another version's failure waits for the next pass")

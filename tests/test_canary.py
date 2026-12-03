@@ -35,8 +35,10 @@ TODAY = ("FAILED: test_durable_pr.StopGateTests test_durable_pr.BackoffTests tes
          "test_durable_decide.DecideTests test_durable_poller.PollerTests claim.sh test_serve.ServeTests "
          "test_harness_contract.Contract test_directory.DirectoryTests test_board.Board test_queue.Keystroke "
          "test_side.Pane test_queue.Queue")
-# make test, as a unit rerun alone runs it: each unit prints its name, and claim.sh fails while the file fails exists.
-RERUN = 'test:\n\t@echo "rerun $(UNITS)"; if [ "$(UNITS)" = claim.sh ] && [ -e "{}" ]; then echo "AssertionError: boom"; exit 1; fi\n'
+# make test, as a unit rerun alone runs it: each unit prints its name and scripts/test.py's summary of one unit, and
+# claim.sh fails while the file fails exists.
+RERUN = ('test:\n\t@echo "rerun $(UNITS)"; if [ "$(UNITS)" = claim.sh ] && [ -e "{}" ]; then echo "AssertionError: '
+         'boom"; echo "1 units, 1 failed"; exit 1; fi; echo "1 units, 0 failed"\n')
 
 
 class CanaryTests(unittest.TestCase):
@@ -59,7 +61,7 @@ class CanaryTests(unittest.TestCase):
         self.reason.chmod(0o755)
         env = {"COS_STATE": str(self.state), "COS_SRC": str(self.src), "PYTHONPATH": str(ROOT),
                "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "REASON_NETWORK": str(self.reason)}
-        # The cos repo's chief: its ledger, whose chief works in COS_SRC, so `cos flag <COS_SRC>` finds it.
+        # The cos ledger, which `cos flag cos` names, its chief working in COS_SRC.
         self.cos_ledger = self.state / "cos-cos"
         self.cos_ledger.mkdir()
         (self.cos_ledger / "events.jsonl").write_text("")
@@ -129,12 +131,12 @@ class CanaryTests(unittest.TestCase):
         self.assertIn(f"exit 1 at {sha[:7]}", log.read_text())
         self.assertIn("# exit: 1\n", log.read_text(), "the check's own log follows what cos check printed")
         problem = f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; log {log}"
-        self.assertEqual(cli._canary_problems(), {f"canary:{sha[:7]}": (str(self.src), problem, str(log))})
+        self.assertEqual(cli._canary_problems(), {f"canary:{sha[:7]}:unknown": ("cos", problem, str(log))})
         for _ in range(2):
             self.assertEqual(self.alert(), (1, f"PROBLEM {problem}\n"))
         [item] = self.items()
         self.assertEqual((item["status"], item["to"], item["from"], item["key"]),
-                         ("open", "driver", "flag", f"canary:{sha[:7]}"))
+                         ("open", "driver", "flag", f"canary:{sha[:7]}:unknown"))
         self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor "), item["text"])
         self.assertIn(f": {problem}\nevidence: {shlex.quote(str(log))}", item["text"])
         self.assertEqual(self.pops(), [], "the chief owns it: no pop-up for the human")
@@ -151,7 +153,7 @@ class CanaryTests(unittest.TestCase):
             self.assertIn(f"rerun {e['unit']}\n", Path(e["log"]).read_text(), "make test with UNITS=<unit>")
             self.assertIsInstance(e["load"], float)
         [(key, (target, text, _))] = cli._canary_problems().items()
-        self.assertEqual((key, target), (f"canary:{sha[:7]}", str(self.src)))
+        self.assertEqual((key, target), (f"canary:{sha[:7]}:load", "cos"))
         self.assertTrue(text.startswith(f"the installed cos check ({__version__}) fails on main @ {sha[:7]}, but "
                                         "load or a flake, not a defect: each of its 25 failed units passes run alone; "
                                         f"load {record['load']} on {os.cpu_count()} cores when the check started, "
@@ -188,6 +190,36 @@ class CanaryTests(unittest.TestCase):
         self.assertIn("  AssertionError: boom", rest)
         self.assertEqual(self.alert()[0], 1)
         self.assertEqual([i["key"] for i in self.items()], [key])
+
+    def test_a_rerun_interrupted_or_ended_before_its_unit_did_is_no_verdict(self):
+        """claim.sh's rerun interrupted (scripts/test.py's summary says so) and test_board.Board's killed before any
+        summary: neither fails alone, so the pass may still be a defect."""
+        sha = self.commit('test:\n\t@case "$(UNITS)" in claim.sh) echo "0 units (interrupted), 0 failed"; exit 130;; '
+                          'test_board.Board) echo Killed; exit 137;; esac; echo "1 units, 0 failed"\n')
+        self.exit, self.output = 2, "FAILED: claim.sh test_board.Board test_queue.Queue\n"
+        self.run_pass()
+        triage = canary.result()["triage"]
+        self.assertEqual([(e["unit"], e["exit"]) for e in triage],
+                         [("claim.sh", None), ("test_board.Board", None), ("test_queue.Queue", 0)])
+        self.assertIn("0 units (interrupted)", Path(triage[0]["log"]).read_text(), "its output kept")
+        [(key, (_, text, _))] = cli._canary_problems().items()
+        self.assertEqual(key, f"canary:{sha[:7]}:unknown")
+        self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 3 failed "
+                               "units passes run alone, and claim.sh, test_board.Board were not rerun before the "
+                               f"pass's limit, so it may still be a defect; `rm {self.state}/.canary/result.json` "
+                               f"reruns the pass; log {canary.result()['log']}")
+
+    def test_a_new_verdict_at_the_same_sha_is_filed_again(self):
+        """Load or a flake, then the pass rerun (`rm result.json`) at the same SHA finds a defect: a second item."""
+        sha = self.commit(RERUN.format(self.dir / "fails"))
+        self.exit, self.output = 2, "FAILED: claim.sh\n"
+        self.run_pass()
+        self.assertEqual(self.alert()[0], 1)
+        (self.dir / "fails").touch()
+        (self.state / ".canary/result.json").unlink()
+        self.run_pass()
+        self.assertEqual(self.alert()[0], 1)
+        self.assertEqual([i["key"] for i in self.items()], [f"canary:{sha[:7]}:load", f"canary:{sha[:7]}:defect"])
 
     def test_a_unit_past_the_passs_deadline_or_not_a_unit_name_is_not_rerun(self):
         sha = self.commit(RERUN.format(self.dir / "fails"))
@@ -318,7 +350,7 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual(unfetched.stat().st_mtime, first, "the first failure's time stays")
         since = time.strftime("%Y-%m-%d %H:%M", time.localtime(first))
         self.assertEqual(cli._canary_problems(), {"canary:unfetched": (
-            str(self.src), f"the canary has not fetched main from {self.src} since {since}: {line}", None)})
+            "cos", f"the canary has not fetched main from {self.src} since {since}: {line}", None)})
         git("remote", "set-url", "origin", str(self.dir / "origin.git"), cwd=self.src)
         self.exit = 1
         self.run_pass()

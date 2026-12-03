@@ -1192,12 +1192,13 @@ A new wake key is told again.
 
 **Stuck PRs and a late Poller.** `cos doctor` on the orchestrator reads every ledger's open tasks that name a PR, then their `PR` objects in one admin query.
 `--alert` files what it finds for a chief, not for you, once per incident: `cos flag --key <key>` rings that chief, and `.doctor-alerted.json` keeps the key as it keeps a pop-up's until the problem clears.
+An admin query that fails clears nothing: Restate's admin is the problem then, and the `poller-lag` and `stuck:` keys stay, so an incident still open when the admin answers again is not filed again.
 An open PR read in full but not for two of the Poller's reads (2 × `COS_POLL_S`, 11 minutes) is late, as on `cos board`'s first line.
-All late PRs make one problem keyed `poller-lag`, filed for the cos repo's chief (`cos flag $COS_SRC`); it names how many, the stalest and its age, and the 1-minute load average against the cores.
+All late PRs make one problem keyed `poller-lag`, filed for the cos ledger's chief (`cos flag cos`, the ledger named `cos` or `cos-cos`, since `cos flag` refuses a repo two ledgers share); it names how many, the stalest and its age, and the 1-minute load average against the cores.
 At or over the cores the machine is overloaded and reads queue behind it, so shed load first (fewer leads or checks); under them the Poller is not reading, so look in `cos doctor` for a paused or backing-off Poller invocation, then run `cos install-launchd --refresh`.
 A PR never read in full is not late: no session has subscribed it yet.
 `PR.last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
-A PR read open is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`).
+A PR read open, and not late, is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`); a late read is the Poller's lag, not a stuck PR.
 The bound is two of the Poller's reads plus the wall time of the newest `cos check` log in its task's worktree (`# exit: N wall_seconds: W`; none counts 0), since its lead may sit in a check that long.
 Each stuck PR is one problem per head, keyed `stuck:<hash of the PR and head>` and filed in its task's ledger.
 It names the flags, the age, the bound and how it is made, and the lead's pane as `cos board` reads it from Rex (unknown when Rex does not answer).
@@ -1405,17 +1406,20 @@ all within an hour with its reruns.
 A failed test is not by itself a defect, so a failed check is triaged: each unit its log's last `FAILED:` line names (`scripts/test.py`'s) is rerun alone, one after another, through `make test UNITS=<unit>` in the clone, so `make test`'s environment applies;
 a name that is not a unit's never reaches make, and a unit with no time left in the pass is not rerun.
 `.canary/result.json` records `{version, sha, exit, log, at, load, triage}`.
-`load` is the 1-minute load average when the check started, and `triage` holds `{unit, load, exit, log}` per failed unit: the load before its rerun, its exit and its output in `.canary/logs/<version>-<sha7>.<unit>.log` (all null for a unit not rerun).
+`load` is the 1-minute load average when the check started,
+and `triage` holds `{unit, load, exit, log}` per failed unit: the load before its rerun,
+its exit and its output in `.canary/logs/<version>-<sha7>.<unit>.log` (all null for a unit not rerun, and the exit null for a rerun that did not run its unit to the end: interrupted, or killed before scripts/test.py's `1 units, ` summary).
 `.canary/logs/<version>-<sha7>.log` holds what `cos check` printed and the check's own log; a setup step that fails is recorded the same way with its output, and a failed fetch records no result.
 A clone or fetch that fails writes its line to `.canary/unfetched` unless that file exists, so its mtime is the first failure, and a fetch removes it; `cos doctor` reports it once it is an hour old.
 Each command a pass runs, `cos check` included, runs in its own process group, whose id and the pass's end are in `.canary/running` while it runs;
 a `cos serve` restart mid-pass leaves the group running and the file behind, and each pass after skips, with one line, while that group lives, until a pass past that end kills the group and runs.
 A version and SHA the record holds runs no more, passed or failed; delete `result.json` to run it again.
 `cos doctor` on the orchestrator prints the last pass for the installed version.
-A failure is a problem keyed `canary:<sha7>` that says what the triage found, so its reader need not open the log: a unit that fails alone is a defect, named with the `make test UNITS=<unit>` line that reproduces it, its rerun's log and the last 20 lines of its output;
-every unit passing alone is load or a flake, not a defect, with the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
-a unit not rerun, or a check interrupted before it ran every unit, leaves it open, and a failure with no `FAILED:` line names its log.
-`--alert` files it once for the cos repo's chief, as Stuck PRs and a late Poller says, with `cos flag $COS_SRC` and the pass's log as evidence; no main fetched for an hour is filed the same way, keyed `canary:unfetched`.
+A failure is a problem keyed `canary:<sha7>:<verdict>` that says what the triage found, so its reader need not open the log: a unit that fails alone is a defect (`defect`), named with the `make test UNITS=<unit>` line that reproduces it, its rerun's log and the last 20 lines of its output;
+every unit passing alone is load or a flake (`load`), not a defect, with the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
+a unit not rerun, or a check interrupted before it ran every unit, leaves it open (`unknown`), and so does a failure with no `FAILED:` line, which names its log.
+A new verdict at the same SHA is a new key, so a pass rerun with `rm` that turns load into a defect is filed again.
+`--alert` files it once for the cos ledger's chief, as Stuck PRs and a late Poller says, with `cos flag cos` and the pass's log as evidence; no main fetched for an hour is filed the same way, keyed `canary:unfetched`.
 `cos machine --write --auto-canary off`, or `COS_AUTO_CANARY=0` in `cos serve`'s environment, stops it.
 
 ## Files

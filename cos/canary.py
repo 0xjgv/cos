@@ -1,7 +1,7 @@
 """The canary: the installed `cos check` contract, `make test` as a lead's check runs it, on a clean checkout of the cos
 repo's main, once per installed cos version and main SHA. `cos serve` runs a pass every 15 minutes on the orchestrator;
 a failed check's units (its last `FAILED:` line, scripts/test.py's) are each rerun alone, so `cos doctor` can tell a
-defect from load, and `--alert` files it once for the cos repo's chief.
+defect from load, and `--alert` files it once for the cos ledger's chief.
 
 It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
@@ -28,10 +28,11 @@ from .bin import profiles
 
 # The longest a pass runs, its git and ledger steps, the check and its reruns together.
 TIMEOUT_S = 3600
-# scripts/test.py's last line on a failed run, its summary of a run interrupted before every unit ran, and a name it
-# gives a unit: only such a name reaches make.
+# scripts/test.py's last line on a failed run, its summary of a run interrupted before every unit ran, its summary of
+# a run that ran one unit to the end, and a name it gives a unit: only such a name reaches make.
 FAILED = re.compile(r"^FAILED: (.+)$", re.M)
 INTERRUPTED = re.compile(r"^\d+ units \(interrupted\),", re.M)
+RAN = re.compile(r"^1 units, ", re.M)
 UNIT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 # How long main goes unfetched before `cos doctor` reports it: a pass that clones or fetches nothing records no result.
 UNFETCHED_S = 3600
@@ -134,7 +135,8 @@ def load():
 def triage(text, repo, env, end, log):
     """Each unit the last FAILED: line in text names, rerun alone in repo, one after another, through `make test
     UNITS=<unit>` so make test's environment applies: {unit, load before it, exit, log}, its output in
-    <log's stem>.<unit>.log; a unit past end, or a name no unit has, is not rerun (load, exit and log None)."""
+    <log's stem>.<unit>.log; a unit past end, or a name no unit has, is not rerun (load, exit and log None), and a
+    rerun that did not run its unit to the end (no RAN summary: interrupted or killed) is no verdict (exit None)."""
     found = FAILED.findall(text)
     out = []
     for unit in found[-1].split() if found else []:
@@ -145,7 +147,7 @@ def triage(text, repo, env, end, log):
         code, rerun = command(["make", "test", f"UNITS={unit}"], repo, end, env)
         path = log.with_name(f"{log.stem}.{unit}.log")
         path.write_text(rerun)
-        out.append({"unit": unit, "load": before, "exit": code, "log": str(path)})
+        out.append({"unit": unit, "load": before, "exit": code if RAN.search(rerun) else None, "log": str(path)})
     return out
 
 
