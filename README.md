@@ -307,7 +307,7 @@ or a closed PR: `cos merge-verified` notes `standing-lapsed:<seq>` on the task,
 which ends the approval,
 then asks you why (key `standing-lapsed:<seq>`; a failed ask prints one line to stderr),
 and the PR is back in `cos queue` as a ready PR.
-`cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing.
+`cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing, so an agent may run it too.
 It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
 No agent records a standing approval.
 
