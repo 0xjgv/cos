@@ -69,7 +69,8 @@ HELP = (
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
             "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main or no "
-            "main fetched for an hour; on "
+            "main fetched for an hour, an open task's PR the Poller has not read for two of its reads, a PR whose "
+            "flags have stood with no push past its bound; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "gh: an account whose login gh reports as anything but `success` on a host is a problem naming the host, "
@@ -85,8 +86,15 @@ HELP = (
             "`restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch "
             "wait behind it",
             "<state root>/.distill-failed names a failed distill's day, attempts and log, .distill-ran the last good "
-            "run; the canary's last pass for this version: a failure names main's SHA and the log, a pass is a "
-            "plain line",
+            "run; the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
+            "unit alone found (a unit that fails alone is a defect, shown with the end of its output and the `make "
+            "test UNITS=` line to reproduce it; all passing alone is load or a flake, with the loads) and the log, a "
+            "pass is a plain line",
+            "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
+            "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
+            "load on the cores (at or over them: shed load; under: look at the Poller); a PR whose flags have stood "
+            "with no push for 2 × COS_POLL_S plus its task's newest `cos check` wall time is stuck, named with its "
+            "lead's pane and what to do",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
@@ -117,8 +125,12 @@ HELP = (
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
             "machine.json's notify person, else this machine's) "
             "once per problem, again only once it has cleared and come back",
+            "the canary, poller lag and stuck PRs are a chief's to act on, so `--alert` files each once, with `cos "
+            "flag`, in the inbox of the chief of the repo it is about (COS_SRC's for the canary and the Poller, the "
+            "task's ledger for a stuck PR), keyed canary:<sha7>, poller-lag or stuck:<url>:<sha7>, instead of "
+            "popping you up",
             "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
-            "com.0xjgv.cos-doctor runs it too",
+            "com.0xjgv.cos-doctor runs it too, and those inbox items",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
             "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
             "pass, and one older than the deadline it holds is a problem, its age on a clock that stops in sleep and "
@@ -1693,6 +1705,8 @@ def _stuck(reads, objects, now):
         do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
             and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
         measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else "and no `cos check` log"
+        # shortcut: an item key holds 128 characters, so a PR of an owner and repo over ~80 characters is never filed
+        # (one stderr line a run); key it by a hash of the URL, as the watchdog's orphan items are, if one shows up.
         found[f"stuck:{prstate.pr_key(url)}:{s['sha'][:7]}"] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
             f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
