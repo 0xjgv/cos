@@ -657,6 +657,17 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual([i["key"] for i in self.items("cos-a")], [f"idea-outcome:cos-x:{n}:{ask['n']}"])
         self.assertIn("1 row settled", self.summary())
 
+    def test_an_idea_from_a_ledger_not_on_this_machine_is_answered_untold(self):
+        n = json.loads(self.ledger("cos-x", "ask", "-", "IDEA from cos-gone/lead-1 (-) in /r @ - -: cache the board\n"
+                                   "problem: slow", "--to", "ideas", "--as", "flag", "--json"))["seq"]
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        self.assertEqual(self.item(n), ("answered", f"dropped by the human: not worth a lead (ask #{ask['n']})"))
+        self.assertIn(f"cos-gone/lead-1 is in no ledger on this machine, so no one is told about #{n}", self.report())
+        self.assertIn("1 row settled", self.summary())
+
     def test_a_tell_its_source_closed_before_the_idea_was_answered_is_not_told_again(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         self.cause(n, "slow-board")

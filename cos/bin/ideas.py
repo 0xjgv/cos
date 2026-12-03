@@ -327,8 +327,9 @@ def file_ask(r, text, key, state):
 def settle(r, state, keys):
     """For each of row r's open ideas, tell its source ledger's chief the human's decision, by an inbox item to driver
     keyed idea-outcome:<the row ledger's tag>:<the idea's seq>:<the deciding ask's>, which rings no one, unless keys
-    show it was, then answer the idea with it. An idea whose tell or answer fails stays open for a later run; one from a
-    ledger not on this machine is answered untold: (whether every tell and answer was written, what it did, notes)."""
+    (read's, by ledger) show it was, then answer the idea with it. An idea whose tell or answer fails stays open for a
+    later run; one from a ledger not on this machine is answered untold: (whether every tell and answer was written,
+    what it did, notes)."""
     word, then = SETTLED[r["status"]]
     [ask] = r["asks"]
     said = f"{word} by the human" + (f": {r['reason']}" if r["reason"] else "") + f" (ask #{ask['seq']})"
@@ -336,7 +337,9 @@ def settle(r, state, keys):
     done, notes = [], []
     for i in pending:
         name = i["source"].partition("/")[0]
-        where, key = ledger_dir(state, name), f"idea-outcome:{tag(r['ledger'])}:{i['seq']}:{ask['seq']}"
+        # The source's ledger as read() found it, so its keys are there.
+        where = os.path.join(state, name) if name in keys else None
+        key = f"idea-outcome:{tag(r['ledger'])}:{i['seq']}:{ask['seq']}"
         if where is None:
             notes.append(f"{label}: {i['source']} is in no ledger on this machine, so no one is told about #{i['seq']}")
         elif key not in keys[name]:

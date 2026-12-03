@@ -38,6 +38,7 @@ A plain answer, though it names the human as its actor, is no decision, and a de
 A settle whose second answer fails tells about both ideas, answers the first only, says the failure, and counts no row settled; the retry answers the second and files no second tell, so each idea is told once.
 A tell its source closed before a run answered the idea is not filed again; an idea whose answer failed after its source was told of a drop, asked about again and built, is told of the build on a key of its own and answered with it.
 A settle whose tell fails leaves the idea open, says the failure and counts no row settled; the next run tells and answers it.
+An idea whose sender's ledger is not on this machine is answered with the drop untold, the report saying so, and its row counted settled.
 A settled idea with no cause is not counted among the open ideas with no cause.
 Two ledgers, `team ledger` and one named as that name's hash, each tell one source about their idea #1 by keys of their own.
 A row approved to build answers its ideas, a later one from another source included, tells each source ledger, and is never asked again; a later idea of a source already told is told by an item of its own.
