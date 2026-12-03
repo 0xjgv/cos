@@ -713,8 +713,7 @@ HELP = (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
             "side pane has its layout",
             "its keys decide the selected item (j/k or the arrows move it) as `cos queue --next`'s do, through the "
-            "same code; while the ledger's asker runs, which asks you its decisions, it takes q alone (README's "
-            "The asker)",
+            "same code, while the ledger's asker runs too (README's The asker)",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
             "it refuses inside an agent, as `cos decide` does",
             "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "

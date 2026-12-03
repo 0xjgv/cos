@@ -8,6 +8,7 @@ PreInvocation hook then delivers the mail with that turn."""
 import io
 import json
 import os
+import re
 import sys
 import time
 from contextlib import redirect_stdout
@@ -85,6 +86,11 @@ def rejoin(conv):
     return out.getvalue()
 
 
+def unquoted(why):
+    """restart.type_command's why less any prompt it quotes (repr), which may be the human's unsent draft."""
+    return re.split("['\"]", why, maxsplit=1)[0].rstrip(":; ")
+
+
 def main(ledger, pid, pane):
     rang, joined, missed = None, None, ""
     while alive(pid):
@@ -98,7 +104,7 @@ def main(ledger, pid, pane):
             missed = ""
         if s and (s.get("unread") or 0) > 0 and s.get("status") == "idle" and (rang is None or now() - rang >= AGAIN_S):
             ok, why, _ = ring(pane, conv)
-            print(f"{time.strftime('%FT%TZ', time.gmtime())} {conv}: {'rang' if ok else 'no ring: ' + why}", flush=True)
+            print(f"{time.strftime('%FT%TZ', time.gmtime())} {conv}: {'rang' if ok else 'no ring: ' + unquoted(why)}", flush=True)
             # A ring that failed (a draft in the prompt, a turn starting) waits as long as an unanswered one.
             rang = now()
         elif s and not s.get("unread"):

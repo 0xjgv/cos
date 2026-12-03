@@ -167,8 +167,9 @@ class Loop(Base):
         left = iter(range(steps))
         with mock.patch.object(doorbell, "alive", lambda pid: next(left, None) is not None), \
                 mock.patch.object(doorbell, "sleep", lambda s: setattr(self, "t", self.t + s)), \
-                redirect_stdout(io.StringIO()):
+                redirect_stdout(io.StringIO()) as out:
             doorbell.main(ledger, 77, self.pane)
+        return out.getvalue()
 
     def test_mail_rings_once_and_the_answered_mail_rings_no_more(self):
         self.run_loop(5)
@@ -178,6 +179,12 @@ class Loop(Base):
         self.a.key = lambda name: self.a.keys.append(("key", name))  # the turn never reads its mail
         self.run_loop(int(doorbell.AGAIN_S / doorbell.STEP_S) + 2)
         self.assertEqual(self.a.keys.count(("key", "enter")), 2)
+
+    def test_a_ring_the_humans_draft_stops_logs_no_word_of_it(self):
+        self.a.composer = "private unsent draft 1234"
+        out = self.run_loop(3)
+        self.assertIn("no ring: its prompt holds other text\n", out)
+        self.assertNotIn("private", out)
 
     def test_a_failed_ring_waits_as_long_as_an_unanswered_one(self):
         self.a.composer = "half a thought"
