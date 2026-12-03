@@ -28,6 +28,7 @@ after a FINAL refusal; then the chief of the task it leads or the human is told.
 a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and hook code; /restart
 keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos terms --hook` is
 pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its terms anew."""
+import fcntl
 import json
 import os
 import re
@@ -493,30 +494,37 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
            else [f"CLAUDE_CONFIG_DIR={config}"])
     line = f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
         ["env", *env, f"LEDGER_DIR={s['ledger']}", "cos", "chief", *flags(rec.get("args")), "--resume", sid, text])
-    ok, why, _ = type_command(pane, pid, "/exit", lambda: ready(pane, pid, s["config"]))
-    if not ok:
-        return False, why, False
+    # cos serve runs this pass and failover side by side: two reopens at once would type each one's line into the
+    # Claude Code the other's started, so the second waits for its next pass.
+    with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False, "another pass is reopening it", False
+        ok, why, _ = type_command(pane, pid, "/exit", lambda: ready(pane, pid, s["config"]))
+        if not ok:
+            return False, why, False
 
-    def down(why, by_hand=True):
-        popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
-        return False, why, True
-    if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-        return down(f"it has not exited after {EXIT_S} s", by_hand=False)
-    if not until(lambda: revive.husk(pane), EXIT_S):
-        return down("its pane shows no shell to reopen it in")
-    failed = after and after()
-    if failed:
-        return down(failed)
-    rex_send(pane, line)
-    rex_key(pane, "enter")
+        def down(why, by_hand=True):
+            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+            return False, why, True
+        if not until(lambda: not alive(pid, s["start"]), EXIT_S):
+            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+        if not until(lambda: revive.husk(pane), EXIT_S):
+            return down("its pane shows no shell to reopen it in")
+        failed = after and after()
+        if failed:
+            return down(failed)
+        rex_send(pane, line)
+        rex_key(pane, "enter")
 
-    def back():
-        fg = foreground(pane)
-        reg = registry(fg, config) if fg else None
-        return bool(reg) and reg["sessionId"] == sid and (not to or reg.get("version") == to)
-    if not until(back, START_S):
-        return down(f"cos chief did not bring it back in {START_S} s")
-    return True, "", True
+        def back():
+            fg = foreground(pane)
+            reg = registry(fg, config) if fg else None
+            return bool(reg) and reg["sessionId"] == sid and (not to or reg.get("version") == to)
+        if not until(back, START_S):
+            return down(f"cos chief did not bring it back in {START_S} s")
+        return True, "", True
 
 
 def alive(pid, start):
