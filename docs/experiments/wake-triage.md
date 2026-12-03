@@ -9,7 +9,8 @@ The one clear waste is a stale wake redelivered after its session already pushed
 `answer` (a reply or resolved thread the session sent to GitHub, or `cos ack`, no push),
 or `nothing`.
 `score` prints base rates per item class and scores skip rules.
-Rules were fixed on the train set (wakes before 2026-12-02) before any held-out scoring, and the held-out set (2026-12-02 to 2026-12-03) scores them unchanged.
+Rules were fixed on the train set (wakes before 2026-12-02) before any held-out scoring, then scored on the held-out set (2026-12-02 to 2026-12-03).
+After that scoring, review found two history rules could use a delivery to another session or an answer given after the scored wake arrived; both now count only outcomes that existed when the scored wake arrived, and a redelivery only to the same session, which moved one held-out row.
 The labelled rows hold private review text, so they stay out of git; this file holds aggregates only.
 
 Labels were checked against GitHub.
