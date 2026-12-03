@@ -32,6 +32,7 @@ its own `/restart`, refused and recorded in the transcript, does not drop it, an
 a lead with Remote Control connected, or whose folder is gone, gets no key, and its request is given up at once, its task's chief told why;
 a chief with Remote Control connected is exited and resumed the same way and keeps it;
 a chief that asked with `COS_ROLE=chief` and that no `chief.json` names waits with no key, and is given up at 30 minutes with one pop-up;
+a chief whose `chief.json` records no pane waits with no key;
 a session launched with flags `/restart` cannot carry over gets one `/restart`, and its request is given up at once with one pop-up;
 when that pop-up reaches nobody, the passes after alert again and type nothing, and the request goes once one is reached;
 once a restart landed, a second request is refused naming its version, until the installed version or the session's `settings.json` changes, and the refusal names `cos restart-me --force`, which asks anyway;

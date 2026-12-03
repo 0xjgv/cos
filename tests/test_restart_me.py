@@ -375,6 +375,18 @@ class Pass(Me):
         self.assertIn("not restarted within 30 min", text)
         self.assertFalse(self.path().exists())
 
+    def test_a_chief_whose_chief_json_records_no_pane_waits_with_no_key(self):
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            ledger = self.as_chief(stack)
+            rec = json.loads((ledger / "chief.json").read_text())
+            rec["procs"][0]["pane"] = rec["pane"] = None
+            (ledger / "chief.json").write_text(json.dumps(rec))
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-a: restart-me waits: its chief.json records no pane, so cos cannot reopen it", out)
+        self.assertEqual((self.c.keys, self.popped), ([], []))
+        self.assertTrue(self.path().exists())
+
     def test_a_launch_restart_cannot_carry_over_alerts_at_once(self):
         self.c.pinned = True
         self.ask(NOTE)

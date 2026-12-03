@@ -1142,7 +1142,7 @@ A requester is restarted once its registry has said `idle` for 5 seconds, a chie
 A worker's restart is the same `/restart`, typed and checked the same way, but it counts once the registry's `startedAt` grows: `/restart` rewrites it on the same pid, on the same version too, where lsof and the version show nothing.
 A worker with Remote Control connected, or whose folder is gone, gets no key: its request is given up at once and its task's chief told why.
 A chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) is exited and resumed as a stale chief is, with `cos: restarted onto <version>; continue: <note>` as its resume's first prompt, and its request is done once it is back;
-one no `chief.json` names waits, and is given up after 30 minutes.
+one no `chief.json` names, or whose `chief.json` records no pane, waits, and is given up after 30 minutes.
 A session whose launch flags `/restart` cannot carry over (see Stale sessions) has its request given up at once; the refusal is kept in the request, so when the alert reaches nobody, the next pass alerts again and types nothing.
 For a worker, the pass after the restart, not the same one, sends `cos: restarted onto <version>; continue: <note>` (`cos: restarted onto <version>.` with no note) over Reason to the conversation, so the session takes a turn on it: a Reason message sent while a session re-execs can be lost.
 The note is never typed into the prompt; when Reason does not take it, the request stays and the next pass sends it again.
